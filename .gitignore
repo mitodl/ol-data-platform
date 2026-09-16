@@ -32,3 +32,7 @@ src/ol_dbt/.user.yml
 airbyte-snapshot*.json
 airbyte-findings.md
 .worktrees
+
+# Migration validation: throwaway baseline models built from origin/main by
+# `ol-dbt diff --old <model>_pre`. Never committed.
+**/models/**/*_pre.sql
