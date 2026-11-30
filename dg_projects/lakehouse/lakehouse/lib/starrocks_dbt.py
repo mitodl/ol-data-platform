@@ -255,7 +255,10 @@ def refresh_materialized_views(
     sleep: Callable[[float], None] = time.sleep,
     after_refresh: Callable[[str], None] | None = None,
 ) -> None:
-    """Refresh every MV in *relations*, retrying base-table-rebuild failures.
+    """Refresh every MV in *relations*, retrying transient failures.
+
+    The transient failures are the ones `MV_REFRESH_RETRIABLE_PATTERN` matches:
+    a base table rebuilt under the refresh, and a batch-queue pending timeout.
 
     One MV failing doesn't stop the rest. Before this, the first failure ended
     the asset and every MV after it in the list kept the previous day's data. A
@@ -289,7 +292,7 @@ def refresh_materialized_views(
                     failures[relation] = exc
                     break
                 log.warning(
-                    "Refresh of %s failed on a rebuilt base table (attempt %d/%d), "
+                    "Refresh of %s failed with a retriable error (attempt %d/%d), "
                     "retrying in %ds: %s",
                     relation,
                     attempt,
