@@ -231,6 +231,7 @@ select
     , program.program_name
     , discount_type.discount_type_name
     , order_emails.redeemed_email
+    , contract.b2b_contract_is_active
     , if(
         enrollment.platform = 'mitxonline'
         , concat('https://mitxonline.mit.edu/orders/receipt/', cast(f_order.order_id as varchar))
