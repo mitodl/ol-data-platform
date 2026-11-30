@@ -75,6 +75,11 @@ sources:
       description: int, number of enrollment codes that were purchased
     - name: email
       description: string, email where the enrollment codes were sent
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: per_item_price
       description: numeric, per item price for each enrollment code
     - name: total_price
@@ -161,6 +166,11 @@ sources:
         updated
     - name: email
       description: string, user email that can redeem the coupon
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: product_coupon_id
       description: int, foreign key to ecommerce_couponeligibility, which has a coupon
         and product pair
@@ -178,6 +188,11 @@ sources:
       description: string, original email for the record, used when the email for
         a coupon needs to change
 
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
   - name: raw__xpro__app__postgres__ecommerce_bulkcouponassignment
     description: xPro has functionality for companies to assign coupons codes ( full
       price vouchers) to employees through a google drive sheet. People that get a
@@ -579,6 +594,11 @@ sources:
       description: number, total order amount
     - name: purchaser_id
       description: int, primary key in users_user for the purchaser
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: tax_country_code
       description: string, the country code where the tax was applied
     - name: tax_rate
@@ -605,6 +625,11 @@ sources:
       description: int, unique ID specifying a "run" of an xPro course
     - name: user_id
       description: int, unique ID for each user on the xPro platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: order_id
       description: int, id of order associated with the payment for the enrollment
     - name: company_id
@@ -633,6 +658,11 @@ sources:
       description: int, foreign key from the courses_program table
     - name: user_id
       description: int, unique ID for each user on the xPro platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: order_id
       description: int, id of order associated with the payment for the enrollment
     - name: company_id
@@ -838,15 +868,35 @@ sources:
     - name: id
       data_type: bigint
       description: int, sequential ID representing one user in xPro
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: password
       description: str, hashed password
     - name: username
       description: str, name chosen by user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: email
       data_type: varchar
       description: str, user email associated with their account
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: name
       description: str, the user's full name
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: is_active
       description: boolean, used to soft delete users
     - name: created_on
@@ -866,32 +916,92 @@ sources:
       description: int, primary key for table
     - name: country
       description: string, user country code
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: user_id
       description: int, foreign key to users_user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: last_name
       description: string, user last name
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: created_on
       description: timestamp, when the record was created
     - name: first_name
       description: string, user first name
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: updated_on
       description: timestamp, when the record was updated
     - name: street_address_1
       description: string, first line of street address
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: street_address_2
       description: string, second line of street address
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: street_address_3
       description: string, third line of street address
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: street_address_4
       description: string, fourth line of street address
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: street_address_5
       description: string, fifth line of street address
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: city
       description: string, city
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: state_or_territory
       description: string, state or territory
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: postal_code
       description: string, postal code
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: vat_id
       description: string, Value-Added Tax Identification number of the user
 
@@ -906,37 +1016,92 @@ sources:
     - name: gender
       description: str, one of  "m", "f" or "o" to encode "Male" , "Female", "Other/Prefer
         not to say". May be blank
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: birth_year
       description: int, user birth year
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: company
       description: str, user company
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: job_title
       description: str, user job title
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: industry
       description: str, user job industry
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: job_function
       description: str, user job function
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: company_size
       description: int, encodes company size choices are 1 - "Small/Start-up (1+ employees)",
         9 - "Small/Home office (1-9 employees)", 99 - "Small (10-99 employees)", 999
         - "Small to medium-sized (100-999 employees)", 9999 - "Medium-sized (1000-9999
         employees)", 10000 - "Large Enterprise (10,000+ employees)", 0 - "Other (N/A
         or Don't know)" may be null
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: years_experience
       description: int, encodes user years experience choices are; 2 - "Less than
         2 years", 5 - "2-5 years", 10 - "6 - 10 years", 15 - "11 - 15 years", 20 -
         "16 - 20 years", 21 - "More than 20 years", 0 - "Prefer not to say", may be
         null
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: leadership_level
       description: str, user leadership level
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: user_id
       description: int, unique ID for each user on the xPro platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: highest_education
       description: str, choices are "Doctorate", "Master's or professional degree",
         "Bachelor's degree", "Associate degree", "Secondary/high school", "Junior
         secondary/junior high/middle school", "Elementary/primary school", "No formal
         education", "Other education"
 
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
   - name: raw__xpro__openedx__tracking_log_events
     description: MIT xPro Open edX event data that are emitted by server, the browser,
       or the mobile device to capture information about user's interactions with a
@@ -1333,16 +1498,41 @@ sources:
     columns:
     - name: id
       description: int, sequential ID representing a user on xPro open edX platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: username
       description: str, unique username on the open edX platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: password
       description: str, hashed password
     - name: first_name
       description: str, user's first name. This field is not populated on production.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: last_name
       description: str, user's last name. This field is not populated on production.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: email
       description: str, user's email associated with their account
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: is_active
       description: boolean, used to soft delete users
     - name: is_staff
@@ -1434,6 +1624,11 @@ sources:
     - name: user_id
       description: int, user ID on xPro open edx platform
 
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
   - name: raw__xpro__openedx__mysql__teams_courseteam
     description: Stores unique course teams
     columns:
@@ -1717,24 +1912,64 @@ sources:
     columns:
     - name: phone_number
       description: str, the phone number of the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: mailing_address
       description: str, the mailing address of the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: location
       description: str, the location of the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: bio
       description: str, the description of the user
     - name: name
       description: str, the name of the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: user_id
       description: int, unique ID for each user on the MITx Pro platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: language
       description: string, the language the user uses
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: profile_image_uploaded_at
       description: timestamp, the datetime when the user profile image was uploaded
     - name: gender
       description: str, the gender of the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: level_of_education
       description: str, the highest level of education of the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: id
       description: int, the auto-incremented ID for this table
     - name: meta
@@ -1745,13 +1980,33 @@ sources:
       description: str, the courseware the user is using
     - name: country
       description: str, the country the user is located in
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: year_of_birth
       description: int, the year the user was born
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: city
       description: str, the city the user is located in
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: state
       description: str, the state the user is located in
 
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
   - name: raw__xpro__openedx__mysql__course_groups_cohortmembership
     description: MITx Pro open edX course group cohort memberships
     columns:
@@ -1967,8 +2222,18 @@ sources:
       description: boolean, whether the certificate has a distinction
     - name: user_id
       description: int, unique ID for each user on the MITx Pro platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: name
       description: string, the name of the certificate
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: verify_uuid
       description: str, the unique identifier for certificate verification
     - name: course_id
@@ -2172,37 +2437,117 @@ sources:
       description: str, course run readable ID on the Emeritus platform, e.g. MO-AIL-24-12#1
     - name: student_id
       description: str, user ID on the Emeritus platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: first_name
       description: str, user's first name
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: last_name
       description: str, user's last name
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: email
       description: str, user's email on the Emeritus platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: gender
       description: str, user's gender
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: work_exp_slab
       description: str, user's years experience. Options are <5 Years, 5-9 Years,
         10-14 Years, 15-19 Years, 20+ Years, and unknown.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: company_name
       description: str, user's company
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: function
       description: str, user's job function, e.g. Consulting, General Management
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: industry
       description: str, user's job industry
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: job_title
       description: str, user's job title
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: residential_address
       description: str, user's residential address
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: residential_city
       description: str, user's residential city
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: residential_state
       description: str, user's residential state
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: residential_zip_code
       description: str, user's residential zip code
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: country
       description: str, user's residential country
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: nationality
       description: str, user's nationality
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: gdpr_agree
       description: str, same as user's country
     - name: gdpr_consent_date
@@ -2240,35 +2585,110 @@ sources:
         MXP-GAD-25-04#1 It maps to external_course_run_id in xPro app.
     - name: student_id
       description: str, user ID on the Global Alumni platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: first_name
       description: str, user's first name
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: last_name
       description: str, user's last name
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: email
       description: str, user's email
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: gender
       description: str, user's gender
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: work_exp_slab
       description: str, user's years experience. Options are <5 Years, 5-9 Years,
         10-14 Years, 15-19 Years, 20+ Years, and unknown.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: company_name
       description: str, user's company
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: function
       description: str, user's job function, e.g. Consulting, General Management
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: industry
       description: str, user's job industry
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: job_title
       description: str, user's job title
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: residential_address
       description: str, user's residential address
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: residential_city
       description: str, user's residential city
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: residential_state
       description: str, user's residential state
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: residential_zip_code
       description: str, user's residential zip code
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: country
       description: str, user's residential country
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: gdpr_agree
       description: str, same as user's country
     - name: gdpr_consent_date

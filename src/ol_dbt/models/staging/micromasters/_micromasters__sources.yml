@@ -10,16 +10,41 @@ sources:
     columns:
     - name: id
       description: int, sequential ID representing a user in MicroMasters
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: password
       description: str, hashed password
     - name: username
       description: str, unique string to identify user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: email
       description: str, user email associated with their account
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: first_name
       description: str, user's first name (blank for the majority of users on production)
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: last_name
       description: str, user's last name (blank for the majority of users on production)
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: is_active
       description: boolean, indicate whether this user is active (use it to soft delete
         account)
@@ -217,6 +242,11 @@ sources:
       description: int, primary key representing a users program enrollment
     - name: user_id
       description: int, foreign key for users_user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: program_id
       description: int, foreign key to courses_program
     - name: share_hash
@@ -304,6 +334,11 @@ sources:
       description: number, total order amount
     - name: user_id
       description: int, primary key in users_user for the purchaser
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: reference_number
       description: string, readable id for the order
   - name: raw__micromasters__app__postgres__ecommerce_receipt
@@ -508,12 +543,32 @@ sources:
       description: boolean, indicating if it's online education degree
     - name: school_name
       description: str, name of school for this education
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: school_city
       description: str, city where school is located
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: school_state_or_territory
       description: str, state or territory where school is located
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: school_country
       description: str, country code where school is located
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: graduation_date
       description: date, graduation date for this education
   - name: raw__micromasters__app__postgres__profiles_employment
@@ -524,16 +579,46 @@ sources:
       description: int, foreign key to profiles_profile
     - name: company_name
       description: str, name of the company for this employment
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: position
       description: str, user's position in this company
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: industry
       description: str, industry of this company
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: city
       description: str, city where this company is located
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: state_or_territory
       description: str, state or territory where this company is located
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: country
       description: str, country code where this company is located
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: start_date
       description: date, start date for this employment
     - name: end_date
@@ -544,74 +629,204 @@ sources:
       description: int, sequential ID representing a user profile in MicroMasters
     - name: user_id
       description: str, foreign key to auth_user representing a single user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: gender
       description: str, "m", "f" or "o" to represent "Male" , "Female", "Other/Prefer
         Not to Say" (Could be blank)
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: address
       description: str, street address where user lives in
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: postal_code
       description: str, postal code where user lives in
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: city
       description: str, city where user lives in
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: state_or_territory
       description: str, state or territory where user lives in
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: country
       description: str, country where user lives in
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: birth_country
       description: str, user's country of birth
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: date_of_birth
       description: str, user's date of birth
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: edx_bio
       description: str, user's biography on edx.org
     - name: about_me
       description: str, about me in user profile
     - name: edx_name
       description: str, user's full name on edx.org
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: edx_goals
       description: str, user's personal goal on edx.org
     - name: fake_user
       description: boolean, used for testing profiles
     - name: mail_id
       description: str, UUID generated for user profile (used in automatic/bulk emails)
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: filled_out
       description: boolean, whether user filled out the profile
     - name: first_name
       description: str, first name on user profile
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: last_name
       description: str, last name on user profile
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: preferred_name
       description: str, user's Nickname / Preferred name
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: romanized_last_name
       description: str, user's last name in roman (populated when first_name is non-romanized)
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: romanized_first_name
       description: str, user's first name in roman (populated when last_name is non-romanized)
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: student_id
       description: int, incremental ID for profile, it's default to primary key
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: updated_on
       description: timestamp, specifying when a profile was most recently updated
     - name: email_optin
       description: boolean, whether user has opted to receive email
     - name: image
       description: str, relative url of the profile image. e.g.profile/xxxxx.jpg
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: image_small
       description: str, relative url of the profile image in 64x64 pixel e.g.profile/xxxxx.jpg
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: image_medium
       description: str, relative url of the profile image in 128x128 pixels e.g.profile/xxxxx_medium.jpg
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: nationality
       description: str, user's nationality (stored as country code)
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: edx_employer
       description: str, user's employer
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: phone_number
       description: str, user's phone number
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: edx_job_title
       description: str, user's job title on edx.org
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: account_privacy
       description: str, whether user account is "Public to everyone" (public), "Public
         to logged in users" (public_to_mm) or "Private" (private)
     - name: preferred_language
       description: str, user's preferred language
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: edx_mailing_address
       description: str, user's mailing address on edx.org
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: edx_level_of_education
       description: 'str, user education level choices are: "p" - "Doctorate" "m" -
         "Master''s or professional degree" "b" - "Bachelor''s degree" "a" - "Associate
@@ -619,6 +834,11 @@ sources:
         school" "none" - "No formal education" "other" - "Other education"
 
         '
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: date_joined_micromasters
       description: timestamp, specifying when user profile was initially created
     - name: verified_micromaster_user

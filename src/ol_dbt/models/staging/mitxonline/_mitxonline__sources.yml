@@ -75,12 +75,32 @@ sources:
         "created", "pending-manual-approval", "denied", "reset"
     - name: income_usd
       description: numeric, user income in usd
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: original_income
       description: numeric, user income in it's original currency
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: original_currency
       description: string, currency code of orginal income
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: country_of_income
       description: string, country code for user country of income
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: date_exchange_rate
       description: timestamp, timestamp of exchange rate used to convert the original
         income to usd
@@ -89,11 +109,26 @@ sources:
     - name: justification
       description: string, explanation for flexible pricing application approval or
         rejection
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: country_of_residence
       description: string, country code for user country of residece
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: user_id
       description: int, primary key in the users_user table of the user requesting
         flexible pricing
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: cms_submission_id
       description: int, primary key of the cms submission stored in the flexiblepricing_flexiblepricingrequestsubmission
         table
@@ -333,6 +368,11 @@ sources:
       description: number, total order amount
     - name: purchaser_id
       description: int, primary key in users_user for the purchaser
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: reference_number
       description: string, readable id for the order. Shared with micromasters
 
@@ -420,6 +460,11 @@ sources:
       description: int, unique ID specifying a "run" of an MITx Online course
     - name: user_id
       description: int, unique ID for each user on the MITx Online platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: enrollment_mode
       description: str, enrollment mode for user
     - name: edx_emails_subscription
@@ -468,6 +513,11 @@ sources:
       description: int, foreign key from the courses_program table
     - name: user_id
       description: int, unique ID for each user on the MITx Online platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: enrollment_mode
       description: str, enrollment mode for user
     - name: b2b_contract_id
@@ -573,15 +623,35 @@ sources:
     - name: id
       data_type: bigint
       description: int, sequential ID representing one user in MITx Online
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: password
       description: str, hashed password
     - name: username
       description: str, name chosen by user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: email
       data_type: varchar
       description: str, user email associated with their account
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: name
       description: str, the user's full name
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: is_active
       description: boolean, used to soft delete users
     - name: created_on
@@ -598,6 +668,11 @@ sources:
       data_type: varchar
       description: str, identifier for the user across MIT Open Learning platforms
 
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
   - name: raw__mitxonline__app__postgres__courses_course
     columns:
     - name: id
@@ -620,11 +695,26 @@ sources:
       description: int, primary key for table
     - name: country
       description: string, user country code
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: state
       description: string, state code for the user's address. e.g. US-NY It's required
         field for new users, could be blank for existing users.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: user_id
       description: int, foreign key to users_user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: created_on
       description: timestamp, when the record was created
     - name: updated_on
@@ -636,35 +726,90 @@ sources:
       description: int, sequential ID representing a single MITx Online user profile
     - name: user_id
       description: int, unique ID for user on MITx Online
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: gender
       description: str, one of  "m", "f", "o", "t", or "nb". May be blank
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: company
       description: str, user company
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: company_size
       description: int, company size choices are 1 - "Small/Start-up (1+ employees)",
         9 - "Small/Home office (1-9 employees)", 99 - "Small (10-99 employees)", 999
         - "Small to medium-sized (100-999 employees)", 9999 - "Medium-sized (1000-9999
         employees)", 10000 - "Large Enterprise (10,000+ employees)", 0 - "Other (N/A
         or Don't know)". May be blank
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: years_experience
       description: int, user years experience choices are - 2 - "Less than 2 years",
         5 - "2-5 years", 10 - "6 - 10 years", 15 - "11 - 15 years", 20 - "16 - 20
         years", 21 - "More than 20 years", 0 - "Prefer not to say". May be blank.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: job_function
       description: str, user job function
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: job_title
       description: str, user job title
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: highest_education
       description: str, choices are "Doctorate", "Master's or professional degree",
         "Bachelor's degree", "Associate degree", "Secondary/high school", "Junior
         secondary/junior high/middle school", "Elementary/primary school", "No formal
         education", "Other education"
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: year_of_birth
       description: int, user birth year
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: leadership_level
       description: str, user leadership level
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: industry
       description: str, user job industry
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: type_is_student
       description: boolean, indicating if learner is identified as Student
     - name: type_is_professional
@@ -875,18 +1020,43 @@ sources:
       data_type: bigint
       description: int, sequential ID representing a user on MITx Online open edX
         platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: username
       data_type: varchar
       description: str, unique username on the open edX platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: password
       description: str, hashed password
     - name: first_name
       description: str, user's first name. This field is not populated on production.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: last_name
       description: str, user's last name. This field is not populated on production.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: email
       data_type: varchar
       description: str, user's email associated with their account
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: is_active
       description: boolean, used to soft delete users
     - name: is_staff
@@ -1157,6 +1327,11 @@ sources:
     - name: user_id
       description: int, the foreign key to the users_user table
 
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
   - name: raw__mitxonline__openedx__mysql__teams_courseteam
     description: Stores unique course teams
     columns:
@@ -1418,24 +1593,64 @@ sources:
     columns:
     - name: phone_number
       description: str, the phone number of the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: mailing_address
       description: str, the mailing address of the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: location
       description: str, the location of the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: bio
       description: str, the description of the user
     - name: name
       description: str, the name of the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: user_id
       description: int, unique ID for each user on the MITx Online platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: language
       description: string, the language the user uses
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: profile_image_uploaded_at
       description: timestamp, the datetime when the user profile image was uploaded
     - name: gender
       description: str, the gender of the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: level_of_education
       description: str, the highest level of education of the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: id
       description: int, the auto-incremented ID for this table
     - name: meta
@@ -1446,13 +1661,33 @@ sources:
       description: str, the courseware the user is using
     - name: country
       description: str, the country the user is located in
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: year_of_birth
       description: int, the year the user was born
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: city
       description: str, the city the user is located in
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: state
       description: str, the state the user is located in
 
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
   - name: raw__mitxonline__openedx__mysql__course_groups_cohortmembership
     description: MITx Online open edX course group cohort memberships
     columns:
@@ -1670,8 +1905,18 @@ sources:
       description: boolean, whether the certificate has a distinction
     - name: user_id
       description: int, unique ID for each user on the MITx Online platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: name
       description: string, the name of the certificate
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: verify_uuid
       description: str, the unique identifier for certificate verification
     - name: course_id
@@ -2066,16 +2311,31 @@ sources:
       data_type: bigint
       description: int, the foreign key referencing the users_user table in the MITx
         Online app
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: platform
       description: str, the platform where the user is registered. e.g. "edx"
     - name: edx_username
       data_type: varchar
       description: str, the username of the user on the open edX platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: has_been_synced
       description: boolean, indicating whether a corresponding user has been created
         on the open edX platform
     - name: desired_edx_username
       description: str, the desired username for the user on the open edX platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: created_on
       description: timestamp, date and time when this record was created
     - name: updated_on

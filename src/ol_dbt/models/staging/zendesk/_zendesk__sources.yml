@@ -215,10 +215,20 @@ sources:
     columns:
     - name: id
       description: int, primary key for the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: url
       description: str, the API url of the user
     - name: name
       description: str, the name of the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: role
       description: str, the user's role. Possible values are "end-user", "agent",
         or "admin"
@@ -232,13 +242,28 @@ sources:
       description: str, an alias displayed to end users
     - name: email
       description: str, the user's primary email address
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: phone
       description: str, the user's primary phone number
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: shared_phone_number
       description: bool, whether the phone number is shared or not.
     - name: photo
       description: object, the user's profile picture represented as an attachment
         object
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: active
       description: bool, true if the user is active; false if the user has been deleted
     - name: locale

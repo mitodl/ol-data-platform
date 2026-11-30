@@ -13,16 +13,41 @@ sources:
     - name: id
       description: int, sequential ID representing a user on Residential MITx open
         edX platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: username
       description: str, unique username on the open edX platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: password
       description: str, hashed password
     - name: first_name
       description: str, user's first name
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: last_name
       description: str, user's last name
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: email
       description: str, user's email associated with their account
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: is_active
       description: boolean, used to soft delete users
     - name: is_staff
@@ -183,6 +208,11 @@ sources:
         courses) or org/course/run (for old-type courses)
     - name: user_id
       description: int, user ID on Residential MITx open edx platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: mode
       description: str, enrollment mode e.g. honor or audit
     - name: is_active
@@ -532,24 +562,64 @@ sources:
     columns:
     - name: phone_number
       description: str, the phone number of the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: mailing_address
       description: str, the mailing address of the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: location
       description: str, the location of the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: bio
       description: str, the description of the user
     - name: name
       description: str, the name of the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: user_id
       description: int, unique ID for each user on the MITx platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: language
       description: string, the language the user uses
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: profile_image_uploaded_at
       description: timestamp, the datetime when the user profile image was uploaded
     - name: gender
       description: str, the gender of the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: level_of_education
       description: str, the highest level of education of the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: id
       description: int, the auto-incremented ID for this table
     - name: meta
@@ -560,13 +630,33 @@ sources:
       description: str, the courseware the user is using
     - name: country
       description: str, the country the user is located in
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: year_of_birth
       description: int, the year the user was born
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: city
       description: str, the city the user is located in
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: state
       description: str, the state the user is located in
 
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
   - name: raw__mitx__openedx__mysql__course_groups_cohortmembership
     description: MITx open edX course group cohort memberships
     columns:
@@ -762,8 +852,18 @@ sources:
       description: boolean, whether the certificate has a distinction
     - name: user_id
       description: int, unique ID for each user on the MITx platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: name
       description: string, the name of the certificate
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: verify_uuid
       description: str, the unique identifier for certificate verification
     - name: course_id

@@ -99,6 +99,11 @@ sources:
       description: number, total order amount
     - name: user_id
       description: int, primary key in auth_user for the purchaser
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: payment_type
       description: string, payment type for the order. One of "cybersource", "wiretransfer",
         "refund"
@@ -115,6 +120,11 @@ sources:
       description: boolean, indicating whether the user is still enrolled in the bootcamp
     - name: user_id
       description: int, unique ID for each bootcamps user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: created_on
       description: timestamp, specifying when an enrollment was initially created
     - name: updated_on
@@ -179,6 +189,11 @@ sources:
     columns:
     - name: id
       description: int, sequential ID representing one user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: password
       description: str, hashed password
     - name: last_login
@@ -187,12 +202,32 @@ sources:
       description: boolean, used for app permissions
     - name: username
       description: str, chosen by the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: first_name
       description: str, currently blank for all users on production
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: last_name
       description: str, currently blank for all users on production
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: email
       description: str, user email associated with their account
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: is_staff
       description: boolean, used for app permissions
     - name: is_active
@@ -207,33 +242,93 @@ sources:
       description: int, primary key for table
     - name: country
       description: string, user country code
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: user_id
       description: int, foreign key to users_user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: created_on
       description: timestamp, when the record was created
     - name: updated_on
       description: timestamp, when the record was last updated
     - name: first_name
       description: string, user first name
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: last_name
       description: string, user last name
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: street_address_1
       description: string, first line of street address
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: street_address_2
       description: string, second line of street address
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: street_address_3
       description: string, third line of street address
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: street_address_4
       description: string, fourth line of street address
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: street_address_5
       description: string, fifth line of street address
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: city
       description: string, city
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: state_or_territory
       description: string, state or territory
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: postal_code
       description: string, postal code
 
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
   - name: raw__bootcamps__app__postgres__profiles_profile
     description: >-
       User profiles as of 2025-02-24. This table stopped loading on 2025-02-25,
@@ -245,6 +340,11 @@ sources:
       description: int, sequential ID
     - name: name
       description: str, the user's full name
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: created_on
       description: timestamp, specifying when the row was initially created
     - name: updated_on
@@ -261,35 +361,85 @@ sources:
       description: json, dict of demographic data for users who applied through smapply
     - name: birth_year
       description: int, user birth year
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: company
       description: str, user company
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: company_size
       description: int, encodes company size choices are 1 - "Small/Start-up (1+ employees)",
         9 - "Small/Home office (1-9 employees)", 99 - "Small (10-99 employees)", 999
         - "Small to medium-sized (100-999 employees)", 9999 - "Medium-sized (1000-9999
         employees)", 10000 - "Large Enterprise (10,000+ employees)", 0 - "Other (N/A
         or Don't know)" may be null
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: gender
       description: str, one of  "m", "f" or "o" to encode "Male" , "Female", "Other/Prefer
         not to say". May be blank
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: job_title
       description: str, user job title
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: industry
       description: str, user job industry
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: job_function
       description: str, user job function
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: years_experience
       description: int, encodes user years experience choices are; 2 - "Less than
         2 years", 5 - "2-5 years", 10 - "6 - 10 years", 15 - "11 - 15 years", 20 -
         "16 - 20 years", 21 - "More than 20 years", 0 - "Prefer not to say", may be
         null
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: user_id
       description: int, unique ID for each user on the bootcamps platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: highest_education
       description: str, choices are "Doctorate", "Master's or professional degree",
         "Bachelor's degree", "Associate degree", "Secondary/high school", "Junior
         secondary/junior high/middle school", "Elementary/primary school", "No formal
         education", "Other education"
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: can_skip_application_steps
       description: boolean, allows users to be accepted into a bootcamp without completing
         all application steps

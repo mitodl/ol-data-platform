@@ -40,6 +40,23 @@ Raw tables, staging models, and staging fields can all be documented directly in
 - All staging models should be documented in `.yml` files maintained in the corresponding model directories.
 - Fields should be documented. If you are unable to determine the meaning of a field, seek clarity in the issue discussion or through other channels.
 
+### Declaring PII on sources
+A source column that holds personal data gets a PII tag in its `.yml` entry, declared from what the application's model says the field holds (e.g. the Django model's field, or the `.. pii:` annotation on an Open edX model):
+
+```yaml
+    - name: email
+      description: str, email address of the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
+```
+
+Use `PII.Sensitive` for a value that identifies a person on its own (a name, email address, username, user id, street address, phone number, IP address) and for financial data such as income. Use `PII.NonSensitive` for a value that identifies a person only in combination with others (gender, birth year or date, city, state, country, postal code, employer, job title, education). These are the same lines the glossary's `open-learning.identifiability` terms draw, so a dimensional column with a direct-identifier term is `PII.Sensitive` and one with an indirect-identifier term is `PII.NonSensitive`.
+
+Declare it once, on the source. `ol-dbt pii sync` carries each tag to every downstream column that keeps the value (a rename, `lower()`, `coalesce`, `max_by`), but not to one that keeps only a property of it (a comparison, a count, a hash), and writes them to OpenMetadata daily. `ol-dbt pii report --manifest <production manifest> --catalog <its catalog.json>` prints what each column resolves to and where it came from. A tag declared on a model column overrides what lineage gives it, and the report lists each such override.
+
 ### Addressing Null Values (or not addressing)
 For fields that are not transformed, please leave null values in place. When we transform the values of fields (e.g., converting multiple booleans to categorical values), we should account for null values. _We will have future discussions on this topic._
 
