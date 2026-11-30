@@ -8,6 +8,7 @@ import zipfile
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import dlt
 import pypdf
 import pytest
 import requests
@@ -629,6 +630,48 @@ def _load(**kwargs: Any) -> list[dict[str, Any]]:
     return pipeline.dataset()[canvas_content.RAW_TABLE].arrow().to_pylist()
 
 
+@pytest.mark.usefixtures("test_profile", "fake_tika")
+def test_load_writes_tutor_files_to_their_own_table(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    solution = f"{cartridge.TUTOR_FOLDER}set1/solution.md"
+    fake = FakeS3(_export("42", "v1", {**_MEMBERS, solution: "Answer"}))
+    monkeypatch.setattr(canvas_content.s3fs, "S3FileSystem", lambda **_kwargs: fake)
+    rows = _load()
+    pipeline = config.pipeline_for("canvas", pipeline_name="canvas_content")
+    (tutor,) = pipeline.dataset()[canvas_content.TUTOR_TABLE].arrow().to_pylist()
+    assert tutor["member_path"] == solution
+    assert tutor["problem_file_type"] == "solution"
+    assert tutor["content"] == "text of 6 bytes"
+    course = next(row for row in rows if row["content_kind"] == "course")
+    assert tutor["course_retrieved_at"] == course["course_retrieved_at"]
+    member = next(row for row in rows if row["member_path"] == solution)
+    assert member["content"] is None
+    # The resource's hints hold for the second table too.
+    tables = pipeline.default_schema.tables
+    for hint in ("write_disposition", "table_format"):
+        assert tables[canvas_content.TUTOR_TABLE].get(hint) == tables[
+            canvas_content.RAW_TABLE
+        ].get(hint)
+    assert tables[canvas_content.TUTOR_TABLE]["columns"]["_dlt_load_id"]["nullable"]
+
+
+@pytest.mark.usefixtures("test_profile", "fake_tika")
+def test_the_tutor_table_is_iceberg_where_the_course_table_is(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    solution = f"{cartridge.TUTOR_FOLDER}set1/solution.md"
+    fake = FakeS3(_export("42", "v1", {**_MEMBERS, solution: "Answer"}))
+    monkeypatch.setattr(canvas_content.s3fs, "S3FileSystem", lambda **_kwargs: fake)
+    pipeline = dlt.pipeline(pipeline_name="canvas_iceberg_hints")
+    pipeline.extract(
+        canvas_content.canvas_content_source(bucket=_BUCKET, table_format="iceberg")
+    )
+    tables = pipeline.default_schema.tables
+    assert tables[canvas_content.TUTOR_TABLE]["table_format"] == "iceberg"
+    assert tables[canvas_content.TUTOR_TABLE]["write_disposition"] == "append"
+
+
 @pytest.mark.usefixtures("test_profile", "bucket")
 def test_load_writes_the_course_and_every_member(fake_tika: FakeTika) -> None:
     rows = _load()
@@ -829,25 +872,87 @@ def test_a_run_of_failures_is_probed_before_the_rest_of_the_course() -> None:
     assert len(fake.calls) < len(names)
 
 
-def _read(
-    members: dict[str, str], tika_client: FakeTika, course_id: str = "42"
-) -> list[dict[str, Any]]:
-    """Read a course with every member published, and return its member rows."""
+def _read_course(
+    members: dict[str, str],
+    tika_client: FakeTika,
+    course_id: str = "42",
+    published: set[str] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Read a course and return its member rows and its tutor rows.
+
+    :param published: The members Learn treats as published; all of them when
+        None.
+    """
     archive = _open(_archive(members))
     pool = canvas_content.ThreadPoolExecutor(max_workers=1)
-    rows, _bytes, _retry = canvas_content.read_course(
+    rows, tutor_rows, _bytes, _retry = canvas_content.read_course(
         pool=pool,
         client=tika_client,
         archive=archive,
         course_id=course_id,
         archive_key="k",
-        published={name: {} for name in members},
+        published={name: {} for name in published or members},
         config_by_key={},
         facts={},
         version="v",
     )
     pool.shutdown(wait=False, cancel_futures=True)
-    return [row for row in rows if row["member_path"] in members]
+    return [row for row in rows if row["member_path"] in members], tutor_rows
+
+
+def _read(
+    members: dict[str, str], tika_client: FakeTika, course_id: str = "42"
+) -> list[dict[str, Any]]:
+    """Read a course with every member published, and return its member rows."""
+    return _read_course(members, tika_client, course_id)[0]
+
+
+def test_every_tutor_file_lands_in_the_tutor_table_with_its_text() -> None:
+    tutor = cartridge.TUTOR_FOLDER
+    members = {
+        f"{tutor}set1/problem.md": "x",
+        f"{tutor}set1/Solution_1.pdf": "x",
+        f"{tutor}set1/data/inputs.csv": "x",
+        f"{tutor}set1/plot.png": "x",
+        f"{tutor}loose.txt": "x",
+        "web_resources/notes.txt": "x",
+    }
+    tika_client = FakeTika()
+    rows, tutor_rows = _read_course(
+        members, tika_client, published={"web_resources/notes.txt"}
+    )
+    by_path = {row["member_path"]: row for row in tutor_rows}
+    assert set(by_path) == {path for path in members if path.startswith(tutor)}
+    problem = by_path[f"{tutor}set1/problem.md"]
+    assert (problem["problem_title"], problem["file_name"]) == ("set1", "problem.md")
+    assert problem["problem_file_type"] == "problem"
+    assert problem["extraction_status"] == "extracted"
+    assert problem["content"] == "text of 1 bytes"
+    assert (problem["course_id"], problem["course_version"]) == ("42", "v")
+    solution = by_path[f"{tutor}set1/Solution_1.pdf"]
+    assert solution["problem_file_type"] == "solution"
+    assert solution["extraction_status"] == "extracted"
+    nested = by_path[f"{tutor}set1/data/inputs.csv"]
+    assert (nested["problem_title"], nested["file_name"]) == ("set1", "data/inputs.csv")
+    assert nested["extraction_status"] == "extracted"
+    assert by_path[f"{tutor}set1/plot.png"]["extraction_status"] == "not_read"
+    loose = by_path[f"{tutor}loose.txt"]
+    assert (loose["problem_title"], loose["file_name"]) == (None, "loose.txt")
+    # Learn serves none of the tutor files publicly, so the course table carries
+    # none of their text.
+    for row in rows:
+        if row["member_path"].startswith(tutor):
+            assert row["content"] is None
+            assert row["extraction_status"] == "not_read"
+    assert len(tika_client.calls) == 5
+
+
+def test_a_tutor_file_a_module_holds_is_read_once_into_both_tables() -> None:
+    path = f"{cartridge.TUTOR_FOLDER}set1/problem.md"
+    tika_client = FakeTika()
+    rows, tutor_rows = _read_course({path: "x"}, tika_client)
+    assert len(tika_client.calls) == 1
+    assert rows[0]["content"] == tutor_rows[0]["content"] == "text of 1 bytes"
 
 
 def test_every_file_of_a_learn_key_is_its_own_row() -> None:

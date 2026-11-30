@@ -16,11 +16,27 @@ Every member of each course's newest export lands, whoever can see it:
           loads (``is_text_member``)
     -> raw__canvas__s3__course_content
 
+    each file under the tutor folder        -> raw__canvas__s3__tutor_problem_file
+        + the text Tika extracts, for every file of a tutor type
+          (``VALID_TUTOR_FILE_TYPES``), published or not
+
 Who can see a member is left to the reader: the ``files_*``, ``page_*``,
 ``api_*`` and ``module_items`` columns carry what Canvas recorded, with dates in
 UTC, and no row is dropped for being hidden, locked, a draft or an instructor's.
-Text is extracted only for what MIT Learn loads (and so serves), because the raw
-and staging schemas are readable by every analyst.
+Text is extracted into ``raw__canvas__s3__course_content`` only for what MIT
+Learn loads (and so serves), because staging models it, and every analyst role
+reads staging.
+
+The tutor table holds problems and their solutions, which Learn shows only to
+its tutor-problem viewers (``IsAdminOrTutorProblemViewer``). It is kept out of
+staging (``modeled: false`` in the ingestion inventory), so only the roles that
+read raw can read it: on Galaxy accountadmin and ol_data_engineer, and on
+StarRocks and Gravitino no governance role (``data_lake_access`` in
+ol-infrastructure). A model of it needs a layer no analyst role is granted. It
+appends a set of rows each time its course is read, stamped with the course's
+``course_retrieved_at``, and a course with no tutor files appends none: a
+course's current tutor files are the rows whose ``course_retrieved_at`` is the
+course's newest in ``raw__canvas__s3__course_content``.
 
 MIT Learn builds its Canvas course and ContentFiles from the same exports
 (``learning_resources/etl/canvas.py`` in mit-learn). What Learn would treat as
@@ -29,11 +45,10 @@ rules (``cartridge.published_items``), together with the key, title and URL
 Learn would give the file. Those columns are Learn-parity data, for
 ``integrations__learn__canvas_content_files``, which applies Learn's remaining
 rules (text types, the ``draft`` folder test, one file per key). Tutor problem
-files are members like any other here (``in_tutor_folder``). Learn loads them
-by another path (``load_problem_files``), and also as ContentFiles when a module
-holds one, solutions included, and the view keeps those as Learn does. How
-problems are kept apart from their solutions downstream is the question/answer
-separation project's to decide.
+files are also members here (``in_tutor_folder``), with text only when a module
+holds one: Learn loads such a file as a ContentFile too, solutions included, and
+the view keeps it as Learn does. How problems are kept apart from their
+solutions downstream is the question/answer separation project's to decide.
 
 A course is read whole, and only when it changed. Its version is
 ``cartridge.course_checksum``, held in dlt state, which also moves when a file's
@@ -100,6 +115,9 @@ logger = logging.getLogger(__name__)
 BUCKET = "ol-data-lake-landing-zone-production"
 PREFIX = "canvas/course_content"
 RAW_TABLE = "raw__canvas__s3__course_content"
+# Every tutor problem and solution file, with its text. See the module docstring
+# for who can read it.
+TUTOR_TABLE = "raw__canvas__s3__tutor_problem_file"
 
 # The types a member's text is extracted from: VALID_TEXT_FILE_TYPES in
 # mit-learn's learning_resources/constants.py, which is also the list the Learn
@@ -124,6 +142,12 @@ VALID_TEXT_FILE_TYPES = frozenset(
         ".xml",
     }
 )
+# The types of a tutor problem file whose text is extracted:
+# VALID_TUTOR_PROBLEM_FILE_TYPES in mit-learn's learning_resources/constants.py.
+VALID_TUTOR_FILE_TYPES = VALID_TEXT_FILE_TYPES | {".csv", ".py"}
+# Learn's TUTOR_SOLUTION_TYPE, which it looks for in a tutor file's name.
+TUTOR_SOLUTION = "solution"
+TUTOR_PROBLEM = "problem"
 
 # Learn walks the extracted tree and skips any directory with this in its path.
 DRAFT_MARKER = "draft"
@@ -217,6 +241,28 @@ SCHEMA = pa.schema(
     ]
 )
 
+TUTOR_SCHEMA = pa.schema(
+    [
+        pa.field("course_id", pa.string()),
+        pa.field("archive_key", pa.string()),
+        pa.field("parse_rule", pa.int64()),
+        pa.field("member_path", pa.string()),
+        # The first folder under the tutor folder, and the path below it, as
+        # Learn's TutorProblemFile has them. Null for a file directly in the tutor
+        # folder, which Learn skips.
+        pa.field("problem_title", pa.string()),
+        pa.field("file_name", pa.string()),
+        pa.field("problem_file_type", pa.string()),
+        pa.field("file_extension", pa.string()),
+        pa.field("file_md5", pa.string()),
+        pa.field("file_size_bytes", pa.int64()),
+        pa.field("content", pa.string()),
+        pa.field("extraction_status", pa.string()),
+        pa.field("course_version", pa.string()),
+        pa.field("course_retrieved_at", _TIMESTAMP),
+    ]
+)
+
 # The facts cartridge.member_facts returns as lists, landed as JSON text.
 _JSON_FACTS = ("module_items", "linked_from_pages")
 
@@ -305,17 +351,52 @@ def is_text_member(info: zipfile.ZipInfo, published: dict[str, dict[str, Any]]) 
     Only a member of a text type that MIT Learn loads is read: one in
     ``published`` and outside a draft folder. Learn serves that text already.
     The text of the rest (instructor-only pages, hidden files, drafts) would be
-    readable by everyone with access to the raw and staging schemas, so their
-    rows carry facts and no text. Learn's rule is not quite "what students can
-    reach": a hidden file linked from a page that is locked, or not yet
-    unlocked, is in ``published``, and so is a tutor problem or solution file a
-    module holds.
+    readable by every analyst role through staging, so their rows carry facts
+    and no text. Learn's rule is not quite "what students can reach": a hidden
+    file linked from a page that is locked, or not yet unlocked, is in
+    ``published``, and so is a tutor problem or solution file a module holds.
+    Every tutor file's text goes to ``TUTOR_TABLE`` whatever this says.
     """
     return (
         PurePosixPath(info.filename).suffix.lower() in VALID_TEXT_FILE_TYPES
         and info.filename in published
         and not in_draft_folder(info.filename)
     )
+
+
+def is_tutor_member(info: zipfile.ZipInfo) -> bool:
+    """Tell whether a member is a tutor problem file, which ``TUTOR_TABLE`` holds."""
+    return info.filename.startswith(cartridge.TUTOR_FOLDER)
+
+
+def tutor_row(
+    info: zipfile.ZipInfo, extraction: Extraction | None, md5: str | None
+) -> dict[str, Any]:
+    """Build a tutor problem file's row, apart from the course's own columns.
+
+    Follows ``transform_canvas_problem_files`` in mit-learn, which reads every
+    file of a tutor type under the tutor folder, published or not.
+
+    :param extraction: How the file's text was read; None when it was not.
+    """
+    text, status = (None, STATUS_NOT_READ) if extraction is None else extraction[:2]
+    relative = info.filename.removeprefix(cartridge.TUTOR_FOLDER)
+    folder, nested, file_name = relative.partition("/")
+    if not nested:
+        file_name = relative
+    return {
+        "member_path": info.filename,
+        "problem_title": folder if nested else None,
+        "file_name": file_name,
+        "problem_file_type": (
+            TUTOR_SOLUTION if TUTOR_SOLUTION in file_name.lower() else TUTOR_PROBLEM
+        ),
+        "file_extension": PurePosixPath(info.filename).suffix.lower(),
+        "file_md5": md5,
+        "file_size_bytes": info.file_size,
+        "content": text,
+        "extraction_status": status,
+    }
 
 
 def source_path(member: str) -> str:
@@ -457,13 +538,14 @@ def read_course(  # noqa: PLR0913
     config_by_key: dict[str, dict[str, Any]],
     facts: dict[str, dict[str, Any]],
     version: str,
-) -> tuple[list[dict[str, Any]], int, bool]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int, bool]:
     """Read one course: a row for it and for each member, with text from Tika.
 
     :param published: The course's ``cartridge.published_items``.
     :param facts: The course's ``cartridge.member_facts``.
-    :returns: The course's rows, how many member bytes they were read from, and
-        whether a file failed in a way another read might not.
+    :returns: The course's rows, its ``TUTOR_TABLE`` rows, how many member bytes
+        they were read from, and whether a file failed in a way another read might
+        not.
     :raises TikaUnavailableError: Tika is down.
     """
     retrieved_at = datetime.now(tz=UTC)
@@ -480,7 +562,16 @@ def read_course(  # noqa: PLR0913
         (info for info in archive.infolist() if not info.is_dir()),
         key=lambda info: info.filename,
     )
-    infos = [info for info in members if is_text_member(info, published)]
+    # A tutor file a module holds is both, and is read once.
+    infos = [
+        info
+        for info in members
+        if is_text_member(info, published)
+        or (
+            is_tutor_member(info)
+            and PurePosixPath(info.filename).suffix.lower() in VALID_TUTOR_FILE_TYPES
+        )
+    ]
     md5s: dict[str, str] = {}
     valid_pdfs: dict[str, bool] = {}
     extractions = collect(
@@ -505,7 +596,7 @@ def read_course(  # noqa: PLR0913
                 **member_row(
                     info,
                     facts.get(info.filename, {}),
-                    by_member.get(info),
+                    by_member.get(info) if is_text_member(info, published) else None,
                     md5=md5s.get(info.filename),
                     pdf_valid=valid_pdfs.get(info.filename),
                     published=published,
@@ -516,8 +607,20 @@ def read_course(  # noqa: PLR0913
                 "course_retrieved_at": retrieved_at,
             }
         )
+    tutor_rows = [
+        {
+            "course_id": course_id,
+            "archive_key": archive_key,
+            "parse_rule": cartridge.PARSE_RULE,
+            **tutor_row(info, by_member.get(info), md5s.get(info.filename)),
+            "course_version": version,
+            "course_retrieved_at": retrieved_at,
+        }
+        for info in members
+        if is_tutor_member(info)
+    ]
     retry = any(may_pass for _text, _status, may_pass in extractions)
-    return rows, sum(info.compress_size for info in infos), retry
+    return rows, tutor_rows, sum(info.compress_size for info in infos), retry
 
 
 def _unpublished_row(course_id: str, retrieved_at: datetime) -> dict[str, Any]:
@@ -650,7 +753,7 @@ def canvas_content_source(
                         recorded = versions.get(course_id)
                         if not needs_read(recorded, version, now):
                             continue
-                        rows, read_bytes, retry = read_course(
+                        rows, tutor_rows, read_bytes, retry = read_course(
                             pool=pool,
                             client=client,
                             archive=archive,
@@ -675,6 +778,11 @@ def canvas_content_source(
                     unreadable += 1
                     continue
                 yield pa.Table.from_pylist(rows, schema=SCHEMA)
+                if tutor_rows:
+                    yield dlt.mark.with_table_name(
+                        pa.Table.from_pylist(tutor_rows, schema=TUTOR_SCHEMA),
+                        TUTOR_TABLE,
+                    )
                 versions[course_id] = record_read(recorded, version, now, retry=retry)
                 spent += read_bytes
                 if spent >= budget_bytes:
