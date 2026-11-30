@@ -1,0 +1,197 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+from ol_dbt_cli.lib.pii_lineage import SEVERITY, Origin, PiiTag, resolve
+
+DB = "lake"
+RAW = "raw"
+STG = "staging"
+USERS = "source.p.raw.users"
+DBT_DIR = Path(__file__).resolve().parents[2] / "ol_dbt"
+
+
+def _column(name: str, *, tags: list[str] | None = None, glossary: list[str] | None = None) -> dict[str, Any]:
+    om: dict[str, Any] = {}
+    if tags:
+        om["tags"] = tags
+    if glossary:
+        om["glossary"] = glossary
+    return {"name": name, "meta": {"openmetadata": om} if om else {}}
+
+
+def _manifest(models: dict[str, tuple[str, list[str]]], model_columns: dict[str, list[dict[str, Any]]] | None = None):
+    """Build a manifest whose source ``raw.users`` declares email Sensitive and city NonSensitive.
+
+    :param models: name -> (compiled SQL, parent unique_ids).
+    """
+    users_columns = [
+        _column("id"),
+        _column("email", tags=["PII.Sensitive"]),
+        _column("city", tags=["PII.NonSensitive"]),
+        _column("is_active"),
+    ]
+    sources = {
+        USERS: {
+            "unique_id": USERS,
+            "name": "users",
+            "resource_type": "source",
+            "database": DB,
+            "schema": RAW,
+            "identifier": "users",
+            "columns": {c["name"]: c for c in users_columns},
+        }
+    }
+    nodes = {}
+    for name, (sql, parents) in models.items():
+        columns = (model_columns or {}).get(name, [])
+        nodes[f"model.p.{name}"] = {
+            "unique_id": f"model.p.{name}",
+            "name": name,
+            "resource_type": "model",
+            "database": DB,
+            "schema": STG,
+            "alias": name,
+            "compiled_code": sql,
+            "depends_on": {"nodes": parents},
+            "columns": {c["name"]: c for c in columns},
+        }
+    return {"sources": sources, "nodes": nodes}
+
+
+def _catalog() -> dict[str, Any]:
+    columns = {name: {"type": "varchar"} for name in ("id", "email", "city", "is_active")}
+    return {
+        "nodes": {},
+        "sources": {USERS: {"metadata": {"database": DB, "schema": RAW, "name": "users"}, "columns": columns}},
+    }
+
+
+def _tags(sql: str) -> dict[str, PiiTag]:
+    resolution = resolve(_manifest({"m": (sql, [USERS])}), _catalog())
+    assert resolution.failures == {}
+    return {column: tag.tag for column, tag in resolution.tags.get("model.p.m", {}).items()}
+
+
+@pytest.mark.parametrize(
+    "projection",
+    [
+        "email as user_email",
+        "lower(trim(email)) as user_email",
+        "coalesce(email, '') as user_email",
+        "case when is_active then email end as user_email",
+        "max_by(email, id) as user_email",
+        "first_value(email) over (partition by id order by is_active) as user_email",
+    ],
+)
+def test_a_value_carried_through_reaches_the_column(projection: str) -> None:
+    sql = f"select {projection} from lake.raw.users group by id"  # noqa: S608
+    assert _tags(sql)["user_email"] == PiiTag.SENSITIVE
+
+
+@pytest.mark.parametrize(
+    "projection",
+    [
+        "email is not null as user_email",
+        "email like '%@mit.edu' as user_email",
+        "case when email is null then 'none' else 'some' end as user_email",
+        "count(distinct email) as user_email",
+        "lower(to_hex(md5(to_utf8(email)))) as user_email",
+        "lower(to_hex(sha256(cast(email as varbinary)))) as user_email",
+        "length(email) as user_email",
+        "row_number() over (partition by email order by id) as user_email",
+        "max_by(id, email) as user_email",
+    ],
+)
+def test_a_property_of_the_value_does_not_carry_the_tag(projection: str) -> None:
+    assert "user_email" not in _tags(f"select {projection} from lake.raw.users group by id")  # noqa: S608
+
+
+def test_ctes_and_star_selects_carry_the_value() -> None:
+    sql = """
+    with source as (select * from lake.raw.users)
+    , renamed as (select email as user_email, city as user_city, id from source)
+    select * from renamed
+    """
+    assert _tags(sql) == {"user_email": PiiTag.SENSITIVE, "user_city": PiiTag.NON_SENSITIVE}
+
+
+def test_a_hash_over_a_union_does_not_carry_the_tag() -> None:
+    # sqlglot names each union branch's lineage node by its index, not the column.
+    sql = """
+    with combined as (
+        select email from lake.raw.users
+        union all
+        select city as email from lake.raw.users
+    )
+    select lower(to_hex(md5(to_utf8(email)))) as hashed, email from combined
+    """
+    assert _tags(sql) == {"email": PiiTag.SENSITIVE}
+
+
+def test_the_most_severe_upstream_tag_wins() -> None:
+    assert _tags("select coalesce(city, email) as place from lake.raw.users") == {"place": PiiTag.SENSITIVE}
+
+
+def test_tags_propagate_across_models() -> None:
+    manifest = _manifest(
+        {
+            "stg": ("select email as user_email from lake.raw.users", [USERS]),
+            "dim": ("select upper(user_email) as email from lake.staging.stg", ["model.p.stg"]),
+        }
+    )
+    tags = resolve(manifest, _catalog()).tags
+    dim = tags["model.p.dim"]["email"]
+    assert (dim.tag, dim.origin, dim.via) == (PiiTag.SENSITIVE, Origin.PROPAGATED, "model.p.stg.user_email")
+
+
+def test_a_declaration_on_a_model_column_overrides_lineage_and_is_reported() -> None:
+    manifest = _manifest(
+        {"m": ("select email as contact, email as alias_email from lake.raw.users", [USERS])},
+        {"m": [_column("contact", tags=["PII.NonSensitive"])]},
+    )
+    resolution = resolve(manifest, _catalog())
+    assert resolution.tags["model.p.m"]["contact"].tag == PiiTag.NON_SENSITIVE
+    assert resolution.tags["model.p.m"]["contact"].origin == Origin.DECLARED
+    [conflict] = resolution.conflicts
+    assert (conflict.column, conflict.propagated.tag) == ("contact", PiiTag.SENSITIVE)
+
+
+def test_a_glossary_identifiability_term_implies_the_tag() -> None:
+    manifest = _manifest(
+        {"m": ("select id as user_id from lake.raw.users", [USERS])},
+        {"m": [_column("user_id", glossary=["open-learning.identifiability.direct-identifier"])]},
+    )
+    tag = resolve(manifest, _catalog()).tags["model.p.m"]["user_id"]
+    assert (tag.tag, tag.origin) == (PiiTag.SENSITIVE, Origin.GLOSSARY)
+
+
+def test_two_pii_tags_on_one_column_are_refused() -> None:
+    manifest = _manifest({})
+    manifest["sources"][USERS]["columns"]["email"]["meta"]["openmetadata"]["tags"].append("PII.NonSensitive")
+    with pytest.raises(ValueError, match="more than one PII tag"):
+        resolve(manifest, _catalog())
+
+
+def test_sql_that_does_not_parse_is_reported_not_raised() -> None:
+    resolution = resolve(_manifest({"m": ("select email from lake.raw.users where (", [USERS])}), _catalog())
+    assert set(resolution.failures) == {"model.p.m"}
+
+
+def test_the_source_declarations_use_only_pii_tags() -> None:
+    declared = 0
+    for path in DBT_DIR.glob("models/**/_*sources.yml"):
+        for source in yaml.safe_load(path.read_text()).get("sources") or []:
+            for table in source.get("tables") or []:
+                for column in table.get("columns") or []:
+                    meta = (column.get("config") or {}).get("meta") or {}
+                    tags = (meta.get("openmetadata") or {}).get("tags") or []
+                    pii = [t for t in tags if t.startswith("PII.")]
+                    assert set(pii) <= set(SEVERITY), f"{table['name']}.{column['name']}: {pii}"
+                    assert len(pii) <= 1, f"{table['name']}.{column['name']}: {pii}"
+                    declared += len(pii)
+    assert declared > 0

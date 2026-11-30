@@ -1,0 +1,125 @@
+from __future__ import annotations
+
+import json
+from typing import TYPE_CHECKING, Any
+from urllib.parse import unquote
+
+import pytest
+
+from ol_dbt_cli.commands import pii as pii_command
+from ol_dbt_cli.lib.pii_lineage import ColumnTag, Origin, PiiTag
+from ol_dbt_cli.lib.pii_sync import patch_ops, table_fqn
+from tests.openmetadata_fakes import NOT_FOUND, RecordingOpenMetadata, install
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+SERVICE = "Starburst Galaxy"
+SUGGESTED = {"tagFQN": "PII.Sensitive", "source": "Classification", "labelType": "Generated", "state": "Suggested"}
+TIER = {"tagFQN": "Tier.Tier1", "source": "Classification", "labelType": "Manual", "state": "Confirmed"}
+DECLARED = ColumnTag(PiiTag.SENSITIVE, Origin.DECLARED, "source.p.raw.users")
+
+
+def _table(*columns: tuple[str, list[dict[str, Any]]]) -> dict[str, Any]:
+    return {"id": "t-1", "columns": [{"name": name, "tags": tags} for name, tags in columns]}
+
+
+def _label(tag: str, label_type: str) -> dict[str, str]:
+    return {"tagFQN": tag, "source": "Classification", "labelType": label_type, "state": "Confirmed"}
+
+
+def test_a_resolved_tag_replaces_the_classifier_suggestion_and_keeps_other_tags() -> None:
+    ops = patch_ops(_table(("email", [TIER, SUGGESTED])), {"email": DECLARED})
+    assert ops == [{"op": "add", "path": "/columns/0/tags", "value": [TIER, _label("PII.Sensitive", "Manual")]}]
+
+
+def test_each_origin_has_its_own_label_type() -> None:
+    wanted = {
+        "a": ColumnTag(PiiTag.SENSITIVE, Origin.GLOSSARY, "term"),
+        "b": ColumnTag(PiiTag.NON_SENSITIVE, Origin.PROPAGATED, "model.p.x.c"),
+    }
+    ops = patch_ops(_table(("a", []), ("b", [])), wanted)
+    assert [op["value"] for op in ops] == [
+        [_label("PII.Sensitive", "Derived")],
+        [_label("PII.NonSensitive", "Propagated")],
+    ]
+
+
+def test_matching_labels_need_no_patch() -> None:
+    assert patch_ops(_table(("email", [_label("PII.Sensitive", "Manual")])), {"email": DECLARED}) == []
+
+
+def test_a_label_the_sync_set_is_removed_when_its_tag_no_longer_resolves() -> None:
+    ops = patch_ops(_table(("email", [TIER, _label("PII.Sensitive", "Propagated")])), {})
+    assert ops == [{"op": "add", "path": "/columns/0/tags", "value": [TIER]}]
+
+
+def test_labels_the_sync_did_not_set_stay_on_unresolved_columns() -> None:
+    table = _table(("email", [SUGGESTED]), ("name", [_label("PII.NonSensitive", "Manual")]))
+    assert patch_ops(table, {}) == []
+
+
+def test_classifier_suggestions_on_loader_bookkeeping_columns_are_removed() -> None:
+    table = _table(("_airbyte_raw_id", [SUGGESTED]), ("_dlt_load_id", [TIER, SUGGESTED]))
+    assert [op["value"] for op in patch_ops(table, {})] == [[], [TIER]]
+
+
+def test_table_fqn_is_lowercase_and_uses_the_identifier() -> None:
+    node = {"name": "users", "identifier": "Users_Raw", "database": "Lake", "schema": "raw"}
+    assert table_fqn(node, SERVICE) == "Starburst Galaxy.lake.raw.users_raw"
+
+
+class FakeOpenMetadata(RecordingOpenMetadata):
+    def __init__(self) -> None:
+        super().__init__()
+        self.tables = {f"{SERVICE}.lake.raw.users": _table(("email", [SUGGESTED]), ("id", []))}
+
+    def route(self, method, parts, body, query, content_type):
+        match (method, *parts):
+            case ("GET", "tables", "name", fqn) if unquote(fqn) in self.tables:
+                return self.tables[unquote(fqn)]
+            case ("PATCH", "tables", _table_id):
+                return {}
+        return NOT_FOUND
+
+
+@pytest.fixture
+def server(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> FakeOpenMetadata:
+    fake = FakeOpenMetadata()
+    install(monkeypatch, pii_command, fake, tmp_path)
+    target = tmp_path / "dbt" / "target"
+    target.mkdir(parents=True)
+    users = {
+        "unique_id": "source.p.raw.users",
+        "name": "users",
+        "resource_type": "source",
+        "database": "lake",
+        "schema": "raw",
+        "identifier": "users",
+        "columns": {"email": {"name": "email", "meta": {"openmetadata": {"tags": ["PII.Sensitive"]}}}},
+    }
+    missing = {**users, "unique_id": "source.p.raw.orders", "name": "orders", "identifier": "orders", "columns": {}}
+    manifest = {"sources": {users["unique_id"]: users, missing["unique_id"]: missing}, "nodes": {}}
+    (target / "manifest.json").write_text(json.dumps(manifest))
+    (target / "catalog.json").write_text(json.dumps({"nodes": {}, "sources": {}}))
+    return fake
+
+
+def _sync(**kwargs: Any) -> bool:
+    try:
+        pii_command.sync(service=SERVICE, dbt_dir="dbt", **kwargs)
+    except SystemExit as exc:
+        return exc.code != 0
+    return False
+
+
+def test_sync_patches_the_declared_column_and_skips_uncatalogued_relations(server: FakeOpenMetadata) -> None:
+    assert _sync() is False
+    [(method, path, ops)] = server.writes()
+    assert (method, path) == ("PATCH", "/v1/tables/t-1")
+    assert ops == [{"op": "add", "path": "/columns/0/tags", "value": [_label("PII.Sensitive", "Manual")]}]
+
+
+def test_a_dry_run_writes_nothing(server: FakeOpenMetadata) -> None:
+    assert _sync(dry_run=True) is False
+    assert server.writes() == []
