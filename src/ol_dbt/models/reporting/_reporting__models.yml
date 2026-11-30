@@ -401,7 +401,8 @@ models:
       some platforms this may differ from the purchaser email, while for others (for
       example MITx Online) it may be the same as user_email.
   - name: b2b_contract_is_active
-    description: boolean, indicates whether the B2B contract associated with the order is active.
+    description: boolean, indicates whether the B2B contract associated with the order
+      is active.
   - name: receipt_url
     data_type: varchar
     description: string, URL to the receipt for the order on the MITx Online application
