@@ -9,7 +9,15 @@
   An empty snapshot is one marker row with no file path, kept here because it is
   the only row that names its bundle. Columns newer than a raw table (dlt adds
   them on the first load of a file that has them) read as null until then.
+
+  Galaxy's partitioned hash join drops whole pages of rows that carry the
+  extracted text: the production builds of 2026-11-27 to 11-30 were each short
+  by 174k to 218k document rows, a different count each time, while the same
+  query without the text column was exact. Broadcasting
+  the newest-file pick (one row per course file) keeps the text out of that
+  join. assert_course_text_snapshots_keep_every_newest_row checks the result.
 #}
+{{ config(pre_hook="{{ trino_session_property('join_distribution_type', 'BROADCAST') }}") }}
 {% set snapshots = [
     ('document', source('ol_warehouse_raw_data', 'raw__openedx__s3__course_document_text')),
     ('transcript', source('ol_warehouse_raw_data', 'raw__openedx__s3__course_transcript_text')),
