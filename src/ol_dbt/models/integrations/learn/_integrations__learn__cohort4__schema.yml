@@ -295,9 +295,12 @@ models:
     visibility rules ran at read time into its learn_* columns, and this model
     applies the rest of learning_resources/etl/canvas.py (text types, the draft
     folder test, unreadable PDFs, one file per key), with the text Tika
-    extracts. Tutor problem files are not here: ingest_canvas_course
-    also loads those, so flipping Canvas stops them unless Learn gets them another
-    way. Not at parity for PDFs: Learn converts a PDF of up to
+    extracts. A tutor problem file is here only when a module holds one, as Learn
+    loads such a file as a ContentFile too. Learn's TutorProblemFiles, which
+    ingest_canvas_course loads from every tutor file, are not: they land in
+    raw__canvas__s3__tutor_problem_file, which no model reads, so flipping Canvas
+    stops them unless Learn gets them another way. Not at parity for PDFs: Learn converts
+    a PDF of up to
     OCR_PDF_MAX_PAGE_THRESHOLD pages with opendataloader and an LLM (mit-learn
     #4126 changed that path), which keeps math and text in images and returns
     markdown, and this model has Tika's plain text for every PDF. A scanned PDF has
