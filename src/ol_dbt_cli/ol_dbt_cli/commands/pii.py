@@ -119,6 +119,12 @@ def sync(  # noqa: PLR0913
     rest still syncs.
     """
     nodes, resolution = _load(dbt_dir, manifest_path, catalog_path)
+    if not any(node.get("database") for node in nodes.values()):
+        # A StarRocks manifest leaves `database` null, so no relation would resolve.
+        err_console.print(
+            "[red]Error:[/] no node in the manifest names a database; pass the production Trino manifest."
+        )
+        sys.exit(1)
     client = OpenMetadataClient.from_env()
     failures = 0
     uncatalogued = 0

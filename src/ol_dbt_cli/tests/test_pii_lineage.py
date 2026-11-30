@@ -215,6 +215,13 @@ def test_sql_that_does_not_parse_marks_it_and_its_descendants_incomplete() -> No
     assert resolution.incomplete == {"model.p.m", "model.p.n"}
 
 
+def test_a_model_without_compiled_sql_is_incomplete_not_untagged() -> None:
+    manifest = _manifest({"m": ("", [USERS]), "n": ("select email from lake.staging.m", ["model.p.m"])})
+    resolution = resolve(manifest, _catalog())
+    assert resolution.failures == {"model.p.m": "no compiled SQL in the manifest"}
+    assert resolution.incomplete == {"model.p.m", "model.p.n"}
+
+
 def test_the_source_declarations_use_only_pii_tags() -> None:
     declared = 0
     for path in DBT_DIR.glob("models/**/_*sources.yml"):

@@ -329,8 +329,9 @@ def resolve(manifest: dict[str, Any], catalog: dict[str, Any]) -> Resolution:
     """Resolve the PII tag of every column reachable from a declaration.
 
     The compiled SQL is read in the dialect of the adapter that compiled it
-    (``metadata.adapter_type``). A model whose SQL cannot be read propagates
-    nothing; it and everything downstream of it are reported as incomplete.
+    (``metadata.adapter_type``). A model whose SQL is missing or cannot be
+    read propagates nothing; it and everything downstream of it are reported
+    as incomplete.
 
     :param manifest: a dbt manifest with ``compiled_code`` (e.g. production's).
     :param catalog: the matching ``catalog.json``, for the columns ``select *`` expands to.
@@ -348,11 +349,7 @@ def resolve(manifest: dict[str, Any], catalog: dict[str, Any]) -> Resolution:
             if tag is not None:
                 explicit.setdefault(uid, {})[column["name"].lower()] = tag
 
-    sql_nodes = {
-        uid: n
-        for uid, n in manifest["nodes"].items()
-        if n["resource_type"] in _SQL_RESOURCE_TYPES and n.get("compiled_code")
-    }
+    sql_nodes = {uid: n for uid, n in manifest["nodes"].items() if n["resource_type"] in _SQL_RESOURCE_TYPES}
     graph = {uid: [d for d in n["depends_on"]["nodes"] if d in sql_nodes] for uid, n in sql_nodes.items()}
 
     tags: dict[str, dict[str, ColumnTag]] = {uid: dict(cols) for uid, cols in explicit.items() if uid not in sql_nodes}
@@ -361,7 +358,11 @@ def resolve(manifest: dict[str, Any], catalog: dict[str, Any]) -> Resolution:
     for uid in TopologicalSorter(graph).static_order():
         node = sql_nodes[uid]
         propagated: dict[str, ColumnTag] = {}
-        if any(tags.get(parent) for parent in node["depends_on"]["nodes"]):
+        if any(tags.get(parent) for parent in node["depends_on"]["nodes"]) and not node.get("compiled_code"):
+            # A manifest from `dbt parse` has no compiled SQL; without it lineage
+            # can't be read, so this model is unread rather than untagged.
+            failures[uid] = "no compiled SQL in the manifest"
+        elif any(tags.get(parent) for parent in node["depends_on"]["nodes"]):
             try:
                 propagated = _propagated(node, relations, schemas, tags, nodes, dialect)
             # sqlglot raises more than SqlglotError (KeyError, ValueError, ...) on

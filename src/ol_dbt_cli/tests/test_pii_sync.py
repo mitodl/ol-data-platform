@@ -140,6 +140,16 @@ def test_sync_patches_the_declared_column_and_skips_uncatalogued_relations(serve
     assert ops == [{"op": "add", "path": "/columns/0/tags", "value": [_label("PII.Sensitive", "Manual")]}]
 
 
+def test_a_manifest_with_no_databases_is_refused(server: FakeOpenMetadata, tmp_path: Path) -> None:
+    path = tmp_path / "dbt" / "target" / "manifest.json"
+    manifest = json.loads(path.read_text())
+    for node in manifest["sources"].values():
+        node["database"] = None
+    path.write_text(json.dumps(manifest))
+    assert _sync() is True
+    assert server.writes() == []
+
+
 def test_a_dry_run_writes_nothing(server: FakeOpenMetadata) -> None:
     assert _sync(dry_run=True) is False
     assert server.writes() == []

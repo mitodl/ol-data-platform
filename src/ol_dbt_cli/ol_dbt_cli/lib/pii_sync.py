@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from ol_dbt_cli.lib.data_contracts import relation_fqn
 from ol_dbt_cli.lib.pii_lineage import Origin
 
 if TYPE_CHECKING:
@@ -35,13 +36,9 @@ TABLE_FIELDS = "columns,tags"
 
 
 def table_fqn(node: dict[str, Any], service: str) -> str:
-    """OpenMetadata's FQN for the relation a manifest node builds or reads.
-
-    Lowercased because the lake's Glue catalog stores names lowercase, as in
-    :func:`ol_dbt_cli.lib.data_contracts.om_fqn`.
-    """
+    """Return OpenMetadata's FQN for the relation a raw manifest node builds or reads."""
     name = node.get("identifier") or node.get("alias") or node["name"]
-    return ".".join((service, *(part.lower() for part in (node["database"], node["schema"], name))))
+    return relation_fqn(service, node["database"], node["schema"], name)
 
 
 def label(tag: ColumnTag) -> dict[str, str]:

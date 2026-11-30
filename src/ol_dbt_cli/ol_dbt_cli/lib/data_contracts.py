@@ -293,8 +293,12 @@ def om_fqn(binding: EntityBinding, manifest: ManifestRegistry, service: str) -> 
     if node is None:
         msg = f"{binding.kind} {binding.target!r} is not in the manifest"
         raise ValueError(msg)
-    relation = (node.database, node.schema, node.identifier or node.name)
-    return ".".join((service, *(part.lower() for part in relation)))
+    return relation_fqn(service, node.database, node.schema, node.identifier or node.name)
+
+
+def relation_fqn(service: str, database: str, schema: str, name: str) -> str:
+    """Return OpenMetadata's FQN for a relation, lowercased as :func:`om_fqn` explains."""
+    return ".".join((service, *(part.lower() for part in (database, schema, name))))
 
 
 def create_request(contract: DataContract, entity_id: str, owners: list[dict[str, str]] | None) -> dict[str, Any]:
