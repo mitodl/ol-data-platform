@@ -12,14 +12,39 @@ sources:
     columns:
     - name: id
       description: int, primary key in users_user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: global_id
       description: str, global SSO ID for the user across all platforms.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: name
       description: str, name of the user.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: email
       description: str, email address of the user.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: username
       description: str, username of the user.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: password
       description: str, hashed password of the user.
     - name: last_login

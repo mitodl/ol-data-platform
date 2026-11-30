@@ -16,6 +16,7 @@ from ol_dbt_cli.commands.ingest import ingest_app
 from ol_dbt_cli.commands.inventory import inventory_app
 from ol_dbt_cli.commands.local_dev import local_app
 from ol_dbt_cli.commands.metrics import metrics_app
+from ol_dbt_cli.commands.pii import pii_app
 from ol_dbt_cli.commands.run import run_app
 from ol_dbt_cli.commands.starrocks import starrocks_app
 from ol_dbt_cli.commands.unit_test import unit_test
@@ -89,6 +90,7 @@ app.command(contracts_app)
 app.command(metrics_app)
 app.command(glossary_app)
 app.command(articles_app)
+app.command(pii_app)
 app.command(exposures_app)
 app.command(impact, name="impact")
 app.command(validate, name="validate")
