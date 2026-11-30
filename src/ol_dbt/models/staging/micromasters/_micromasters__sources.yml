@@ -856,10 +856,20 @@ sources:
       description: int, sequential ID representing a user social auth record in MicroMasters
     - name: user_id
       description: str, foreign key to auth_user representing a single user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: provider
       description: str, social auth provider. It's either "edxorg" or "mitxonline"
     - name: uid
       description: str, user name string to identify a user within a social auth provider
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: extra_data
       description: str, extra data for this user social auth in JSON string
   - name: raw__micromasters__app__postgres__wagtailcore_page

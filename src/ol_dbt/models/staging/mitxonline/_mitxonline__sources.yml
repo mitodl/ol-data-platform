@@ -1083,6 +1083,11 @@ sources:
         Some events are recorded with a blank username. This can occur when a user
         logs out, or the login session times out, while a browser window remains open.
         EdX recommends to ignore these events.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: context
       description: object, it includes member fields that provide contextual information.
         Common fields apply to all events are course_id, org_id, path, user_id. Other
@@ -1107,6 +1112,11 @@ sources:
     - name: ip
       description: str, IP address of the user who triggered the event. Empty for
         mobile events.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: host
       description: str, the site visited by the user. e.g. courses.mitxonline.mit.edu
     - name: time
