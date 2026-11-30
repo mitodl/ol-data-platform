@@ -111,7 +111,17 @@ These were the first macros written, and each is applied across the models:
    - Trino: `from_iso8601_timestamp(str)`, appending `Z` to zone-less strings so
      they parse as UTC
    - DuckDB: `cast(str as timestamp)`
-   - StarRocks: strip any zone suffix and the `T`, then `cast(str as datetime)`
+   - StarRocks: strip any zone suffix and the `T`, `cast(str as datetime)`, then
+     `convert_tz` from the string's `+HH:MM`/`+HHMM` offset to UTC. StarRocks has no
+     zoned type, so the result is a datetime holding UTC.
+   - The day an event happened goes through `iso8601_local_date(str)`, not
+     `date(from_iso8601_timestamp(str))`: Trino's `date()` gives the day in the string's
+     own offset, and on StarRocks the UTC datetime would move an evening `-04:00` event
+     to the next day. StarRocks takes the first 10 characters.
+   - `format_timestamp_as_iso8601` writes UTC with a `Z` on StarRocks, where Trino's
+     `to_iso8601` keeps the source offset, so the staged text of a non-UTC input differs
+     between the engines. The four tracking-log staging tables in production had no
+     non-UTC offsets on 2026-11-30.
 
 3. **`array_join(array, delimiter)`** - Join array elements
    - Trino: `array_join(arr, delim)` (native)
