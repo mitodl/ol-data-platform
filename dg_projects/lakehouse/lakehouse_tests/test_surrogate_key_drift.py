@@ -112,10 +112,11 @@ def test_a_run_that_built_both_sides_repairs_and_records():
     assert complete is True
 
 
-def test_a_run_that_skipped_the_re_keyed_dimension_repairs_nothing():
+@pytest.mark.parametrize("automated", [True, False])
+def test_a_run_that_skipped_the_re_keyed_dimension_repairs_nothing(automated):
     """Refreshing the fact now would just re-copy the old keys and call it fixed."""
     models, complete = detect_drift(MANIFEST, PRIOR_STATE).resolved_against(
-        {"fact_thing"}
+        {"fact_thing"}, automated=automated
     )
     assert models == []
     assert complete is False
@@ -197,14 +198,6 @@ def test_without_automation_the_repair_excludes_the_main_builds_stale_tests(
     assert (
         "[] if DBT_AUTOMATION_ENABLED else _stale_descendant_test_args(context)"
     ) in args
-
-
-def test_without_automation_a_skipped_dimension_still_leaves_the_drift_pending():
-    models, complete = detect_drift(MANIFEST, PRIOR_STATE).resolved_against(
-        {"fact_thing"}, automated=False
-    )
-    assert models == []
-    assert complete is False
 
 
 def test_the_repair_follows_the_automation_setting(dbt_asset_module):
