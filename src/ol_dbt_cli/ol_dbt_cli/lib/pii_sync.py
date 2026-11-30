@@ -54,14 +54,23 @@ def label(tag: ColumnTag) -> dict[str, str]:
 
 
 def _identity(labels: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
-    return [(t["tagFQN"], t.get("labelType", ""), t.get("state", "")) for t in labels]
+    """Return the labels' identities, in an order that ignores the order OpenMetadata returns them in."""
+    return sorted((t["tagFQN"], t.get("labelType", ""), t.get("state", "")) for t in labels)
 
 
-def column_labels(name: str, current: list[dict[str, Any]], wanted: ColumnTag | None) -> list[dict[str, Any]]:
-    """Return the labels column *name* should carry: its non-PII labels plus the PII label the sync decides."""
+def column_labels(
+    name: str, current: list[dict[str, Any]], wanted: ColumnTag | None, *, remove_unresolved: bool = True
+) -> list[dict[str, Any]]:
+    """Return the labels column *name* should carry: its non-PII labels plus the PII label the sync decides.
+
+    :param remove_unresolved: whether a column with no resolved tag loses the
+        labels the sync set. False for a table whose resolution is incomplete.
+    """
     kept = [t for t in current if not t["tagFQN"].startswith(PII_CLASSIFICATION_PREFIX)]
     if wanted is not None:
         return [*kept, label(wanted)]
+    if not remove_unresolved:
+        return current
     removed = set(SYNC_LABEL_TYPES)
     if name.lower().startswith(BOOKKEEPING_PREFIXES):
         removed.add(CLASSIFIER_LABEL_TYPE)
@@ -75,16 +84,21 @@ def column_labels(name: str, current: list[dict[str, Any]], wanted: ColumnTag | 
     ]
 
 
-def patch_ops(table: dict[str, Any], wanted: dict[str, ColumnTag]) -> list[dict[str, Any]]:
+def patch_ops(
+    table: dict[str, Any], wanted: dict[str, ColumnTag], *, remove_unresolved: bool = True
+) -> list[dict[str, Any]]:
     """JSON Patch operations that bring *table*'s top-level column labels to *wanted*.
 
     :param table: the table as OpenMetadata returns it with ``fields=columns,tags``.
     :param wanted: lowercase column name -> its resolved tag.
+    :param remove_unresolved: see :func:`column_labels`.
     """
     ops = []
     for index, column in enumerate(table.get("columns") or []):
         current = column.get("tags") or []
-        labels = column_labels(column["name"], current, wanted.get(column["name"].lower()))
+        labels = column_labels(
+            column["name"], current, wanted.get(column["name"].lower()), remove_unresolved=remove_unresolved
+        )
         if _identity(labels) != _identity(current):
             ops.append({"op": "add", "path": f"/columns/{index}/tags", "value": labels})
     return ops

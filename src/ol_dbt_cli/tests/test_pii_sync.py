@@ -54,6 +54,17 @@ def test_a_label_the_sync_set_is_removed_when_its_tag_no_longer_resolves() -> No
     assert ops == [{"op": "add", "path": "/columns/0/tags", "value": [TIER]}]
 
 
+def test_label_order_from_openmetadata_does_not_cause_a_patch() -> None:
+    table = _table(("email", [_label("PII.Sensitive", "Manual"), TIER]))
+    assert patch_ops(table, {"email": DECLARED}) == []
+
+
+def test_an_incomplete_resolution_adds_tags_but_removes_none() -> None:
+    table = _table(("email", []), ("name", [_label("PII.Sensitive", "Propagated")]))
+    ops = patch_ops(table, {"email": DECLARED}, remove_unresolved=False)
+    assert [op["path"] for op in ops] == ["/columns/0/tags"]
+
+
 def test_labels_the_sync_did_not_set_stay_on_unresolved_columns() -> None:
     table = _table(("email", [SUGGESTED]), ("name", [_label("PII.NonSensitive", "Manual")]))
     assert patch_ops(table, {}) == []
@@ -99,7 +110,11 @@ def server(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> FakeOpenMetadata:
         "columns": {"email": {"name": "email", "meta": {"openmetadata": {"tags": ["PII.Sensitive"]}}}},
     }
     missing = {**users, "unique_id": "source.p.raw.orders", "name": "orders", "identifier": "orders", "columns": {}}
-    manifest = {"sources": {users["unique_id"]: users, missing["unique_id"]: missing}, "nodes": {}}
+    manifest = {
+        "metadata": {"adapter_type": "trino"},
+        "sources": {users["unique_id"]: users, missing["unique_id"]: missing},
+        "nodes": {},
+    }
     (target / "manifest.json").write_text(json.dumps(manifest))
     (target / "catalog.json").write_text(json.dumps({"nodes": {}, "sources": {}}))
     return fake

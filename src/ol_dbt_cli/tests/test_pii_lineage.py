@@ -60,7 +60,7 @@ def _manifest(models: dict[str, tuple[str, list[str]]], model_columns: dict[str,
             "depends_on": {"nodes": parents},
             "columns": {c["name"]: c for c in columns},
         }
-    return {"sources": sources, "nodes": nodes}
+    return {"metadata": {"adapter_type": "trino"}, "sources": sources, "nodes": nodes}
 
 
 def _catalog() -> dict[str, Any]:
@@ -86,6 +86,9 @@ def _tags(sql: str) -> dict[str, PiiTag]:
         "case when is_active then email end as user_email",
         "max_by(email, id) as user_email",
         "first_value(email) over (partition by id order by is_active) as user_email",
+        "array_agg(email order by id) as user_email",
+        "case when email = 'a@x' then 'A' when email in ('b@x', 'c@x') then 'B' end as user_email",
+        "case email when 'a@x' then 'A' else 'other' end as user_email",
     ],
 )
 def test_a_value_carried_through_reaches_the_column(projection: str) -> None:
@@ -105,6 +108,9 @@ def test_a_value_carried_through_reaches_the_column(projection: str) -> None:
         "length(email) as user_email",
         "row_number() over (partition by email order by id) as user_email",
         "max_by(id, email) as user_email",
+        "array_agg(id order by email) as user_email",
+        "case when email = 'a@x' then true else false end as user_email",
+        "case when email = 'a@x' then id end as user_email",
     ],
 )
 def test_a_property_of_the_value_does_not_carry_the_tag(projection: str) -> None:
@@ -131,6 +137,11 @@ def test_a_hash_over_a_union_does_not_carry_the_tag() -> None:
     select lower(to_hex(md5(to_utf8(email)))) as hashed, email from combined
     """
     assert _tags(sql) == {"email": PiiTag.SENSITIVE}
+
+
+def test_a_quoted_column_name_matches_its_declaration() -> None:
+    manifest = _manifest({"m": ('select "Email" as user_email from lake.raw.users', [USERS])})
+    assert resolve(manifest, _catalog()).tags["model.p.m"]["user_email"].tag == PiiTag.SENSITIVE
 
 
 def test_the_most_severe_upstream_tag_wins() -> None:
@@ -161,6 +172,19 @@ def test_a_declaration_on_a_model_column_overrides_lineage_and_is_reported() -> 
     assert (conflict.column, conflict.propagated.tag) == ("contact", PiiTag.SENSITIVE)
 
 
+def test_pii_none_on_a_model_column_stops_lineage() -> None:
+    manifest = _manifest(
+        {
+            "m": ("select split_part(email, '@', 2) as domain from lake.raw.users", [USERS]),
+            "n": ("select domain from lake.staging.m", ["model.p.m"]),
+        },
+        {"m": [_column("domain", tags=["PII.None"])]},
+    )
+    resolution = resolve(manifest, _catalog())
+    assert resolution.tags["model.p.m"]["domain"].tag == PiiTag.NONE
+    assert "model.p.n" not in resolution.tags
+
+
 def test_a_glossary_identifiability_term_implies_the_tag() -> None:
     manifest = _manifest(
         {"m": ("select id as user_id from lake.raw.users", [USERS])},
@@ -177,9 +201,17 @@ def test_two_pii_tags_on_one_column_are_refused() -> None:
         resolve(manifest, _catalog())
 
 
-def test_sql_that_does_not_parse_is_reported_not_raised() -> None:
-    resolution = resolve(_manifest({"m": ("select email from lake.raw.users where (", [USERS])}), _catalog())
+def test_sql_that_does_not_parse_marks_it_and_its_descendants_incomplete() -> None:
+    manifest = _manifest(
+        {
+            "m": ("select email from lake.raw.users where (", [USERS]),
+            "n": ("select email from lake.staging.m", ["model.p.m"]),
+            "o": ("select email from lake.raw.users", [USERS]),
+        }
+    )
+    resolution = resolve(manifest, _catalog())
     assert set(resolution.failures) == {"model.p.m"}
+    assert resolution.incomplete == {"model.p.m", "model.p.n"}
 
 
 def test_the_source_declarations_use_only_pii_tags() -> None:

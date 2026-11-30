@@ -112,9 +112,11 @@ def sync(  # noqa: PLR0913
 
     Reads OM_SERVER_URL and OM_BOT_JWT_TOKEN. Visits every model, snapshot,
     seed and source in the manifest, so a column whose tag stopped resolving
-    loses the label the sync gave it. A relation OpenMetadata has not
-    catalogued yet is skipped and tagged by a later sync. Exits non-zero when
-    any table failed to patch; the others still sync.
+    loses the label the sync gave it, except downstream of a model whose SQL
+    could not be read, where tags are only added. A relation OpenMetadata has
+    not catalogued yet is skipped and tagged by a later sync. Exits non-zero
+    when any table failed to patch or any model's SQL could not be read; the
+    rest still syncs.
     """
     nodes, resolution = _load(dbt_dir, manifest_path, catalog_path)
     client = OpenMetadataClient.from_env()
@@ -130,12 +132,12 @@ def sync(  # noqa: PLR0913
                 uncatalogued += 1
                 continue
             wanted = resolution.tags.get(unique_id, {})
-            ops = patch_ops(table, wanted)
+            ops = patch_ops(table, wanted, remove_unresolved=unique_id not in resolution.incomplete)
             if ops or wanted:
                 apply_patch(client, fqn, f"/v1/tables/{table['id']}", ops, dry_run=dry_run, unchanged="tags match")
         except OpenMetadataError as exc:
             say("bold red", "failed", fqn, str(exc))
             failures += 1
     say("green", "done", service, f"{uncatalogued} relations are not in OpenMetadata yet")
-    if failures:
+    if failures or resolution.failures:
         sys.exit(1)

@@ -16,10 +16,15 @@ A column's tag comes from, in order of precedence:
 A value flows into a column unless the path from the upstream column passes
 through something that keeps only a property of it: a comparison or boolean
 (``email = x``, ``email is null``, ``case when email ...``), a count or other
-numeric aggregate, a hash (a surrogate key), a length, or a window's partition
-or order key. Casts, string cleanup, ``coalesce``, ``min``/``max``,
-``max_by``'s value, ``case ... then email`` and the like keep the value, so
-``lower(email)`` is as sensitive as ``email``.
+numeric aggregate, a hash (a surrogate key), a length, or an ordering,
+partition or ``max_by`` key. Casts, string cleanup, ``coalesce``,
+``min``/``max``, ``array_agg``, ``max_by``'s value, ``case ... then email``
+and the like keep the value, so ``lower(email)`` is as sensitive as
+``email``. So does a ``case`` that relabels it, i.e. compares it only to
+literals and returns only literals (``case when gender = 'm' then 'Male'``).
+
+Declaring ``PII.None`` on a model column says it holds no personal data
+whatever lineage gives it, e.g. a value derived in a way the rules above miss.
 """
 
 from __future__ import annotations
@@ -30,13 +35,13 @@ from graphlib import TopologicalSorter
 from typing import Any
 
 from sqlglot import exp, parse_one
-from sqlglot.errors import SqlglotError
 from sqlglot.lineage import Node, lineage
 
 
 class PiiTag(StrEnum):
     SENSITIVE = "PII.Sensitive"
     NON_SENSITIVE = "PII.NonSensitive"
+    NONE = "PII.None"
 
 
 class Origin(StrEnum):
@@ -47,7 +52,9 @@ class Origin(StrEnum):
     PROPAGATED = "propagated"
 
 
-SEVERITY = {PiiTag.NON_SENSITIVE: 1, PiiTag.SENSITIVE: 2}
+# PII.None is only declared, to say a column lineage would tag holds no
+# personal data; it never propagates.
+SEVERITY = {PiiTag.NONE: 0, PiiTag.NON_SENSITIVE: 1, PiiTag.SENSITIVE: 2}
 
 GLOSSARY_TAGS = {
     "open-learning.identifiability.direct-identifier": PiiTag.SENSITIVE,
@@ -70,7 +77,6 @@ _PROPERTY_EXPRESSIONS: tuple[type[exp.Expr], ...] = (
     exp.SHA2,
     exp.SHA2Digest,
     exp.Length,
-    exp.Order,
 )
 
 # Aggregates that return one of their input values. Every other aggregate
@@ -119,6 +125,8 @@ class Resolution:
     conflicts: list[Conflict]
     failures: dict[str, str]
     """unique_id -> why its SQL could not be read, for models with a tagged upstream."""
+    incomplete: set[str]
+    """The failed models and everything downstream of them, whose propagated tags may be missing some."""
 
 
 def _relation_key(catalog: str, schema: str, name: str) -> str:
@@ -151,6 +159,37 @@ def column_glossary_tag(column: dict[str, Any]) -> ColumnTag | None:
     return ColumnTag(tag, Origin.GLOSSARY, term)
 
 
+def _is_value_literal(expression: exp.Expr | None) -> bool:
+    """Whether *expression* is a string or number literal (``true``/``false`` are not :class:`exp.Literal`)."""
+    return isinstance(expression, exp.Literal)
+
+
+def _decodes(case: exp.Case) -> bool:
+    """Whether every branch of *case* returns a literal, so it maps input values to labels."""
+    ifs = case.args.get("ifs") or []
+    return bool(ifs) and all(_is_value_literal(branch.args.get("true")) for branch in ifs)
+
+
+def _decoding_branch(child: exp.Expr, parent: exp.Expr) -> exp.If | None:
+    """Return the ``when`` branch *child* is decoded by, if *parent* compares it to literals in one.
+
+    ``case when gender = 'm' then 'Male' ... end`` relabels the value rather
+    than testing a property of it, so the label carries the value.
+    """
+    compared = (isinstance(parent, exp.EQ) and _is_value_literal(parent.expression)) or (
+        isinstance(parent, exp.In) and bool(parent.expressions) and all(map(_is_value_literal, parent.expressions))
+    )
+    if not compared or child is not parent.this:
+        return None
+    condition = parent
+    while isinstance(condition.parent, (exp.Or, exp.Paren)):
+        condition = condition.parent
+    branch = condition.parent
+    if not isinstance(branch, exp.If) or condition is not branch.this or not isinstance(branch.parent, exp.Case):
+        return None
+    return branch if _decodes(branch.parent) else None
+
+
 def _blocks(node: exp.Expr, child: exp.Expr) -> bool:
     """Whether *node* keeps only a property of its argument *child*."""
     if isinstance(node, _PROPERTY_EXPRESSIONS):
@@ -159,10 +198,12 @@ def _blocks(node: exp.Expr, child: exp.Expr) -> bool:
         return True
     if isinstance(node, (exp.ArgMax, exp.ArgMin)) and child is node.args.get("expression"):
         return True
+    if isinstance(node, exp.Order) and child is not node.this:
+        return True
     if isinstance(node, exp.If) and child is node.args.get("this"):
         return True
     if isinstance(node, exp.Case) and child is node.args.get("this"):
-        return True
+        return not _decodes(node)
     return isinstance(node, exp.Window) and child is not node.this
 
 
@@ -178,6 +219,10 @@ def _value_flows(projection: exp.Expr, column_name: str) -> bool:
         child: exp.Expr = reference
         blocked = False
         while child is not projection and child.parent is not None:
+            branch = _decoding_branch(child, child.parent)
+            if branch is not None:
+                child = branch
+                continue
             if _blocks(child.parent, child):
                 blocked = True
                 break
@@ -191,22 +236,22 @@ def _strip_alias(expression: exp.Expr) -> exp.Expr:
     return expression.this if isinstance(expression, exp.Alias) else expression
 
 
-def _referenced_name(child: Node) -> str:
-    """Return the column name the parent's projection uses to read *child*.
+def _column_name(node: Node, dialect: str) -> str:
+    """Return the lowercase column name a lineage node reads, unquoted (``u."user id"`` is ``user id``).
 
     sqlglot names the node for each branch of a ``union`` by the branch's
     index, so for those the name is the branch projection's alias.
     """
-    name = child.name.rsplit(".", 1)[-1]
-    if name.isdigit():
-        name = child.expression.alias_or_name
-    return name.lower()
+    if node.name.rsplit(".", 1)[-1].isdigit():
+        return node.expression.alias_or_name.lower()
+    return exp.to_column(node.name, dialect=dialect).name.lower()
 
 
 def _leaf_tags(
     root: Node,
     relations: dict[str, str],
     tags: dict[str, dict[str, ColumnTag]],
+    dialect: str,
 ) -> list[ColumnTag]:
     """Return the tags of every upstream physical column whose value reaches *root*."""
     found: list[ColumnTag] = []
@@ -216,12 +261,12 @@ def _leaf_tags(
         if not node.downstream and isinstance(node.source, exp.Table):
             table = node.source
             upstream = relations.get(_relation_key(table.catalog, table.db, table.name))
-            column = node.name.rsplit(".", 1)[-1].lower()
+            column = _column_name(node, dialect)
             tag = tags.get(upstream, {}).get(column) if upstream else None
-            if tag is not None:
+            if tag is not None and tag.tag != PiiTag.NONE:
                 found.append(ColumnTag(tag.tag, Origin.PROPAGATED, f"{upstream}.{column}"))
         projection = _strip_alias(node.expression)
-        stack.extend(child for child in node.downstream if _value_flows(projection, _referenced_name(child)))
+        stack.extend(child for child in node.downstream if _value_flows(projection, _column_name(child, dialect)))
     return found
 
 
@@ -257,17 +302,18 @@ def _propagated(
     schemas: dict[str, dict[str, str]],
     tags: dict[str, dict[str, ColumnTag]],
     nodes: dict[str, dict[str, Any]],
+    dialect: str,
 ) -> dict[str, ColumnTag]:
     """Column -> most severe propagated tag for one model.
 
-    :raises SqlglotError: when its compiled SQL cannot be parsed or qualified.
+    :raises Exception: whatever sqlglot raises on SQL it cannot parse or qualify.
     """
     upstream_keys = [_node_relation_key(nodes[uid]) for uid in node["depends_on"]["nodes"] if uid in nodes]
-    sql = parse_one(node["compiled_code"], dialect="trino")
-    roots = lineage(None, sql, schema=_nested_schema(upstream_keys, schemas), dialect="trino")
+    sql = parse_one(node["compiled_code"], dialect=dialect)
+    roots = lineage(None, sql, schema=_nested_schema(upstream_keys, schemas), dialect=dialect)
     result: dict[str, ColumnTag] = {}
     for column, root in roots.items():
-        found = _leaf_tags(root, relations, tags)
+        found = _leaf_tags(root, relations, tags, dialect)
         if found:
             result[column.lower()] = max(found, key=lambda t: (SEVERITY[t.tag], t.via))
     return result
@@ -276,10 +322,15 @@ def _propagated(
 def resolve(manifest: dict[str, Any], catalog: dict[str, Any]) -> Resolution:
     """Resolve the PII tag of every column reachable from a declaration.
 
+    The compiled SQL is read in the dialect of the adapter that compiled it
+    (``metadata.adapter_type``). A model whose SQL cannot be read propagates
+    nothing; it and everything downstream of it are reported as incomplete.
+
     :param manifest: a dbt manifest with ``compiled_code`` (e.g. production's).
     :param catalog: the matching ``catalog.json``, for the columns ``select *`` expands to.
     :raises ValueError: when a column declares more than one PII tag.
     """
+    dialect = manifest["metadata"]["adapter_type"]
     nodes: dict[str, dict[str, Any]] = {**manifest["sources"], **manifest["nodes"]}
     relations = {_node_relation_key(n): uid for uid, n in nodes.items() if n.get("database")}
     schemas = _schemas(catalog, manifest)
@@ -306,9 +357,11 @@ def resolve(manifest: dict[str, Any], catalog: dict[str, Any]) -> Resolution:
         propagated: dict[str, ColumnTag] = {}
         if any(tags.get(parent) for parent in node["depends_on"]["nodes"]):
             try:
-                propagated = _propagated(node, relations, schemas, tags, nodes)
-            except SqlglotError as exc:
-                failures[uid] = str(exc).splitlines()[0]
+                propagated = _propagated(node, relations, schemas, tags, nodes, dialect)
+            # sqlglot raises more than SqlglotError (KeyError, ValueError, ...) on
+            # SQL it cannot qualify; any of them only means this model is unread.
+            except Exception as exc:  # noqa: BLE001
+                failures[uid] = f"{type(exc).__name__}: {str(exc).splitlines()[0] if str(exc) else ''}"
         own = explicit.get(uid, {})
         for column, tag in propagated.items():
             kept = own.get(column)
@@ -317,4 +370,15 @@ def resolve(manifest: dict[str, Any], catalog: dict[str, Any]) -> Resolution:
         merged = {**propagated, **own}
         if merged:
             tags[uid] = merged
-    return Resolution(tags=tags, conflicts=conflicts, failures=failures)
+    children: dict[str, list[str]] = {}
+    for uid, parents in graph.items():
+        for parent in parents:
+            children.setdefault(parent, []).append(uid)
+    incomplete: set[str] = set()
+    pending = list(failures)
+    while pending:
+        uid = pending.pop()
+        if uid not in incomplete:
+            incomplete.add(uid)
+            pending.extend(children.get(uid, []))
+    return Resolution(tags=tags, conflicts=conflicts, failures=failures, incomplete=incomplete)
