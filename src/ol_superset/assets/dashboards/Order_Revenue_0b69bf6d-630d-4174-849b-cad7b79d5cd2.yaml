@@ -1,0 +1,341 @@
+certification_details: null
+certified_by: null
+css: |
+  .search-select,
+  .search-select .ant-select-selector {
+    min-width: 220px !important;
+  }
+dashboard_title: Order Revenue
+description: null
+metadata:
+  chart_configuration: {}
+  chart_customization_config: []
+  color_scheme: ''
+  color_scheme_domain: []
+  cross_filters_enabled: false
+  default_filters: '{}'
+  expanded_slices: {}
+  global_chart_configuration:
+    chartsInScope: []
+    scope:
+      excluded: []
+      rootPath:
+      - ROOT_ID
+  label_colors: {}
+  map_label_colors: {}
+  native_filter_configuration:
+  - cascadeParentIds: []
+    controlValues:
+      creatable: false
+      defaultToFirstItem: false
+      enableEmptyFilter: true
+      inverseSelection: false
+      multiSelect: true
+      searchAllOptions: false
+    defaultDataMask:
+      extraFormData:
+        filters:
+        - col: order_state
+          op: IN
+          val:
+          - fulfilled
+      filterState:
+        label: fulfilled
+        validateStatus: false
+        value:
+        - fulfilled
+      ownState: {}
+    description: Required. Failed and abandoned orders carry test amounts, so amounts
+      are only meaningful for fulfilled (and refunded) orders.
+    filterType: filter_select
+    id: NATIVE_FILTER-htfUeyxjzjzoNwyhoK0t3
+    name: Order State
+    scope:
+      excluded: []
+      rootPath:
+      - ROOT_ID
+    sortMetric: null
+    targets:
+    - column:
+        name: order_state
+      datasetUuid: cc92c466-3a57-478d-b71d-d13947a8511f
+    type: NATIVE_FILTER
+  - cascadeParentIds: []
+    controlValues:
+      creatable: false
+      defaultToFirstItem: false
+      enableEmptyFilter: false
+      inverseSelection: false
+      multiSelect: true
+      searchAllOptions: false
+    defaultDataMask:
+      extraFormData: {}
+      filterState: {}
+      ownState: {}
+    description: ''
+    filterType: filter_select
+    id: NATIVE_FILTER-S0y0meT8B4Cb_xlhctEDI
+    name: Platform
+    scope:
+      excluded: []
+      rootPath:
+      - ROOT_ID
+    sortMetric: null
+    targets:
+    - column:
+        name: platform
+      datasetUuid: cc92c466-3a57-478d-b71d-d13947a8511f
+    type: NATIVE_FILTER
+  - cascadeParentIds:
+    - NATIVE_FILTER-S0y0meT8B4Cb_xlhctEDI
+    controlValues:
+      creatable: false
+      defaultToFirstItem: false
+      enableEmptyFilter: false
+      inverseSelection: false
+      multiSelect: true
+      searchAllOptions: false
+    defaultDataMask:
+      extraFormData: {}
+      filterState: {}
+      ownState: {}
+    description: Course run or program. Null for Bootcamps and edX.org.
+    filterType: filter_select
+    id: NATIVE_FILTER-ZU4g0NEmkp5L0SES7XkEv
+    name: Product Type
+    scope:
+      excluded: []
+      rootPath:
+      - ROOT_ID
+    sortMetric: null
+    targets:
+    - column:
+        name: product_type
+      datasetUuid: cc92c466-3a57-478d-b71d-d13947a8511f
+    type: NATIVE_FILTER
+  - cascadeParentIds:
+    - NATIVE_FILTER-S0y0meT8B4Cb_xlhctEDI
+    - NATIVE_FILTER-ZU4g0NEmkp5L0SES7XkEv
+    controlValues:
+      creatable: false
+      defaultToFirstItem: false
+      enableEmptyFilter: false
+      inverseSelection: false
+      multiSelect: true
+      searchAllOptions: true
+    defaultDataMask:
+      extraFormData: {}
+      filterState: {}
+      ownState: {}
+    description: Course run, program run or program readable ID, e.g. program-v1:MITxT+FIN.
+      Type part of the ID to search. edX.org and Bootcamps orders have no product;
+      use Course Run for them.
+    filterType: filter_select
+    id: NATIVE_FILTER-kK9pab-jAU-tBSBD9ZH5t
+    name: Product
+    scope:
+      excluded: []
+      rootPath:
+      - ROOT_ID
+    sortMetric: null
+    targets:
+    - column:
+        name: product_readable_id
+      datasetUuid: cc92c466-3a57-478d-b71d-d13947a8511f
+    type: NATIVE_FILTER
+  - cascadeParentIds:
+    - NATIVE_FILTER-S0y0meT8B4Cb_xlhctEDI
+    controlValues:
+      creatable: false
+      defaultToFirstItem: false
+      enableEmptyFilter: false
+      inverseSelection: false
+      multiSelect: true
+      searchAllOptions: true
+    defaultDataMask:
+      extraFormData: {}
+      filterState: {}
+      ownState: {}
+    description: Course run readable ID. Type a term, e.g. 1T2027, to find its runs.
+    filterType: filter_select
+    id: NATIVE_FILTER-Rdm4q5NyoU4yx6RIfjzL8
+    name: Course Run
+    scope:
+      excluded: []
+      rootPath:
+      - ROOT_ID
+    sortMetric: null
+    targets:
+    - column:
+        name: courserun_readable_id
+      datasetUuid: cc92c466-3a57-478d-b71d-d13947a8511f
+    type: NATIVE_FILTER
+  - cascadeParentIds: []
+    controlValues:
+      enableEmptyFilter: false
+    defaultDataMask:
+      extraFormData: {}
+      filterState: {}
+      ownState: {}
+    description: Limits every chart to orders created in this range.
+    filterType: filter_time
+    id: NATIVE_FILTER-9aVLECMrhaV4OqBhw9_Ah
+    name: Order Date
+    scope:
+      excluded:
+      - 900206
+      rootPath:
+      - ROOT_ID
+    targets:
+    - {}
+    type: NATIVE_FILTER
+  refresh_frequency: 0
+  shared_label_colors: []
+  show_chart_timestamps: true
+  timed_refresh_immune_slices: []
+position:
+  CHART-revenuebyproduct:
+    children: []
+    id: CHART-revenuebyproduct
+    meta:
+      chartId: 900202
+      height: 80
+      sliceName: Order Revenue by Product
+      uuid: 241032e6-92bd-4c5b-affb-34aaa78e484c
+      width: 6
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - ROW-revenuecharts
+    type: CHART
+  CHART-revenuefreshness:
+    children: []
+    id: CHART-revenuefreshness
+    meta:
+      chartId: 900206
+      height: 30
+      sliceName: Order Revenue (Last Updated)
+      uuid: 070c0e89-314f-4a79-abcd-e97656113610
+      width: 4
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - ROW-revenueheader
+    type: CHART
+  CHART-revenuemonthly:
+    children: []
+    id: CHART-revenuemonthly
+    meta:
+      chartId: 900203
+      height: 80
+      sliceName: Monthly Order Revenue
+      uuid: d8c4befb-76c9-4d92-ac98-4aa51be68b44
+      width: 6
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - ROW-revenuecharts
+    type: CHART
+  CHART-revenuesummary:
+    children: []
+    id: CHART-revenuesummary
+    meta:
+      chartId: 900204
+      height: 60
+      sliceName: Order Revenue Summary by Product
+      uuid: 8fcaf379-0872-4e1e-9048-e1663a96d646
+      width: 12
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - ROW-revenuesummary
+    type: CHART
+  CHART-revenuetotal:
+    children: []
+    id: CHART-revenuetotal
+    meta:
+      chartId: 900205
+      height: 30
+      sliceName: Total Order Revenue
+      uuid: 0534d00c-3722-497a-b5e3-b69103feddd1
+      width: 4
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - ROW-revenueheader
+    type: CHART
+  DASHBOARD_VERSION_KEY: v2
+  GRID_ID:
+    children:
+    - ROW-revenueheader
+    - ROW-revenuecharts
+    - ROW-revenuesummary
+    id: GRID_ID
+    parents:
+    - ROOT_ID
+    type: GRID
+  HEADER_ID:
+    id: HEADER_ID
+    meta:
+      text: Order Revenue
+    type: HEADER
+  MARKDOWN-revenueintro:
+    children: []
+    id: MARKDOWN-revenueintro
+    meta:
+      code: |-
+        Revenue from orders on MITx Online, xPro, edX.org and Bootcamps, by product, platform and month. It shows no learner or payer details; to look up a specific order, use the **Orders** dashboard.
+
+        - Amounts are what was paid, split evenly across the lines of an order, so they add up to each order's total.
+        - **Order State** is required and starts at fulfilled, because failed and abandoned orders carry test amounts. Add refunded states to see them.
+        - Pick a program product (e.g. program-v1:MITxT+FIN) and its course runs with **Product** and **Course Run** instead of copying charts per product.
+      height: 30
+      width: 4
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - ROW-revenueheader
+    type: MARKDOWN
+  ROOT_ID:
+    children:
+    - GRID_ID
+    id: ROOT_ID
+    type: ROOT
+  ROW-revenuecharts:
+    children:
+    - CHART-revenuebyproduct
+    - CHART-revenuemonthly
+    id: ROW-revenuecharts
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    type: ROW
+  ROW-revenueheader:
+    children:
+    - MARKDOWN-revenueintro
+    - CHART-revenuetotal
+    - CHART-revenuefreshness
+    id: ROW-revenueheader
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    type: ROW
+  ROW-revenuesummary:
+    children:
+    - CHART-revenuesummary
+    id: ROW-revenuesummary
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    type: ROW
+published: true
+slug: order-revenue
+theme_uuid: null
+uuid: 0b69bf6d-630d-4174-849b-cad7b79d5cd2
+version: 1.0.0

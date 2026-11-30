@@ -1,0 +1,50 @@
+cache_timeout: null
+certification_details: null
+certified_by: null
+dataset_uuid: cc92c466-3a57-478d-b71d-d13947a8511f  # order_revenue_report
+description: null
+params:
+  adhoc_filters:
+  - clause: WHERE
+    comparator: No filter
+    expressionType: SIMPLE
+    operator: TEMPORAL_RANGE
+    subject: order_created_date
+  annotation_layers: []
+  color_scheme: supersetColors
+  comparison_type: values
+  extra_form_data: {}
+  forecastEnabled: false
+  groupby:
+  - platform
+  legendOrientation: top
+  legendType: scroll
+  logAxis: false
+  metrics:
+  - revenue_plus_tax
+  order_desc: true
+  orientation: vertical
+  rich_tooltip: true
+  row_limit: 10000
+  show_legend: true
+  sort_series_ascending: false
+  sort_series_type: sum
+  stack: Stack
+  time_grain_sqla: P1M
+  tooltipTimeFormat: '%b %Y'
+  truncateYAxis: false
+  truncate_metric: true
+  viz_type: echarts_timeseries_bar
+  x_axis: order_created_date
+  x_axis_time_format: '%b %Y'
+  x_axis_title: ''
+  y_axis_bounds:
+  - null
+  - null
+  y_axis_format: $,.0f
+  y_axis_title: ''
+  zoomable: true
+slice_name: Monthly Order Revenue
+uuid: d8c4befb-76c9-4d92-ac98-4aa51be68b44
+version: 1.0.0
+viz_type: echarts_timeseries_bar
