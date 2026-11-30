@@ -46,9 +46,10 @@ with keyword_days as (
     where excluded.campaign_name is null
 )
 
+-- Before exclusions, so an excluded campaign's later rows can't cut the others' zero days (ads-optimizer#12).
 , last_days as (
     select course, max(report_date) as last_day
-    from included_days
+    from keyword_days
     group by course
 )
 
