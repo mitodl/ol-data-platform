@@ -89,7 +89,7 @@
 {%- if model.resource_type == 'unit_test' -%}
     {%- do source_load_floor.update(var('tfact_problem_events_unit_test_load_floor', {})) -%}
 {%- endif -%}
-{%- if execute and is_incremental() and model.resource_type != 'unit_test' and flags.WHICH in ['run', 'build', 'retry'] -%}
+{%- if execute and is_incremental() and model.resource_type != 'unit_test' and flags.WHICH in ['run', 'build'] -%}
     {%- set stored_columns = adapter.get_columns_in_relation(this) | map(attribute='name') | map('lower') | list -%}
     {%- for required_column in ['problem_attempt_key', 'event_source'] -%}
         {%- if required_column not in stored_columns -%}
@@ -508,17 +508,24 @@ with users as (
 -- refresh skips this step: its candidates already hold one studentmodule row per
 -- attempt.
 , latest_saves as (
+    select
+        *
+        , 1 as save_rn
+    from candidates
+    where event_source <> 'studentmodule'
+    union all
     select *
     from (
         select
             *
             , row_number() over (
-                partition by problem_attempt_key, event_source
+                partition by problem_attempt_key
                 order by event_timestamp desc nulls last, is_stored desc, is_corrected desc
             ) as save_rn
         from candidates
+        where event_source = 'studentmodule'
     ) as subquery
-    where event_source <> 'studentmodule' or save_rn = 1
+    where save_rn = 1
 )
 {% endif %}
 
