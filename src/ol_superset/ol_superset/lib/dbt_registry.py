@@ -31,10 +31,18 @@ class DbtRegistry:
     schema_to_layer: dict[str, str] = field(default_factory=dict)
 
     def get_model(self, name: str) -> DbtModel | None:
-        return self.models.get(name)
+        # Glue lowercases table names, so StarRocks registers a model declared
+        # as Enrollment_Activity_Counts_Dataset under its lowercase name.
+        model = self.models.get(name)
+        if model is None:
+            lowered = name.lower()
+            model = next(
+                (m for key, m in self.models.items() if key.lower() == lowered), None
+            )
+        return model
 
     def expected_schema_for_model(self, name: str) -> str | None:
-        model = self.models.get(name)
+        model = self.get_model(name)
         return model.expected_schema if model else None
 
 
