@@ -19,8 +19,9 @@ Every member of each course's newest export lands, whoever can see it:
 Who can see a member is left to the reader: the ``files_*``, ``page_*``,
 ``api_*`` and ``module_items`` columns carry what Canvas recorded, with dates in
 UTC, and no row is dropped for being hidden, locked, a draft or an instructor's.
-Text is extracted only for what MIT Learn loads (and so serves), because the raw
-and staging schemas are readable by every analyst.
+Text is extracted only for what MIT Learn loads (and so serves), less the tutor
+problem files, because the raw and staging schemas are readable by every
+analyst.
 
 MIT Learn builds its Canvas course and ContentFiles from the same exports
 (``learning_resources/etl/canvas.py`` in mit-learn). What Learn would treat as
@@ -29,8 +30,9 @@ rules (``cartridge.published_items``), together with the key, title and URL
 Learn would give the file. Those columns are Learn-parity data, for
 ``integrations__learn__canvas_content_files``, which applies Learn's remaining
 rules (text types, the ``draft`` folder test, one file per key). Tutor problem
-files are members like any other here (``in_tutor_folder``); Learn loads them
-by another path (``load_problem_files``) and never as ContentFiles.
+files are members like any other here (``in_tutor_folder``). Learn loads them
+by another path (``load_problem_files``), and also as ContentFiles when a module
+holds one; the view leaves them out, solutions included.
 
 A course is read whole, and only when it changed. Its version is
 ``cartridge.course_checksum``, held in dlt state, which also moves when a file's
@@ -291,19 +293,30 @@ def pdf_is_valid(body: bytes) -> bool:
     return False
 
 
+def in_draft_folder(member: str) -> bool:
+    """Tell whether Learn's walk of the extracted tree skips a member's folder."""
+    return DRAFT_MARKER in str(PurePosixPath(member).parent)
+
+
 def is_text_member(info: zipfile.ZipInfo, published: dict[str, dict[str, Any]]) -> bool:
     """Tell whether a member's text is extracted.
 
-    Only a member of a text type that MIT Learn loads (``published``) is read:
-    Learn serves that text already. The text of the rest (instructor-only pages,
-    hidden files, tutor solutions) would be readable by everyone with access to
-    the raw and staging schemas, so their rows carry facts and no text. Learn's
-    rule is not quite "what students can reach": a hidden file linked from a
-    page that is locked, or not yet unlocked, is in ``published``.
+    Only a member of a text type that MIT Learn loads is read: one in
+    ``published`` and outside a draft folder. Learn serves that text already.
+    The text of the rest (instructor-only pages, hidden files, drafts) would be
+    readable by everyone with access to the raw and staging schemas, so their
+    rows carry facts and no text. Learn's rule is not quite "what students can
+    reach": a hidden file linked from a page that is locked, or not yet
+    unlocked, is in ``published``.
+
+    A tutor problem file is never read, although Learn loads one a module holds
+    as a ContentFile: those include the problems' solutions.
     """
     return (
         PurePosixPath(info.filename).suffix.lower() in VALID_TEXT_FILE_TYPES
         and info.filename in published
+        and not in_draft_folder(info.filename)
+        and not info.filename.startswith(cartridge.TUTOR_FOLDER)
     )
 
 
@@ -406,7 +419,6 @@ def member_row(  # noqa: PLR0913
     """
     text, status = (None, STATUS_NOT_READ) if extraction is None else extraction[:2]
     path = source_path(info.filename)
-    parent = PurePosixPath(info.filename).parent
     row: dict[str, Any] = {
         "member_path": info.filename,
         "file_extension": PurePosixPath(info.filename).suffix.lower(),
@@ -416,7 +428,7 @@ def member_row(  # noqa: PLR0913
         "extraction_status": status,
         "pdf_is_valid": pdf_valid,
         "in_tutor_folder": info.filename.startswith(cartridge.TUTOR_FOLDER),
-        "draft_in_parent_path": DRAFT_MARKER in str(parent),
+        "draft_in_parent_path": in_draft_folder(info.filename),
         **{
             key: json.dumps(value) if key in _JSON_FACTS else value
             for key, value in facts.items()
