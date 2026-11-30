@@ -1047,11 +1047,10 @@ unit_tests:
 
 - name: test_int__micromasters__program_certificates_edxorg_account_from_micromasters
   description: >
-    A DEDP certificate from MicroMasters keeps the MicroMasters account's edX.org
-    account when the
+    A DEDP certificate keeps the MicroMasters account's edX.org account when the
     email link put that id on a MITx Online account with no edX.org link, and names
-    that MITx
-    Online account.
+    that MITx Online account. This holds for a certificate from MicroMasters and for
+    one from MITx Online, which is keyed on the MITx Online account.
   model: int__micromasters__program_certificates
   given:
   - input: ref('__micromasters_program_certificates_dedp_from_micromasters')
@@ -1061,18 +1060,26 @@ unit_tests:
     - {program_certificate_hashed_id: def, user_micromasters_id: 108, micromasters_program_id: 1,
       mitxonline_program_id: 2, program_title: DEDP, program_completion_timestamp: '2020-06-01'}
   - input: ref('__micromasters_program_certificates_dedp_from_mitxonline')
-    rows: []
+    rows:
+    - {program_certificate_hashed_id: ghi, micromasters_program_certificate_hashed_id: null,
+      user_mitxonline_id: 1, micromasters_program_id: null, mitxonline_program_id: 2,
+      program_title: DEDP, program_completion_timestamp: '2024-06-01'}
+    - {program_certificate_hashed_id: jkl, micromasters_program_certificate_hashed_id: null,
+      user_mitxonline_id: 8, micromasters_program_id: null, mitxonline_program_id: 2,
+      program_title: DEDP, program_completion_timestamp: '2024-06-01'}
   - input: ref('__micromasters_program_certificates_non_dedp')
     rows: []
   - input: ref('int__mitx__users')
     rows:
-    - {user_micromasters_id: 100, user_mitxonline_username: m1, user_edxorg_id: null,
-      user_edxorg_username: null, user_micromasters_edxorg_id: 20, user_micromasters_edxorg_username: edx_learner,
-      user_micromasters_email: learner@example.com}
+    - {user_micromasters_id: 100, user_mitxonline_id: 1, user_mitxonline_username: m1,
+      user_edxorg_id: null, user_edxorg_username: null, user_micromasters_edxorg_id: 20,
+      user_micromasters_edxorg_username: edx_learner, user_micromasters_email: learner@example.com,
+      user_mitxonline_email: learner@mitxonline}
     # 108's MicroMasters login has no edX.org row, and the MITx Online row links another account.
-    - {user_micromasters_id: 108, user_mitxonline_username: m8, user_edxorg_id: 22,
-      user_edxorg_username: edx_other, user_micromasters_edxorg_id: null, user_micromasters_edxorg_username: edx_no_row,
-      user_micromasters_email: other-edx@example.com}
+    - {user_micromasters_id: 108, user_mitxonline_id: 8, user_mitxonline_username: m8,
+      user_edxorg_id: 22, user_edxorg_username: edx_other, user_micromasters_edxorg_id: null,
+      user_micromasters_edxorg_username: edx_no_row, user_micromasters_email: other-edx@example.com,
+      user_mitxonline_email: other-edx@mitxonline}
   - input: ref('int__mitxonline__programs')
     rows:
     - {program_id: 2, program_readable_id: program-v1:MITx+DEDP}
@@ -1082,3 +1089,7 @@ unit_tests:
       user_mitxonline_username: m1, user_email: learner@example.com}
     - {program_certificate_hashed_id: def, user_edxorg_id: null, user_edxorg_username: edx_no_row,
       user_mitxonline_username: m8, user_email: other-edx@example.com}
+    - {program_certificate_hashed_id: ghi, user_edxorg_id: 20, user_edxorg_username: edx_learner,
+      user_mitxonline_username: m1, user_email: learner@mitxonline}
+    - {program_certificate_hashed_id: jkl, user_edxorg_id: null, user_edxorg_username: edx_no_row,
+      user_mitxonline_username: m8, user_email: other-edx@mitxonline}
