@@ -46,7 +46,8 @@ with keyword_days as (
     where excluded.campaign_name is null
 )
 
--- Before exclusions, so an excluded campaign's later rows can't cut the others' zero days (ads-optimizer#12).
+-- The latest date each course has keyword data, counting excluded campaigns too.
+-- Campaigns that are still running get zero-click days filled in up to this date.
 , last_days as (
     select course, max(report_date) as last_day
     from keyword_days
