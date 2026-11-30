@@ -1907,7 +1907,9 @@ snapshots:
     except the loader's, secret-pattern columns and any the inventory excludes. Resolution
     is one snapshot run, and history starts at the first run. A record that leaves
     the source gets a final row with dbt_is_deleted 'True', since every load reads
-    the whole table.
+    the whole table. Not versioned: last_login. A change to only these writes no version,
+    so a row holds the value from when it was written, not necessarily the current
+    one.
   config:
     meta:
       raw_history:

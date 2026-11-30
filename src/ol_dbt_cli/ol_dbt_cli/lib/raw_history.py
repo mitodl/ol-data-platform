@@ -352,6 +352,15 @@ def _dump_yaml(document: dict[str, Any], header: list[str]) -> str:
     return "\n".join(["---", *(f"# {line}" if line else "#" for line in header)]) + "\n" + body
 
 
+def _ignored_text(table: HistoryTable) -> str:
+    if not table.ignore_columns:
+        return ""
+    return (
+        f" Not versioned: {', '.join(table.ignore_columns)}. A change to only these writes no version, so a row "
+        "holds the value from when it was written, not necessarily the current one."
+    )
+
+
 def _render_snapshot_yaml(unit_key: str, tables: list[HistoryTable]) -> str:
     snapshots = [
         {
@@ -360,6 +369,7 @@ def _render_snapshot_yaml(unit_key: str, tables: list[HistoryTable]) -> str:
                 f"History of {table.raw_table} ({table.unit_key}, table {table.name}): one row per version of each "
                 "record, with every source column except the loader's, secret-pattern columns and any the inventory "
                 f"excludes. Resolution is one snapshot run, and history starts at the first run. {_delete_text(table)}"
+                f"{_ignored_text(table)}"
             ),
             "config": {"meta": {"raw_history": _snapshot_meta(table)}},
             "columns": _snapshot_columns(table),

@@ -126,6 +126,18 @@
                 ~ " matches a secret pattern, so it would be left out"
             ) }}
         {%- endfor -%}
+        {#- An ignored column the snapshot does not store (a typo, an excluded
+            or secret-pattern column) would leave every change to it versioned
+            with nothing to say so. -#}
+        {%- if kept and flags.WHICH in ['snapshot', 'build'] -%}
+            {%- set kept_names = kept | map('lower') | map('replace', '"', '') | map('replace', '`', '') | list -%}
+            {%- for column in ignore_columns if (column | lower) not in kept_names -%}
+                {{ exceptions.raise_compiler_error(
+                    "raw_history_snapshot: " ~ raw_table ~ " ignore_columns names "
+                    ~ column ~ ", which the snapshot does not store"
+                ) }}
+            {%- endfor -%}
+        {%- endif -%}
     {%- endif -%}
     {%- set filtered = live_raw_rows(raw_table, relation) -%}
     {%- set body -%}
