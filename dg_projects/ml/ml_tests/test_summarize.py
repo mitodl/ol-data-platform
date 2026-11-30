@@ -1,5 +1,6 @@
 """Tests for ml.lib.summarize."""
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -8,14 +9,17 @@ import polars as pl
 import pytest
 from botocore.stub import Stubber
 from ml.lib import summarize
-from ml.lib.iceberg_helpers import upsert_chunk
+from ml.lib.iceberg_helpers import table_exists, upsert_chunk
 from ml.resources import opik_auth
 from ol_llm import (
     BatchFailed,
     BatchKeys,
     LLMContentFiltered,
     LLMInvalidOutput,
+    LLMRateLimited,
+    LLMResult,
     ManagedPrompt,
+    RowFailure,
     TextTemplate,
 )
 from ol_llm.pointers import PromptPointers
@@ -63,15 +67,33 @@ def _sent_text(messages: list[ModelMessage]) -> str:
 
 
 def _summarize(messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
-    """Echo the conversation back, reject any containing "too long", and filter
-    any containing "blocked" the way Bedrock does, with no content.
+    """Echo the conversation back, reject any containing "too long", filter any
+    containing "blocked" the way Bedrock does, with no content, and answer any
+    containing "blank" with a blank summary.
     """
     text = _sent_text(messages)
     if "too long" in text:
         raise ModelHTTPError(400, "claude-haiku-4-5", body="prompt is too long")
     if "blocked" in text:
         return ModelResponse(parts=[], finish_reason="content_filter")
+    if "blank" in text:
+        return ModelResponse(parts=[TextPart("  ")])
     return ModelResponse(parts=[TextPart(f"summary of: {text}")])
+
+
+@dataclass(frozen=True, kw_only=True)
+class _RateLimitedSummarizer(summarize.Summarizer):
+    """Rate-limits any conversation containing "rate limited", without the batch
+    profile's retries.
+    """
+
+    def summarize(self, row: dict[str, Any]) -> LLMResult[str]:
+        if "rate limited" in row["conversation_text"]:
+            msg = "429"
+            raise LLMRateLimited(
+                msg, use_case="feedback-summary", model=MODEL, retry_after=None
+            )
+        return super().summarize(row)
 
 
 def test_needs_summary_summarizes_any_conversation_with_text() -> None:
@@ -469,6 +491,7 @@ def test_skipped_frame_types_its_null_columns() -> None:
     assert record["conversation_summary"] is None
     assert record["summary_model_version"] is None
     assert record["idempotency_key"] is None
+    assert record["summary_failure"] is None
     assert record["embedding_input"] == "concatenated_turns"
 
 
@@ -520,18 +543,23 @@ def test_summarize_and_checkpoint_upserts_skipped_rows_then_each_chunk(
 def test_summarize_and_checkpoint_leaves_a_failed_conversation_out(
     iceberg_catalog: SqlCatalog,
 ) -> None:
-    """A conversation that fails is not upserted, so the next run tries it again."""
+    """A conversation whose failure ol-llm says to retry is not upserted, so the
+    next run tries it again.
+    """
     df = pl.DataFrame(
         [
-            _conversation_row(conversation_ref="1", conversation_text="too long"),
+            _conversation_row(conversation_ref="1", conversation_text="rate limited"),
             _conversation_row(conversation_ref="2"),
         ]
+    )
+    summarizer = _RateLimitedSummarizer(
+        use_case=SUMMARIZER.use_case, prompt=SUMMARIZER.prompt
     )
 
     with override_models(FunctionModel(_summarize)):
         result, report = summarize.summarize_and_checkpoint(
             df,
-            SUMMARIZER,
+            summarizer,
             (iceberg_catalog, TABLE),
             max_concurrency=1,
         )
@@ -542,12 +570,16 @@ def test_summarize_and_checkpoint_leaves_a_failed_conversation_out(
     assert report.failures[0].row["conversation_ref"] == "1"
 
 
-def test_filtered_frame_keeps_the_key_and_no_summary() -> None:
-    frame = SUMMARIZER.filtered_frame([_conversation_row(conversation_ref="1")], {})
+def test_failed_frame_keeps_the_key_and_error_and_no_summary() -> None:
+    error = LLMInvalidOutput("blank", use_case="feedback-summary", model=MODEL)
+    frame = SUMMARIZER.failed_frame(
+        [RowFailure(_conversation_row(conversation_ref="1"), error)], {}
+    )
 
     record = frame.row(0, named=True)
     assert frame.schema == pl.Schema(summarize.SUMMARIZE_CHECKPOINT_SCHEMA)
     assert record["idempotency_key"] == _key(TEXT)
+    assert record["summary_failure"] == "LLMInvalidOutput"
     assert record["conversation_summary"] is None
     assert record["summary_model_version"] is None
     assert record["prompt_template_hash"] is None
@@ -574,6 +606,33 @@ def test_summarize_and_checkpoint_records_a_filtered_conversation(
     stored = _stored_rows(iceberg_catalog)
     assert stored["idempotency_key"].to_list() == [_key("blocked"), _key(TEXT)]
     assert stored["conversation_summary"].is_null().to_list() == [True, False]
+    assert stored["summary_failure"].to_list() == ["LLMContentFiltered", None]
+
+
+def test_summarize_and_checkpoint_records_a_rejected_conversation(
+    iceberg_catalog: SqlCatalog,
+) -> None:
+    """A 400 for one row, in a batch where another row succeeded, is about the
+    row, so it is recorded like a filtered one.
+    """
+    df = pl.DataFrame(
+        [
+            _conversation_row(conversation_ref="1", conversation_text="too long"),
+            _conversation_row(conversation_ref="2"),
+        ]
+    )
+
+    with override_models(FunctionModel(_summarize)):
+        result, report = summarize.summarize_and_checkpoint(
+            df, SUMMARIZER, (iceberg_catalog, TABLE), max_concurrency=1
+        )
+
+    assert result["conversation_ref"].sort().to_list() == ["1", "2"]
+    assert report.request_rejections == []
+    stored = _stored_rows(iceberg_catalog)
+    assert stored["idempotency_key"].to_list() == [_key("too long"), _key(TEXT)]
+    assert stored["summary_failure"].to_list() == ["LLMRejected", None]
+    assert stored["embedding_input"].to_list() == ["concatenated_turns", "summary"]
 
 
 def test_a_filtered_new_turn_keeps_the_stored_summary(
@@ -603,7 +662,9 @@ def test_a_filtered_new_turn_keeps_the_stored_summary(
 
     after = _stored_rows(iceberg_catalog).row(0, named=True)
     assert after["idempotency_key"] == _key(f"{TEXT}\n---\nblocked")
-    assert {**after, "idempotency_key": None} == {**before, "idempotency_key": None}
+    assert after["summary_failure"] == "LLMContentFiltered"
+    marks = {"idempotency_key": None, "summary_failure": None}
+    assert {**after, **marks} == {**before, **marks}
     assert after["embedding_input"] == "summary"
 
 
@@ -638,10 +699,37 @@ def test_a_conversation_filtered_alone_fails_one_run_not_every_run(
     )
 
 
+def test_a_blank_summary_alone_fails_one_run_not_every_run(
+    iceberg_catalog: SqlCatalog,
+) -> None:
+    """Regression: a conversation whose summary stayed blank after its retry, with
+    nothing else new, failed every run, because it was never stored.
+    """
+    df = pl.DataFrame(
+        [_conversation_row(conversation_ref="1", conversation_text="blank")]
+    )
+
+    with (
+        override_models(FunctionModel(_summarize)),
+        pytest.raises(BatchFailed, match="1 of 1 rows failed"),
+    ):
+        summarize.summarize_and_checkpoint(
+            df, SUMMARIZER, (iceberg_catalog, TABLE), max_concurrency=1
+        )
+
+    stored = _stored_rows(iceberg_catalog)
+    assert stored["summary_failure"].to_list() == ["LLMInvalidOutput"]
+    assert stored["summary_model_version"].to_list() == [None]
+    assert summarize.filter_unsummarized(df, stored, SUMMARIZER.keys).height == 0
+
+
 def test_summarize_and_checkpoint_raises_when_every_call_fails(
     iceberg_catalog: SqlCatalog,
 ) -> None:
-    """100% failure must not look like "nothing new to summarize"."""
+    """100% failure must not look like "nothing new to summarize". Rows that were
+    all rejected were more likely rejected for the request, so none is recorded
+    and the next run, after the request is fixed, submits them again.
+    """
     df = pl.DataFrame(
         [
             _conversation_row(conversation_ref=str(i), conversation_text="too long")
@@ -651,7 +739,7 @@ def test_summarize_and_checkpoint_raises_when_every_call_fails(
 
     with (
         override_models(FunctionModel(_summarize)),
-        pytest.raises(BatchFailed, match="3 of 3 rows failed"),
+        pytest.raises(BatchFailed, match="3 of 3 rows failed") as excinfo,
     ):
         summarize.summarize_and_checkpoint(
             df,
@@ -659,6 +747,47 @@ def test_summarize_and_checkpoint_raises_when_every_call_fails(
             (iceberg_catalog, TABLE),
             max_concurrency=1,
         )
+
+    assert len(excinfo.value.report.request_rejections) == 3
+    assert summarize.recorded_failures(excinfo.value.report) == []
+    assert not table_exists(iceberg_catalog, TABLE)
+
+
+def test_a_run_of_rejections_is_not_recorded_but_an_earlier_one_is(
+    iceberg_catalog: SqlCatalog,
+) -> None:
+    """The run of rejections that opens the circuit spans chunks, and only the
+    final report names it; a rejection before a success is the row's own.
+    """
+    df = pl.DataFrame(
+        [
+            _conversation_row(conversation_ref="00", conversation_text="too long"),
+            _conversation_row(conversation_ref="01"),
+            *(
+                _conversation_row(
+                    conversation_ref=f"{i:02}", conversation_text="too long"
+                )
+                for i in range(2, 12)
+            ),
+        ]
+    )
+
+    with (
+        override_models(FunctionModel(_summarize)),
+        pytest.raises(BatchFailed, match="opened the circuit") as excinfo,
+    ):
+        summarize.summarize_and_checkpoint(
+            df,
+            SUMMARIZER,
+            (iceberg_catalog, TABLE),
+            batch_size=3,
+            max_concurrency=1,
+        )
+
+    assert len(excinfo.value.report.request_rejections) == 10
+    stored = _stored_rows(iceberg_catalog)
+    assert stored["conversation_ref"].to_list() == ["00", "01"]
+    assert stored["summary_failure"].to_list() == ["LLMRejected", None]
 
 
 def test_fetch_summary_prompt_warns_when_opik_differs_from_the_embedded_copy(
@@ -720,7 +849,7 @@ def test_summarize_and_checkpoint_updates_a_table_from_before_the_key_columns(
     old_columns = [
         name
         for name in summarize.SUMMARIZE_CHECKPOINT_SCHEMA
-        if name not in {"prompt_template_hash", "idempotency_key"}
+        if name not in {"prompt_template_hash", "idempotency_key", "summary_failure"}
     ]
     existing = pl.DataFrame(
         [
@@ -754,7 +883,12 @@ def test_summarize_and_checkpoint_updates_a_table_from_before_the_key_columns(
         )
 
     table_columns = iceberg_catalog.load_table(TABLE).schema().column_names
-    assert table_columns == [*old_columns, "prompt_template_hash", "idempotency_key"]
+    assert table_columns == [
+        *old_columns,
+        "prompt_template_hash",
+        "idempotency_key",
+        "summary_failure",
+    ]
     assert result.columns == table_columns
     stored = _stored_rows(iceberg_catalog)
     assert stored["conversation_ref"].to_list() == ["1", "2", "3"]

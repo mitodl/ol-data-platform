@@ -188,6 +188,7 @@ select
     , summary.summary_model_version
     , summary.prompt_version
     , summary.summarized_at
+    , summary.summary_failure
     , embedding.embedding_vector
     , embedding.embedding_dim
     , embedding.embedding_model_version
