@@ -291,6 +291,18 @@ class TestRender:
         assert "    exclude_columns=['notes'],\n    ignore_columns=['modified'],\n    live=true\n" in sql
         assert "absence=" not in sql
 
+    def test_docs_name_the_columns_that_are_not_versioned(self) -> None:
+        data = copy.deepcopy(DB_UNIT)
+        data["tables"][1]["history"] = {"ignore_columns": ["modified"]}
+        files = render_history([_unit(data)])
+        (docs,) = (text for path, text in files.items() if path.suffix == ".yml" and "mitxonline__mysql" in path.name)
+        snapshots = {snapshot["name"]: snapshot for snapshot in yaml.safe_load(docs)["snapshots"]}
+        assert (
+            "Not versioned: modified."
+            in snapshots["snapshot_raw__mitxonline__openedx__mysql__course_overviews"]["description"]
+        )
+        assert "Not versioned" not in snapshots["snapshot_raw__mitxonline__openedx__mysql__auth_user"]["description"]
+
     def test_composite_key_is_a_list(self) -> None:
         data = copy.deepcopy(DB_UNIT)
         data["tables"][1]["primary_key"] = [["Email"], ["Program Title"]]
