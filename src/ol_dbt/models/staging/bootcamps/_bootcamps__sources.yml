@@ -456,6 +456,11 @@ sources:
         run
     - name: user_id
       description: str, foreign key to auth_user representing a single user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: created_on
       description: timestamp, specifying when a certificate was initially created
     - name: updated_on
@@ -481,14 +486,29 @@ sources:
         course run
     - name: user_id
       description: str, foreign key to auth_user representing a single user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: state
       description: str, current state of the bootcamp application. Possible values
         are awaiting_profile_completion, awaiting_resume, awaiting_user_submissions,
         awaiting_submission_review, awaiting_payment, complete, rejected, refunded
     - name: linkedin_url
       description: str, linkedIn profile url for the user in a bootcamp application
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: resume_file
       description: str, the resume file path for the user in a bootcamp application
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: resume_upload_date
       description: timestamp, specifying when the resume was uploaded to our system
     - name: created_on
@@ -563,8 +583,18 @@ sources:
         course run
     - name: user_id
       description: str, foreign key to auth_user representing a single user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: price
       description: float, user's personal price for this bootcamp run
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: application_stage
       description: str, this was used to track the application from SMApply, now it's
         is blank as application is managed in the bootcamps app. The state from bootcampapplication
