@@ -41,7 +41,8 @@ metadata:
     id: NATIVE_FILTER-F9a6aaslQ2eqwEgdvp_u2
     name: Course Site
     scope:
-      excluded: []
+      excluded:
+      - 900302
       rootPath:
       - ROOT_ID
     sortMetric: null
@@ -67,7 +68,8 @@ metadata:
     id: NATIVE_FILTER-3sSzGZt2Cj85b7fgdQ802
     name: Course Number
     scope:
-      excluded: []
+      excluded:
+      - 900302
       rootPath:
       - ROOT_ID
     sortMetric: null
@@ -88,13 +90,15 @@ metadata:
       extraFormData: {}
       filterState: {}
       ownState: {}
-    description: broken and check_failed links need fixing. unchecked means the site
-      refused the checker (e.g. 403 or 429), not that the link is gone.
+    description: broken and check_failed links need fixing (Broken Links counts only
+      broken). unchecked means the site refused the checker (e.g. 403 or 429), not
+      that the link is gone.
     filterType: filter_select
     id: NATIVE_FILTER-TvLU7RMN9Nr2joGsU8RmE
     name: Link Status
     scope:
-      excluded: []
+      excluded:
+      - 900302
       rootPath:
       - ROOT_ID
     sortMetric: null
@@ -115,12 +119,14 @@ metadata:
       extraFormData: {}
       filterState: {}
       ownState: {}
-    description: true shows only links whose site ocw-studio flagged for its license.
+    description: 1 shows only links whose site ocw-studio flagged for its license,
+      0 the rest.
     filterType: filter_select
     id: NATIVE_FILTER-F9TYVqHkemal4aihADLvz
     name: License Warning
     scope:
-      excluded: []
+      excluded:
+      - 900302
       rootPath:
       - ROOT_ID
     sortMetric: null
@@ -141,18 +147,48 @@ metadata:
       extraFormData: {}
       filterState: {}
       ownState: {}
-    description: false limits the dashboard to courses still on the live site.
+    description: 1 means the course was taken off the live site. 0 also includes courses
+      never published; use Course Never Published to leave those out.
     filterType: filter_select
     id: NATIVE_FILTER-OI-FzhtoM8Oc8q2PQREah
     name: Course Unpublished
     scope:
-      excluded: []
+      excluded:
+      - 900302
       rootPath:
       - ROOT_ID
     sortMetric: null
     targets:
     - column:
         name: course_is_unpublished
+      datasetUuid: d988d658-7a73-40e7-ba31-883e810a4224
+    type: NATIVE_FILTER
+  - cascadeParentIds: []
+    controlValues:
+      creatable: false
+      defaultToFirstItem: false
+      enableEmptyFilter: false
+      inverseSelection: false
+      multiSelect: false
+      searchAllOptions: false
+    defaultDataMask:
+      extraFormData: {}
+      filterState: {}
+      ownState: {}
+    description: 1 means the course has never been published. Pick 0 here and 0 in
+      Course Unpublished for courses on the live site now.
+    filterType: filter_select
+    id: NATIVE_FILTER-5I47VLNPdNJvsWfRvppEh
+    name: Course Never Published
+    scope:
+      excluded:
+      - 900302
+      rootPath:
+      - ROOT_ID
+    sortMetric: null
+    targets:
+    - column:
+        name: course_has_never_published
       datasetUuid: d988d658-7a73-40e7-ba31-883e810a4224
     type: NATIVE_FILTER
   refresh_frequency: 0
@@ -255,7 +291,8 @@ position:
         - **Needs review** means the link is broken, failed its check, has a license warning or has no URL.
         - **unchecked** means the site refused the checker (e.g. 403 or 429), not that the link is gone. **not_checked** means the checker has never run on it.
         - **studio_url** is where the resource is edited in OCW Studio. **external_resource_wayback_url** is an archived copy, when there is one.
-        - **Latest Link Check** shows when the checker last ran. Results older than a week or two mean it has stopped.
+        - **Latest Link Check** shows the newest result from OCW Studio's link checker across all links, whatever the filters. If it is more than a week or two old, the checker (or the load of its results) has stopped.
+        - Yes/no columns and filters show 1 for yes and 0 for no.
       height: 30
       width: 6
     parents:

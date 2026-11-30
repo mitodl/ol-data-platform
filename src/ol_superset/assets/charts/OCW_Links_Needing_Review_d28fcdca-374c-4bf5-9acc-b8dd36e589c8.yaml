@@ -8,8 +8,8 @@ params:
   extra_form_data: {}
   header_font_size: 0.4
   metric: links_needing_review
-  subheader: external links need review
-  subheader_font_size: 0.15
+  subtitle: external links need review
+  subtitle_font_size: 0.15
   viz_type: big_number_total
   y_axis_format: SMART_NUMBER
 slice_name: OCW Links Needing Review
