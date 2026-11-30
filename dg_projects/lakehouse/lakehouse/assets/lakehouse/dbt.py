@@ -36,6 +36,7 @@ from lakehouse.lib.dbt_environment import (
     DBT_TARGET,
     SKIP_UNIT_TESTS_ARGS,
     STARROCKS_IS_LOCAL,
+    dbt_cli_vars,
     dbt_manifest_target_path,
     dbt_target_reads_vault_login,
 )
@@ -104,17 +105,8 @@ def dbt_credentials(starrocks: StarRocksResource) -> AbstractContextManager[None
 
 
 def dbt_vars(**extra: Any) -> list[str]:
-    """Return the ``--vars`` for an invocation: *extra*, plus the dev schema suffix.
-
-    dbt takes one ``--vars``, so everything an invocation sets goes through here.
-    In dev, ``schema_suffix`` points the invocation at the developer's schemas;
-    elsewhere the target's own schemas are the real ones. Empty when there is
-    nothing to set.
-    """
-    values = dict(extra)
-    if DAGSTER_ENV == "dev":
-        values["schema_suffix"] = os.getenv("DBT_SCHEMA_SUFFIX", "dev")
-    return ["--vars", json.dumps(values)] if values else []
+    """Return the ``--vars`` for an invocation in this environment (`dbt_cli_vars`)."""
+    return dbt_cli_vars(extra, DAGSTER_ENV, os.getenv("DBT_SCHEMA_SUFFIX", "dev"))
 
 
 class DbtBuildConfig(Config):
@@ -126,8 +118,10 @@ class DbtBuildConfig(Config):
             "Raw history snapshots (or their raw tables) whose delete guard this "
             "run lets through, for a deliberate mass delete such as a loader "
             "cutover. Each has to be a delete-recording snapshot the run builds. "
-            "Compare the guard's logged count with the expected deletes first; "
-            "the load check needs allow_short for the same table."
+            "Compare the guard's logged count with the expected deletes first. "
+            "Run this before rerunning the load check with allow_short: a "
+            "passing check starts an automation run without this config, which "
+            "the guard fails."
         ),
     )
 
@@ -199,6 +193,16 @@ def _surrogate_key_drift(
     return detect_drift(manifest, previous)
 
 
+def _selected_unique_ids(context: AssetExecutionContext) -> set[str]:
+    """Return the dbt unique ids of the nodes this run selects."""
+    return {
+        context.assets_def.get_asset_spec(key).metadata[
+            DAGSTER_DBT_UNIQUE_ID_METADATA_KEY
+        ]
+        for key in context.selected_asset_keys
+    }
+
+
 def _stale_descendant_test_args(context: AssetExecutionContext) -> list[str]:
     """``--exclude`` the tests this run would hold against tables it is not building.
 
@@ -214,12 +218,7 @@ def _stale_descendant_test_args(context: AssetExecutionContext) -> list[str]:
     """
     if not context.is_subset:
         return []
-    selected = {
-        context.assets_def.get_asset_spec(key).metadata[
-            DAGSTER_DBT_UNIQUE_ID_METADATA_KEY
-        ]
-        for key in context.selected_asset_keys
-    }
+    selected = _selected_unique_ids(context)
     test_names = (
         stale_descendant_test_names
         if DBT_AUTOMATION_ENABLED
@@ -251,17 +250,10 @@ def _allow_deletes_vars(
     if not config.raw_history_allow_deletes:
         return {}
     nodes = json.loads(dbt_project.manifest_path.read_text())["nodes"]
-    selected = [
-        nodes[unique_id]
-        for key in context.selected_asset_keys
-        if (
-            unique_id := context.assets_def.get_asset_spec(key).metadata[
-                DAGSTER_DBT_UNIQUE_ID_METADATA_KEY
-            ]
-        )
-        in nodes
-    ]
-    snapshots = allowed_delete_snapshots(config.raw_history_allow_deletes, selected)
+    snapshots = allowed_delete_snapshots(
+        config.raw_history_allow_deletes,
+        [nodes[unique_id] for unique_id in _selected_unique_ids(context)],
+    )
     context.log.warning(
         "Letting raw_history_delete_guard pass this run's deletes for: %s",
         ", ".join(snapshots),
