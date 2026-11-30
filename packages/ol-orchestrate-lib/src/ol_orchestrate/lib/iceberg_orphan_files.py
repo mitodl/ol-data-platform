@@ -27,7 +27,7 @@ import json
 import logging
 import threading
 import time
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -538,7 +538,7 @@ def remove_database_orphan_files(  # noqa: PLR0913
     catalog_factory: Callable[[], Catalog],
     store: ObjectStore,
     *,
-    databases: Sequence[str],
+    databases: tuple[str, ...],
     min_age_days: int,
     now: datetime,
     delete: bool,
