@@ -229,22 +229,20 @@ def _orphan_file_pass(
         if config.delete
         else None
     )
-    results: list[DatabaseOrphanFiles] = []
-    for database in databases:
-        result = remove_database_orphan_files(
-            glue,
-            get_glue_catalog,
-            S3ObjectStore(s3),
-            database=database,
-            min_age_days=config.min_age_days,
-            now=datetime.now(UTC),
-            delete=config.delete,
-            workers=ICEBERG_ORPHAN_FILES_WORKERS,
-            record_deletion=manifests,
-            logger=context.log,
-        )
+    results = remove_database_orphan_files(
+        glue,
+        get_glue_catalog,
+        S3ObjectStore(s3),
+        databases=databases,
+        min_age_days=config.min_age_days,
+        now=datetime.now(UTC),
+        delete=config.delete,
+        workers=ICEBERG_ORPHAN_FILES_WORKERS,
+        record_deletion=manifests,
+        logger=context.log,
+    )
+    for result in results:
         _log_summary(context, result, manifests)
-        results.append(result)
 
     named = ", ".join(databases)
     examined = [t for result in results for t in result.examined]
