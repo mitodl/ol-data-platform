@@ -136,6 +136,48 @@ def test_the_ancestor_alone_is_enough_to_repair():
     assert complete is True
 
 
+def test_without_automation_the_repair_skips_facts_the_job_does_not_build():
+    """QA's job never builds some facts, nor their upstreams, so refreshing
+    them failed every run. Nothing else will build them either, so the drift
+    counts as handled rather than repeating the repair forever.
+    """
+    models, complete = detect_drift(MANIFEST, PRIOR_STATE).resolved_against(
+        {"dim_thing"}, automated=False
+    )
+    assert models == []
+    assert complete is True
+
+
+def test_without_automation_the_repair_still_refreshes_facts_the_job_built():
+    models, complete = detect_drift(MANIFEST, PRIOR_STATE).resolved_against(
+        BOTH_BUILT, automated=False
+    )
+    assert models == ["fact_thing"]
+    assert complete is True
+
+
+def test_without_automation_a_skipped_dimension_still_leaves_the_drift_pending():
+    models, complete = detect_drift(MANIFEST, PRIOR_STATE).resolved_against(
+        {"fact_thing"}, automated=False
+    )
+    assert models == []
+    assert complete is False
+
+
+def test_the_repair_follows_the_automation_setting(dbt_asset_module):
+    repair = _function(dbt_asset_module, "_repair_surrogate_key_drift")
+    call = next(
+        node
+        for node in ast.walk(repair)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "resolved_against"
+    )
+    automated = next(kw.value for kw in call.keywords if kw.arg == "automated")
+    assert isinstance(automated, ast.Name)
+    assert automated.id == "DBT_AUTOMATION_ENABLED"
+
+
 def test_a_clean_run_records_the_baseline_whatever_it_built():
     models, complete = detect_drift(MANIFEST, MATCHING_STATE).resolved_against(set())
     assert models == []

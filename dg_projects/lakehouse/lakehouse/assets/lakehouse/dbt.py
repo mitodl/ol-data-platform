@@ -257,7 +257,7 @@ def _repair_surrogate_key_drift(  # noqa: PLR0913
     assets the main build already reported, and so its explicit ``--select``
     is not merged with the context's own selection.
     """
-    models, complete = drift.resolved_against(built)
+    models, complete = drift.resolved_against(built, automated=DBT_AUTOMATION_ENABLED)
     if models:
         context.log.info(
             "Surrogate-key drift since the last build -- rebuilding the affected "
@@ -270,6 +270,14 @@ def _repair_surrogate_key_drift(  # noqa: PLR0913
                 full_refresh_build_args(models, build_vars), raise_on_error=True
             )
         repair.wait()
+    unbuilt = sorted(set(drift.models) - set(models))
+    if complete and unbuilt:
+        context.log.warning(
+            "Surrogate-key drift left unrepaired in models this job does not build, "
+            "recorded as handled because no automation will build them: %s. "
+            "Build them with --full-refresh, not incrementally.",
+            ", ".join(unbuilt),
+        )
     if not complete:
         context.log.warning(
             "This run did not build every model the surrogate-key drift touches, so "
