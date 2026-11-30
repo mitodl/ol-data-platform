@@ -1103,6 +1103,14 @@ models:
       row this event came from. Null for studentmodule rows and edX.org rows. Each
       run re-reads the staging rows loaded since the newest stored value per platform,
       less a 3-hour lookback.
+  - name: event_source
+    description: string, where the row came from, tracking_log or studentmodule. An
+      incremental run keeps the latest studentmodule save of an attempt, as a full
+      refresh does, before the earliest event of the attempt wins.
+    tests:
+    - not_null
+    - accepted_values:
+        values: ['tracking_log', 'studentmodule']
 - name: tfact_studentmodule_problems
   description: >
     Transactional fact table for studentmodule problem submissions. Each row represents
@@ -3394,6 +3402,7 @@ unit_tests:
           , cast(null as varchar) as event_json
           , 'stored-event-id' as problem_attempt_key
           , cast(null as varchar) as source_load_id
+          , 'tracking_log' as event_source
       union all
       select
           'stored-check-id'
@@ -3417,6 +3426,7 @@ unit_tests:
           , cast(null as varchar)
           , 'stored-check-attempt-key'
           , cast(null as varchar)
+          , 'tracking_log'
   expect:
     rows:
     - event_id: "stored-event-id"
@@ -3520,6 +3530,7 @@ unit_tests:
           , cast(null as varchar) as event_json
           , '439d42f650688f028bc958a90085e6ba' as problem_attempt_key  -- pragma: allowlist secret
           , cast(null as varchar) as source_load_id
+          , 'studentmodule' as event_source
   expect:
     rows:
     - problem_attempt_key: "439d42f650688f028bc958a90085e6ba"  # pragma: allowlist secret gitleaks:allow
@@ -3530,9 +3541,9 @@ unit_tests:
 - name: test_tfact_problem_events_stored_earlier_row_keeps_its_attempt
   description: >
     A new row for an attempt whose stored row is earlier must not replace it: the
-    dedup sees the stored row, which wins and is written back with its stored
-    event_id, so delete+insert on the attempt key changes nothing. Without the
-    stored row in the dedup, the later row would replace it.
+    dedup sees the stored row, which wins, and an unchanged stored winner is not
+    written back, so the batch is empty and delete+insert leaves the stored row
+    alone. Without the stored row in the dedup, the later row would be written.
   model: tfact_problem_events
   overrides:
     macros:
@@ -3620,11 +3631,95 @@ unit_tests:
           , cast(null as varchar) as event_json
           , '439d42f650688f028bc958a90085e6ba' as problem_attempt_key  -- pragma: allowlist secret
           , '1700000100.000000' as source_load_id
+          , 'tracking_log' as event_source
+  expect:
+    rows: []
+- name: test_tfact_problem_events_later_studentmodule_save_replaces_stored_save
+  description: >
+    A later studentmodule save of an attempt whose stored row is an earlier save
+    must replace it, as a full refresh keeps the latest save. A later save can
+    change the grade. Without the latest-save step, the earliest-wins dedup kept
+    the stored save.
+  model: tfact_problem_events
+  overrides:
+    macros:
+      is_incremental: true
+  given:
+  - input: ref('stg__mitxonline__openedx__tracking_logs__user_activity')
+    rows: []
+  - input: ref('stg__mitxpro__openedx__tracking_logs__user_activity')
+    rows: []
+  - input: ref('stg__mitxresidential__openedx__tracking_logs__user_activity')
+    rows: []
+  - input: ref('stg__edxorg__s3__tracking_logs__user_activity')
+    rows: []
+  # The new save, a day after the stored one so it passes the event-time watermark.
+  - input: ref('tfact_studentmodule_problems')
+    format: sql
+    rows: |
+      select
+          'USER_PK' as user_fk
+          , 'mitxonline' as platform
+          , 123 as openedx_user_id
+          , 'learner' as user_username
+          , 'course-v1:MITx+1.01x+1T2024' as courserun_readable_id
+          , 1 as studentmodule_id
+          , 2 as studentmodulehistoryextended_id
+          , 'block-v1:MITx+1.01x+1T2024+type@problem+block@p1' as problem_block_id
+          , '1' as attempt
+          , cast(null as varchar) as seed
+          , cast(null as varchar) as correct_map
+          , cast(null as varchar) as answers
+          , '1.0' as grade
+          , '1.0' as max_grade
+          , 'correct' as success
+          , current_timestamp as event_timestamp
+          , cast(null as varchar) as event_timestamp_iso8601
+          , cast(null as integer) as time_fk
+          , cast(null as integer) as date_fk
+  - input: ref('dim_user')
+    rows:
+    - user_pk: "USER_PK"
+      mitxonline_openedx_user_id: 123
+      user_mitxonline_username: "learner"
+  - input: ref('dim_platform')
+    rows:
+    - platform_pk: "PLATFORM_MITXONLINE"
+      platform_readable_id: "mitxonline"
+  # The stored earlier save of the same attempt, with the old grade. Same
+  # problem_attempt_key as in the tests above.
+  - input: this
+    format: sql
+    rows: |
+      select
+          'stored-studentmodule-id' as event_id
+          , 'PLATFORM_MITXONLINE' as platform_fk
+          , 'USER_PK' as user_fk
+          , 'mitxonline' as platform
+          , 123 as openedx_user_id
+          , 'learner' as user_username
+          , 'course-v1:MITx+1.01x+1T2024' as courserun_readable_id
+          , 'problem_check' as event_type
+          , 'block-v1:MITx+1.01x+1T2024+type@problem+block@p1' as problem_block_fk
+          , cast(null as varchar) as answers
+          , '1' as attempt
+          , 'incorrect' as success
+          , '0.0' as grade
+          , '1.0' as max_grade
+          , current_timestamp - interval '1' day as event_timestamp
+          , cast(null as varchar) as event_timestamp_iso8601
+          , cast(null as integer) as time_fk
+          , cast(null as integer) as date_fk
+          , cast(null as varchar) as event_json
+          , '439d42f650688f028bc958a90085e6ba' as problem_attempt_key  -- pragma: allowlist secret
+          , cast(null as varchar) as source_load_id
+          , 'studentmodule' as event_source
   expect:
     rows:
     - problem_attempt_key: "439d42f650688f028bc958a90085e6ba"  # pragma: allowlist secret gitleaks:allow
-      event_id: "stored-tracking-log-id"
-      source_load_id: "1700000100.000000"
+      event_source: "studentmodule"
+      grade: "1.0"
+      success: "correct"
 - name: test_tfact_discussion_events_date_fk_keeps_the_source_day
   description: >
     date_fk is the day written in the source timestamp, with the offset dropped,

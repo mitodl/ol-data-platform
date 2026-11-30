@@ -72,9 +72,15 @@
     early because staging text written by Trino keeps the event's UTC offset, so its
     date can be a day behind the UTC date.
 
-    The table must already have problem_attempt_key, the unique_key. Rows stored before
-    it was added have it null, so delete+insert would never replace them, and every
-    re-read row would be stored twice. Adding it takes a --full-refresh.
+    The table must already have problem_attempt_key, the unique_key, and event_source.
+    Rows stored before problem_attempt_key was added have it null, so delete+insert
+    would never replace them, and every re-read row would be stored twice. Adding the
+    columns takes a --full-refresh.
+
+    The stored state is read only by the commands that write the table. `dbt docs
+    generate` and `dbt compile` compile every model, and on a table that has not had
+    its full refresh yet, the guard and the source_load_id query would fail them; their
+    compiled SQL here only falls back to the event-time bounds.
 -#}
 {%- set source_date_floor = {} -%}
 {#- A unit test's {{ this }} is a fixture CTE, not a table run_query can read, so a
@@ -83,13 +89,15 @@
 {%- if model.resource_type == 'unit_test' -%}
     {%- do source_load_floor.update(var('tfact_problem_events_unit_test_load_floor', {})) -%}
 {%- endif -%}
-{%- if execute and is_incremental() and model.resource_type != 'unit_test' -%}
+{%- if execute and is_incremental() and model.resource_type != 'unit_test' and flags.WHICH in ['run', 'build', 'retry'] -%}
     {%- set stored_columns = adapter.get_columns_in_relation(this) | map(attribute='name') | map('lower') | list -%}
-    {%- if 'problem_attempt_key' not in stored_columns -%}
-        {{ exceptions.raise_compiler_error(
-            this ~ " has no problem_attempt_key column. Build it with --full-refresh."
-        ) }}
-    {%- endif -%}
+    {%- for required_column in ['problem_attempt_key', 'event_source'] -%}
+        {%- if required_column not in stored_columns -%}
+            {{ exceptions.raise_compiler_error(
+                this ~ " has no " ~ required_column ~ " column. Build it with --full-refresh."
+            ) }}
+        {%- endif -%}
+    {%- endfor -%}
     {%- for row in run_query(
         'select platform, max(event_timestamp), max(source_load_id) from ' ~ this ~ ' group by platform'
     ) -%}
@@ -150,6 +158,7 @@ with users as (
         {%- else %}
         , cast(null as varchar) as source_load_id
         {%- endif %}
+        , 'tracking_log' as event_source
     from {{ ref(source.model) }} as tracking_logs
     {%- if is_incremental() and not (source.load_id and source.platform in source_load_floor) %}
     left join watermarks on watermarks.platform = '{{ source.platform }}'
@@ -254,6 +263,7 @@ with users as (
         , stored.time_fk
         , stored.date_fk
         , stored.source_load_id
+        , stored.event_source
     from {{ this }} as stored
     inner join stale_tuples_{{ stale_platform }} as stale
         on
@@ -333,6 +343,7 @@ with users as (
         , time_fk
         , date_fk
         , cast(null as varchar) as source_load_id
+        , 'studentmodule' as event_source
     from combined_studentmodule_ranked
     where rn = 1
 )
@@ -413,6 +424,7 @@ with users as (
         , stored.time_fk
         , stored.date_fk
         , stored.source_load_id
+        , stored.event_source
         , 1 as is_stored
         , 0 as is_corrected
     from {{ this }} as stored
@@ -452,6 +464,7 @@ with users as (
         , time_fk
         , date_fk
         , source_load_id
+        , event_source
         , is_stored
         , 0 as is_corrected
     from keyed
@@ -480,17 +493,44 @@ with users as (
         , time_fk
         , date_fk
         , source_load_id
+        , event_source
         , 1 as is_stored
         , 1 as is_corrected
     from stale_key_rows
     {% endif %}
 )
 
+{% if is_incremental() %}
+-- Of an attempt's studentmodule rows, stored and new, only the latest save goes on to
+-- the dedup, as in a full refresh (combined_studentmodule_ranked keeps the latest save
+-- of the whole history there). A later save can change the grade, and without this the
+-- earliest-wins dedup below would keep whichever save the first run stored. A full
+-- refresh skips this step: its candidates already hold one studentmodule row per
+-- attempt.
+, latest_saves as (
+    select *
+    from (
+        select
+            *
+            , row_number() over (
+                partition by problem_attempt_key, event_source
+                order by event_timestamp desc nulls last, is_stored desc, is_corrected desc
+            ) as save_rn
+        from candidates
+    ) as subquery
+    where event_source <> 'studentmodule' or save_rn = 1
+)
+{% endif %}
+
 -- One row per problem_attempt_key: for problem_check the earliest event of the attempt
 -- (tracking log events typically have earlier timestamps than studentmodule events for
 -- the same submission). On a tie the stored row wins, so its event_id stays put, and
 -- of two stored copies the one with the corrected user_fk. A showanswer's key is its
 -- own event_id, so for it this only drops repeats of the same event.
+-- A stored winner is written back only when its user_fk was corrected. An unchanged one
+-- stays out of the batch, so delete+insert leaves it alone: if the insert failed after
+-- the delete committed, a stored tracking-log row older than the load lookback could
+-- not be read again.
 , deduped as (
     select *
     from (
@@ -500,9 +540,9 @@ with users as (
                 partition by problem_attempt_key
                 order by event_timestamp asc nulls last, is_stored desc, is_corrected desc
             ) as rn
-        from candidates
+        from {% if is_incremental() %}latest_saves{% else %}candidates{% endif %}
     ) as subquery
-    where rn = 1
+    where rn = 1 and (is_stored = 0 or is_corrected = 1)
 )
 
 , batch as (
@@ -527,6 +567,7 @@ with users as (
         , time_fk
         , date_fk
         , source_load_id
+        , event_source
     from deduped
 )
 
@@ -557,5 +598,6 @@ select
     , batch.event_json
     , batch.problem_attempt_key
     , batch.source_load_id
+    , batch.event_source
 from batch
 left join platform on batch.platform = platform.platform_readable_id
