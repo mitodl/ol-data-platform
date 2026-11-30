@@ -422,7 +422,8 @@ metrics:
   warning_text: null
 - currency: null
   d3format: null
-  description: Order lines that paid less than the list price.
+  description: Order lines that paid less than the list price. Bootcamps, edX.org
+    and migrated MicroMasters orders record no discount, so they count as not discounted.
   expression: SUM(CASE WHEN discount_amount > 0 THEN 1 ELSE 0 END)
   extra: null
   metric_name: discounted_order_lines
@@ -438,7 +439,8 @@ metrics:
   metric_name: revenue
   metric_type: null
   verbose_name: Revenue
-  warning_text: Filter order_state first. Failed and abandoned orders carry test amounts.
+  warning_text: Filter order_state first. Failed, pending and canceled orders carry
+    test amounts. Refunds are not subtracted.
 - currency: null
   d3format: ',.2f'
   description: Tax paid, as an even share of each order's tax per line.
@@ -447,7 +449,8 @@ metrics:
   metric_name: tax
   metric_type: null
   verbose_name: Tax
-  warning_text: Filter order_state first. Failed and abandoned orders carry test amounts.
+  warning_text: Filter order_state first. Failed, pending and canceled orders carry
+    test amounts. Refunds are not subtracted.
 - currency: null
   d3format: ',.2f'
   description: Amount paid including tax, as an even share of each order's total per
@@ -457,16 +460,19 @@ metrics:
   metric_name: revenue_plus_tax
   metric_type: null
   verbose_name: Revenue Plus Tax
-  warning_text: Filter order_state first. Failed and abandoned orders carry test amounts.
+  warning_text: Filter order_state first. Failed, pending and canceled orders carry
+    test amounts. Refunds are not subtracted.
 - currency: null
   d3format: ',.2f'
-  description: Dollar amount taken off the list price.
+  description: Dollar amount taken off the list price. Bootcamps, edX.org and migrated
+    MicroMasters orders record no discount and add nothing.
   expression: SUM(discount_amount)
   extra: null
   metric_name: discounts
   metric_type: null
   verbose_name: Discounts
-  warning_text: Filter order_state first. Failed and abandoned orders carry test amounts.
+  warning_text: Filter order_state first. Failed, pending and canceled orders carry
+    test amounts. Refunds are not subtracted.
 normalize_columns: false
 offset: 0
 params: null

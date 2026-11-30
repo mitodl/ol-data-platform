@@ -45,13 +45,14 @@ metadata:
         value:
         - fulfilled
       ownState: {}
-    description: Required. Failed and abandoned orders carry test amounts, so amounts
-      are only meaningful for fulfilled (and refunded) orders.
+    description: Required. The charts never count failed, pending, canceled or other
+      unfinished orders, which carry test amounts. Refunds are not subtracted.
     filterType: filter_select
     id: NATIVE_FILTER-htfUeyxjzjzoNwyhoK0t3
     name: Order State
     scope:
-      excluded: []
+      excluded:
+      - 900206
       rootPath:
       - ROOT_ID
     sortMetric: null
@@ -77,7 +78,8 @@ metadata:
     id: NATIVE_FILTER-S0y0meT8B4Cb_xlhctEDI
     name: Platform
     scope:
-      excluded: []
+      excluded:
+      - 900206
       rootPath:
       - ROOT_ID
     sortMetric: null
@@ -104,7 +106,8 @@ metadata:
     id: NATIVE_FILTER-ZU4g0NEmkp5L0SES7XkEv
     name: Product Type
     scope:
-      excluded: []
+      excluded:
+      - 900206
       rootPath:
       - ROOT_ID
     sortMetric: null
@@ -134,7 +137,8 @@ metadata:
     id: NATIVE_FILTER-kK9pab-jAU-tBSBD9ZH5t
     name: Product
     scope:
-      excluded: []
+      excluded:
+      - 900206
       rootPath:
       - ROOT_ID
     sortMetric: null
@@ -161,7 +165,8 @@ metadata:
     id: NATIVE_FILTER-Rdm4q5NyoU4yx6RIfjzL8
     name: Course Run
     scope:
-      excluded: []
+      excluded:
+      - 900206
       rootPath:
       - ROOT_ID
     sortMetric: null
@@ -200,7 +205,7 @@ position:
     meta:
       chartId: 900202
       height: 80
-      sliceName: Order Revenue by Product
+      sliceName: Order Revenue by Product (Top 25)
       uuid: 241032e6-92bd-4c5b-affb-34aaa78e484c
       width: 6
     parents:
@@ -286,9 +291,10 @@ position:
       code: |-
         Revenue from orders on MITx Online, xPro, edX.org and Bootcamps, by product, platform and month. It shows no learner or payer details; to look up a specific order, use the **Orders** dashboard.
 
-        - Amounts are what was paid, split evenly across the lines of an order, so they add up to each order's total.
-        - **Order State** is required and starts at fulfilled, because failed and abandoned orders carry test amounts. Add refunded states to see them.
-        - Pick a program product (e.g. program-v1:MITxT+FIN) and its course runs with **Product** and **Course Run** instead of copying charts per product.
+        - Amounts are what was charged, split evenly across the lines of an order, so they add up to each order's total. Refunds are not subtracted: a refunded order shows what was originally charged.
+        - **Order State** is required and starts at fulfilled. The charts only ever count fulfilled, refunded and partially refunded orders, since failed, pending, canceled and other unfinished orders carry test amounts.
+        - To see a program and its courses, put the program product (e.g. program-v1:MITxT+FIN) and its course runs together in **Product**. Program orders have no course run, so pairing **Product** with **Course Run** finds nothing.
+        - edX.org and Bootcamps orders have no product. They count in the totals, the monthly chart and the summary, but not in **Order Revenue by Product (Top 25)**.
       height: 30
       width: 4
     parents:

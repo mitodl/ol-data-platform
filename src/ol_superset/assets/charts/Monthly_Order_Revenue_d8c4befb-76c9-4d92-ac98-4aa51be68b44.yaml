@@ -6,6 +6,14 @@ description: null
 params:
   adhoc_filters:
   - clause: WHERE
+    comparator:
+    - fulfilled
+    - refunded
+    - partially_refunded
+    expressionType: SIMPLE
+    operator: IN
+    subject: order_state
+  - clause: WHERE
     comparator: No filter
     expressionType: SIMPLE
     operator: TEMPORAL_RANGE

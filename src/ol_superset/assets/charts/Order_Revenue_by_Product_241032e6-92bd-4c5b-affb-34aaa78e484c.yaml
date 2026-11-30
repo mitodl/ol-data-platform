@@ -6,6 +6,14 @@ description: null
 params:
   adhoc_filters:
   - clause: WHERE
+    comparator:
+    - fulfilled
+    - refunded
+    - partially_refunded
+    expressionType: SIMPLE
+    operator: IN
+    subject: order_state
+  - clause: WHERE
     comparator: No filter
     expressionType: SIMPLE
     operator: TEMPORAL_RANGE
@@ -24,7 +32,7 @@ params:
   order_desc: true
   orientation: horizontal
   rich_tooltip: true
-  row_limit: 50
+  row_limit: 25
   show_legend: false
   show_value: true
   sort_series_ascending: false
@@ -33,9 +41,9 @@ params:
   truncate_metric: true
   viz_type: echarts_timeseries_bar
   xAxisForceCategorical: true
-  x_axis: product_name
+  x_axis: product_readable_id
   x_axis_sort: revenue_plus_tax
-  x_axis_sort_asc: false
+  x_axis_sort_asc: true
   x_axis_title: ''
   y_axis_bounds:
   - null
@@ -43,7 +51,7 @@ params:
   y_axis_format: $,.0f
   y_axis_title: ''
   zoomable: false
-slice_name: Order Revenue by Product
+slice_name: Order Revenue by Product (Top 25)
 uuid: 241032e6-92bd-4c5b-affb-34aaa78e484c
 version: 1.0.0
 viz_type: echarts_timeseries_bar
