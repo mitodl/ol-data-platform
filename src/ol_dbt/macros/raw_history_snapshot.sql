@@ -316,7 +316,8 @@
             ~ "deleted, more than " ~ limit ~ " of them (up to " ~ floor
             ~ " pass while fewer than half). Nothing was written. "
             ~ "If the raw table is complete, rerun with --vars "
-            ~ "'{raw_history_allow_deletes: [" ~ this.identifier ~ "]}'."
+            ~ "'{raw_history_allow_deletes: [" ~ this.identifier ~ "]}' "
+            ~ "(in Dagster, the dbt asset's raw_history_allow_deletes run config)."
         ) }}
     {%- endif -%}
 {% endmacro %}

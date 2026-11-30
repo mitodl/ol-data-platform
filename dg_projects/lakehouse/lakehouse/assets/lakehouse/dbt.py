@@ -11,6 +11,7 @@ from dagster import (
     AssetExecutionContext,
     AssetSpec,
     AutomationCondition,
+    Config,
     OpExecutionContext,
     build_column_schema_change_checks,
     job,
@@ -27,6 +28,7 @@ from dagster_dbt import (
 from dagster_dbt.asset_utils import DAGSTER_DBT_UNIQUE_ID_METADATA_KEY
 from ol_orchestrate.lib.automation_policies import dbt_upstream_or_code_changes
 from ol_orchestrate.lib.constants import DAGSTER_ENV
+from pydantic import Field
 
 from lakehouse.lib.dbt_environment import (
     DATA_LAKE_ENV,
@@ -37,6 +39,7 @@ from lakehouse.lib.dbt_environment import (
     dbt_manifest_target_path,
     dbt_target_reads_vault_login,
 )
+from lakehouse.lib.history_load_guard import allowed_delete_snapshots
 from lakehouse.lib.keyset_snapshots import (
     dbt_automation_condition,
     snapshot_keyset_key,
@@ -100,14 +103,33 @@ def dbt_credentials(starrocks: StarRocksResource) -> AbstractContextManager[None
     )
 
 
-def dbt_dev_vars() -> list[str]:
-    """Return the ``--vars`` that point a dev invocation at the developer's schemas.
+def dbt_vars(**extra: Any) -> list[str]:
+    """Return the ``--vars`` for an invocation: *extra*, plus the dev schema suffix.
 
-    Empty outside dev, where the target's own schemas are the real ones.
+    dbt takes one ``--vars``, so everything an invocation sets goes through here.
+    In dev, ``schema_suffix`` points the invocation at the developer's schemas;
+    elsewhere the target's own schemas are the real ones. Empty when there is
+    nothing to set.
     """
-    if DAGSTER_ENV != "dev":
-        return []
-    return ["--vars", f"schema_suffix: {os.getenv('DBT_SCHEMA_SUFFIX', 'dev')}"]
+    values = dict(extra)
+    if DAGSTER_ENV == "dev":
+        values["schema_suffix"] = os.getenv("DBT_SCHEMA_SUFFIX", "dev")
+    return ["--vars", json.dumps(values)] if values else []
+
+
+class DbtBuildConfig(Config):
+    """Run config for one dbt build, never a default."""
+
+    raw_history_allow_deletes: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Raw history snapshots (or their raw tables) whose delete guard this "
+            "run lets through, for a deliberate mass delete such as a loader "
+            "cutover. Each has to be a delete-recording snapshot the run builds. "
+            "Compare the guard's logged count with the expected deletes first; "
+            "the load check needs allow_short for the same table."
+        ),
+    )
 
 
 # Built once and reused rather than reconstructed for every dbt node. None
@@ -216,6 +238,35 @@ def _stale_descendant_test_args(context: AssetExecutionContext) -> list[str]:
         ", ".join(tests),
     )
     return ["--exclude", " ".join(tests)]
+
+
+def _allow_deletes_vars(
+    context: AssetExecutionContext, config: DbtBuildConfig
+) -> dict[str, list[str]]:
+    """Return the ``raw_history_allow_deletes`` var for this run, or nothing.
+
+    Resolved against the snapshots the run selects, so a name that would allow
+    nothing fails the run before dbt starts.
+    """
+    if not config.raw_history_allow_deletes:
+        return {}
+    nodes = json.loads(dbt_project.manifest_path.read_text())["nodes"]
+    selected = [
+        nodes[unique_id]
+        for key in context.selected_asset_keys
+        if (
+            unique_id := context.assets_def.get_asset_spec(key).metadata[
+                DAGSTER_DBT_UNIQUE_ID_METADATA_KEY
+            ]
+        )
+        in nodes
+    ]
+    snapshots = allowed_delete_snapshots(config.raw_history_allow_deletes, selected)
+    context.log.warning(
+        "Letting raw_history_delete_guard pass this run's deletes for: %s",
+        ", ".join(snapshots),
+    )
+    return {"raw_history_allow_deletes": snapshots}
 
 
 def _models_built_by(invocation: DbtCliInvocation) -> set[str]:
@@ -392,11 +443,12 @@ def upload_build_artifacts_best_effort(
 )
 def full_dbt_project(
     context: AssetExecutionContext,
+    config: DbtBuildConfig,
     dbt: DbtCliResource,
     dbt_s3_artifacts: DbtS3ArtifactsResource,
     starrocks: StarRocksResource,
 ):
-    build_vars = dbt_dev_vars()
+    build_vars = dbt_vars(**_allow_deletes_vars(context, config))
 
     drift = _surrogate_key_drift(context, dbt_s3_artifacts)
 
