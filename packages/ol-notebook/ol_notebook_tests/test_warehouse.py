@@ -1,8 +1,12 @@
 import base64
+import email.message
+import io
 import json
 import stat
 import sys
 import types
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -48,7 +52,34 @@ def captured_connect(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     monkeypatch.delenv("STARROCKS_ID_TOKEN_FILE", raising=False)
     monkeypatch.delenv("STARROCKS_PORT", raising=False)
     monkeypatch.delenv("STARROCKS_TLS_VERIFY_IDENTITY", raising=False)
+    monkeypatch.delenv("JUPYTERHUB_API_TOKEN", raising=False)
     return calls
+
+
+@pytest.fixture
+def hub(
+    monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> types.SimpleNamespace:
+    """Stand in for the JupyterHub API a single-user server's kernel can reach."""
+    # captured_connect clears JUPYTERHUB_API_TOKEN, so it has to run first.
+    request.getfixturevalue("captured_connect")
+    state = types.SimpleNamespace(
+        model={"name": "jdoe@mit.edu", "auth_state": None}, error=None, requests=[]
+    )
+
+    def urlopen(request: urllib.request.Request, **_: object) -> io.BytesIO:
+        state.requests.append(request)
+        if state.error is not None:
+            raise urllib.error.HTTPError(
+                request.full_url, state.error, "error", email.message.Message(), None
+            )
+        return io.BytesIO(json.dumps(state.model).encode())
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setenv("JUPYTERHUB_API_TOKEN", "server-token")
+    monkeypatch.setenv("JUPYTERHUB_API_URL", "http://hub:8081/hub/api")
+    monkeypatch.setenv("JUPYTERHUB_USER", "jdoe@mit.edu")
+    return state
 
 
 def test_login_name_reads_the_starrocks_username_claim() -> None:
@@ -133,6 +164,51 @@ def test_connect_prefers_the_starrocks_auth_token_file(
     assert token_file.exists()
     assert call["port"] == 19030
     assert call["ssl_verify_identity"] is False
+
+
+def test_a_hub_server_logs_in_with_the_id_token_the_hub_holds(
+    captured_connect: list[dict[str, Any]], hub: types.SimpleNamespace
+) -> None:
+    token = _jwt({"starrocks_username": "jdoe"})
+    hub.model["auth_state"] = {"id_token": token, "refresh_token": "r"}
+
+    warehouse.connect()
+
+    (call,) = captured_connect
+    assert call["user"] == "jdoe"
+    assert call["token"] == token
+    assert not Path(call["openid_token_file"]).exists()
+    (request,) = hub.requests
+    assert request.full_url == "http://hub:8081/hub/api/users/jdoe%40mit.edu"
+    assert request.get_header("Authorization") == "token server-token"
+
+
+def test_each_hub_connection_asks_the_hub_again(
+    captured_connect: list[dict[str, Any]], hub: types.SimpleNamespace
+) -> None:
+    for name in ("first", "second"):
+        hub.model["auth_state"] = {"id_token": _jwt({"starrocks_username": name})}
+        warehouse.connect()
+    assert [call["user"] for call in captured_connect] == ["first", "second"]
+    assert len(hub.requests) == 2
+
+
+@pytest.mark.usefixtures("hub")
+def test_a_hub_without_auth_state_is_refused() -> None:
+    with pytest.raises(warehouse.WarehouseAccessError, match="no Keycloak token"):
+        warehouse.connect()
+
+
+def test_an_expired_hub_login_is_refused(hub: types.SimpleNamespace) -> None:
+    hub.error = 403
+    with pytest.raises(warehouse.WarehouseAccessError, match="login has expired"):
+        warehouse.connect()
+
+
+def test_other_hub_errors_propagate(hub: types.SimpleNamespace) -> None:
+    hub.error = 500
+    with pytest.raises(urllib.error.HTTPError):
+        warehouse.connect()
 
 
 def test_engine_uses_the_starrocks_dialect_over_mysql_connector() -> None:

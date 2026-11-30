@@ -2,10 +2,15 @@
 
 StarRocks' ``keycloak_jwt`` security integration logs a user in with their own
 Keycloak token over ``authentication_openid_connect_client``, so queries run
-under that person's roles. The token comes from one of two places:
+under that person's roles. The token comes from one of three places:
 
-- In JupyterHub or a terminal, ``bin/starrocks-auth --output env`` sets
-  ``STARROCKS_USER`` and ``STARROCKS_ID_TOKEN_FILE``, and that file is used.
+- In a terminal, ``bin/starrocks-auth --output env`` sets ``STARROCKS_USER``
+  and ``STARROCKS_ID_TOKEN_FILE``, and that file is used.
+- In a JupyterHub single-user server, the hub keeps the user's Keycloak tokens
+  from their hub login (``enable_auth_state``) and refreshes them before they
+  expire. The server's own ``JUPYTERHUB_API_TOKEN`` may read its user's auth
+  state, so each connection asks the hub for the current ID token. Nothing in
+  the pod holds a token longer than one login handshake.
 - In a published app, APISIX logs the viewer in and forwards their access token
   in ``X-Access-Token``. marimo hands notebook code the request behind each
   kernel command through ``mo.app_meta().request`` (the WebSocket upgrade at
@@ -29,8 +34,12 @@ import binascii
 import json
 import os
 import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
 from collections.abc import Generator
 from contextlib import contextmanager
+from http import HTTPStatus
 from pathlib import Path
 
 import mysql.connector
@@ -43,6 +52,7 @@ ACCESS_TOKEN_HEADER = "x-access-token"  # noqa: S105  # a header name
 # keycloak_jwt integration requires it to equal the login name.
 PRINCIPAL_CLAIM = "starrocks_username"
 DEFAULT_MYSQL_PORT = 9030
+HUB_REQUEST_TIMEOUT_SECONDS = 10
 
 
 class WarehouseAccessError(RuntimeError):
@@ -74,9 +84,59 @@ def connect() -> MySQLConnectionAbstract:
     token_file = os.environ.get("STARROCKS_ID_TOKEN_FILE")
     if token_file:
         return _open(os.environ["STARROCKS_USER"], Path(token_file))
-    token = viewer_access_token()
+    # Set by JupyterHub in every single-user server, and absent in a published
+    # app's pod.
+    if os.environ.get("JUPYTERHUB_API_TOKEN"):
+        token = hub_id_token()
+    else:
+        token = viewer_access_token()
     with _token_file(token) as path:
         return _open(login_name(token), path)
+
+
+def hub_id_token() -> str:
+    """Return the current Keycloak ID token the hub holds for this server's user.
+
+    Reading the user model refreshes the tokens first when they are close to
+    expiry (the hub's refresh_user_hook), so the token returned is good for at
+    least the login handshake.
+
+    :returns: The user's Keycloak ID token.
+    :rtype: str
+    :raises WarehouseAccessError: If the hub refuses the request or holds no
+        token for the user.
+    """
+    user = urllib.parse.quote(os.environ["JUPYTERHUB_USER"], safe="")
+    request = urllib.request.Request(  # noqa: S310  # the hub's own http URL
+        f"{os.environ['JUPYTERHUB_API_URL']}/users/{user}",
+        headers={"Authorization": f"token {os.environ['JUPYTERHUB_API_TOKEN']}"},
+    )
+    try:
+        with urllib.request.urlopen(  # noqa: S310
+            request, timeout=HUB_REQUEST_TIMEOUT_SECONDS
+        ) as response:
+            model = json.load(response)
+    except urllib.error.HTTPError as error:
+        if error.code == HTTPStatus.FORBIDDEN:
+            # The hub answers 403 when it could not refresh the user's tokens,
+            # i.e. the Keycloak session behind the hub login has ended.
+            msg = (
+                "Your JupyterHub login has expired. Reload the JupyterHub page"
+                " and sign in again, then re-run this cell."
+            )
+            raise WarehouseAccessError(msg) from error
+        raise
+    id_token = (model.get("auth_state") or {}).get("id_token")
+    if not id_token:
+        # A server started before the hub granted its token admin:auth_state
+        # keeps the old scopes until it restarts.
+        msg = (
+            "JupyterHub returned no Keycloak token for this server. Stop your"
+            " server from the JupyterHub control panel (/hub/home), start it"
+            " again and re-run this cell."
+        )
+        raise WarehouseAccessError(msg)
+    return id_token
 
 
 def viewer_access_token() -> str:
