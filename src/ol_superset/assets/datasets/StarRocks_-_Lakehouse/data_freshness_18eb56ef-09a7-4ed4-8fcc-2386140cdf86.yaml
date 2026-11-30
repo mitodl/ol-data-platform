@@ -72,7 +72,9 @@ sql: |
       recreated on every build, so its latest commit is its last build; compaction
       (operation 'replace') rewrites files without new data, so it is skipped.
       StarRocks reports committed_at in the session time zone, which is UTC. Add a
-      (layer, table) pair here when a governed dashboard starts reading a table. -#}
+      (layer, table) pair here when a governed StarRocks dashboard starts reading a
+      table. The Trino twin lists only the tables its own dashboards read, so the
+      two lists differ on purpose. -#}
   {%- set dashboard_tables = [
       ("reporting", "chatbot_usage_report"),
       ("reporting", "course_staff_report"),

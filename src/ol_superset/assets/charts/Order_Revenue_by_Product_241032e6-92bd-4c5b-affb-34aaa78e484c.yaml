@@ -14,6 +14,12 @@ params:
     operator: IN
     subject: order_state
   - clause: WHERE
+    comparator: null
+    expressionType: SIMPLE
+    operator: IS NOT NULL
+    operatorId: IS_NOT_NULL
+    subject: product_readable_id
+  - clause: WHERE
     comparator: No filter
     expressionType: SIMPLE
     operator: TEMPORAL_RANGE
