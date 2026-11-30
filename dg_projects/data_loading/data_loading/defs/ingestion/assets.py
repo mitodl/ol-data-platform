@@ -748,9 +748,12 @@ tracking_logs_assets = {
 }
 
 
-# Canvas course files and text for MIT Learn's ContentFiles. One load covers at
-# most canvas_content.BUDGET_BYTES of archive members, and the first run extracts
-# every course (~9,100 files through Tika).
+# Canvas course files and text for MIT Learn's ContentFiles, and the tutor problem
+# files. One load covers at most canvas_content.BUDGET_BYTES of archive members,
+# and the first run extracts every course (~9,900 files through Tika on
+# 2026-11-30). The tutor files land in a second table,
+# raw__canvas__s3__tutor_problem_file, which has no asset of its own: dagster-dlt
+# materializes one asset per resource.
 canvas_content_assets = build_batched_assets(
     name="canvas_content_ingest",
     build_source=canvas_content.build_source,

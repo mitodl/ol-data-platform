@@ -23,3 +23,12 @@ tables:
   cursor_field:
   - course_retrieved_at
   modeled: true
+# Tutor problem and solution files with their text. Not modeled: staging is
+# read by every analyst role, and raw by none, so a model of it needs a layer
+# no analyst role is granted. See the source's module docstring.
+- name: raw__canvas__s3__tutor_problem_file
+  raw_table: raw__canvas__s3__tutor_problem_file
+  sync_mode: incremental_append
+  cursor_field:
+  - course_retrieved_at
+  modeled: false
