@@ -21,7 +21,8 @@ partition or ``max_by`` key. Casts, string cleanup, ``coalesce``,
 ``min``/``max``, ``array_agg``, ``max_by``'s value, ``case ... then email``
 and the like keep the value, so ``lower(email)`` is as sensitive as
 ``email``. So does a ``case`` that relabels it, i.e. compares it only to
-literals and returns only literals (``case when gender = 'm' then 'Male'``).
+literals and returns only string literals (``case when gender = 'm' then
+'Male'``).
 
 Declaring ``PII.None`` on a model column says it holds no personal data
 whatever lineage gives it, e.g. a value derived in a way the rules above miss.
@@ -165,9 +166,14 @@ def _is_value_literal(expression: exp.Expr | None) -> bool:
 
 
 def _decodes(case: exp.Case) -> bool:
-    """Whether every branch of *case* returns a literal, so it maps input values to labels."""
+    """Whether every branch of *case* returns a string literal, so it maps input values to labels.
+
+    A numeric result (``then 1 else 0``) is a flag, a property of the value.
+    """
     ifs = case.args.get("ifs") or []
-    return bool(ifs) and all(_is_value_literal(branch.args.get("true")) for branch in ifs)
+    return bool(ifs) and all(
+        isinstance(result := branch.args.get("true"), exp.Literal) and result.is_string for branch in ifs
+    )
 
 
 def _decoding_branch(child: exp.Expr, parent: exp.Expr) -> exp.If | None:

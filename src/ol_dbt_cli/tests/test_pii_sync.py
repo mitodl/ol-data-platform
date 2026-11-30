@@ -59,9 +59,14 @@ def test_label_order_from_openmetadata_does_not_cause_a_patch() -> None:
     assert patch_ops(table, {"email": DECLARED}) == []
 
 
-def test_an_incomplete_resolution_adds_tags_but_removes_none() -> None:
-    table = _table(("email", []), ("name", [_label("PII.Sensitive", "Propagated")]))
-    ops = patch_ops(table, {"email": DECLARED}, remove_unresolved=False)
+def test_an_incomplete_resolution_only_adds_tags() -> None:
+    table = _table(
+        ("email", []),
+        ("name", [_label("PII.Sensitive", "Propagated")]),
+        ("city", [_label("PII.Sensitive", "Propagated")]),
+    )
+    downgrade = ColumnTag(PiiTag.NON_SENSITIVE, Origin.PROPAGATED, "model.p.x.city")
+    ops = patch_ops(table, {"email": DECLARED, "city": downgrade}, remove_unresolved=False)
     assert [op["path"] for op in ops] == ["/columns/0/tags"]
 
 

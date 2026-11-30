@@ -63,14 +63,15 @@ def column_labels(
 ) -> list[dict[str, Any]]:
     """Return the labels column *name* should carry: its non-PII labels plus the PII label the sync decides.
 
-    :param remove_unresolved: whether a column with no resolved tag loses the
-        labels the sync set. False for a table whose resolution is incomplete.
+    :param remove_unresolved: False for a table whose resolution is incomplete:
+        the sync then only adds a label to a column that has no PII label,
+        and changes or removes none.
     """
     kept = [t for t in current if not t["tagFQN"].startswith(PII_CLASSIFICATION_PREFIX)]
+    if not remove_unresolved and (wanted is None or len(kept) < len(current)):
+        return current
     if wanted is not None:
         return [*kept, label(wanted)]
-    if not remove_unresolved:
-        return current
     removed = set(SYNC_LABEL_TYPES)
     if name.lower().startswith(BOOKKEEPING_PREFIXES):
         removed.add(CLASSIFIER_LABEL_TYPE)

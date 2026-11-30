@@ -111,6 +111,7 @@ def test_a_value_carried_through_reaches_the_column(projection: str) -> None:
         "array_agg(id order by email) as user_email",
         "case when email = 'a@x' then true else false end as user_email",
         "case when email = 'a@x' then id end as user_email",
+        "case when email = 'a@x' then 1 else 0 end as user_email",
     ],
 )
 def test_a_property_of_the_value_does_not_carry_the_tag(projection: str) -> None:
