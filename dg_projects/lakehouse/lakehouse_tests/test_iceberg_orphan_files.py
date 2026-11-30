@@ -362,9 +362,10 @@ def _dbt_table(database: str, table: str, eligible_bytes: int) -> TableOrphanFil
     )
 
 
-def test_dbt_layer_pass_deletes_only_in_qa():
+def test_dbt_layer_pass_deletes_in_qa_and_production_only():
     assert (
-        frozenset({"qa"}) == module.ICEBERG_DBT_LAYER_ORPHAN_FILES_DELETE_ENVIRONMENTS
+        frozenset({"qa", "production"})
+        == module.ICEBERG_DBT_LAYER_ORPHAN_FILES_DELETE_ENVIRONMENTS
     )
 
 

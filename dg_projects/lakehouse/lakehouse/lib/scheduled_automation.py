@@ -127,7 +127,7 @@ SCHEDULE_ENVIRONMENTS: Mapping[str, frozenset[str]] = {
     "iceberg_raw_orphan_files_weekly": frozenset({"qa", "production"}),
     # The same pass over the dbt-layer databases. Whether a run deletes is
     # decided by ICEBERG_DBT_LAYER_ORPHAN_FILES_DELETE_ENVIRONMENTS (today QA
-    # only; production reports). Never dev.
+    # and production). Never dev.
     "iceberg_dbt_layer_orphan_files_weekly": frozenset({"qa", "production"}),
     # `dbt docs generate` for OpenMetadata. Its JOB is the one that demonstrably
     # ran from QA against production -- by hand, not on this cron (see above).
