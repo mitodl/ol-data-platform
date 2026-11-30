@@ -1312,6 +1312,11 @@ sources:
         ccx_coach, limited_staff, sales_admin, beta_testers, finance_admin
     - name: user_id
       description: str, foreign key to auth_user.id
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
 
   - name: raw__edxorg__s3__tables__courseware_studentmodule
     columns:
@@ -1319,6 +1324,11 @@ sources:
       description: str, primary key in courseware_studentmodule
     - name: student_id
       description: str, reference user id in auth_user from open edX
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: course_id
       description: str, Open edX Course ID in the format course-v1:{org}+{course code}+{run_tag}
     - name: module_id

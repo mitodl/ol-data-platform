@@ -533,6 +533,11 @@ models:
     description: int, learner's user ID on edX.org. Extracted from context field.
     tests:
     - not_null
+    config:
+      meta:
+        openmetadata:
+          tags:
+          - PII.Sensitive
   - name: courserun_readable_id
     description: str, open edX Course ID formatted as course-v1:{org}+{course}+{run}
       for course runs since Fall 2014, {org}/{course number}/{run} for older runs.
