@@ -1,0 +1,43 @@
+cache_timeout: null
+certification_details: null
+certified_by: null
+dataset_uuid: d988d658-7a73-40e7-ba31-883e810a4224  # ocw_external_resource_link_report
+description: null
+params:
+  adhoc_filters:
+  - clause: WHERE
+    expressionType: SQL
+    sqlExpression: needs_review = true
+  all_columns:
+  - course_name
+  - course_title
+  - resource_title
+  - link_status
+  - external_resource_url_status_code
+  - has_license_warning
+  - is_url_missing
+  - external_resource_url
+  - external_resource_wayback_url
+  - studio_url
+  - external_resource_last_checked_on
+  allow_rearrange_columns: true
+  allow_render_html: false
+  color_pn: false
+  extra_form_data: {}
+  groupby: []
+  include_search: true
+  order_by_cols:
+  - '["course_name", true]'
+  - '["resource_title", true]'
+  percent_metrics: []
+  query_mode: raw
+  row_limit: 10000
+  server_page_length: 100
+  server_pagination: true
+  show_cell_bars: false
+  table_timestamp_format: smart_date
+  viz_type: table
+slice_name: OCW External Links Needing Review
+uuid: e54f4ae0-80b4-4da1-8713-877123d4a9f8
+version: 1.0.0
+viz_type: table
