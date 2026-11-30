@@ -465,6 +465,25 @@
 
 
 {#
+    iso_week: ISO 8601 week of the year (1-53, weeks start Monday, week 1 holds the
+    year's first Thursday), consistent with Trino week().
+#}
+{% macro iso_week(date_expr) -%}
+    {{ adapter.dispatch('iso_week', 'open_learning')(date_expr) }}
+{%- endmacro %}
+
+{% macro default__iso_week(date_expr) -%}
+    {# Trino and DuckDB: week() is the ISO week #}
+    week({{ date_expr }})
+{%- endmacro %}
+
+{% macro starrocks__iso_week(date_expr) -%}
+    {# StarRocks: week() is MySQL mode 0 (Sunday start, weeks 0-53), so use week_iso #}
+    week_iso({{ date_expr }})
+{%- endmacro %}
+
+
+{#
     iso8601_to_date_key: Convert an ISO8601 varchar date/datetime field to an integer YYYYMMDD date key.
     Handles both 'YYYY-MM-DD' (10 chars) and 'YYYY-MM-DDTHH:MM:SS...' (>=19 chars) formats.
     Returns NULL if input is NULL.

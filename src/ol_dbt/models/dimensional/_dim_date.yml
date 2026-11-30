@@ -33,6 +33,12 @@ models:
     description: Full day name (Monday, Tuesday, etc.)
   - name: week_of_year
     description: ISO week number (1-53)
+    tests:
+    - not_null
+    - dbt_utils.accepted_range:
+        arguments:
+          min_value: 1
+          max_value: 53
   - name: is_weekend
     description: Boolean indicating Saturday or Sunday
   - name: fiscal_year
