@@ -175,6 +175,14 @@ class TestTraceImpact:
         assert "2222-0000-0000-0000-000000000002" in impact.charts
         assert "xxxx-0000-0000-0000-000000000001" in impact.dashboards
 
+    def test_dbt_model_name_matches_dataset_case_insensitively(self) -> None:
+        index = _mk_index()
+        ri = _build_reverse_index(index)
+        changed = _ChangedAssets(dbt_models=["Model_A"])
+        impact = _trace_impact(changed, index, ri)
+
+        assert "aaaa-0000-0000-0000-000000000001" in impact.datasets
+
     def test_dbt_model_change_does_not_affect_unrelated_dashboard(self) -> None:
         index = _mk_index()
         ri = _build_reverse_index(index)
