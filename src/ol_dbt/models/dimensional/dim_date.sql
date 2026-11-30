@@ -21,7 +21,7 @@ select
     , cast(day(date_day) as bigint) as day
     , cast({{ day_of_week('date_day') }} as bigint) as day_of_week
     , {{ format_datetime('date_day', 'EEEE') }} as day_name
-    , cast(week(date_day) as bigint) as week_of_year
+    , cast({{ iso_week('date_day') }} as bigint) as week_of_year
     , case when {{ day_of_week('date_day') }} in (6, 7) then true else false end as is_weekend
     -- MIT Fiscal Year: July 1 - June 30
     , cast(case
