@@ -118,7 +118,8 @@ metadata:
       extraFormData: {}
       filterState: {}
       ownState: {}
-    description: true limits the dashboard to runs that are running now.
+    description: true limits the dashboard to runs that have started and not yet ended.
+      Upcoming runs are false.
     filterType: filter_select
     id: NATIVE_FILTER-4cUZkgeubNV_j5aDUKaDE
     name: Current Runs
@@ -145,7 +146,7 @@ metadata:
       filterState: {}
       ownState: {}
     description: Leave empty to count learners who have since unenrolled, as the per-course
-      dashboards did. Pick active to leave them out.
+      dashboards' enrollment counts did. Pick active to leave them out.
     filterType: filter_select
     id: NATIVE_FILTER-bN-OeGWkH6y86F4CtijDJ
     name: Enrollment Status
@@ -291,7 +292,7 @@ position:
       code: |-
         Enrollments, upgrades, certificates and unenrollments for every course run on MITx Online, edX.org, Residential MITx, xPro, xPRO Emeritus and Bootcamps. Use the filters to pick a platform, course, run or term instead of copying charts per course.
 
-        - **Enrollments**, **Verified Enrollments** and **Audit Enrollments** are dated by when the learner enrolled. **Upgrades** counts the same verified enrollments dated by the upgrade payment, so a run's total upgrades equals its verified enrollments.
+        - **Enrollments**, **Verified Enrollments** and **Audit Enrollments** are dated by when the learner enrolled. **Upgrades** counts the same verified enrollments dated by the upgrade payment, or by enrollment where no upgrade time is recorded (edX.org, Residential MITx and xPRO Emeritus), so a run's total upgrades equals its verified enrollments.
         - **Unenrollments** are learners who have since unenrolled, dated by when they enrolled (no unenrollment date is recorded). With **Enrollment Status** empty, the counts include them, which matches the per-course dashboards. Pick **active** to leave them out.
         - The cumulative charts add up from the start of the **Activity Date** range. Leave the range empty for lifetime totals.
         - Global Alumni runs are not included, since that platform records no enrollment dates.

@@ -38,7 +38,7 @@ params:
   viz_type: echarts_timeseries_bar
   x_axis: activity_date
   x_axis_time_format: '%Y-%m-%d'
-  x_axis_title: Week starting
+  x_axis_title: Week starting Sunday
   x_axis_title_margin: 30
   y_axis_bounds:
   - null

@@ -26,7 +26,7 @@ params:
   order_desc: true
   rich_tooltip: true
   rolling_type: cumsum
-  row_limit: 10000
+  row_limit: 100000
   series_limit: 25
   series_limit_metric: enrollments
   show_legend: true
