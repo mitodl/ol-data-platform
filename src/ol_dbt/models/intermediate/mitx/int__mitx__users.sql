@@ -211,14 +211,14 @@ with users as (
             order by
                 unlinked_micromasters.user_last_login desc nulls last
                 , unlinked_micromasters.user_joined_on desc nulls last
-                , unlinked_micromasters.user_id asc
+                , unlinked_micromasters.user_id asc nulls last
         ) as micromasters_rank
         , row_number() over (
             partition by unlinked_micromasters.user_id
             order by
                 mitxonline_without_micromasters.user_last_login desc nulls last
                 , mitxonline_without_micromasters.user_joined_on desc nulls last
-                , mitxonline_without_micromasters.user_mitxonline_id asc
+                , mitxonline_without_micromasters.user_mitxonline_id asc nulls last
         ) as mitxonline_rank
     from mitxonline_without_micromasters
     inner join unlinked_micromasters
