@@ -441,6 +441,7 @@
 {{ raw_history_snapshot(
     'raw__mitxonline__app__postgres__users_user',
     unique_key='id',
+    ignore_columns=['last_login'],
     live=true
 ) }}
 {% endsnapshot %}

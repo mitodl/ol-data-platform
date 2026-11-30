@@ -603,6 +603,11 @@ tables:
   primary_key:
   - - id
   modeled: true
+  # last_login changed in 15,622 of 161,623 versions written 2026-11-21..30;
+  # its history is not worth a version per login (owner decision 2026-11-30).
+  history:
+    ignore_columns:
+    - last_login
 - name: users_user_b2b_contracts
   raw_table: raw__mitxonline__app__postgres__users_user_b2b_contracts
   sync_mode: incremental_deduped_history
