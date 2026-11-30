@@ -10,7 +10,9 @@ repairing, or a state file written when the repair failed.
 """
 
 import ast
+import copy
 import io
+from typing import Any
 
 import pytest
 from botocore.exceptions import ClientError
@@ -154,6 +156,47 @@ def test_without_automation_the_repair_still_refreshes_facts_the_job_built():
     )
     assert models == ["fact_thing"]
     assert complete is True
+
+
+def test_without_automation_only_the_built_one_of_two_facts_is_refreshed():
+    manifest: dict[str, Any] = copy.deepcopy(MANIFEST)
+    nodes = manifest["nodes"]
+    for kind in ("model", "test"):
+        name = "fact_thing" if kind == "model" else "relationships_fact_thing"
+        other = copy.deepcopy(nodes[f"{kind}.pkg.{name}"])
+        other_name = name.replace("fact_thing", "fact_other")
+        other["unique_id"] = f"{kind}.pkg.{other_name}"
+        other["name"] = other_name
+        if kind == "test":
+            other["attached_node"] = "model.pkg.fact_other"
+        nodes[other["unique_id"]] = other
+
+    drift = detect_drift(manifest, PRIOR_STATE)
+    assert drift.models == ["fact_other", "fact_thing"]
+    models, complete = drift.resolved_against(
+        {"dim_thing", "fact_other"}, automated=False
+    )
+    assert models == ["fact_other"]
+    assert complete is True
+
+
+def test_without_automation_the_repair_excludes_the_main_builds_stale_tests(
+    dbt_asset_module,
+):
+    """Eager test selection would otherwise run relationships tests attached to
+    models no QA job builds, and fail the repair on their missing tables.
+    """
+    repair = _function(dbt_asset_module, "_repair_surrogate_key_drift")
+    [cli] = [
+        node
+        for node in ast.walk(repair)
+        if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "cli"
+    ]
+    args = ast.unparse(cli)
+    assert "full_refresh_build_args" in args
+    assert (
+        "[] if DBT_AUTOMATION_ENABLED else _stale_descendant_test_args(context)"
+    ) in args
 
 
 def test_without_automation_a_skipped_dimension_still_leaves_the_drift_pending():

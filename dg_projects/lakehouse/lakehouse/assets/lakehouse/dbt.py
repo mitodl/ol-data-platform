@@ -256,6 +256,13 @@ def _repair_surrogate_key_drift(  # noqa: PLR0913
     Invoked without a Dagster context so it emits no second materialization for
     assets the main build already reported, and so its explicit ``--select``
     is not merged with the context's own selection.
+
+    Without automation the repair refreshes only models the main build built,
+    so it excludes the same tests the main build did:
+    otherwise dbt's eager test selection runs relationships tests attached to
+    models no job builds there, e.g. tfact_enrollment_order's test on
+    tfact_enrollment. With automation it refreshes facts outside the run, whose
+    own tests that exclusion would drop, so it runs them all.
     """
     models, complete = drift.resolved_against(built, automated=DBT_AUTOMATION_ENABLED)
     if models:
@@ -267,7 +274,15 @@ def _repair_surrogate_key_drift(  # noqa: PLR0913
         )
         with dbt_credentials(starrocks):
             repair = dbt.cli(
-                full_refresh_build_args(models, build_vars), raise_on_error=True
+                [
+                    *full_refresh_build_args(models, build_vars),
+                    *(
+                        []
+                        if DBT_AUTOMATION_ENABLED
+                        else _stale_descendant_test_args(context)
+                    ),
+                ],
+                raise_on_error=True,
             )
         repair.wait()
     unbuilt = sorted(set(drift.models) - set(models))
@@ -282,8 +297,8 @@ def _repair_surrogate_key_drift(  # noqa: PLR0913
         context.log.warning(
             "This run did not build every model the surrogate-key drift touches, so "
             "the key state is not being recorded -- the next run will re-detect and "
-            "finish the repair. Outstanding: %s",
-            ", ".join(sorted(set(drift.models) - built)) or "the re-keyed model itself",
+            "finish the repair. Re-keyed models it did not build: %s",
+            ", ".join(sorted({f.ancestor for f in drift.findings} - built)),
         )
     return complete
 
