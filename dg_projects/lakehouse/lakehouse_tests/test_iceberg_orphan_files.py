@@ -78,7 +78,10 @@ def _returning(
 
     def fake_pass(_glue: str, _catalog_factory: Any, _store: Any, **kwargs: Any):
         calls.append(kwargs)
-        return result(kwargs["database"]) if callable(result) else result
+        return [
+            result(database) if callable(result) else result
+            for database in kwargs["databases"]
+        ]
 
     monkeypatch.setattr(module, "remove_database_orphan_files", fake_pass)
     return calls
@@ -186,7 +189,7 @@ def test_report_run_says_delete_did_not_run(monkeypatch: pytest.MonkeyPatch):
 
     metadata = _metadata(IcebergOrphanFilesConfig(min_age_days=MIN_AGE_DAYS))
 
-    assert calls[0]["database"] == DATABASE
+    assert list(calls[0]["databases"]) == [DATABASE]
     assert calls[0]["delete"] is False
     assert calls[0]["min_age_days"] == MIN_AGE_DAYS
     assert calls[0]["logger"] is not None
@@ -452,8 +455,10 @@ def test_dbt_layer_pass_totals_every_database(
     )
     metadata = {key: value.value for key, value in output.metadata.items()}
 
-    assert [call["database"] for call in calls] == list(module.DBT_LAYER_GLUE_DATABASES)
-    assert all(call["delete"] is False for call in calls)
+    # One call, so Glue is listed once for every database.
+    assert len(calls) == 1
+    assert list(calls[0]["databases"]) == list(module.DBT_LAYER_GLUE_DATABASES)
+    assert calls[0]["delete"] is False
     assert metadata["tables_examined"] == 21
     assert metadata["eligible_bytes"] == 7_000
     assert metadata["failure_count"] == 1
