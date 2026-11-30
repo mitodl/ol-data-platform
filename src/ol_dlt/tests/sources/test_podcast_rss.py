@@ -201,6 +201,8 @@ def test_config_without_website_loads_and_without_rss_url_is_skipped(
         "no-website.yaml": b"rss_url: https://example.com/feed.xml\n",
         "no-rss.yaml": b"website: https://example.org\n",
         "blank-rss.yaml": b"rss_url: ''\nwebsite: https://example.net\n",
+        "space-rss.yaml": b"rss_url: '  '\nwebsite: https://example.net\n",
+        "int-rss.yaml": b"rss_url: 123\nwebsite: https://example.net\n",
     }
 
     def _get(url: str, **_kwargs: object) -> FakeResponse:
