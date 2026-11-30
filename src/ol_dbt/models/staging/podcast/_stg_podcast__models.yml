@@ -21,7 +21,8 @@ models:
     description: str, the podcast's RSS feed URL, from its YAML config
     tests: [not_null]
   - name: podcast_website
-    description: str, the podcast's website URL, from its YAML config
+    description: str, the podcast's website URL, from its YAML config, or null when
+      the config has none
   - name: podcast_title
     description: >
       str, podcast title -- the YAML config's podcast_title when set, otherwise

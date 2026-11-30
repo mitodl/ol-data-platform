@@ -66,8 +66,9 @@ def _fetch_podcast_configs(
 ) -> list[dict[str, Any]]:
     """Fetch and parse all podcast YAML config files from a GitHub repository.
 
-    Returns a list of validated config dicts. Each dict must contain at least
-    ``rss_url`` and ``website`` keys to be included.
+    Returns a list of validated config dicts. A config needs only a non-empty
+    ``rss_url``, as MIT Learn's podcast ETL requires; ``website`` is optional
+    and lands as null when absent.
     """
     headers = _github_headers(token)
     listing_url = f"{GITHUB_API_BASE}/repos/{repo}/contents/{folder}?ref={branch}"
@@ -93,11 +94,9 @@ def _fetch_podcast_configs(
             logger.warning("Skipping non-dict podcast config: %s", file_meta["name"])
             continue
 
-        if "rss_url" not in podcast_config or "website" not in podcast_config:
-            logger.warning(
-                "Skipping config missing required keys (rss_url, website): %s",
-                file_meta["name"],
-            )
+        rss_url = podcast_config.get("rss_url")
+        if not isinstance(rss_url, str) or not rss_url.strip():
+            logger.warning("Skipping config without an rss_url: %s", file_meta["name"])
             continue
 
         configs.append(podcast_config)

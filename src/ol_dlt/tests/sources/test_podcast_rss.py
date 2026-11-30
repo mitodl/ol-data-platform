@@ -189,6 +189,45 @@ def test_malicious_feed_is_skipped_not_fatal(monkeypatch: pytest.MonkeyPatch) ->
     }
 
 
+def test_config_without_website_loads_and_without_rss_url_is_skipped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only rss_url is required, as in MIT Learn's podcast ETL.
+
+    mitodl/open-podcast-data #56 dropped ``website`` from three configs, and
+    requiring it froze those feeds in raw while Learn kept loading them.
+    """
+    configs = {
+        "no-website.yaml": b"rss_url: https://example.com/feed.xml\n",
+        "no-rss.yaml": b"website: https://example.org\n",
+        "blank-rss.yaml": b"rss_url: ''\nwebsite: https://example.net\n",
+    }
+
+    def _get(url: str, **_kwargs: object) -> FakeResponse:
+        if "contents" in url:
+            return FakeResponse(
+                json_data=[
+                    {"name": name, "url": f"https://api/file/{name}"}
+                    for name in configs
+                ]
+            )
+        name = url.rsplit("/", 1)[-1]
+        if name in configs:
+            return FakeResponse(
+                json_data={"content": base64.b64encode(configs[name]).decode("ascii")}
+            )
+        return FakeResponse(content=_RSS_XML)
+
+    monkeypatch.setattr(podcast_rss.requests, "get", _get)
+    channels = list(
+        podcast_rss.podcast_rss_source().resources["raw__podcast__rss__channels"]
+    )
+
+    assert [(c["rss_url"], c["website"]) for c in channels] == [
+        ("https://example.com/feed.xml", None)
+    ]
+
+
 @pytest.mark.integration
 def test_podcast_rss_materialization(
     test_profile: Path, monkeypatch: pytest.MonkeyPatch
