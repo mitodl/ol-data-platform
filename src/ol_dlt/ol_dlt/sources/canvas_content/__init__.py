@@ -19,9 +19,8 @@ Every member of each course's newest export lands, whoever can see it:
 Who can see a member is left to the reader: the ``files_*``, ``page_*``,
 ``api_*`` and ``module_items`` columns carry what Canvas recorded, with dates in
 UTC, and no row is dropped for being hidden, locked, a draft or an instructor's.
-Text is extracted only for what MIT Learn loads (and so serves), less the tutor
-problem files, because the raw and staging schemas are readable by every
-analyst.
+Text is extracted only for what MIT Learn loads (and so serves), because the raw
+and staging schemas are readable by every analyst.
 
 MIT Learn builds its Canvas course and ContentFiles from the same exports
 (``learning_resources/etl/canvas.py`` in mit-learn). What Learn would treat as
@@ -32,7 +31,9 @@ Learn would give the file. Those columns are Learn-parity data, for
 rules (text types, the ``draft`` folder test, one file per key). Tutor problem
 files are members like any other here (``in_tutor_folder``). Learn loads them
 by another path (``load_problem_files``), and also as ContentFiles when a module
-holds one; the view leaves them out, solutions included.
+holds one, solutions included, and the view keeps those as Learn does. How
+problems are kept apart from their solutions downstream is the question/answer
+separation project's to decide.
 
 A course is read whole, and only when it changed. Its version is
 ``cartridge.course_checksum``, held in dlt state, which also moves when a file's
@@ -307,16 +308,13 @@ def is_text_member(info: zipfile.ZipInfo, published: dict[str, dict[str, Any]]) 
     readable by everyone with access to the raw and staging schemas, so their
     rows carry facts and no text. Learn's rule is not quite "what students can
     reach": a hidden file linked from a page that is locked, or not yet
-    unlocked, is in ``published``.
-
-    A tutor problem file is never read, although Learn loads one a module holds
-    as a ContentFile: those include the problems' solutions.
+    unlocked, is in ``published``, and so is a tutor problem or solution file a
+    module holds.
     """
     return (
         PurePosixPath(info.filename).suffix.lower() in VALID_TEXT_FILE_TYPES
         and info.filename in published
         and not in_draft_folder(info.filename)
-        and not info.filename.startswith(cartridge.TUTOR_FOLDER)
     )
 
 

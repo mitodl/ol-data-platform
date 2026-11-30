@@ -10,8 +10,6 @@
   read, into the learn_* columns. The rest are applied here:
   - a member Learn treats as published (coursecontent_learn_published), of a type
     Learn extracts text from, not under a folder with "draft" in its path;
-  - not a tutor problem file. Learn loads one a module holds as a ContentFile,
-    solutions included; here none is, and the load extracts no text from them;
   - a PDF pypdf cannot read is a file Learn could not read, whatever Tika made of
     it (Learn raises InvalidPDFError before extracting);
   - Learn's key leaves the extension out, so a.pdf and a.docx in one folder are
@@ -47,7 +45,6 @@ with
             stg.coursecontent_kind = 'member'
             and stg.coursecontent_learn_published
             and not stg.coursecontent_draft_in_parent_path
-            and not stg.coursecontent_in_tutor_folder
             -- VALID_TEXT_FILE_TYPES in mit-learn's learning_resources/constants.py
             and stg.coursecontent_file_extension in (
                 '.doc',

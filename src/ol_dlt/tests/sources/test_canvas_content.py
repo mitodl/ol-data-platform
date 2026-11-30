@@ -478,7 +478,6 @@ def test_only_text_members_learn_serves_are_read() -> None:
     names = [
         "web_resources/not-published.pdf",
         "web_resources/draft_notes/b.pdf",
-        f"{cartridge.TUTOR_FOLDER}set1/solution.pdf",
         "web_resources/movie.mp4",
         "course_settings/syllabus.html",
     ]
@@ -872,7 +871,7 @@ def test_a_pdf_pypdf_cannot_read_still_goes_to_tika() -> None:
     assert row["content"] == "text of 9 bytes"
 
 
-def test_drafts_and_tutor_files_are_flagged_and_not_read() -> None:
+def test_drafts_are_not_read_and_tutor_files_are() -> None:
     rows = {
         row["member_path"]: row
         for row in _read(
@@ -887,10 +886,10 @@ def test_drafts_and_tutor_files_are_flagged_and_not_read() -> None:
     tutor = rows[f"{cartridge.TUTOR_FOLDER}set1/solution.pdf"]
     draft = rows["web_resources/rough_drafts/notes.txt"]
     assert tutor["in_tutor_folder"] is True
+    assert tutor["extraction_status"] == "extracted"
     assert draft["draft_in_parent_path"] is True
-    for row in (tutor, draft):
-        assert row["extraction_status"] == "not_read"
-        assert row["content"] is None
+    assert draft["extraction_status"] == "not_read"
+    assert draft["content"] is None
     assert rows["web_resources/notes.txt"]["extraction_status"] == "extracted"
     assert rows["web_resources/notes.txt"]["draft_in_parent_path"] is False
     assert rows["web_resources/notes.txt"]["in_tutor_folder"] is False

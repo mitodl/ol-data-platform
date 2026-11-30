@@ -67,8 +67,8 @@ models:
   - name: coursecontent_text_extraction_status
     description: str, extracted, empty (Tika found no text), failed, unreadable (over
       the size limit or not readable from the archive), or not_read (not a text type,
-      not one MIT Learn loads per coursecontent_learn_published and the draft folder
-      test, or a tutor problem file); null on a course row
+      or not one MIT Learn loads, per coursecontent_learn_published and the draft
+      folder test); null on a course row
   - name: coursecontent_text_read_status
     description: str, the extraction status of this read itself, before an earlier
       read's text stands in for a failure
