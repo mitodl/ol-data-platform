@@ -3,7 +3,7 @@
 import json
 import sys
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import requests
 import yaml
@@ -19,14 +19,25 @@ GLOBAL_ACCESS_PERMISSIONS = frozenset(
 # ("database_access", "[Trino].(id:1)").
 PermissionView = tuple[str, str]
 
+# Data-access grants that reach rows without a dataset's RLS filter: they open
+# whole databases, catalogs or schemas, and SQL Lab runs with RLS_IN_SQLLAB off.
+RLS_BYPASSING_ACCESS = GLOBAL_ACCESS_PERMISSIONS | {
+    "catalog_access",
+    "database_access",
+    "schema_access",
+}
+# SQL Lab can query the table behind any one dataset the role may read, and
+# applies no RLS there.
+RLS_BYPASSING_PERMISSIONS = RLS_BYPASSING_ACCESS | {"can_execute_sql_query"}
+
 
 def load_governance_roles(governance_json_path: Path) -> list[dict[str, object]]:
     """
     Load role definitions from the ol_governance_roles.json file.
 
     Each entry is expected to have 'name', 'permissions', and optionally
-    'allowed_schemas', 'allowed_datasets' and 'allowed_databases' fields. A
-    malformed 'allowed_datasets' or 'allowed_databases' is reported and nothing
+    'allowed_schemas', 'allowed_datasets', 'allowed_databases', 'require_rls'
+    and 'rls_exempt_datasets' fields. A malformed field is reported and nothing
     is returned, so no command acts on part of a policy.
 
     Args:
@@ -48,10 +59,88 @@ def load_governance_roles(governance_json_path: Path) -> list[dict[str, object]]
         for role in roles:
             parse_allowed_datasets(role.get("allowed_datasets", []))
             parse_allowed_databases(role.get("allowed_databases", []))
+            check_require_rls_definition(role)
     except ValueError as e:
         print(f"Error: {governance_json_path}: {e}", file=sys.stderr)
         return []
     return roles
+
+
+def check_require_rls_definition(role: dict[str, object]) -> None:
+    """
+    Refuse a ``require_rls`` role any grant that reaches rows around RLS.
+
+    A ``require_rls`` role (e.g. ol_instructor, scoped to its own course runs)
+    may read a dataset only through a Regular RLS filter for it, which
+    ``roles sync`` checks against the live filters. Whole schemas, databases,
+    SQL Lab and global access all reach rows that no dataset filter narrows.
+
+    Args:
+        role: A role definition from ol_governance_roles.json
+
+    Raises:
+        ValueError: When ``require_rls`` is not a boolean, or a ``require_rls``
+            role lists schemas, databases or a bypassing permission
+    """
+    require_rls = role.get("require_rls", False)
+    if not isinstance(require_rls, bool):
+        msg = f"{role['name']}: require_rls must be true or false"
+        raise ValueError(msg)
+    parse_allowed_datasets(cast("list[str]", role.get("rls_exempt_datasets", [])))
+    if not require_rls:
+        return
+    bypassing = sorted(
+        {
+            str(p["permission"]["name"])
+            for p in cast(
+                "list[dict[str, dict[str, str]]]", role.get("permissions", [])
+            )
+        }
+        & RLS_BYPASSING_PERMISSIONS
+    )
+    if role.get("allowed_schemas") or role.get("allowed_databases") or bypassing:
+        msg = (
+            f"{role['name']} sets require_rls, so it may list only "
+            "allowed_datasets: no allowed_schemas, allowed_databases or "
+            f"{sorted(RLS_BYPASSING_PERMISSIONS)} (found {bypassing})"
+        )
+        raise ValueError(msg)
+
+
+def rls_filtered_dataset_ids(
+    role_name: str,
+    live_filters: list[dict[str, Any]],
+    require_rls_roles: set[str],
+) -> set[int]:
+    """
+    Return the ids of the datasets a live RLS filter narrows for a role.
+
+    Read from the filters Superset holds now, not from the policy file: a
+    filter is attached to dataset ids as of the last ``apply-rls``, so a
+    dataset created since (e.g. a StarRocks twin) has no filter yet, whatever
+    its name. A Regular filter applies to the roles it lists (a Base filter to
+    every role it doesn't). A filter that also lists a role without
+    ``require_rls`` doesn't count, since that is how a bypass filter (clause
+    ``1 = 1``, e.g. for engineers) would hand the role every row.
+
+    Args:
+        role_name: The ``require_rls`` role
+        live_filters: Filters from ``superset_api.get_rls_filters``
+        require_rls_roles: Names of every role that sets ``require_rls``
+
+    Returns:
+        The narrowed dataset ids
+    """
+    filtered: set[int] = set()
+    for rls_filter in live_filters:
+        roles = {str(role["name"]) for role in rls_filter.get("roles", [])}
+        if (
+            rls_filter.get("filter_type") == "Regular"
+            and role_name in roles
+            and roles <= require_rls_roles
+        ):
+            filtered |= {int(table["id"]) for table in rls_filter.get("tables", [])}
+    return filtered
 
 
 def get_local_datasets(assets_dir: Path) -> list[dict[str, object]]:
@@ -210,8 +299,8 @@ def get_role_dataset_permissions(
     """
     Get current data-access permissions for a role.
 
-    Filters to datasource, schema and database-level permissions (not UI
-    permissions), global access permissions included.
+    Filters to datasource, schema, catalog and database-level permissions (not
+    UI permissions), global access permissions included.
 
     The GET /api/v1/security/roles/{id}/permissions/ endpoint returns flat dicts
     with keys "id", "permission_name", "view_menu_name".
@@ -244,8 +333,7 @@ def get_role_dataset_permissions(
         for p in results
         if "datasource" in (p.get("permission_name") or "").lower()
         or "schema" in (p.get("permission_name") or "").lower()
-        or p.get("permission_name") == "database_access"
-        or p.get("permission_name") in GLOBAL_ACCESS_PERMISSIONS
+        or p.get("permission_name") in RLS_BYPASSING_ACCESS
     ]
 
 
@@ -468,7 +556,8 @@ def access_permission_changes(
 
     A role with an ``allowed_databases`` key gets ``database_access`` on exactly
     those databases; its other ``database_access`` grants are revoked, so an
-    empty list revokes them all.
+    empty list revokes them all. A ``require_rls`` role loses every database,
+    catalog, schema and global access grant it holds.
 
     Args:
         gov_role: A role definition from ``load_governance_roles``
@@ -485,6 +574,10 @@ def access_permission_changes(
     to_revoke = {
         pv for pv in held if pv[0] in GLOBAL_ACCESS_PERMISSIONS and pv not in listed
     }
+    # The loader refuses a require_rls definition that lists any of these, so
+    # a held one is left over from before the role set require_rls.
+    if gov_role.get("require_rls"):
+        to_revoke |= {pv for pv in held if pv[0] in RLS_BYPASSING_ACCESS}
     to_add: set[PermissionView] = set()
     if "allowed_databases" in gov_role:
         allowed = parse_allowed_databases(

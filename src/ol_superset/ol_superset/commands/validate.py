@@ -145,6 +145,8 @@ def validate(
         print("  ⚠️  ol_governance_roles.json not found; skipping schema coverage check")
     else:
         governance_roles = load_governance_roles(gov_json)
+        if not governance_roles:
+            sys.exit(1)
         local_datasets = get_local_datasets(assets_dir)
 
         # Only check warehouse datasets - other DBs (e.g. Superset
