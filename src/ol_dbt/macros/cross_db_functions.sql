@@ -157,9 +157,11 @@
     has no zone-aware type, so tables it builds store Iceberg `timestamp`, not
     `timestamptz`). A '+HH:MM', '+HHMM' or '-HH:MM' offset is applied, so
     '2024-01-15T10:00:00-05:00' is 15:00, the instant Trino keeps. 'Z' and a string with
-    no zone are UTC. A bare cast() returns NULL for a string with a zone, so the zone and
-    the 'T' are cut off first, and the result is cut to 26 characters (microseconds, the
-    most DATETIME holds). StarRocks evaluates timestamp_str once however often it appears
+    no zone are UTC. A bare cast() of a column reads a string with an offset as its local
+    time and drops the offset (measured on 4.1.7; a literal is folded at plan time and
+    keeps it), so the zone and the 'T' are cut off first and the offset applied with
+    convert_tz, and the result is cut to 26 characters (microseconds, the most DATETIME
+    holds). An hour-only offset ('-05') is not read, and is dropped. StarRocks evaluates timestamp_str once however often it appears
     here (EXPLAIN lists it under "common expressions").
 
     date() of the result is the UTC day, where Trino's date() of a timestamp with time
