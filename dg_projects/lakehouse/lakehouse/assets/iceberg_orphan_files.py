@@ -19,8 +19,8 @@ what the table's metadata can still reach (see
   stay inside it (14.2 TB eligible in production staging, measured
   2026-11-16). It deletes where
   :data:`ICEBERG_DBT_LAYER_ORPHAN_FILES_DELETE_ENVIRONMENTS` says so (QA and
-  production). Every dbt-layer bucket is versioned with a 30-day noncurrent
-  expiry.
+  production). Every bucket holding a dbt-layer table is versioned with a
+  30-day noncurrent expiry.
 
 Both report everywhere they run. An environment is added to a delete set after
 a person has read a report for it.
