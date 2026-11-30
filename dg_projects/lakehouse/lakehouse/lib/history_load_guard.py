@@ -152,6 +152,36 @@ def guarded_tables(manifest: Mapping[str, Any]) -> list[GuardedTable]:
     return sorted(tables, key=lambda table: table.snapshot)
 
 
+def allowed_delete_snapshots(
+    allow: Iterable[str], selected_nodes: Iterable[Mapping[str, Any]]
+) -> list[str]:
+    """Resolve a run's ``raw_history_allow_deletes`` to the snapshots it names.
+
+    An entry is a guarded snapshot's name or its raw table's, so the name given
+    to the load check's ``allow_short`` works here too. An entry that names no
+    guarded snapshot in the run raises rather than being dropped: the operator
+    would otherwise think the deletes were allowed while the guard still fails.
+
+    :param allow: the run config's snapshot or raw table names.
+    :param selected_nodes: the manifest nodes the run builds.
+    :returns: the snapshot names, sorted, for the dbt var.
+    :rtype: list[str]
+    :raises ValueError: for an entry that names no guarded snapshot in the run.
+    """
+    snapshot_by_name = {}
+    for node in selected_nodes:
+        if is_guarded_snapshot(node):
+            snapshot_by_name[node["name"]] = node["name"]
+            snapshot_by_name[snapshot_raw_table(node)] = node["name"]
+    if unknown := sorted(set(allow) - snapshot_by_name.keys()):
+        msg = (
+            "raw_history_allow_deletes names no raw history snapshot that records "
+            f"deletes in this run: {', '.join(unknown)}"
+        )
+        raise ValueError(msg)
+    return sorted({snapshot_by_name[name] for name in allow})
+
+
 @dataclass(frozen=True)
 class LoadCount:
     """One table's line from the macro."""

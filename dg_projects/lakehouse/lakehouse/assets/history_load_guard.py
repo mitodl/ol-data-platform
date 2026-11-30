@@ -41,7 +41,7 @@ from dagster import (
 from dagster_dbt import DbtCliResource
 from pydantic import Field
 
-from lakehouse.assets.lakehouse.dbt import dbt_credentials, dbt_dev_vars
+from lakehouse.assets.lakehouse.dbt import dbt_credentials, dbt_vars
 from lakehouse.lib.history_load_guard import (
     CHECK_NAME,
     GuardedTable,
@@ -58,8 +58,8 @@ class HistoryLoadGuardConfig(Config):
         default_factory=list,
         description=(
             "Raw tables to pass even when short. Compare the missing keys "
-            "with the expected delete count first. The snapshot run still needs "
-            "raw_history_allow_deletes for its own guard."
+            "with the expected delete count first. The snapshot's run needs the "
+            "same table in its raw_history_allow_deletes config for its own guard."
         ),
     )
 
@@ -125,7 +125,7 @@ def _group_check(group: str, tables: list[GuardedTable]) -> AssetChecksDefinitio
                     "raw_history_load_guard",
                     "--args",
                     args,
-                    *dbt_dev_vars(),
+                    *dbt_vars(),
                 ],
                 raise_on_error=True,
             )

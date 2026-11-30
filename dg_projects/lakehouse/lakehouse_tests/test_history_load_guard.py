@@ -23,6 +23,7 @@ from lakehouse.lib.history_load_guard import (
     CHECK_NAME,
     LOG_PREFIX,
     GuardedTable,
+    allowed_delete_snapshots,
     guarded_tables,
     parse_load_counts,
 )
@@ -36,7 +37,7 @@ ASSET_MODULE = "lakehouse.assets.history_load_guard"
 def asset_module() -> Iterator[types.ModuleType]:
     """Import the check module without a dbt manifest.
 
-    It imports dbt_credentials and dbt_dev_vars from the dbt asset module,
+    It imports dbt_credentials and dbt_vars from the dbt asset module,
     which reads target/manifest.json at import, and the pytest job has none.
     Running a check calls both, so they are stood in for: no credentials to
     inject, and no dev vars.
@@ -48,7 +49,7 @@ def asset_module() -> Iterator[types.ModuleType]:
             sys.modules,
             DBT_MODULE,
             types.SimpleNamespace(
-                dbt_credentials=lambda _starrocks: nullcontext(), dbt_dev_vars=list
+                dbt_credentials=lambda _starrocks: nullcontext(), dbt_vars=list
             ),
         )
         patch.delitem(sys.modules, ASSET_MODULE, raising=False)
@@ -154,6 +155,34 @@ def test_a_snapshot_reading_two_raw_tables_is_refused() -> None:
 
     with pytest.raises(ValueError, match="expected exactly one"):
         guarded_tables(manifest)
+
+
+def test_the_allow_list_takes_snapshot_or_raw_table_names() -> None:
+    selected = [
+        _snapshot("snapshot_raw__x__a", ["raw__x__a"]),
+        _snapshot("snapshot_raw__x__b", ["raw__x__b"]),
+        {**_snapshot("model_c", ["raw__x__c"]), "resource_type": "model"},
+    ]
+
+    assert allowed_delete_snapshots(
+        ["raw__x__b", "snapshot_raw__x__a", "snapshot_raw__x__b"], selected
+    ) == ["snapshot_raw__x__a", "snapshot_raw__x__b"]
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["raw__x__z", "snapshot_raw__x__aged", "raw__x__aged"],
+    ids=["not-selected", "aged-out-snapshot", "aged-out-raw-table"],
+)
+def test_an_allow_list_entry_that_would_allow_nothing_is_refused(name: str) -> None:
+    """A run that names the wrong table must fail, not let the guard trip anyway."""
+    selected = [
+        _snapshot("snapshot_raw__x__a", ["raw__x__a"]),
+        _snapshot("snapshot_raw__x__aged", ["raw__x__aged"], absence="aged_out"),
+    ]
+
+    with pytest.raises(ValueError, match=name):
+        allowed_delete_snapshots(["raw__x__a", name], selected)
 
 
 def _line(**overrides: Any) -> str:

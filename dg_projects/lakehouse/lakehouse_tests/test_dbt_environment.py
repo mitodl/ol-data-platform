@@ -8,6 +8,7 @@ exhaustiveness rather than about specific target names.
 """
 
 import importlib
+import json
 import re
 from pathlib import Path
 
@@ -25,6 +26,7 @@ from lakehouse.lib.dbt_environment import (
     STARROCKS_HOST_MAP,
     STARROCKS_LOCAL_TARGET,
     STARROCKS_LOCAL_TARGETS,
+    dbt_cli_vars,
     dbt_manifest_target_path,
     dbt_target_reads_vault_login,
     iceberg_maintenance_engine,
@@ -405,3 +407,26 @@ def test_absent_sources_name_sources_the_views_read(lake, absent):
         for table in source["tables"]
     }
     assert absent <= declared, lake
+
+
+def test_dbt_cli_vars_merge_into_one_flag_with_the_dev_suffix():
+    """Dbt takes one --vars, so a second flag would drop the schema suffix."""
+    args = dbt_cli_vars({"raw_history_allow_deletes": ["snapshot_x"]}, "dev", "me")
+
+    assert args.count("--vars") == 1
+    assert json.loads(args[args.index("--vars") + 1]) == {
+        "raw_history_allow_deletes": ["snapshot_x"],
+        "schema_suffix": "me",
+    }
+
+
+@pytest.mark.parametrize("environment", ["ci", "qa", "production"])
+def test_dbt_cli_vars_outside_dev_carry_no_suffix(environment):
+    assert dbt_cli_vars({}, environment, "me") == []
+    assert json.loads(dbt_cli_vars({"a": 1}, environment, "me")[1]) == {"a": 1}
+
+
+def test_a_blank_dev_suffix_is_refused():
+    """dev_production would build ol_warehouse_production__<layer> in the real lake."""
+    with pytest.raises(ValueError, match="DBT_SCHEMA_SUFFIX"):
+        dbt_cli_vars({}, "dev", "")

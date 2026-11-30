@@ -1330,7 +1330,10 @@ the load (the newest load, for a `latest_load` table) lacks, and fails on the de
 rule and vars (`raw_history_guard_trips`). The snapshot's automation condition waits
 for that check to pass against the latest load (`raw_load_check_passed`), so a short load
 holds the snapshot and the next load that passes releases it. A deliberate mass delete passes
-with the check's `allow_short` run config and the snapshot's `raw_history_allow_deletes` var.
+with the check's `allow_short` run config and the snapshot's `raw_history_allow_deletes` var,
+which a Dagster run sets through the `full_dbt_project` asset's run config of the same name
+(snapshot or raw table names; a name that is not a delete-recording snapshot in the run fails
+it before dbt starts).
 The check is defined only where lakehouse loads the table (Airbyte, one check step per
 connection after its `sync_and_stage_*` sync). It is not `blocking`, so staging is unaffected,
 and a table loaded in another code location has no check and nothing to wait for.

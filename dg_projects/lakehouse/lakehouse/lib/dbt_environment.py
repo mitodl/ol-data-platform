@@ -45,10 +45,11 @@ is simply absent from ``DBT_AUTOMATION_ENVIRONMENTS`` and therefore does not
 materialize dbt models unattended. Deciding it should is a separate, later act.
 """
 
+import json
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Literal, cast, get_args
+from typing import Any, Literal, cast, get_args
 
 import yaml
 from ol_orchestrate.lib.constants import DAGSTER_ENV, VALID_DAGSTER_ENVS
@@ -433,3 +434,29 @@ os.environ["DBT_DATA_LAKE_ENV"] = DATA_LAKE_ENV
 # The builds that write a warehouse therefore leave unit tests out. They run in
 # PR CI on DuckDB (`ol-dbt unit-test`), which means nothing runs them on Trino.
 SKIP_UNIT_TESTS_ARGS = ["--exclude-resource-type", "unit_test"]
+
+
+def dbt_cli_vars(
+    values: Mapping[str, Any], dagster_env: str, schema_suffix: str
+) -> list[str]:
+    """Return the one ``--vars`` flag for a dbt invocation, or nothing.
+
+    dbt takes a single ``--vars``, so everything an invocation sets goes
+    through here. In dev, ``schema_suffix`` points it at the developer's
+    schemas; elsewhere the target's own schemas are the real ones.
+
+    :param values: the vars this invocation sets.
+    :param dagster_env: the Dagster environment.
+    :param schema_suffix: the developer's suffix (DBT_SCHEMA_SUFFIX), used in dev.
+    :returns: ``["--vars", <json>]``, or an empty list when there is nothing to set.
+    :rtype: list[str]
+    :raises ValueError: for a blank suffix in dev. dev_production would render
+        ``ol_warehouse_production__<layer>``, a valid name in the production lake.
+    """
+    merged = dict(values)
+    if dagster_env == "dev":
+        if not schema_suffix:
+            msg = "DBT_SCHEMA_SUFFIX is blank; set it to your own suffix in dev"
+            raise ValueError(msg)
+        merged["schema_suffix"] = schema_suffix
+    return ["--vars", json.dumps(merged)] if merged else []
