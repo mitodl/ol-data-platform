@@ -11,6 +11,7 @@
 #
 # Regenerate with: ol-dbt validate --update-qa-baseline
 
+micromasters/app_postgres raw__micromasters__app__postgres__roles_role: unobserved
 mitx/mysql raw__mitx__openedx__mysql__courseware_studentmodulehistory: empty
 ovs/app_postgres raw__ovs__postgres__dj_elastictranscoder_encodejob: empty
 ovs/app_postgres raw__ovs__postgres__ui_collection: empty
