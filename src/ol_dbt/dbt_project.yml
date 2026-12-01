@@ -273,10 +273,16 @@ models:
       # in ol-infrastructure substructure/starrocks/Pulumi.lakehouse.*.yaml
       # (starrocks:resource_groups). The local cluster (local-dev in
       # ol-infrastructure) has none, and CREATE MATERIALIZED VIEW fails on a
-      # group that doesn't exist, so it keeps the default. A model that sets its
-      # own `properties` replaces this dict, so it must repeat resource_group.
-      +properties: "{{ none if target.name == 'starrocks_local_b2b' else {'resource_group':\
-        \ 'batch'} }}"
+      # group that doesn't exist, so it keeps the default.
+      # enable_query_rewrite is off because these views are read by name, and a
+      # rewrite candidate costs every query on its base tables: the planner checks
+      # each candidate's freshness against the Iceberg snapshots it reads. On QA
+      # that took 2.9 s of a 3.4 s plan for count(*) on dim_course_run, past the
+      # 3 s new_planner_optimize_timeout; with rewrite off it planned in 0.3 s.
+      # A model that sets its own `properties` replaces this dict, so it must
+      # repeat it, per target.
+      +properties: "{{ {'enable_query_rewrite': 'false'} if target.name == 'starrocks_local_b2b'\
+        \ else {'resource_group': 'batch', 'enable_query_rewrite': 'false'} }}"
       +meta:
         required_docs: true
         iceberg_maintenance:
@@ -298,8 +304,8 @@ models:
         delete: []
         all privileges: []
       # As in b2b_analytics above
-      +properties: "{{ none if target.name == 'starrocks_local_b2b' else {'resource_group':\
-        \ 'batch'} }}"
+      +properties: "{{ {'enable_query_rewrite': 'false'} if target.name == 'starrocks_local_b2b'\
+        \ else {'resource_group': 'batch', 'enable_query_rewrite': 'false'} }}"
       +meta:
         required_docs: true
         iceberg_maintenance:
