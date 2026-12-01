@@ -29,6 +29,7 @@ models:
       - mitlearn/app_postgres
       - mitx/mysql
       - mitxonline/app_postgres
+      - mitxonline/course_structure
       - mitxonline/mysql
       - ocw/app_postgres
       - ocw/s3
@@ -636,6 +637,7 @@ models:
       - mitlearn/app_postgres
       - mitx/mysql
       - mitxonline/app_postgres
+      - mitxonline/course_structure
       - mitxonline/mysql
       - ocw/app_postgres
       - ocw/s3
