@@ -39,18 +39,23 @@ def active_connections(unit: Unit, environment: str) -> list[str]:
 
 @dataclass(frozen=True)
 class ArchiveTable:
-    """One raw table to copy, and the columns the copy leaves out."""
+    """One raw table to copy, the columns the copy leaves out, and its key."""
 
     raw_table: str
     exclude_columns: tuple[str, ...] = ()
+    primary_key: tuple[str, ...] = ()
 
     @property
     def archive_table(self) -> str:
         return f"{ARCHIVE_PREFIX}{self.raw_table}"
 
     def as_arg(self) -> dict[str, Any]:
-        """Return the table as the macro's ``tables`` argument expects it."""
-        return {"raw_table": self.raw_table, "exclude_columns": list(self.exclude_columns)}
+        """Return the table as the archive and diff macros' ``tables`` argument expects it."""
+        return {
+            "raw_table": self.raw_table,
+            "exclude_columns": list(self.exclude_columns),
+            "primary_key": list(self.primary_key),
+        }
 
 
 def archive_tables(unit: Unit) -> list[ArchiveTable]:
@@ -84,13 +89,45 @@ def archive_tables(unit: Unit) -> list[ArchiveTable]:
     if missing:
         msg = f"{unit.key}: production streams with no table entry: {', '.join(missing)}"
         raise RenderError(msg)
-    return sorted(
-        (
-            ArchiveTable(
-                raw_table=str(tables[stream]["raw_table"]),
-                exclude_columns=tuple((tables[stream].get("history") or {}).get("exclude_columns", [])),
-            )
-            for stream in streams
-        ),
-        key=lambda table: table.raw_table,
+    return sorted((_archive_table(tables[stream]) for stream in streams), key=lambda table: table.raw_table)
+
+
+def diff_tables(unit: Unit) -> list[ArchiveTable]:
+    """Return the raw tables to compare with their archives after a unit's first dlt load.
+
+    Every table the unit declares. The cutover change that flips the unit to
+    ``loader: dlt`` also removes its ``airbyte:`` block (the validator requires
+    one iff the other), so the connections that chose the archived tables are
+    gone by the time the comparison runs. A table with no archive fails the
+    comparison rather than being skipped.
+
+    :param unit: The inventory unit cut over.
+    :returns: The tables to compare, ordered by raw table name, or none for a
+        unit whose dlt source appends, which has no archive.
+    :rtype: list[ArchiveTable]
+    :raises RenderError: When a table's key is a nested path, which the
+        comparison cannot join on.
+    """
+    if (unit.data.get("dlt") or {}).get("write_disposition") == "append":
+        return []
+    nested = sorted(
+        str(table["raw_table"])
+        for table in unit.tables
+        if any(len(path) > 1 for path in table.get("primary_key") or [])
+    )
+    if nested:
+        msg = (
+            f"{unit.key}: the archive comparison joins on columns, and these keys are nested paths: {', '.join(nested)}"
+        )
+        raise RenderError(msg)
+    return sorted((_archive_table(table) for table in unit.tables), key=lambda table: table.raw_table)
+
+
+def _archive_table(table: dict[str, Any]) -> ArchiveTable:
+    return ArchiveTable(
+        raw_table=str(table["raw_table"]),
+        exclude_columns=tuple((table.get("history") or {}).get("exclude_columns", [])),
+        # Only the comparison reads the key, and diff_tables refuses a nested
+        # path, so the first segment is the whole key column there.
+        primary_key=tuple(path[0] for path in table.get("primary_key") or []),
     )
