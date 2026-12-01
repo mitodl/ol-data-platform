@@ -10,17 +10,17 @@ and MetricRepository), a PUT to an existing Metric:
   and ``setDefaultStatus`` fills it before the update is compared;
 - replaces reviewers with the body's, so a body without them clears them;
 - merges tags and never removes one (``updateTags``);
-- replaces the metric's own fields and its related metrics
-  (``MetricUpdater.entitySpecificUpdate``), so a body without them clears them;
+- replaces the metric's own fields (``MetricUpdater.entitySpecificUpdate``),
+  so a body without them clears them;
 - keeps a stored non-empty ``displayName`` that differs from the body's,
   because every bot's DefaultBotPolicy denies EditDisplayName
   (``EntityUpdater.updateDisplayName``). A PATCH of it is refused outright.
   So sync sets a display name only where the metric has none, and reports a
   stored one that differs from the file (``display_name_conflict``).
 
-In 2.1.0 a PUT links the assets it names and never unlinks one, a bot's PUT
-never removes a related metric, and GET refuses ``assets`` as a field. Sync
-sends no assets.
+In 2.1.0 a PUT links the assets it names and never unlinks one, and GET refuses
+``assets`` as a field, so sync sends no assets. A 2.1.0 bot PUT also never
+removes a related metric, so dropping one from a file does not land.
 
 So sync PUTs only to create the metric or change one of its own fields, sends
 the live reviewers and related metrics when the file does not set them, and then
