@@ -8,7 +8,8 @@ from pathlib import Path
 from typing import Any
 
 import polars as pl
-from ml.lib.iceberg_helpers import table_exists, upsert_chunk
+from ml.lib.iceberg_helpers import upsert_chunk
+from ml.lib.warehouse import stored_checkpoint_rows
 from ml.resources.opik_auth import OPIK_PROJECT_NAME, seed_prompt_environment
 from ol_llm import (
     Attribution,
@@ -31,7 +32,6 @@ from pydantic_ai import ModelRetry, RunContext, TextOutput
 from pydantic_ai.messages import ModelResponse
 from pydantic_ai.settings import ThinkingEffort
 from pyiceberg.catalog import Catalog
-from pyiceberg.expressions import In
 
 JOIN_COLS = ["feedback_conversation_pk"]
 
@@ -430,19 +430,13 @@ def _stored_summaries(
     A table from before a column was added lacks it, and the row's value for it
     stays null when failed_frame builds the frame.
     """
-    if not pks or not table_exists(catalog, table_identifier):
-        return {}
-    stored = (
-        catalog.load_table(table_identifier)
-        .scan(row_filter=In("feedback_conversation_pk", pks))
-        .to_polars()
-        .filter(pl.col("conversation_summary").is_not_null())
+    return stored_checkpoint_rows(
+        catalog,
+        table_identifier,
+        list(SUMMARIZE_CHECKPOINT_SCHEMA),
+        pks,
+        present="conversation_summary",
     )
-    columns = [col for col in SUMMARIZE_CHECKPOINT_SCHEMA if col in stored.columns]
-    return {
-        row["feedback_conversation_pk"]: row
-        for row in stored.select(columns).to_dicts()
-    }
 
 
 def _identity(row: dict[str, Any]) -> dict[str, Any]:

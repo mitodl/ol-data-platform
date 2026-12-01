@@ -20,8 +20,8 @@ from math import ceil
 from typing import Any
 
 import polars as pl
-from ml.lib.iceberg_helpers import table_exists, upsert_chunk
-from ml.lib.warehouse import scan_rows_by_key
+from ml.lib.iceberg_helpers import upsert_chunk
+from ml.lib.warehouse import stored_checkpoint_rows
 from ml.resources.opik_auth import OPIK_PROJECT_NAME
 from ol_llm import (
     Attribution,
@@ -668,26 +668,20 @@ def _stored_vectors(
 ) -> dict[str, dict[str, Any]]:
     """Return the stored row with a vector of this model and length for each pk.
 
-    Reads a file at a time (scan_rows_by_key): the pks are spread across every
-    file, and a whole-table scan of the vectors holds most of the table in memory.
-    A table from before a column was added lacks it, and the row's value for it
-    stays null when _failed_frame builds the frame.
+    A file at a time: the pks are spread across every file, and a whole-table scan
+    of the vectors holds most of the table in memory.
     """
-    if not pks or not table_exists(catalog, table_identifier):
-        return {}
-    table = catalog.load_table(table_identifier)
-    present = {field.name for field in table.schema().fields}
-    stored = scan_rows_by_key(
-        table,
-        [col for col in EMBEDDING_CHECKPOINT_SCHEMA if col in present],
-        "feedback_conversation_pk",
+    return stored_checkpoint_rows(
+        catalog,
+        table_identifier,
+        list(EMBEDDING_CHECKPOINT_SCHEMA),
         pks,
+        present="embedding_vector",
         equals={
             "embedding_model_version": model.model_version,
             "embedding_dim": model.dim,
         },
-    ).filter(pl.col("embedding_vector").is_not_null())
-    return {row["feedback_conversation_pk"]: row for row in stored.to_dicts()}
+    )
 
 
 def _accepts_requests(embedder: Embedder, log: logging.Logger) -> bool:
