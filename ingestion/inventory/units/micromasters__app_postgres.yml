@@ -320,11 +320,12 @@ tables:
   primary_key:
   - - id
   modeled: true
-# Program staff and instructor roles. Not yet a stream on the production
-# connection: add it there before the staging model merges.
+# Program staff and instructor roles, which drive Superset course access.
+# Full refresh because xmin can't see a deleted row, and this unit has no
+# production keyset, so an incremental stream would keep a revoked role.
 - name: roles_role
   raw_table: raw__micromasters__app__postgres__roles_role
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id

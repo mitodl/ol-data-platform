@@ -89,10 +89,6 @@
         "key": "id"
       },
       {
-        "table": "roles_role",
-        "key": "id"
-      },
-      {
         "table": "social_auth_usersocialauth",
         "key": "id"
       },
