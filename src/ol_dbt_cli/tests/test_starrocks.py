@@ -422,6 +422,8 @@ def _id_token_file(directory: Path, expires_in: int) -> Path:
         pytest.param({"STARROCKS_USER": "alice", "STARROCKS_PRODUCTION_ID_TOKEN_FILE": "live"}, None, id="other-env"),
         pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "missing"}, None, id="file-gone"),
         pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "expired"}, None, id="expired"),
+        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "expiring"}, None, id="expiring"),
+        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "garbage"}, None, id="not-a-jwt"),
         pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "live"}, "readonly", id="vault-role"),
     ],
 )
@@ -440,11 +442,15 @@ def test_oidc_lake_target_refuses_without_a_live_token(  # noqa: PLR0913
     vault_role: str | None,
 ) -> None:
     """Nothing connects unless bin/starrocks-auth left this env's token with time on it."""
-    (tmp_path / "live").mkdir()
-    (tmp_path / "expired").mkdir()
+    for name in ("live", "expired", "expiring"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "garbage.id_token").write_text("not a token")
     files = {
         "live": str(_id_token_file(tmp_path / "live", expires_in=3600)),
         "expired": str(_id_token_file(tmp_path / "expired", expires_in=-60)),
+        # Inside starrocks-auth's 30 s stale window.
+        "expiring": str(_id_token_file(tmp_path / "expiring", expires_in=10)),
+        "garbage": str(tmp_path / "garbage.id_token"),
         "missing": str(tmp_path / "missing.id_token"),
     }
     for key, value in setup.items():

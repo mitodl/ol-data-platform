@@ -199,6 +199,10 @@ def _id_token_env_var(env: str) -> str:
     return f"STARROCKS_{env.upper()}_ID_TOKEN_FILE"
 
 
+# bin/starrocks-auth's _EXPIRY_BUFFER: a token this close to its exp counts as expired.
+_TOKEN_EXPIRY_BUFFER_SECONDS = 30
+
+
 def _require_live_id_token(target: str, env: str) -> None:
     """Exit unless ``bin/starrocks-auth`` has left a token file with time left on it.
 
@@ -219,9 +223,14 @@ def _require_live_id_token(target: str, env: str) -> None:
     if not (os.environ.get("STARROCKS_USER") and token_file and Path(token_file).is_file()):
         err_console.print(f"[red]--target {target} logs in as you, with the token file in {token_var}.[/] {run_under}")
         sys.exit(1)
-    payload = Path(token_file).read_text().strip().split(".")[1]
-    expires = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["exp"]
-    if expires <= time.time():
+    try:
+        payload = Path(token_file).read_text().strip().split(".")[1]
+        expires = float(json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["exp"])
+    except (IndexError, ValueError, KeyError, TypeError) as exc:
+        # binascii.Error and json.JSONDecodeError are both ValueErrors.
+        err_console.print(f"[red]{token_file} is not a JWT with an exp claim ({exc!r}).[/] {run_under}")
+        sys.exit(1)
+    if expires <= time.time() + _TOKEN_EXPIRY_BUFFER_SECONDS:
         err_console.print(f"[red]The token in {token_var} has expired.[/] {run_under}")
         sys.exit(1)
 
