@@ -336,6 +336,62 @@ models:
       arguments:
         column_list: ["platform", "hashed_user_email", "courserun_readable_id", "courseaccess_role"]
 
+- name: int__combined__user_courserun_access
+  description: >
+    The course runs whose learner data each member of MIT staff may see in
+    Superset, for the instructor row-level security filters. One row per
+    user_email, platform, course run and grant_source, so a user holding a run
+    through two sources has two rows. Access comes from staff and instructor
+    roles on the Open edX platforms, from MicroMasters program roles (every run
+    of the program's courses on MITx Online and edX.org, future runs included),
+    and from the reviewed user_courserun_access_grants seed. Grants are for whole
+    runs: a run shared between B2C learners and a B2B contract shows both.
+  config:
+    meta:
+      qa_branches:
+      - micromasters/app_postgres
+      - mitx/mysql
+      - mitxonline/app_postgres
+      - mitxonline/mysql
+      - xpro/app_postgres
+      - xpro/mysql
+  columns:
+  - name: platform
+    description: str, the platform the course run is on, e.g. MITx Online or edX.org
+    tests:
+    - not_null
+  - name: courserun_readable_id
+    description: str, the course run's id as the datasets the RLS filters apply to
+      hold it, course-v1:{org}+{course number}+{run_tag} on MITx Online, xPRO and
+      Residential MITx, {org}/{course number}/{run_tag} on edX.org
+    tests:
+    - not_null
+  - name: user_email
+    description: str, the email of the user granted access. For an Open edX role,
+      the email on that platform; for a MicroMasters role, the MicroMasters account's
+      email; for a declared grant, every email on any platform whose hash the seed
+      names.
+    tests:
+    - not_null
+  - name: hashed_user_email
+    description: str, user_email hashed in sha256 by generate_hash_id
+    tests:
+    - not_null
+  - name: grant_source
+    description: str, where the access comes from. openedx_course_role is a staff
+      or instructor course access role on the run. micromasters_program_role is a
+      MicroMasters roles_role on the run's program. declared_grant is an unexpired
+      row of the user_courserun_access_grants seed.
+    tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values: ['openedx_course_role', 'micromasters_program_role', 'declared_grant']
+  tests:
+  - dbt_expectations.expect_compound_columns_to_be_unique:
+      arguments:
+        column_list: ["user_email", "platform", "courserun_readable_id", "grant_source"]
+
 - name: int__combined__course_runs
   description: Intermediate combined model for courses and runs from different platforms
   config:

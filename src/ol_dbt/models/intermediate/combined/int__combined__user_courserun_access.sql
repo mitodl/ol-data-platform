@@ -1,0 +1,166 @@
+-- The course runs a member of MIT staff may see learner data for in Superset, one row per
+-- (user_email, platform, courserun_readable_id, grant_source). A user holding a run
+-- through two sources has a row for each.
+with openedx_course_roles as (
+    select * from {{ ref('int__combined__openedx_user_course_roles') }}
+)
+
+, micromasters_program_roles as (
+    select * from {{ ref('stg__micromasters__app__postgres__roles_role') }}
+)
+
+, micromasters_users as (
+    select * from {{ ref('stg__micromasters__app__postgres__auth_user') }}
+)
+
+, programs as (
+    select * from {{ ref('dim_program') }}
+)
+
+, program_courses as (
+    select * from {{ ref('bridge_program_course') }}
+)
+
+, courses as (
+    select * from {{ ref('dim_course') }}
+    where is_current = true
+)
+
+, users as (
+    select * from {{ ref('int__combined__users') }}
+)
+
+, declared_grants as (
+    select * from {{ ref('user_courserun_access_grants') }}
+    where expires_on >= current_date
+)
+
+, course_runs as (
+    select
+        platform
+        , courserun_readable_id
+        , course_readable_id
+        , case
+            when courserun_readable_id like 'course-v1:%'
+                then {{ dbt.split_part(dbt.split_part('courserun_readable_id', "':'", 2), "'+'", 1) }}
+            when courserun_readable_id like '%/%/%'
+                then {{ dbt.split_part('courserun_readable_id', "'/'", 1) }}
+        end as courserun_organization
+    from {{ ref('int__combined__course_runs') }}
+)
+
+-- A program's runs, through its courses' keys in int__combined__course_runs. That model
+-- files a course's edX.org runs under its MITx Online key, so a MicroMasters program
+-- such as DEDP gets its runs on both platforms (dim_course_run files the edX.org runs
+-- under separate edX.org courses that belong to no program). A new run joins as soon
+-- as it is loaded.
+, program_runs as (
+    select distinct
+        programs.platform_code as program_platform_code
+        , programs.source_id as program_source_id
+        , programs.program_readable_id
+        , course_runs.platform
+        , course_runs.courserun_readable_id
+    from programs
+    inner join program_courses
+        on programs.program_pk = program_courses.program_fk
+    inner join courses
+        on program_courses.course_fk = courses.course_pk
+    inner join course_runs
+        on courses.course_readable_id = course_runs.course_readable_id
+)
+
+-- The seed holds only the email's hash, so it resolves against every platform's users,
+-- not only people who already hold an Open edX course role.
+, declared_grant_users as (
+    select distinct
+        declared_grants.scope_type
+        , declared_grants.scope_id
+        , users.user_email
+    from declared_grants
+    inner join users
+        on declared_grants.hashed_user_email = {{ generate_hash_id('users.user_email') }}
+)
+
+, openedx_course_role_access as (
+    select distinct
+        platform
+        , courserun_readable_id
+        , user_email
+        , 'openedx_course_role' as grant_source
+    from openedx_course_roles
+    where courseaccess_role in ('staff', 'instructor')
+)
+
+, micromasters_program_role_access as (
+    select distinct
+        program_runs.platform
+        , program_runs.courserun_readable_id
+        , micromasters_users.user_email
+        , 'micromasters_program_role' as grant_source
+    from micromasters_program_roles
+    inner join micromasters_users
+        on micromasters_program_roles.user_id = micromasters_users.user_id
+    inner join program_runs
+        on cast(micromasters_program_roles.program_id as varchar) = program_runs.program_source_id
+    where program_runs.program_platform_code = 'micromasters'
+)
+
+, declared_grant_runs as (
+    select
+        program_runs.platform
+        , program_runs.courserun_readable_id
+        , declared_grant_users.user_email
+    from declared_grant_users
+    inner join program_runs
+        on declared_grant_users.scope_id = program_runs.program_readable_id
+    where declared_grant_users.scope_type = 'program'
+
+    union all
+
+    select
+        course_runs.platform
+        , course_runs.courserun_readable_id
+        , declared_grant_users.user_email
+    from declared_grant_users
+    inner join course_runs
+        on declared_grant_users.scope_id = course_runs.course_readable_id
+    where declared_grant_users.scope_type = 'course'
+
+    union all
+
+    select
+        course_runs.platform
+        , course_runs.courserun_readable_id
+        , declared_grant_users.user_email
+    from declared_grant_users
+    inner join course_runs
+        on lower(declared_grant_users.scope_id) = lower(course_runs.courserun_organization)
+    where declared_grant_users.scope_type = 'organization'
+)
+
+, declared_grant_access as (
+    select distinct
+        platform
+        , courserun_readable_id
+        , user_email
+        , 'declared_grant' as grant_source
+    from declared_grant_runs
+)
+
+, combined_access as (
+    select * from openedx_course_role_access
+    union all
+    select * from micromasters_program_role_access
+    union all
+    select * from declared_grant_access
+)
+
+select
+    platform
+    , courserun_readable_id
+    , user_email
+    , {{ generate_hash_id('user_email') }} as hashed_user_email
+    , grant_source
+from combined_access
+where user_email is not null
