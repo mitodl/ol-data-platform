@@ -1,39 +1,64 @@
 # Notebooks on the OL Data Platform
 
-A quick reference you can read without leaving the notebook. The full guide —
-including how the environment is deployed and operated — lives at
+A quick reference you can read without leaving the notebook. The full guide,
+including how the environment is deployed and operated, lives at
 <https://engineering.ol.mit.edu/application_specific_guides/jupyterhub/data_platform_notebooks/>.
 
 ## The three files
 
 | File | Purpose |
 |---|---|
-| `getting_started.py` | Minimal template. Signs in, registers the `warehouse` engine, loads the usual libraries. Copy it to start something new. |
-| `demo.py` | Full tour — finding tables, both query styles, star-schema joins, reactive inputs, charts, and the traps. Read once, then raid for patterns. |
+| `getting_started.py` | Minimal template. Connects to the warehouse as you, registers the `engine`, loads the usual libraries. Copy it to start something new. |
+| `demo.py` | Full tour: finding tables, both query styles, star-schema joins, reactive inputs, charts, and the traps. Read once, then raid for patterns. |
 | `README.md` | This file. |
 
 ## Signing in
 
-There are two sign-ins. The first gets you into this notebook environment. The
-second gets you into the warehouse: Starburst Galaxy authenticates query clients
-itself, federating the login to the same MIT OL SSO, so the first query of a
-session prints a link for you to open.
+You sign in once, to JupyterHub. The warehouse is StarRocks, and the
+`ol-notebook` package logs you in to it with the Keycloak token JupyterHub got
+from that sign-in, asking the hub for the current token on every connection.
+The hub renews the token while your hub login lasts, so there is no warehouse
+login step and nothing to re-run after the kernel restarts.
 
-The token is cached in memory and reused while Galaxy accepts it, so signing in
-is not per-query — but it is not guaranteed to be once per session either. If
-the token expires or is revoked, the next query 401s and a fresh login link
-appears. Restarting the kernel also means signing in again.
+Queries run as **you**: your access is exactly what your StarRocks roles grant,
+and your queries are attributable.
 
-Queries run as **you** — your access is exactly what your role grants, and your
-queries are attributable.
+```python
+import os
+
+from ol_notebook import warehouse
+
+engine = warehouse.engine()  # for SQL cells; fills the data sources panel
+catalog = os.environ["STARROCKS_CATALOG"]
+```
+
+`warehouse.connect()` returns a DB-API connection for the cases a SQL cell
+can't cover (see "Two ways to query").
 
 Configured for you:
 
 | Variable | Meaning |
 |---|---|
-| `TRINO_HOST` | Starburst Galaxy endpoint |
-| `TRINO_PORT` | `443` |
-| `TRINO_CATALOG` | Default warehouse catalog |
+| `STARROCKS_HOST` | StarRocks frontend for this environment. `ol-notebook` connects to it. |
+| `STARROCKS_PORT` | Not set; `ol-notebook` defaults to `9030`. |
+| `STARROCKS_CATALOG` | The data lake catalog, e.g. `ol_data_lake_production`. `ol-notebook` doesn't read it; the templates use it to qualify table names. |
+
+A StarRocks connection starts in `default_catalog`, not the lake, so every table
+name is `catalog.schema.table`. The templates build `dimensional` (e.g.
+`ol_data_lake_production.ol_warehouse_production_dimensional`) from
+`STARROCKS_CATALOG`, so the same notebook runs in QA and production.
+
+If a query raises `WarehouseAccessError`, the message says which of two things
+went wrong:
+
+- *Your JupyterHub login has expired.* Reload the JupyterHub page, sign in
+  again, and re-run the cell.
+- *JupyterHub returned no Keycloak token for this server.* Your server started
+  before JupyterHub could hand tokens to it. Stop it from the control panel at
+  `/hub/home`, start it again, and re-run the cell.
+
+In the CI hub, StarRocks has no Keycloak login, so notebooks there can't query
+it.
 
 ## Adding a package
 
@@ -43,29 +68,31 @@ package to that list and restart the kernel:
 
 ```python
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.12"
 # dependencies = [
+#   "ol-notebook",
 #   "polars>=1.0",
-#   "trino[sqlalchemy]>=0.330",
 # ]
 # ///
 ```
 
 The templates ship with polars, pandas, numpy, pyarrow, and altair.
+`ol-notebook` is the platform's own package, built into this image; uv finds
+it there rather than on PyPI.
 
 ## Finding data
 
-Open **Explore variables and data sources** in the sidebar and expand
-`warehouse`. Schemas load when you expand them, so an unexpanded tree is not an
-empty one.
+Open **Explore variables and data sources** in the sidebar, expand `engine`,
+then the catalog named in `STARROCKS_CATALOG`. Schemas load when you expand
+them, so an unexpanded tree is not an empty one.
 
 The schema suffix names the dbt layer:
 
 | Suffix | Contents | Query it? |
 |---|---|---|
-| `_raw` | Untransformed source loads, ~1,400 tables | No — no cleaning, no keys |
-| `_staging` | One model per source table | Rarely — no conformed keys |
-| `_intermediate` | Reusable joins | No — implementation detail |
+| `_raw` | Untransformed source loads, thousands of tables | No: no cleaning, no keys |
+| `_staging` | One model per source table | Rarely: no conformed keys |
+| `_intermediate` | Reusable joins | No: implementation detail |
 | `_dimensional` | The star schema | **Start here** |
 | `_mart` | Wide tables per business area | Yes, if one fits |
 | `_reporting` | Shaped for dashboards | Only to reproduce a dashboard figure |
@@ -74,16 +101,16 @@ In `_dimensional`: `dim_*` groups or filters, `tfact_*` is one row per event,
 `afact_*` is pre-summarised, `bridge_*` is a many-to-many link.
 
 **Most of what you see in the panel is not on that list.** There are also dozens
-of `ol_warehouse_production_<username>_*` schemas — developer sandboxes from
-`ol-dbt local`, not authoritative and not maintained. If a schema name has a
-person in it, it is not for you.
+of `ol_warehouse_production_<username>_*` schemas, developer sandboxes that are
+not authoritative and not maintained. If a schema name has a person in it, it
+is not for you.
 
 
 ## The one thing that will silently give you wrong numbers
 
 Several dimensions are slowly-changing (type 2): editing a course run writes a
 new row and keeps the old one, marked by `is_current`. The surrogate key is
-*stable across versions* — the same `courserun_pk` is on the current row and on
+*stable across versions*: the same `courserun_pk` is on the current row and on
 every historical row.
 
 So a join on the key alone matches every version, and counts multiply by the
@@ -91,24 +118,24 @@ number of times that row has been edited. **Every join to an SCD2 dimension
 needs a version filter.** For current-state questions that is
 `AND <dim>.is_current`; for a point-in-time question, match the fact's date
 against the row's `effective_date`/`end_date` interval instead, because
-`is_current` would assign today's attributes to a past fact. `demo.py` §4
-measures the difference.
+`is_current` would assign today's attributes to a past fact. "The star schema,
+and the trap in it" in `demo.py` measures the difference.
 
 ## Two ways to query
 
-**SQL cells** — `mo.sql("SELECT ...", engine=warehouse)`. SQL editing with
-column completion, result is a dataframe, cell joins the reactive graph. One
-statement, whole result in memory, no parameter binding.
+**SQL cells**: `mo.sql(f"SELECT ... FROM {dimensional}.dim_course", engine=engine)`.
+SQL editing, result is a dataframe, cell joins the reactive graph. One
+statement, whole result in memory, no parameter binding. `SHOW` and `EXPLAIN`
+run here too; `EXPLAIN` is how you find out why a query is slow.
 
-**The cursor** — `cur.execute("SELECT ...")`. Ordinary Python: loops, dynamic
-SQL, `fetchmany` streaming, and connection-scoped state like `SET SESSION`,
-which a SQL cell cannot hold because it opens a fresh connection per statement.
-`cur.stats` is how you find out why a query is slow. Returns tuples; marimo
-cannot see the dependency.
+**The cursor**: `warehouse.connect()`. Ordinary Python: loops, dynamic SQL,
+`fetchmany` streaming, and session state like `SET CATALOG`, which a SQL cell
+cannot hold because the engine opens a new connection per statement. Returns
+tuples. Open the connection in the cell that uses it and close it there
+(`contextlib.closing`), so each cell logs in with your current token.
 
-Reach for a SQL cell — it runs `SHOW`, `EXPLAIN` and DDL too, not only
-`SELECT`. Drop to the cursor for a loop, a stream, session state, or
-`cur.stats`. `demo.py` §3 has the full trade-off.
+Reach for a SQL cell. Drop to the cursor for a loop, a stream, or session
+state. "Two ways to run a query" in `demo.py` has the full trade-off.
 
 ## Personal data
 
@@ -116,7 +143,7 @@ Reach for a SQL cell — it runs `SHOW`, `EXPLAIN` and DDL too, not only
 Before you write a query that does: aggregate if you can (the facts carry
 `user_fk`, so `count(DISTINCT user_fk)` answers most questions without
 returning a person), select named columns rather than `*`, put a floor on group
-sizes, and remember your home directory is a persistent volume — a CSV of
+sizes, and remember your home directory is a persistent volume: a CSV of
 learner rows written there outlives the question you wrote it to answer.
 
 ## Claude
@@ -124,12 +151,12 @@ learner rows written there outlives the question you wrote it to answer.
 Claude runs on AWS Bedrock with no key to manage: the environment's AWS role is
 already allowed to call it, and the AWS region is set in the environment.
 
-**Writing notebooks** — marimo's AI assistant (the chat panel and AI edits to
+**Writing notebooks**: marimo's AI assistant (the chat panel and AI edits to
 cells) is set to Claude by default. Pick a different model under
 Settings > AI and your choice sticks. Model names are
 `bedrock/<inference profile>`, e.g. `bedrock/us.anthropic.claude-sonnet-5`.
 
-**In a cell** — add `boto3` to the `/// script` header, then:
+**In a cell**: add `boto3` to the `/// script` header, then:
 
 ```python
 import boto3
@@ -159,13 +186,13 @@ Kernels are culled after 4 hours idle; there is no absolute session limit.
 
 | Symptom | Cause |
 |---|---|
-| `401 Authentication required` | Sign-in never completed, or the kernel restarted. Re-run the connect cell and open the link. |
-| Login link never appears | It renders as a callout in the cell's own output while the cell blocks. If that is empty, check the cell's **console** pane — the `print()` there is a fallback. |
-| The login link does not work | Each attempt mints a new link and retires the previous one. Re-run the connect cell to get a fresh one. |
-| `Catalog must be specified` | Unqualified table name with no session catalog. Qualify it, or use the `warehouse` engine. |
+| `WarehouseAccessError: Your JupyterHub login has expired` | The hub could not renew your token because your hub login ended. Reload the JupyterHub page, sign in again, and re-run the cell. |
+| `WarehouseAccessError: JupyterHub returned no Keycloak token for this server` | Your server started before JupyterHub could hand tokens to it. Stop it from `/hub/home`, start it again, and re-run the cell. |
+| `No database selected` or `Unknown database` | A table name without its catalog. Use `{dimensional}.table`, or the full `catalog.schema.table`. |
+| `StarRocks planner use long time ... in logical phase` | StarRocks stopped planning at its time limit, which fetching a lake table's metadata can run past. Re-run the cell, or put `/*+ SET_VAR(new_planner_optimize_timeout = 10000) */` right after `SELECT`. |
 | Counts look too high | A join to an SCD2 dimension missing `AND is_current`. |
-| Panel looks empty | Expand `warehouse`; schemas load lazily. An entry reading *no databases available* is a raw DB-API connection and can never show a tree. |
-| Query never returns | Missing `LIMIT` on a fact table. `cur.stats` shows what the cluster is processing. |
+| Panel looks empty | Expand `engine`, then the lake catalog; schemas load lazily. |
+| Query never returns | Missing `LIMIT` on a fact table. Interrupt the kernel, add one, and `EXPLAIN` the query to see what it scans. |
 | `ModuleNotFoundError` after `pip install` | Sandbox mode. Add the package to the `/// script` header and restart the kernel. |
 
 ## Sharing

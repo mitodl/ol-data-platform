@@ -1,8 +1,9 @@
 # syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # minimal-notebook provides JupyterLab, jupyterhub-singleuser, and the Z2JH
 # user/entrypoint setup (jovyan, NB_UID, start.sh hooks) without the conda
-# data-science stack. All notebook-level packages (pandas, trino, pyiceberg,
-# etc.) are declared per-notebook via PEP 723 `/// script` inline metadata.
+# data-science stack. All notebook-level packages (pandas, ol-notebook,
+# pyiceberg, etc.) are declared per-notebook via PEP 723 `/// script` inline
+# metadata.
 FROM ghcr.io/astral-sh/uv:0.13.8@sha256:5cc1805e2426484abca4ad46ea783bab281fdb225fd82d8ce6d66a81254bac85 AS uv
 
 FROM python:3.13-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90 AS ol-notebook-wheel
@@ -24,6 +25,15 @@ RUN --mount=type=bind,source=requirements.txt,target=/tmp/requirements.txt \
 # edited copy on the persistent home volume is never overwritten. See
 # ol-infrastructure applications/jupyterhub_data/deployment.py.
 COPY templates/ /usr/local/share/marimo/templates/
+
+# ol_notebook (packages/ol-notebook), found by uv when a notebook names
+# `ol-notebook` in its /// script header. images/marimo-runtime ships the same
+# wheel, so a notebook that queries the warehouse here runs unchanged once
+# published. image-uv.toml says why it's an index rather than find-links. The
+# templates depend on it, so it has to be in place before their environments
+# are built below, or they would be built with the PyPI release.
+COPY --from=ol-notebook-wheel /wheels /opt/ol-notebook/wheels
+COPY --from=ol-notebook image-uv.toml /etc/uv/uv.toml
 
 # Build each template's sandbox environment now, so a user's first open of a
 # template doesn't download and byte-compile its dependencies.
@@ -53,10 +63,3 @@ ARG GH_VERSION=2.104.0
 RUN mamba install --yes --quiet "gh=${GH_VERSION}" && \
     mamba clean --all -f -y
 COPY gitconfig /etc/gitconfig
-
-# ol_notebook (packages/ol-notebook), found by uv when a notebook names
-# `ol-notebook` in its /// script header. images/marimo-runtime ships the same
-# wheel, so a notebook that queries the warehouse here runs unchanged once
-# published. image-uv.toml says why it's an index rather than find-links.
-COPY --from=ol-notebook-wheel /wheels /opt/ol-notebook/wheels
-COPY --from=ol-notebook image-uv.toml /etc/uv/uv.toml
