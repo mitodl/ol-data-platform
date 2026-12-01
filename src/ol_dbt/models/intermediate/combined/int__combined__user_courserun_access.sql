@@ -51,25 +51,48 @@ with openedx_course_roles as (
     from {{ ref('int__combined__course_runs') }}
 )
 
--- A program's runs, through its courses' keys in int__combined__course_runs. That model
--- files a course's edX.org runs under its MITx Online key, so a MicroMasters program
--- such as DEDP gets its runs on both platforms (dim_course_run files the edX.org runs
--- under separate edX.org courses that belong to no program). A new run joins as soon
--- as it is loaded.
+-- The runs of a course, keyed by the course's platform and readable id. The same key can
+-- name courses on two platforms (course-v1:PRO+AIGE on MITx Online and xPRO), so a course
+-- covers runs on its own platform only. The exception: int__combined__course_runs files a
+-- MITx course's edX.org runs under its MITx Online key, and a MITx Online course keeps
+-- them, so DEDP's courses cover their edX.org runs (dim_course_run files those under
+-- separate edX.org courses that belong to no program).
+, course_key_runs as (
+    select
+        platform_code as course_platform_code
+        , course_readable_id
+        , platform
+        , courserun_readable_id
+    from course_runs
+
+    union all
+
+    select
+        'mitxonline' as course_platform_code
+        , course_readable_id
+        , platform
+        , courserun_readable_id
+    from course_runs
+    where platform_code = 'edxorg'
+)
+
+-- A program's runs, through its courses. A new run joins as soon as it is loaded.
 , program_runs as (
     select distinct
         programs.platform_code as program_platform_code
         , programs.source_id as program_source_id
         , programs.program_readable_id
-        , course_runs.platform
-        , course_runs.courserun_readable_id
+        , course_key_runs.platform
+        , course_key_runs.courserun_readable_id
     from programs
     inner join program_courses
         on programs.program_pk = program_courses.program_fk
     inner join courses
         on program_courses.course_fk = courses.course_pk
-    inner join course_runs
-        on courses.course_readable_id = course_runs.course_readable_id
+    inner join course_key_runs
+        on
+            courses.course_readable_id = course_key_runs.course_readable_id
+            and courses.primary_platform = course_key_runs.course_platform_code
 )
 
 -- The seed holds only the email's hash, so it resolves against every platform's users,
@@ -109,10 +132,9 @@ with openedx_course_roles as (
     where program_runs.program_platform_code = 'micromasters'
 )
 
--- A grant names the platform of its program, course or organization, because the same
--- key exists on more than one (course-v1:PRO+AIGE on MITx Online and xPRO, the MITx org
--- on edX.org and Residential). A program covers its runs on every platform. A MITx
--- Online course also covers the edX.org runs int__combined__course_runs files under it.
+-- A grant names the platform of its program, course or organization. A program is
+-- matched on dim_program's platform and covers its courses' runs; a course and an
+-- organization cover runs on their platform (a course as course_key_runs has it).
 , declared_grant_runs as (
     select
         program_runs.platform
@@ -128,17 +150,14 @@ with openedx_course_roles as (
     union all
 
     select
-        course_runs.platform
-        , course_runs.courserun_readable_id
+        course_key_runs.platform
+        , course_key_runs.courserun_readable_id
         , declared_grant_users.user_email
     from declared_grant_users
-    inner join course_runs
+    inner join course_key_runs
         on
-            declared_grant_users.scope_id = course_runs.course_readable_id
-            and (
-                declared_grant_users.platform = course_runs.platform_code
-                or (declared_grant_users.platform = 'mitxonline' and course_runs.platform_code = 'edxorg')
-            )
+            declared_grant_users.scope_id = course_key_runs.course_readable_id
+            and declared_grant_users.platform = course_key_runs.course_platform_code
     where declared_grant_users.scope_type = 'course'
 
     union all

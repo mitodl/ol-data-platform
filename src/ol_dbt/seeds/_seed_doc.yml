@@ -56,11 +56,12 @@ seeds:
       same key can exist on several (course-v1:PRO+AIGE on MITx Online and xPRO,
       the MITx organization on edX.org and Residential MITx). A program is matched
       on dim_program's platform_code (micromasters for a MicroMasters program such
-      as program-v1:MITx+DEADOP), and covers its runs on every platform. A course
-      or organization covers runs on this platform only, except that a mitxonline
-      course also covers the edX.org runs int__combined__course_runs files under
-      its key. xPRO partner platforms other than Emeritus and Global Alumni have no
-      id, so no course or organization grant reaches their runs.
+      as program-v1:MITx+DEADOP), and covers the runs of each of its courses on
+      that course's own platform. A course or organization covers runs on this
+      platform only. In both cases a mitxonline course also covers the edX.org
+      runs int__combined__course_runs files under its key. xPRO partner platforms
+      other than Emeritus and Global Alumni have no id, so no course or
+      organization grant reaches their runs.
     tests:
     - not_null
     - accepted_values:

@@ -6,10 +6,11 @@ unit_tests:
     blank emails grant nothing. MicroMasters staff and instructor roles and
     program grants cover their current courses' runs on MITx Online and
     edX.org, and a role does not match another platform's program with the
-    same id. A program or course grant covers a run added after the grant. A
-    course grant does not reach another platform's course with the same key,
-    and an organization grant matches the org without case on its own platform
-    only. An expired grant or a hash with no user grants nothing.
+    same id. A program or course grant covers a run added after the grant.
+    Neither a course grant nor a program's course reaches another platform's
+    course with the same key, and an organization grant matches the org
+    without case on its own platform only. An expired grant or a hash with no
+    user grants nothing.
   model: int__combined__user_courserun_access
   given:
   - input: ref('int__combined__openedx_user_course_roles')
@@ -61,6 +62,10 @@ unit_tests:
       platform_code: mitxpro
       source_id: '4'
       program_readable_id: program-v1:xPRO+PROG
+    - program_pk: p-aige
+      platform_code: mitxonline
+      source_id: '7'
+      program_readable_id: program-v1:MITx+AIGE
   - input: ref('bridge_program_course')
     rows:
     - program_fk: p-sds
@@ -69,19 +74,30 @@ unit_tests:
       course_fk: c-jpal
     - program_fk: p-xpro
       course_fk: c-xpro
+    - program_fk: p-aige
+      course_fk: c-aige
   - input: ref('dim_course')
     rows:
     - course_pk: c-14100x
       course_readable_id: course-v1:MITxT+14.100x
+      primary_platform: mitxonline
       is_current: true
     - course_pk: c-jpal
       course_readable_id: course-v1:MITxT+JPAL102x
+      primary_platform: mitxonline
       is_current: true
     - course_pk: c-jpal
       course_readable_id: course-v1:MITxT+JPAL102x_OLD
+      primary_platform: mitxonline
       is_current: false
     - course_pk: c-xpro
       course_readable_id: course-v1:xPRO+14.100x
+      primary_platform: mitxpro
+      is_current: true
+    # A MITx Online course whose key xPRO also uses.
+    - course_pk: c-aige
+      course_readable_id: course-v1:PRO+AIGE
+      primary_platform: mitxonline
       is_current: true
   - input: ref('int__combined__course_runs')
     rows:
@@ -130,8 +146,15 @@ unit_tests:
       scope_type: course
       scope_id: course-v1:MITxT+JPAL102x
       owner: Example Owner
-      expires_on: '2099-12-31'
+      expires_on: '2098-01-01'
       reason: example course grant overlapping the program grant
+    - hashed_user_email: a1934f93bab357ba0a580a4374434fbe2052cc2c605390ece315deb2f750d76b  # pragma: allowlist secret
+      platform: mitxonline
+      scope_type: program
+      scope_id: program-v1:MITx+AIGE
+      owner: Example Owner
+      expires_on: '2097-05-01'
+      reason: example program grant with a course key xPRO also uses
     # course.lead@example.edu
     - hashed_user_email: 1f930aac9f5544531e42eeba927ea1c8206d9b3804597bfab0bab00c7056abfe  # pragma: allowlist secret
       platform: mitxonline
@@ -232,4 +255,8 @@ unit_tests:
     - platform: MITx Online
       courserun_readable_id: course-v1:PRO+AIGE+1T2026
       user_email: course.lead@example.edu
+      grant_source: declared_grant
+    - platform: MITx Online
+      courserun_readable_id: course-v1:PRO+AIGE+1T2026
+      user_email: program.manager@example.edu
       grant_source: declared_grant
