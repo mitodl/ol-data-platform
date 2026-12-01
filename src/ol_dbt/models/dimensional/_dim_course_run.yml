@@ -200,6 +200,8 @@ unit_tests:
     - *changed_run
   - input: ref('stg__mitxonline__app__postgres__courses_course')
     rows: []
+  - input: ref('int__mitxonline__course_structure')
+    rows: []
   - input: ref('int__mitxpro__course_runs')
     rows: []
   - input: ref('int__mitxpro__courses')
@@ -268,6 +270,8 @@ unit_tests:
       courserun_end_on: "2026-12-25T15:00:00.000"
       courserun_is_live: true
   - input: ref('stg__mitxonline__app__postgres__courses_course')
+    rows: []
+  - input: ref('int__mitxonline__course_structure')
     rows: []
   - input: ref('int__mitxpro__course_runs')
     rows: []
@@ -348,6 +352,8 @@ unit_tests:
     - <<: *untracked_copy
       courserun_id: 2683
   - input: ref('stg__mitxonline__app__postgres__courses_course')
+    rows: []
+  - input: ref('int__mitxonline__course_structure')
     rows: []
   - input: ref('int__mitxpro__course_runs')
     rows: []
@@ -434,6 +440,8 @@ unit_tests:
       courserun_id: 2683
   - input: ref('stg__mitxonline__app__postgres__courses_course')
     rows: []
+  - input: ref('int__mitxonline__course_structure')
+    rows: []
   - input: ref('int__mitxpro__course_runs')
     rows: []
   - input: ref('int__mitxpro__courses')
@@ -496,6 +504,8 @@ unit_tests:
       courserun_is_live: true
   - input: ref('stg__mitxonline__app__postgres__courses_course')
     rows: []
+  - input: ref('int__mitxonline__course_structure')
+    rows: []
   - input: ref('int__mitxpro__course_runs')
     rows: []
   - input: ref('int__mitxpro__courses')
@@ -550,6 +560,8 @@ unit_tests:
   - input: ref('int__mitxonline__course_runs')
     rows: []
   - input: ref('stg__mitxonline__app__postgres__courses_course')
+    rows: []
+  - input: ref('int__mitxonline__course_structure')
     rows: []
   - input: ref('int__mitxpro__course_runs')
     rows:
@@ -617,6 +629,8 @@ unit_tests:
     rows: []
   - input: ref('stg__mitxonline__app__postgres__courses_course')
     rows: []
+  - input: ref('int__mitxonline__course_structure')
+    rows: []
   - input: ref('int__mitxpro__course_runs')
     rows:
     - {courserun_readable_id: "course-v1:xPRO+DL+R1", courserun_external_readable_id: "MO-DL-26-09#1",
@@ -678,6 +692,8 @@ unit_tests:
     rows: []
   - input: ref('stg__mitxonline__app__postgres__courses_course')
     rows: []
+  - input: ref('int__mitxonline__course_structure')
+    rows: []
   - input: ref('int__mitxpro__course_runs')
     rows: []
   - input: ref('int__mitxpro__courses')
@@ -733,6 +749,8 @@ unit_tests:
     rows: []
   - input: ref('stg__mitxonline__app__postgres__courses_course')
     rows: []
+  - input: ref('int__mitxonline__course_structure')
+    rows: []
   - input: ref('int__mitxpro__course_runs')
     rows: []
   - input: ref('int__mitxpro__courses')
@@ -786,6 +804,8 @@ unit_tests:
   - input: ref('int__mitxonline__course_runs')
     rows: []
   - input: ref('stg__mitxonline__app__postgres__courses_course')
+    rows: []
+  - input: ref('int__mitxonline__course_structure')
     rows: []
   - input: ref('int__mitxpro__course_runs')
     rows: []
