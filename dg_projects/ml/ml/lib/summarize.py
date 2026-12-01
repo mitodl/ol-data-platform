@@ -78,7 +78,10 @@ SUMMARY_MODEL = os.environ.get(
 # tokens-per-minute quota for every concurrent request. A conversation whose
 # thinking still uses the whole budget fails with LLMInvalidOutput and is recorded
 # under its key, which doesn't cover this value, so raising it doesn't resubmit
-# those rows: null their idempotency_key where summary_failure = 'LLMInvalidOutput'.
+# those rows: set idempotency_key = 'force-retry' where summary_failure =
+# 'LLMInvalidOutput'. A key no SHA-256 hex can equal takes filter_unsummarized's
+# key-mismatch path. A null key would not: it reads as a summary from before the
+# key, which is resubmitted only when its turn_count changed.
 SUMMARY_MAX_TOKENS = int(os.environ.get("SUMMARY_MAX_TOKENS", "1024"))
 # A 1-3 sentence summary needs little reasoning; low keeps thinking short.
 SUMMARY_THINKING: ThinkingEffort = "low"

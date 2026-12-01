@@ -332,6 +332,31 @@ def test_filter_unsummarized_keeps_a_summary_whose_text_went_missing() -> None:
     assert result.height == 0
 
 
+def test_filter_unsummarized_requeues_failures_given_a_non_hash_key() -> None:
+    """The requeue instruction at SUMMARY_MAX_TOKENS: a key no hash can equal
+    resubmits an LLMInvalidOutput row with a prior summary and unchanged turns,
+    which a null key would treat as a keyless summary and drop, and one that
+    never had a summary.
+    """
+    source_df = pl.DataFrame(
+        [
+            _conversation_row(conversation_ref="1"),
+            _conversation_row(conversation_ref="2"),
+        ]
+    )
+    already_summarized_df = _stored(
+        feedback_conversation_pk=["pk-1", "pk-2"],
+        summary_model_version=[MODEL, None],
+        idempotency_key=["force-retry", "force-retry"],
+    )
+
+    result = summarize.filter_unsummarized(
+        source_df, already_summarized_df, SUMMARIZER.keys
+    )
+
+    assert result["conversation_ref"].to_list() == ["1", "2"]
+
+
 def test_summarizer_sends_the_rendered_prompt_and_returns_the_summary() -> None:
     with override_models(FunctionModel(_summarize)):
         result = SUMMARIZER.summarize(_conversation_row(conversation_text="help"))
