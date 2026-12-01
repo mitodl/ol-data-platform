@@ -215,7 +215,8 @@ than clean-deleting the same run, so a lingering-stale-file backlog needs some o
 **Where the count comes from, as built (2026-12-01).** Learn's content-file syncs
 (`learning_resources/etl/warehouse_content_files.py`) read one aggregate row per run from the view
 and pass its `row_count` to the run's load as the expected count, so for a sync-queued load both
-numbers come from the same view build: the check catches a read that comes back short of the
+numbers normally come from the same view build (a rebuild can land while a load waits on its run's
+lock, and a mismatch then skips the prune): the check catches a read that comes back short of the
 aggregate, not a build that dropped files. A same-size or shrinking build is caught instead by
 the load's per-run key check (more than 10% of the run's published files, or 10 files for a run
 under 100, by key) from mit-learn#4222. This is how open question 3 was settled.
@@ -289,17 +290,24 @@ permanent.
   the previous build, and the asset has no warehouse count to send. Instead
   `warehouse_views_rebuilt` (`dg_projects/delivery/delivery/assets/learn_warehouse_views.py`) names
   `integrations__learn__canvas_courses` and `integrations__learn__canvas_content_files` when they
-  rebuild, and Learn maps them to `SyncCanvasContentFilesTask`. That sync reads one aggregate row
-  per run and queues a load only for runs whose fingerprint changed, so a rebuild costs one small
-  query per course plus the changed runs. Its daily beat stays as reconciliation.
-- `content_files/` stays live for Canvas after the flip. The export asset keeps calling
-  `notify_course_export`, and Learn's `ingest_canvas_course` then loads only the archive's tutor
-  problem files (ownership key `canvas`/`tutor_problem_file`, which stays `legacy`). They hold
-  solutions, so no warehouse view carries them until there is a restricted layer for them. Step 3's
-  retirement of the `ETLSource.canvas` branch waits for that.
+  rebuild, and Learn maps them to `SyncCanvasContentFilesTask`. That sync reads the course view
+  and one aggregate row per run from the content-file view (two warehouse queries), writes every
+  course, sweeps the removed ones, and queues a load only for the runs whose fingerprint changed.
+  Its daily beat stays as reconciliation.
+- `content_files/` stays live for Canvas after the flip, for tutor problem files. They hold
+  solutions, so no warehouse view carries them until there is a restricted layer for them, and the
+  user decided on 2026-12-01 that Learn keeps reading them from the archive. That needs a mit-learn
+  change (branch `tmacey/canvas-tutor-files-stay-legacy`, not merged as of 2026-12-01) giving them
+  their own ownership key, `canvas`/`tutor_problem_file`, which stays `legacy`, and making
+  `ingest_canvas_course` load only the archive's tutor problem files once the course and content
+  files move. Until it lands, `ingest_canvas_course` skips Canvas entirely after the flip and tutor
+  problem files stop updating, so the Canvas flip waits for it. The export asset keeps calling
+  `notify_course_export` either way. Step 3's retirement of the `ETLSource.canvas` branch waits for
+  the restricted layer.
 - Latency is the same as the per-run sender would have had: Learn sees a change after the daily
   `canvas_content` load and the view rebuild, up to a day after the export, where the legacy path
-  takes minutes.
+  takes minutes. A new course's tutor problem files wait longer: at export time the warehouse has
+  not written its run yet, so they load at the next export or the weekly `sync_canvas_courses`.
 - `extracted_content_files/` has no Canvas sender. Whether OCW and Open edX use it or the same
   view-rebuild trigger is open.
 

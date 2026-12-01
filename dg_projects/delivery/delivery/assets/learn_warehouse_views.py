@@ -38,8 +38,8 @@ from delivery.lib.learn_webhook import skip_run_retries, webhook_failure
 # a Sync task. A view Learn doesn't map is skipped there, so a view missing here
 # only delays Learn until the beat run. The Canvas views stand in for a per-run
 # extracted_content_files sender (docs/design/contentfile_scoped_pull_contract.md,
-# "Coexistence and retirement"): Learn's Canvas sync compares each run's
-# fingerprint and loads only the runs that changed.
+# "Coexistence and retirement"): Learn's Canvas sync writes the courses, then
+# compares each run's fingerprint and loads the files of only the runs that changed.
 LEARN_WAREHOUSE_VIEWS = (
     "integrations__learn__ocw_courses",
     "integrations__learn__xpro_courses",

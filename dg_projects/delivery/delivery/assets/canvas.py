@@ -2,12 +2,12 @@
 
 The export itself is data_loading's (data_loading.defs.canvas.assets); this is
 the push half, moved here from the canvas code location (issue #2260). It calls
-the content_files webhook, and stays on it after Learn's Canvas pull takes over:
-Learn then reads the archive only for its tutor problem files, which no warehouse
-view carries. Learn's warehouse pull of Canvas courses and content files is
-triggered by warehouse_views_rebuilt instead, since this asset runs before the
-export reaches the warehouse (docs/design/contentfile_scoped_pull_contract.md,
-"Coexistence and retirement").
+the content_files webhook, and stays on it after Learn's Canvas pull takes over,
+so Learn can keep reading the archive for its tutor problem files, which no
+warehouse view carries (that half is a mit-learn change). Learn's warehouse pull
+of Canvas courses and content files is triggered by warehouse_views_rebuilt
+instead, since this asset runs before the export reaches the warehouse
+(docs/design/contentfile_scoped_pull_contract.md, "Coexistence and retirement").
 """
 
 import time
