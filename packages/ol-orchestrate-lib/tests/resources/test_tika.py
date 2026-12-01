@@ -1,5 +1,6 @@
 """Tests for ol_orchestrate.resources.tika."""
 
+import socket
 from unittest.mock import MagicMock, patch
 
 import httpx2 as httpx
@@ -176,6 +177,63 @@ def _failing_response(status_code: int) -> MagicMock:
     resp = _mock_response(status_code=status_code)
     resp.raise_for_status.side_effect = _status_error(status_code)
     return resp
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [httpx.ReadTimeout("slow OCR"), _status_error(504)],
+    ids=["client timeout", "gateway timeout"],
+)
+def test_a_pdf_that_times_out_with_ocr_is_read_without_it(
+    tika: TikaResource, failure: Exception
+) -> None:
+    mock_http = _make_mock_http_client(_text_response("text layer"))
+    mock_http.put.side_effect = [failure, _text_response("text layer")]
+    with patch("ol_orchestrate.resources.tika.httpx.Client", return_value=mock_http):
+        text = tika.extract_text(
+            b"%PDF-1.7 scan", "application/pdf", ocr_strategy="auto"
+        )
+
+    assert text == "text layer"
+    strategies = [
+        call.kwargs["headers"]["X-Tika-PDFOcrStrategy"]
+        for call in mock_http.put.call_args_list
+    ]
+    assert strategies == ["auto", "no_ocr"]
+
+
+@pytest.mark.parametrize(
+    ("body", "ocr_strategy"),
+    [(b"<html>slow</html>", "auto"), (b"%PDF-1.7 scan", "no_ocr"), (b"%PDF-1.7", None)],
+    ids=["not a pdf", "already no_ocr", "no strategy"],
+)
+def test_other_timeouts_are_not_read_again(
+    tika: TikaResource, body: bytes, ocr_strategy: str | None
+) -> None:
+    mock_http = _make_mock_http_client(_text_response("unused"))
+    mock_http.put.side_effect = httpx.ReadTimeout("slow")
+    with (
+        patch("ol_orchestrate.resources.tika.httpx.Client", return_value=mock_http),
+        pytest.raises(httpx.ReadTimeout),
+    ):
+        tika.extract_text(body, None, ocr_strategy=ocr_strategy)
+    assert mock_http.put.call_count == 1
+
+
+def test_the_default_timeout_matches_tikas_task_timeout() -> None:
+    resource = TikaResource(base_url="https://tika.example.com", access_token="t")
+
+    assert resource.timeout == 900
+
+
+def test_connections_send_tcp_keepalives(tika: TikaResource) -> None:
+    """The NLB in front of Tika closes a flow after 350 s with no packets."""
+    with patch("ol_orchestrate.resources.tika.httpx.HTTPTransport") as transport:
+        _ = tika._client
+
+    options = transport.call_args.kwargs["socket_options"]
+    assert (socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1) in options
+    assert (socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 60) in options
 
 
 @pytest.fixture

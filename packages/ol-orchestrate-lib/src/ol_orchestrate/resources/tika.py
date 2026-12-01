@@ -20,6 +20,7 @@ Infrastructure source:
 
 import logging
 import random
+import socket
 import time
 
 import httpx2 as httpx
@@ -54,6 +55,29 @@ RETRYABLE_STATUSES = frozenset({502, 503})
 # parser is retried too, and each of its retries kills the parser again for
 # every other caller on that pod.
 RETRY_DELAYS_SECONDS = (5, 15, 45)
+
+# Seconds a parse may take. It matches Tika's server taskTimeoutMillis and sits
+# just under the APISIX read timeout (ol-infrastructure applications/tika), so
+# the client gives up first and Tika stops the parse about when it does. OCR
+# runs at roughly 6.7 s per scanned page, so this allows about 130.
+PARSE_TIMEOUT_SECONDS = 900
+
+# The AWS NLB in front of APISIX drops a TCP flow after 350 s with no packets.
+# A parse sends nothing until it answers, so keepalives keep the flow open.
+KEEPALIVE_SOCKET_OPTIONS = [
+    (socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1),
+    (socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 60),
+    (socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 30),
+    (socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 5),
+]
+
+NO_OCR = "no_ocr"
+_GATEWAY_TIMEOUT_STATUS = 504
+
+
+def _is_pdf(file_bytes: bytes) -> bool:
+    # The PDF header may follow up to 1 KB of leading junk.
+    return b"%PDF-" in file_bytes[:1024]
 
 
 class TikaResource(ConfigurableResource[None]):
@@ -99,10 +123,10 @@ class TikaResource(ConfigurableResource[None]):
         ),
     )
     timeout: int = Field(
-        default=300,
+        default=PARSE_TIMEOUT_SECONDS,
         description=(
-            "HTTP timeout in seconds for Tika requests. "
-            "Large PDFs can take 60-120 s; the default of 300 s provides headroom."
+            "HTTP timeout in seconds for Tika requests. The default matches "
+            "Tika's own task timeout; see PARSE_TIMEOUT_SECONDS."
         ),
     )
 
@@ -113,6 +137,7 @@ class TikaResource(ConfigurableResource[None]):
         if self._http_client is None:
             self._http_client = httpx.Client(
                 timeout=httpx.Timeout(self.timeout, connect=10),
+                transport=httpx.HTTPTransport(socket_options=KEEPALIVE_SOCKET_OPTIONS),
             )
         return self._http_client
 
@@ -197,8 +222,11 @@ class TikaResource(ConfigurableResource[None]):
             content_type: MIME type of the document (e.g. ``"application/pdf"``),
                 sent as a hint; ``None`` sends none and Tika detects the type.
             ocr_strategy: Optional ``X-Tika-PDFOcrStrategy`` header value
-                (e.g. ``"ocr_only"``, ``"no_ocr"``, ``"ocr_and_text"``).
-                Passed through to Tika when provided.
+                (e.g. ``"auto"``, ``"no_ocr"``, ``"ocr_and_text_extraction"``).
+                Passed through to Tika when provided. A PDF that times out
+                under any strategy but ``no_ocr`` is read once more with
+                ``no_ocr``, so a long scan comes back with its text layer
+                (often none) rather than failing.
 
         Returns:
             Extracted text as a string, or ``None`` if no text was produced.
@@ -208,6 +236,32 @@ class TikaResource(ConfigurableResource[None]):
             httpx.TimeoutException: If the request exceeds :attr:`timeout` seconds.
             TikaParseError: If Tika could not parse the document.
         """
+        try:
+            return self._extract_text(file_bytes, content_type, ocr_strategy)
+        except (httpx.TimeoutException, httpx.HTTPStatusError) as error:
+            timed_out = isinstance(error, httpx.TimeoutException) or (
+                error.response.status_code == _GATEWAY_TIMEOUT_STATUS
+            )
+            if not (
+                timed_out
+                and ocr_strategy
+                and ocr_strategy != NO_OCR
+                and _is_pdf(file_bytes)
+            ):
+                raise
+        log.warning(
+            "Tika timed out on a PDF with OCR strategy %s; reading it without OCR",
+            ocr_strategy,
+        )
+        return self._extract_text(file_bytes, content_type, NO_OCR)
+
+    def _extract_text(
+        self,
+        file_bytes: bytes,
+        content_type: str | None,
+        ocr_strategy: str | None,
+    ) -> str | None:
+        """Send one /rmeta/text request; see extract_text."""
         headers = {
             "Accept": "application/json",
             "X-Access-Token": self.access_token,
