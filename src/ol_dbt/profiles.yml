@@ -182,16 +182,24 @@ open_learning:
       username: '{{ env_var("DBT_STARROCKS_USERNAME") }}'
       password: '{{ env_var("DBT_STARROCKS_PASSWORD") }}'
       threads: 4
-    # A developer's own copy of the QA warehouse, ol_warehouse_qa_<suffix>_<layer>,
-    # like the Trino dev_qa output.
+    # A developer's own copy of the QA warehouse, ol_warehouse_qa_<login>[_<label>]_<layer>,
+    # like the Trino dev_qa output, built as that developer: the keycloak_jwt login
+    # with the ID token bin/starrocks-auth keeps fresh, so the build runs under their
+    # StarRocks roles rather than a Vault service account. `ol-dbt starrocks` sets
+    # schema_suffix from the login (STARROCKS_USER) and the optional schema_label
+    # var, and refuses one passed by hand. The name is a convention, not a
+    # permission: roles holding db_admin can write any database in the catalog.
     starrocks_dev_qa:
       type: starrocks
       host: '{{ env_var("DBT_STARROCKS_HOST", "127.0.0.1") }}'
       port: 9030
       catalog: ol_data_lake_qa
       schema: ol_warehouse_qa{{ "_{}".format(var('schema_suffix')) }}
-      username: '{{ env_var("DBT_STARROCKS_USERNAME") }}'
-      password: '{{ env_var("DBT_STARROCKS_PASSWORD") }}'
+      username: '{{ env_var("STARROCKS_USER") }}'
+      password: ''
+      auth_plugin: authentication_openid_connect_client
+      openid_token_file: '{{ env_var("STARROCKS_QA_ID_TOKEN_FILE") }}'
+      use_pure: 'true'
       threads: 4
     starrocks_production_lake:
       type: starrocks
@@ -204,15 +212,19 @@ open_learning:
       password: '{{ env_var("DBT_STARROCKS_PASSWORD") }}'
       threads: 4
     # A developer's own copy of the production warehouse,
-    # ol_warehouse_production_<suffix>_<layer>, like the Trino dev_production output.
+    # ol_warehouse_production_<login>[_<label>]_<layer>, like the Trino dev_production
+    # output. Built and named as starrocks_dev_qa is.
     starrocks_dev_production:
       type: starrocks
       host: '{{ env_var("DBT_STARROCKS_HOST", "127.0.0.1") }}'
       port: 9030
       catalog: ol_data_lake_production
       schema: ol_warehouse_production{{ "_{}".format(var('schema_suffix')) }}
-      username: '{{ env_var("DBT_STARROCKS_USERNAME") }}'
-      password: '{{ env_var("DBT_STARROCKS_PASSWORD") }}'
+      username: '{{ env_var("STARROCKS_USER") }}'
+      password: ''
+      auth_plugin: authentication_openid_connect_client
+      openid_token_file: '{{ env_var("STARROCKS_PRODUCTION_ID_TOKEN_FILE") }}'
+      use_pure: 'true'
       threads: 4
     # CI StarRocks writing its own lake (ol-infrastructure#6533). DBT_TARGET_MAP
     # in lakehouse.lib.dbt_environment names this output for DAGSTER_ENVIRONMENT=ci.

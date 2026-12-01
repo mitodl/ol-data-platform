@@ -31,10 +31,26 @@ Locally, `ol-dbt starrocks build --env dev` builds the layered warehouse into th
 Iceberg catalog of the local-dev StarRocks cluster. See [LOCAL_LAKE.md](LOCAL_LAKE.md).
 
 Against the QA or production lake, `--target starrocks_dev_qa` (with `--env qa`) or
-`--target starrocks_dev_production` (with `--env production`) and
-`--vars '{schema_suffix: <name>}'` build your own `ol_warehouse_<env>_<name>_<layer>`
-copy. A suffix named after a layer (e.g. `dimensional` or `raw`) is refused, because
-the copy would land in a canonical schema. The canonical targets, `starrocks_qa_lake` and `starrocks_production_lake`,
+`--target starrocks_dev_production` (with `--env production`) builds your own copy,
+`ol_warehouse_<env>_<login>_<layer>`, as you: it logs in with your Keycloak identity,
+under the StarRocks roles your groups give you, and names the copy after your StarRocks
+login. Run it under `bin/starrocks-auth`, which logs you in and keeps the token file
+fresh for the whole build:
+
+```bash
+bin/starrocks-auth --env qa --output exec -- \
+    ol-dbt starrocks build --env qa --target starrocks_dev_qa --select +my_model
+```
+
+For a second copy, add a label: `--vars '{schema_label: zendesk}'` builds
+`ol_warehouse_<env>_<login>_zendesk_<layer>`. A hand-picked `schema_suffix` is refused
+on these targets. The name is a convention, not a permission: roles holding `db_admin`
+can still write any database in the catalog.
+
+Leave `--port-forward` off `starrocks-auth` here, because `ol-dbt starrocks` starts its
+own. A login or label that makes a canonical schema name (e.g. `dimensional` or `raw`)
+is refused. The canonical targets, `starrocks_qa_lake` and `starrocks_production_lake`,
+log in with a Vault service account and
 refuse a `schema_suffix` because their profiles drop it, and
 `starrocks_production_lake` also refuses to run without `--allow-canonical-writes`.
 So does `--env production` on its default `starrocks_production` target, which rebuilds

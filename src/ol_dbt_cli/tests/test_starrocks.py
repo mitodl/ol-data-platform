@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import datetime
 import json
 import os
 import socket
@@ -16,6 +18,7 @@ from ol_dbt_cli.commands.run import IndirectSelection
 from ol_dbt_cli.commands.starrocks import (
     _ENVS,
     _LAKE_TARGETS,
+    _id_token_env_var,
     _local_raw_row_counts,
     _port_is_free,
     _profile_schema,
@@ -108,31 +111,54 @@ def test_lake_target_matches_its_profile(target: str) -> None:
     assert lake.catalog in _LOCATION_ROOTS
 
 
+@pytest.fixture
+def alice(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """Log in as alice to QA and production, as `bin/starrocks-auth --output exec` would."""
+    token_file = _id_token_file(tmp_path, expires_in=3600)
+    monkeypatch.setenv("STARROCKS_USER", "alice")
+    for env in ("qa", "production"):
+        monkeypatch.setenv(_id_token_env_var(env), str(token_file))
+    return token_file
+
+
+# (target, --vars given, schema_suffix the CLI passes dbt, schema). A login target
+# gets the suffix from STARROCKS_USER (alice) and schema_label.
 _RENDER_CASES = [
-    ("ci", {}, "ol_warehouse_ci"),
-    ("ci", {"schema_suffix": ""}, "ol_warehouse_ci"),
-    ("ci", {"schema_suffix": "pr_123"}, "ol_warehouse_ci_pr_123"),
-    ("starrocks_dev_qa", {"schema_suffix": "alice"}, "ol_warehouse_qa_alice"),
-    ("starrocks_qa_lake", {}, "ol_warehouse_qa"),
-    ("starrocks_production_lake", {}, "ol_warehouse_production"),
-    ("starrocks_dev_production", {"schema_suffix": "alice"}, "ol_warehouse_production_alice"),
+    ("ci", {}, None, "ol_warehouse_ci"),
+    ("ci", {"schema_suffix": ""}, None, "ol_warehouse_ci"),
+    ("ci", {"schema_suffix": "pr_123"}, None, "ol_warehouse_ci_pr_123"),
+    ("starrocks_dev_qa", {}, "alice", "ol_warehouse_qa_alice"),
+    ("starrocks_qa_lake", {}, None, "ol_warehouse_qa"),
+    ("starrocks_production_lake", {}, None, "ol_warehouse_production"),
+    ("starrocks_dev_production", {}, "alice", "ol_warehouse_production_alice"),
+    ("starrocks_dev_production", {"schema_label": "zendesk"}, "alice_zendesk", "ol_warehouse_production_alice_zendesk"),
 ]
 
 
-@pytest.mark.parametrize(("target", "cli_vars", "schema"), _RENDER_CASES)
-def test_profile_schema_is_what_dbt_renders(target: str, cli_vars: dict[str, str], schema: str) -> None:
+@pytest.mark.parametrize(("target", "cli_vars", "login_suffix", "schema"), _RENDER_CASES)
+def test_profile_schema_is_what_dbt_renders(
+    alice: Path, target: str, cli_vars: dict[str, str], login_suffix: str | None, schema: str
+) -> None:
     """_profile_schema has to name the database dbt will connect to, or dbt makes its own without a location."""
     profile = pytest.importorskip("dbt.config.profile")
     renderer = pytest.importorskip("dbt.config.renderer")
     from dbt_common.context import set_invocation_context  # noqa: PLC0415
 
-    set_invocation_context({"DBT_STARROCKS_USERNAME": "u", "DBT_STARROCKS_PASSWORD": "p"})
+    set_invocation_context(
+        {
+            "DBT_STARROCKS_USERNAME": "u",
+            "DBT_STARROCKS_PASSWORD": "p",
+            "STARROCKS_USER": "alice",
+            _id_token_env_var(_LAKE_TARGETS[target].env): str(alice),
+        }
+    )
+    dbt_vars = cli_vars | ({"schema_suffix": login_suffix} if login_suffix else {})
     raw = yaml.safe_load((_DBT_DIR / "profiles.yml").read_text())["open_learning"]
-    _, rendered = profile.Profile.render_profile(raw, "open_learning", target, renderer.ProfileRenderer(cli_vars))
+    _, rendered = profile.Profile.render_profile(raw, "open_learning", target, renderer.ProfileRenderer(dbt_vars))
 
     assert rendered["schema"] == schema
     assert rendered["catalog"] == _LAKE_TARGETS[target].catalog
-    assert _profile_schema(target, _LAKE_TARGETS[target], cli_vars) == schema
+    assert _profile_schema(target, _LAKE_TARGETS[target], cli_vars) == (schema, login_suffix)
 
 
 @patch("ol_dbt_cli.commands.starrocks._dbt_run")
@@ -149,49 +175,120 @@ def test_lake_target_refuses_another_env_s_cluster(mock_fetch, mock_port_forward
     mock_dbt_run.assert_not_called()
 
 
-@pytest.mark.parametrize("cli_vars", [None, "{schema_suffix: ''}"])
+@pytest.mark.parametrize(
+    ("env", "target", "cli_vars"),
+    [
+        # A developer copy is named after the login; a hand-picked name is refused.
+        ("qa", "starrocks_dev_qa", "{schema_suffix: bob}"),
+        ("production", "starrocks_dev_production", "{schema_suffix: ''}"),
+        # schema_label means nothing to the other lake targets, so it isn't ignored silently.
+        ("qa", "starrocks_qa_lake", "{schema_label: zendesk}"),
+        ("ci", "ci", "{schema_label: zendesk}"),
+    ],
+)
+@patch("mysql.connector.connect")
 @patch("ol_dbt_cli.commands.starrocks._dbt_run")
 @patch("ol_dbt_cli.commands.starrocks._start_port_forward")
 @patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials")
-@pytest.mark.parametrize(("env", "target"), [("qa", "starrocks_dev_qa"), ("production", "starrocks_dev_production")])
-def test_developer_lake_target_needs_a_suffix(  # noqa: PLR0913
-    mock_fetch, mock_port_forward, mock_dbt_run, env: str, target: str, cli_vars: str | None
+def test_lake_target_refuses_a_var_it_would_not_use(  # noqa: PLR0913
+    mock_fetch, mock_port_forward, mock_dbt_run, mock_connect, alice: Path, env: str, target: str, cli_vars: str
 ) -> None:
     with pytest.raises(SystemExit):
         run(env=env, target=target, vars=cli_vars)
 
     mock_fetch.assert_not_called()
-
-
-@patch("ol_dbt_cli.commands.starrocks._dbt_run")
-@patch("ol_dbt_cli.commands.starrocks._start_port_forward")
-@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials")
-def test_lake_target_refuses_a_schema_glue_cannot_load(mock_fetch, mock_port_forward, mock_dbt_run) -> None:
-    with pytest.raises(SystemExit):
-        run(env="qa", target="starrocks_dev_qa", vars="{schema_suffix: my-branch}")
-
-    mock_fetch.assert_not_called()
+    mock_connect.assert_not_called()
+    mock_dbt_run.assert_not_called()
 
 
 @pytest.mark.parametrize(
-    ("env", "target", "suffix"),
+    ("login", "cli_vars"),
+    [
+        # Names Glue can't load.
+        ("alice", "{schema_label: my-branch}"),
+        ("a.lice", None),
+        # The sources strip schema_suffix with a plain replace: "use" is inside
+        # "warehouse", and "stag" inside "staging".
+        ("use", None),
+        ("stag", None),
+        # Would build into alice's own unlabelled staging schema.
+        ("alice", "{schema_label: staging}"),
+    ],
+)
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._dbt_run")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward")
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials")
+def test_developer_lake_target_refuses_a_schema_name_it_cannot_use(  # noqa: PLR0913
+    mock_fetch,
+    mock_port_forward,
+    mock_dbt_run,
+    mock_connect,
+    alice: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    login: str,
+    cli_vars: str | None,
+) -> None:
+    monkeypatch.setenv("STARROCKS_USER", login)
+    with pytest.raises(SystemExit):
+        run(env="qa", target="starrocks_dev_qa", vars=cli_vars)
+
+    mock_fetch.assert_not_called()
+    mock_port_forward.assert_not_called()
+    mock_connect.assert_not_called()
+    mock_dbt_run.assert_not_called()
+
+
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._dbt_run")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward")
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials")
+def test_developer_lake_target_keeps_the_other_vars(
+    mock_fetch, mock_port_forward, mock_dbt_run, mock_connect, alice: Path
+) -> None:
+    """The rewritten --vars still carries what was passed, with its YAML types (a date stays a date)."""
+    run(
+        env="qa",
+        target="starrocks_dev_qa",
+        vars="{schema_label: zendesk, edxorg_migration_entitlement_expiration_cutoff: 2025-01-01}",
+    )
+
+    _, run_kwargs = mock_dbt_run.call_args
+    assert yaml.safe_load(run_kwargs["vars"]) == {
+        "schema_label": "zendesk",
+        "schema_suffix": "alice_zendesk",
+        "edxorg_migration_entitlement_expiration_cutoff": datetime.date(2025, 1, 1),
+    }
+
+
+@pytest.mark.parametrize(
+    ("env", "target", "login", "cli_vars"),
     [
         # Seeds would land in the canonical dimensional schema.
-        ("production", "starrocks_dev_production", "dimensional"),
+        ("production", "starrocks_dev_production", "dimensional", None),
         # The profile schema would be the raw schema the loaders write.
-        ("production", "starrocks_dev_production", "raw"),
-        ("qa", "starrocks_dev_qa", "staging"),
-        ("ci", "ci", "mart"),
+        ("production", "starrocks_dev_production", "raw", None),
+        ("qa", "starrocks_dev_qa", "staging", None),
+        ("ci", "ci", "alice", "{schema_suffix: mart}"),
     ],
 )
 @patch("ol_dbt_cli.commands.starrocks._dbt_run")
 @patch("ol_dbt_cli.commands.starrocks._start_port_forward")
 @patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials")
 def test_suffixed_lake_target_refuses_a_canonical_schema(  # noqa: PLR0913
-    mock_fetch, mock_port_forward, mock_dbt_run, env: str, target: str, suffix: str
+    mock_fetch,
+    mock_port_forward,
+    mock_dbt_run,
+    alice: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    env: str,
+    target: str,
+    login: str,
+    cli_vars: str | None,
 ) -> None:
+    monkeypatch.setenv("STARROCKS_USER", login)
     with pytest.raises(SystemExit) as exc_info:
-        run(env=env, target=target, vars=f"{{schema_suffix: {suffix}}}")
+        run(env=env, target=target, vars=cli_vars)
 
     assert exc_info.value.code == 1
     mock_fetch.assert_not_called()
@@ -306,16 +403,9 @@ def test_production_default_target_runs_readonly_or_with_the_flag(  # noqa: PLR0
     [
         ("ci", "ci", None, "ol_warehouse_ci", _ENVS["ci"]["host"]),
         ("ci", "ci", "{schema_suffix: pr_123}", "ol_warehouse_ci_pr_123", _ENVS["ci"]["host"]),
-        # qa reaches the FE through the port-forward.
-        ("qa", "starrocks_dev_qa", "{schema_suffix: alice}", "ol_warehouse_qa_alice", "127.0.0.1"),
+        # qa reaches the FE through the port-forward. The developer targets log in
+        # with OIDC; test_oidc_lake_target_builds_as_the_developer covers them.
         ("qa", "starrocks_qa_lake", None, "ol_warehouse_qa", "127.0.0.1"),
-        (
-            "production",
-            "starrocks_dev_production",
-            "{schema_suffix: alice}",
-            "ol_warehouse_production_alice",
-            "127.0.0.1",
-        ),
     ],
 )
 @patch("mysql.connector.connect")
@@ -352,6 +442,141 @@ def test_lake_target_gets_its_profile_schema_with_a_location_first(  # noqa: PLR
         "dbt",
     ]
     mock_connect.return_value.close.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("env", "target", "token_var", "cli_vars", "schema"),
+    [
+        ("qa", "starrocks_dev_qa", "STARROCKS_QA_ID_TOKEN_FILE", None, "ol_warehouse_qa_alice"),
+        (
+            "production",
+            "starrocks_dev_production",
+            "STARROCKS_PRODUCTION_ID_TOKEN_FILE",
+            "{schema_label: zendesk}",
+            "ol_warehouse_production_alice_zendesk",
+        ),
+    ],
+)
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._dbt_run")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward")
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials")
+def test_oidc_lake_target_builds_as_the_developer(  # noqa: PLR0913
+    mock_fetch,
+    mock_port_forward,
+    mock_dbt_run,
+    mock_connect,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    env: str,
+    target: str,
+    token_var: str,
+    cli_vars: str | None,
+    schema: str,
+) -> None:
+    """The copy is named after the login and made with its token; Vault is never asked."""
+    token_file = _id_token_file(tmp_path, expires_in=3600)
+    monkeypatch.setenv("STARROCKS_USER", "alice")
+    monkeypatch.setenv(token_var, str(token_file))
+    calls: list[str] = []
+    mock_connect.return_value.cursor.return_value.execute.side_effect = lambda sql: calls.append(sql)
+
+    run(env=env, target=target, vars=cli_vars)
+
+    mock_fetch.assert_not_called()
+    assert "DBT_STARROCKS_PASSWORD" not in os.environ
+    _, kwargs = mock_connect.call_args
+    assert kwargs["user"] == "alice"
+    assert kwargs["auth_plugin"] == "authentication_openid_connect_client"
+    assert kwargs["openid_token_file"] == str(token_file)
+    assert "password" not in kwargs
+    catalog = _LAKE_TARGETS[target].catalog
+    assert calls == [
+        f"CREATE DATABASE IF NOT EXISTS `{catalog}`.`{schema}` "
+        f'PROPERTIES ("location" = "{_LOCATION_ROOTS[catalog]}/{schema}")'
+    ]
+    _, run_kwargs = mock_dbt_run.call_args
+    assert run_kwargs["target"] == target
+    # The profile and dev_schema_source read the name through schema_suffix.
+    assert f"{_LAKE_TARGETS[target].schema}_{yaml.safe_load(run_kwargs['vars'])['schema_suffix']}" == schema
+
+
+def _id_token_file(directory: Path, expires_in: int) -> Path:
+    """Write a JWT-shaped token whose ``exp`` is *expires_in* seconds from now."""
+    payload = base64.urlsafe_b64encode(json.dumps({"exp": time.time() + expires_in}).encode()).rstrip(b"=")
+    path = directory / "alice.id_token"
+    path.write_text(f"header.{payload.decode()}.signature")
+    return path
+
+
+@pytest.mark.parametrize(
+    ("setup", "vault_role"),
+    [
+        pytest.param({"STARROCKS_QA_ID_TOKEN_FILE": "live"}, None, id="no-user"),
+        pytest.param({"STARROCKS_USER": "alice"}, None, id="no-token-file"),
+        # --mode vault, or --output env for production, leaves no QA token file.
+        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_PRODUCTION_ID_TOKEN_FILE": "live"}, None, id="other-env"),
+        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "missing"}, None, id="file-gone"),
+        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "expired"}, None, id="expired"),
+        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "expiring"}, None, id="expiring"),
+        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "garbage"}, None, id="not-a-jwt"),
+        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "live"}, "readonly", id="vault-role"),
+    ],
+)
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._dbt_run")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward")
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials")
+def test_oidc_lake_target_refuses_without_a_live_token(  # noqa: PLR0913
+    mock_fetch,
+    mock_port_forward,
+    mock_dbt_run,
+    mock_connect,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    setup: dict[str, str],
+    vault_role: str | None,
+) -> None:
+    """Nothing connects unless bin/starrocks-auth left this env's token with time on it."""
+    for name in ("live", "expired", "expiring"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "garbage.id_token").write_text("not a token")
+    files = {
+        "live": str(_id_token_file(tmp_path / "live", expires_in=3600)),
+        "expired": str(_id_token_file(tmp_path / "expired", expires_in=-60)),
+        # Inside starrocks-auth's 30 s stale window.
+        "expiring": str(_id_token_file(tmp_path / "expiring", expires_in=10)),
+        "garbage": str(tmp_path / "garbage.id_token"),
+        "missing": str(tmp_path / "missing.id_token"),
+    }
+    for key, value in setup.items():
+        monkeypatch.setenv(key, files.get(value, value))
+
+    with pytest.raises(SystemExit):
+        run(env="qa", target="starrocks_dev_qa", vault_role=vault_role)
+
+    mock_fetch.assert_not_called()
+    mock_port_forward.assert_not_called()
+    mock_connect.assert_not_called()
+    mock_dbt_run.assert_not_called()
+
+
+def test_cli_names_the_token_variable_starrocks_auth_sets() -> None:
+    """The CLI reads the variable bin/starrocks-auth exports, not just one the profiles agree on."""
+    script = (Path(__file__).parents[3] / "bin" / "starrocks-auth").read_text()
+    assert 'return f"STARROCKS_{env_name.upper()}_ID_TOKEN_FILE"' in script
+    assert _id_token_env_var("qa") == "STARROCKS_QA_ID_TOKEN_FILE"
+
+
+def test_oidc_profiles_read_the_token_file_starrocks_auth_names() -> None:
+    """Each developer profile reads its own environment's token, so a production token can't build QA."""
+    for target, lake in _LAKE_TARGETS.items():
+        output = _PROFILE_OUTPUTS[target]
+        if lake.oidc:
+            assert output["auth_plugin"] == "authentication_openid_connect_client"
+            assert _id_token_env_var(lake.env) in output["openid_token_file"]
+        else:
+            assert "auth_plugin" not in output
 
 
 @pytest.mark.parametrize(
@@ -434,7 +659,7 @@ def test_ci_lake_target_defaults_to_buildable_tests(  # noqa: PLR0913
     ("env", "target", "cli_vars", "defers"),
     [
         ("ci", "ci", None, False),
-        ("qa", "starrocks_dev_qa", "{schema_suffix: alice}", True),
+        ("qa", "starrocks_dev_qa", None, True),
         ("qa", "starrocks_qa_vault", None, True),
     ],
 )
@@ -447,6 +672,7 @@ def test_defer_default_follows_the_target(  # noqa: PLR0913
     mock_port_forward,
     mock_dbt_run,
     mock_connect,
+    alice: Path,
     env: str,
     target: str,
     cli_vars: str | None,
@@ -526,6 +752,9 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
         "DBT_STARROCKS_PASSWORD",
         "DBT_STARROCKS_HOST",
         "DBT_DATA_LAKE_ENV",
+        "STARROCKS_USER",
+        "STARROCKS_QA_ID_TOKEN_FILE",
+        "STARROCKS_PRODUCTION_ID_TOKEN_FILE",
     ):
         monkeypatch.delenv(key, raising=False)
 

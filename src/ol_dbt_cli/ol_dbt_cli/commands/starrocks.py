@@ -7,12 +7,14 @@ StarRocks lakehouse without manually managing credentials or tunnels.
 StarRocks uses native-password auth for service accounts (dbt, Vault dynamic
 users). Credentials are issued by Vault's database secrets engine
 (vault-plugin-database-starrocks) and are short-lived (default TTL: 3 months,
-max: 6 months). The full OIDC flow documented in ``bin/starrocks-auth`` is
-for human interactive sessions; dbt uses the Vault path exclusively.
+max: 6 months). The canonical and default_catalog targets use them.
 
-The exception is ``--env dev``, the lake in the ol-infrastructure local-dev
-cluster. It has no Vault: the local StarRocks takes a passwordless root, and
-``--vault-role`` / ``--vault-oidc-role`` are ignored.
+Two exceptions. ``--env dev``, the lake in the ol-infrastructure local-dev
+cluster, has no Vault: the local StarRocks takes a passwordless root, and
+``--vault-role`` / ``--vault-oidc-role`` are ignored. The developer lake targets
+(``starrocks_dev_qa``, ``starrocks_dev_production``) log in as the developer
+with the Keycloak ID token ``bin/starrocks-auth`` maintains, and name the copy
+after that login.
 
 Workflow::
 
@@ -28,12 +30,16 @@ Workflow::
     # The local lake in the ol-infrastructure local-dev cluster: no Vault
     ol-dbt starrocks run --env dev --select +integrations__learn__oll_courses
 
-    # Your own copy of the QA warehouse in ol_data_lake_qa
-    ol-dbt starrocks run --target starrocks_dev_qa --vars '{schema_suffix: alice}' --select +my_model
+    # Your own copy of the QA warehouse, ol_data_lake_qa.ol_warehouse_qa_<login>_<layer>,
+    # built as you (keycloak_jwt, your StarRocks roles). starrocks-auth writes the
+    # ID token file and keeps it fresh for the whole build; Vault is not used.
+    bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks run \
+        --target starrocks_dev_qa --select +my_model
 
-    # The same in ol_data_lake_production
-    ol-dbt starrocks run --env production --target starrocks_dev_production \
-        --vars '{schema_suffix: alice}' --select +my_model
+    # A second copy in ol_data_lake_production, ol_warehouse_production_<login>_zendesk_<layer>
+    bin/starrocks-auth --env production --output exec -- ol-dbt starrocks run \
+        --env production --target starrocks_dev_production --vars '{schema_label: zendesk}' \
+        --select +my_model
 
     # A PR build in the CI lake: no deferral, so select the parents too
     ol-dbt starrocks run --env ci --target ci --vars '{schema_suffix: pr_123}' --select +my_model
@@ -53,6 +59,7 @@ dbt ``profiles.yml`` must reference the env vars this command injects::
 from __future__ import annotations
 
 import atexit
+import base64
 import json
 import os
 import re
@@ -183,6 +190,51 @@ _ENVS: dict[str, dict[str, Any]] = {
 _VAULT_DEFAULT_CATALOG_TARGETS = frozenset({"starrocks_production", "starrocks_qa_vault"})
 
 
+def _id_token_env_var(env: str) -> str:
+    """Name the variable ``bin/starrocks-auth`` sets to the *env* ID token file.
+
+    Mirrors ``_id_token_env_var`` there, and the ``openid_token_file`` of each
+    ``starrocks_dev_*`` profile.
+    """
+    return f"STARROCKS_{env.upper()}_ID_TOKEN_FILE"
+
+
+# bin/starrocks-auth's _EXPIRY_BUFFER: a token this close to its exp counts as expired.
+_TOKEN_EXPIRY_BUFFER_SECONDS = 30
+
+
+def _require_live_id_token(target: str, env: str) -> None:
+    """Exit unless ``bin/starrocks-auth`` has left a token file with time left on it.
+
+    StarRocks checks the token at every connection, and dbt opens one per node,
+    so only ``--output exec`` (which refreshes the file) lasts a whole build. An
+    ``--output env`` export is checked here only for having a token at all.
+
+    :raises SystemExit: when the user or token file is missing, or the token has
+        expired.
+    """
+    token_var = _id_token_env_var(env)
+    run_under = (
+        f"Run this command under bin/starrocks-auth in its default browser mode, which writes that "
+        f"file and keeps it fresh for the whole build: "
+        f"bin/starrocks-auth --env {env} --output exec -- ol-dbt starrocks ..."
+    )
+    token_file = os.environ.get(token_var)
+    if not (os.environ.get("STARROCKS_USER") and token_file and Path(token_file).is_file()):
+        err_console.print(f"[red]--target {target} logs in as you, with the token file in {token_var}.[/] {run_under}")
+        sys.exit(1)
+    try:
+        payload = Path(token_file).read_text().strip().split(".")[1]
+        expires = float(json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["exp"])
+    except (IndexError, ValueError, KeyError, TypeError) as exc:
+        # binascii.Error and json.JSONDecodeError are both ValueErrors.
+        err_console.print(f"[red]{token_file} is not a JWT with an exp claim ({exc!r}).[/] {run_under}")
+        sys.exit(1)
+    if expires <= time.time() + _TOKEN_EXPIRY_BUFFER_SECONDS:
+        err_console.print(f"[red]The token in {token_var} has expired.[/] {run_under}")
+        sys.exit(1)
+
+
 # Glue's database name rule as Iceberg's GlueCatalog enforces it. The same check
 # generate_schema_name.sql makes on every layer schema.
 _GLUE_DATABASE_NAME = re.compile(r"[a-z0-9_]{1,252}")
@@ -195,8 +247,12 @@ class _LakeTarget:
     :param env: The one ``_ENVS`` entry whose cluster can write ``catalog``.
     :param catalog: The profile's ``catalog``.
     :param schema: The profile's ``schema`` before any ``_<schema_suffix>``.
-    :param suffix: Whether the profile appends the ``schema_suffix`` var:
-        always, only when one is passed, or never.
+    :param suffix: How the profile's ``schema_suffix`` var is set. ``login``:
+        always, by this command, to the developer's StarRocks login plus an
+        optional ``schema_label``, and the profile logs in as that developer
+        with the Keycloak ID token ``bin/starrocks-auth`` writes rather than
+        with a Vault credential. ``optional``: appended only when one is
+        passed. ``none``: never.
     :param can_defer: Whether ``--defer`` may be used. dbt-starrocks records a
         lake relation as ``schema.table``, with no catalog, so a deferred parent
         resolves in this target's catalog whatever manifest it came from. A
@@ -207,8 +263,13 @@ class _LakeTarget:
     env: str
     catalog: str
     schema: str
-    suffix: Literal["required", "optional", "none"]
+    suffix: Literal["login", "optional", "none"]
     can_defer: bool = True
+
+    @property
+    def oidc(self) -> bool:
+        """Whether the profile logs in as the developer rather than with Vault."""
+        return self.suffix == "login"
 
 
 # Every lake profile in profiles.yml except starrocks_local, whose schema the
@@ -218,12 +279,12 @@ class _LakeTarget:
 # location before dbt connects. _ensure_profile_schema makes it.
 _LAKE_TARGETS: dict[str, _LakeTarget] = {
     "starrocks_qa_lake": _LakeTarget("qa", "ol_data_lake_qa", "ol_warehouse_qa", "none"),
-    "starrocks_dev_qa": _LakeTarget("qa", "ol_data_lake_qa", "ol_warehouse_qa", "required"),
+    "starrocks_dev_qa": _LakeTarget("qa", "ol_data_lake_qa", "ol_warehouse_qa", "login"),
     "starrocks_production_lake": _LakeTarget(
         "production", "ol_data_lake_production", "ol_warehouse_production", "none"
     ),
     "starrocks_dev_production": _LakeTarget(
-        "production", "ol_data_lake_production", "ol_warehouse_production", "required"
+        "production", "ol_data_lake_production", "ol_warehouse_production", "login"
     ),
     # CI builds the parents of what it builds from the fixtures in its own raw
     # schema rather than reading QA's tables through ol_data_lake_ci.
@@ -231,20 +292,32 @@ _LAKE_TARGETS: dict[str, _LakeTarget] = {
 }
 
 
-def _profile_schema(target: str, lake: _LakeTarget, cli_vars: dict[str, Any]) -> str:
-    """Return the schema the *target* profile renders for these ``--vars``.
+def _profile_schema(target: str, lake: _LakeTarget, cli_vars: dict[str, Any]) -> tuple[str, str | None]:
+    """Return the schema the *target* profile renders for these ``--vars``, and its suffix.
 
-    :raises SystemExit: when the profile needs a ``schema_suffix`` and none was
-        passed, ignores one that was, or the result is not a name Iceberg can
+    A ``login`` target is named after the developer's StarRocks login
+    (``STARROCKS_USER``, checked by ``_require_live_id_token`` first), plus the
+    ``schema_label`` var when one is passed. The name is a convention, not a
+    permission: roles holding ``db_admin`` can write any database in the catalog.
+
+    :returns: The schema, and the ``schema_suffix`` var the caller passes to dbt
+        for a ``login`` target (``None`` otherwise).
+    :raises SystemExit: when a ``login`` target is passed a ``schema_suffix``, a
+        canonical target either var, or the result is not a name Iceberg can
         load from Glue.
     """
-    suffix = cli_vars.get("schema_suffix")
-    if lake.suffix == "required" and suffix in (None, ""):
-        err_console.print(f"[red]--target {target} needs a schema suffix:[/] pass --vars '{{schema_suffix: <name>}}'.")
+    # dbt would accept the var and build some other schema, which is the
+    # opposite of what passing one asks for. YAML can read the value as a falsy
+    # one (`0`), so what counts is that it was passed.
+    if lake.suffix == "login" and "schema_suffix" in cli_vars:
+        err_console.print(
+            f"[red]--target {target} names your copy after your StarRocks login, so it refuses "
+            "schema_suffix.[/] For a second copy pass --vars '{schema_label: <label>}'."
+        )
         sys.exit(1)
-    # dbt would accept the var and build the canonical schemas anyway, which is
-    # the opposite of what passing one asks for. YAML can read the value as a
-    # falsy one (`0`), so what counts is that it was passed.
+    if lake.suffix != "login" and "schema_label" in cli_vars:
+        err_console.print(f"[red]--target {target} ignores schema_label:[/] only the starrocks_dev_* targets use it.")
+        sys.exit(1)
     if lake.suffix == "none" and "schema_suffix" in cli_vars:
         suffixed = [
             name for name, other in _LAKE_TARGETS.items() if other.catalog == lake.catalog and other.suffix != "none"
@@ -255,17 +328,25 @@ def _profile_schema(target: str, lake: _LakeTarget, cli_vars: dict[str, Any]) ->
             f"{' or '.join(suffixed)}."
         )
         sys.exit(1)
-    # The required profiles format any value into the name. The ci profile
-    # appends it only when Jinja reads it as true, which matches Python here.
-    appends = lake.suffix == "required" or (lake.suffix == "optional" and bool(suffix))
-    schema = f"{lake.schema}_{suffix}" if appends else lake.schema
+    if lake.suffix == "login":
+        label = cli_vars.get("schema_label")
+        suffix: str | None = os.environ["STARROCKS_USER"] + (f"_{label}" if label not in (None, "") else "")
+        schema = f"{lake.schema}_{suffix}"
+        rule = "your StarRocks login and schema_label"
+    else:
+        # The ci profile appends the var only when Jinja reads it as true, which
+        # matches Python here.
+        passed = cli_vars.get("schema_suffix")
+        suffix = None
+        schema = f"{lake.schema}_{passed}" if lake.suffix == "optional" and passed else lake.schema
+        rule = "schema_suffix"
     if not _GLUE_DATABASE_NAME.fullmatch(schema):
         err_console.print(
             f"[red]Schema {schema!r} is not one Iceberg can load from Glue:[/] "
-            "use 1-252 lowercase letters, digits and underscores in schema_suffix."
+            f"{rule} must be 1-252 lowercase letters, digits and underscores in all."
         )
         sys.exit(1)
-    return schema
+    return schema, suffix
 
 
 def _layer_schemas(dbt_dir: Path) -> set[str]:
@@ -301,7 +382,36 @@ def _refuse_canonical_schemas(target: str, lake: _LakeTarget, schema: str, dbt_d
     if clashes := sorted(written & canonical):
         err_console.print(
             f"[red]--target {target} would write the canonical {', '.join(clashes)} in {lake.catalog}:[/] "
-            "pick a schema_suffix that is not a layer name, e.g. your username."
+            "pick a schema_suffix (or schema_label) that is not a layer name."
+        )
+        sys.exit(1)
+
+
+def _refuse_ambiguous_login_suffix(
+    target: str, lake: _LakeTarget, suffix: str, label: str | None, dbt_dir: Path
+) -> None:
+    """Exit when a login-derived suffix would name the wrong schema somewhere.
+
+    The source definitions and warehouse_env strip schema_suffix from a schema
+    name with a plain ``replace``, which removes it wherever it occurs, so the
+    suffix can't appear in the base schema or a layer name (login ``use`` would
+    turn ``ol_warehouse_qa`` into ``ol_wareh_qa``). A label named after a layer
+    makes the profile schema the developer's own unlabelled copy of that layer.
+
+    :raises SystemExit: in either case.
+    """
+    layers = _layer_schemas(dbt_dir) | {"raw"}
+    if suffix in lake.schema or any(suffix in layer for layer in layers):
+        err_console.print(
+            f"[red]--target {target} can't name a copy {lake.schema}_{suffix}:[/] {suffix!r} occurs inside "
+            f"{lake.schema} or a layer name, and the dbt sources strip schema_suffix wherever it occurs. "
+            "Add a schema_label to make it unique."
+        )
+        sys.exit(1)
+    if label in layers:
+        err_console.print(
+            f"[red]--target {target} with schema_label {label!r} would build into your own unlabelled copy's "
+            f"{label} schema.[/] Pick a label that is not a layer name."
         )
         sys.exit(1)
 
@@ -329,14 +439,20 @@ def _ensure_profile_schema(lake: _LakeTarget, schema: str, host: str, dbt_dir: P
         )
         sys.exit(1)
     location = f"{roots[lake.catalog]}/{schema}"
+    # The same login the profile uses, so the database is made by whoever the
+    # build runs as.
+    login: dict[str, Any] = (
+        {
+            "user": os.environ["STARROCKS_USER"],
+            "auth_plugin": "authentication_openid_connect_client",
+            "openid_token_file": os.environ[_id_token_env_var(lake.env)],
+            "use_pure": True,
+        }
+        if lake.oidc
+        else {"user": os.environ["DBT_STARROCKS_USERNAME"], "password": os.environ["DBT_STARROCKS_PASSWORD"]}
+    )
     try:
-        connection = mysql.connector.connect(
-            host=host,
-            port=_STARROCKS_PORT,
-            user=os.environ["DBT_STARROCKS_USERNAME"],
-            password=os.environ["DBT_STARROCKS_PASSWORD"],
-            autocommit=True,
-        )
+        connection = mysql.connector.connect(host=host, port=_STARROCKS_PORT, autocommit=True, **login)
         try:
             connection.cursor().execute(
                 f"CREATE DATABASE IF NOT EXISTS {qualified_name(lake.catalog, schema)} "
@@ -494,7 +610,8 @@ def run(  # noqa: PLR0913
         Parameter(
             name="--vault-role",
             help="Vault database role: readonly, app, admin. Default: admin for a lake target "
-            "(app cannot create databases in a lake catalog), app otherwise.",
+            "(app cannot create databases in a lake catalog), app otherwise. Refused with an "
+            "starrocks_dev_* target, which runs under your own roles.",
             show_default=False,
         ),
     ] = None,
@@ -581,6 +698,10 @@ def run(  # noqa: PLR0913
     StarRocks FE service, injects DBT_STARROCKS_USERNAME / DBT_STARROCKS_PASSWORD /
     DBT_STARROCKS_HOST into the environment, then delegates to ``ol-dbt run``
     with full state-based incremental selection.
+
+    The ``starrocks_dev_*`` lake targets skip Vault too: they log in as the
+    developer with the Keycloak ID token file ``bin/starrocks-auth`` maintains,
+    and name the copy after that login.
     """
     if env not in _ENVS:
         err_console.print(f"[red]Unknown environment:[/] {env!r}. Choose from: {', '.join(_ENVS)}")
@@ -629,20 +750,39 @@ def run(  # noqa: PLR0913
             f"{lake.catalog}, which only the {lake.env} cluster can write. Use --env {lake.env}."
         )
         sys.exit(1)
+    oidc = lake is not None and lake.oidc
+    if oidc and vault_role is not None:
+        err_console.print(
+            f"[red]--target {effective_target} runs under your own StarRocks roles, so --vault-role "
+            "does not apply.[/] Vault roles are for the canonical and default_catalog targets."
+        )
+        sys.exit(1)
+    if oidc:
+        # Before the schema is named, since the name comes from the login.
+        _require_live_id_token(effective_target, env)
     # dbt reads --vars as YAML too.
     cli_vars: dict[str, Any] = (yaml.safe_load(vars) or {}) if vars else {}
     lake_schema = None
     if lake is not None:
-        lake_schema = _profile_schema(effective_target, lake, cli_vars)
+        lake_schema, login_suffix = _profile_schema(effective_target, lake, cli_vars)
         if lake_schema != lake.schema:
             _refuse_canonical_schemas(effective_target, lake, lake_schema, _find_dbt_dir(project_dir))
+        if login_suffix is not None:
+            _refuse_ambiguous_login_suffix(
+                effective_target, lake, login_suffix, cli_vars.get("schema_label"), _find_dbt_dir(project_dir)
+            )
+            # The profile and macros such as dev_schema_source read schema_suffix,
+            # so the login-derived name reaches dbt through it. YAML, as dbt reads
+            # --vars, so values such as dates keep their type.
+            cli_vars["schema_suffix"] = login_suffix
+            vars = yaml.safe_dump(cli_vars, default_flow_style=True).strip()
     # The canonical production layer schemas are the ones the production Trino
     # build writes until the cutover (see profiles.yml).
     if lake is not None and lake.env == "production" and lake.suffix == "none" and not allow_canonical_writes:
         err_console.print(
             f"[red]--target {effective_target} writes the canonical {lake.catalog}.{lake_schema}_<layer> "
-            "schemas.[/] Build your own copy with --target starrocks_dev_production "
-            "--vars '{schema_suffix: <name>}', or pass --allow-canonical-writes."
+            "schemas.[/] Build your own copy, named after your login, with --target "
+            "starrocks_dev_production, or pass --allow-canonical-writes."
         )
         sys.exit(1)
     # The default_catalog targets write the b2b_analytics materialized views that
@@ -662,17 +802,21 @@ def run(  # noqa: PLR0913
     # its tables. Building one takes CREATE DATABASE and CREATE TABLE.
     if vault_role is None:
         vault_role = "admin" if lake is not None else "app"
+    if oidc:
+        login = f"{os.environ['STARROCKS_USER']} (OIDC, your own roles)"
+    else:
+        login = vault_role if uses_vault else "root (no Vault)"
     console.print(
         f"[bold]ol-dbt starrocks[/] — env: [cyan]{env}[/], "
         f"cluster: [cyan]{env_cfg['host']}[/], "
         f"reading: [cyan]ol_data_lake_{env_cfg['data_lake_env']}[/], "
         + (f"writing: [cyan]{lake.catalog}.{lake_schema}_<layer>[/], " if lake is not None else "")
         + f"target: [cyan]{effective_target}[/], "
-        f"role: [cyan]{vault_role if uses_vault else 'root (no Vault)'}[/], "
+        f"role: [cyan]{login}[/], "
         f"port-forward: [cyan]{port_forward}[/]"
     )
 
-    if uses_vault:
+    if uses_vault and not oidc:
         console.print(f"[dim]Fetching Vault credentials ({env_cfg['vault_mount']}/creds/{vault_role})...[/]")
         username, password = fetch_vault_db_credentials(
             env_cfg["vault_addr"], env_cfg["vault_mount"], env, vault_role, vault_oidc_role
