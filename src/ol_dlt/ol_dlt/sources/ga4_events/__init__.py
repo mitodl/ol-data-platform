@@ -55,7 +55,7 @@ SETTLE_DAYS = 4
 # than this is not picked up.
 REVISION_WINDOW_DAYS = 30
 # Daily tables per load. dlt's Iceberg writer holds a whole load in memory, and a
-# day was ~270K events in November 2026 (bot surges reach past 1M).
+# day averaged ~270K events over a week in November 2026, with bot surges on top.
 TABLES_PER_LOAD = 1
 
 WRITE_DISPOSITION = "append"

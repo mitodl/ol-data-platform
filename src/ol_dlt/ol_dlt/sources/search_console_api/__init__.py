@@ -9,8 +9,11 @@ rows by clicks, so long-tail queries are missing and its totals fall short of
 the export's. Staging uses the API only for days the export does not have.
 
 One row per day, page, query, country and device for web search, read one day
-per request, 25,000 rows a page. ``dataState: final`` leaves out the last two or
-three days, which are still changing.
+per request, 25,000 rows a page, with ``dataState: final`` so only finalized
+data comes back. The range ends the day before the bulk export's first
+``data_date`` in ExportLog, which is long finalized by the time the export has
+started, so the backfill does not start until the export has. A day the API
+returns nothing for still moves the cursor past it.
 
 The calling identity must be a user on the Search Console property. In QA and
 production that is ``dagster-loading-<tier>@mitol01``, added by a property
@@ -34,6 +37,7 @@ from dateutil.relativedelta import relativedelta
 from google.auth.transport.requests import AuthorizedSession
 
 from ol_dlt import config
+from ol_dlt.sources.search_console import read_export_log
 
 logger = logging.getLogger(__name__)
 
@@ -54,8 +58,6 @@ REQUEST_TIMEOUT_SECONDS = 120
 # Search Console keeps 16 months. A first run starts at the oldest whole day
 # still inside it.
 RETENTION = relativedelta(months=16)
-# ``dataState: final`` stops about three days back.
-FINAL_LAG_DAYS = 3
 DAYS_PER_LOAD = 7
 
 WRITE_DISPOSITION = "append"
@@ -111,7 +113,7 @@ def query_day(
             timeout=REQUEST_TIMEOUT_SECONDS,
         )
         response.raise_for_status()
-        # The API leaves `rows` out of the response when there are none.
+        # `rows` is optional in the response; a page with no data may omit it.
         rows = response.json().get("rows", [])
         for row in rows:
             yield {
@@ -121,6 +123,27 @@ def query_day(
         if len(rows) < ROW_LIMIT:
             return
         start_row += ROW_LIMIT
+
+
+class ExportNotStartedError(RuntimeError):
+    """The bulk export has written nothing, so the backfill has no end."""
+
+
+def first_export_date() -> date:
+    """Return the earliest ``data_date`` the bulk export has written.
+
+    :returns: The first day the export covers.
+    :rtype: date
+    :raises ExportNotStartedError: when ExportLog is empty.
+    """
+    export_log = read_export_log()
+    if not export_log:
+        msg = (
+            "The Search Console bulk export has not written a day yet. Start the "
+            "backfill once it has, or pass end_date."
+        )
+        raise ExportNotStartedError(msg)
+    return min(row["data_date"] for row in export_log)
 
 
 def authorized_session() -> AuthorizedSession:
@@ -143,8 +166,8 @@ def search_console_api_source(
         site_url: The Search Console property.
         start_date: First day on a first run. Defaults to the oldest day
             Search Console still keeps.
-        end_date: Last day to load. Set it to the day before the bulk export's
-            first ``data_date``; it defaults to the last final day.
+        end_date: Last day to load. Defaults to the day before the bulk
+            export's first ``data_date``.
         days_per_load: Days this load reads. A caller drains the range by
             running the source until a load reads nothing.
         table_format: ``native`` (parquet) or ``iceberg``; defaults to the active
@@ -164,7 +187,7 @@ def search_console_api_source(
         days = days_to_load(
             last_loaded=date.fromisoformat(stored) if stored else None,
             start=start_date or today - RETENTION + timedelta(days=1),
-            end=end_date or today - timedelta(days=FINAL_LAG_DAYS),
+            end=end_date or first_export_date() - timedelta(days=1),
             limit=days_per_load,
         )
         logger.info("Search Analytics API: loading %s", days)

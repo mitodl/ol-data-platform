@@ -798,7 +798,7 @@ search_console_assets = [
     build_batched_assets(
         name=f"search_console_{table}_ingest",
         build_source=partial(search_console.build_source, table),
-        pipeline=search_console.search_console_pipeline,
+        pipeline=search_console.search_console_pipeline_for(table),
         translator=RawDataDltTranslator(),
     )
     for table in search_console.EXPORT_TABLES

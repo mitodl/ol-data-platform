@@ -94,3 +94,41 @@ def test_walks_the_range_a_load_at_a_time(
     assert run() == 6  # noqa: PLR2004
     assert run() == 9  # noqa: PLR2004
     assert run() == 9  # noqa: PLR2004
+
+
+def test_first_export_date_is_the_earliest_logged_day(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        search_console_api,
+        "read_export_log",
+        lambda: [{"data_date": date(2026, 11, 3)}, {"data_date": date(2026, 11, 2)}],
+    )
+    assert search_console_api.first_export_date() == date(2026, 11, 2)
+
+
+def test_backfill_refuses_to_start_before_the_export(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(search_console_api, "read_export_log", list)
+    with pytest.raises(search_console_api.ExportNotStartedError):
+        search_console_api.first_export_date()
+
+
+@pytest.mark.integration
+def test_range_ends_the_day_before_the_export(
+    test_profile: Path,  # noqa: ARG001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(search_console_api, "ROW_LIMIT", 2)
+    monkeypatch.setattr(search_console_api, "authorized_session", FakeSession)
+    monkeypatch.setattr(
+        search_console_api, "read_export_log", lambda: [{"data_date": date(2025, 8, 3)}]
+    )
+    pipeline = config.pipeline_for("search_console", pipeline_name="sc_api_end")
+    pipeline.run(
+        search_console_api.search_console_api_source(start_date=START),
+        loader_file_format="parquet",
+    )
+    table = pipeline.dataset()[search_console_api.RESOURCE_NAME].arrow()
+    assert set(table.column("date").to_pylist()) == {"2025-08-01", "2025-08-02"}

@@ -112,6 +112,21 @@ ga4_events_ingest_schedule = dg.ScheduleDefinition(
     cron_schedule="0 14 * * *",
     execution_timezone="Etc/UTC",
     default_status=dg.DefaultScheduleStatus.STOPPED,
+    # One load is one day's table, held whole by dlt's Iceberg writer: ~270K
+    # events a day in November 2026, more on bot-surge days. Not yet measured
+    # against a real export, so this takes the PostHog schedule's ceiling.
+    tags={
+        "dagster-k8s/config": json.dumps(
+            {
+                "container_config": {
+                    "resources": {
+                        "requests": {"memory": "2Gi"},
+                        "limits": {"memory": "16Gi"},
+                    }
+                }
+            }
+        ),
+    },
 )
 search_console_ingest_schedule = dg.ScheduleDefinition(
     name="search_console_ingest_daily_schedule",

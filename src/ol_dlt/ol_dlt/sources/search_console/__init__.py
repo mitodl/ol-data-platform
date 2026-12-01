@@ -162,9 +162,17 @@ def search_console_source(
     yield export_table
 
 
-search_console_pipeline = config.pipeline_for(
-    "search_console", pipeline_name="search_console"
-)
+def search_console_pipeline_for(table: str) -> dlt.Pipeline:
+    """Return the pipeline for one export table.
+
+    One per table, because the two tables load as concurrent steps of one run,
+    and two processes sharing a pipeline's working directory and state lose
+    each other's ``loaded_epochs``. The name keys that state, so it must stay
+    stable: renaming it reloads every day.
+    """
+    return config.pipeline_for(
+        "search_console", pipeline_name=f"search_console_{table}"
+    )
 
 
 def build_source(table: str) -> Any:  # noqa: ANN401
