@@ -8,7 +8,9 @@ import pytest
 
 POLICY_FILE = Path(__file__).parents[1] / "policies" / "ol_rls_policies.json"
 SAFE_EMAIL = "{{ [current_user_email()] | where_in }}"
-USER_CONTROLLED = ("current_user", "url_param")
+USER_CONTROLLED = ("current_user", "url_param", "filter_values", "get_filters")
+# Each hides a quoted context from the single-quote count below.
+REFUSED_SYNTAX = ("\\", '"', "--", "/*")
 
 POLICIES = json.loads(POLICY_FILE.read_text())["rls_filters"]
 
@@ -17,7 +19,8 @@ def _assert_user_values_quoted_by_where_in(clause: str) -> None:
     # A user value inside a string literal lets an email containing a quote (or,
     # inside a LIKE pattern, where_in's own quotes) end the literal and rewrite
     # the filter. where_in quotes the value per dialect, so it must stand alone.
-    assert "\\" not in clause, "backslashes make the quote count below unreliable"
+    for token in REFUSED_SYNTAX:
+        assert token not in clause, f"{token!r} makes the quote count unreliable"
     for match in re.finditer(re.escape(SAFE_EMAIL), clause):
         assert clause[: match.start()].count("'") % 2 == 0, clause
     rest = clause.replace(SAFE_EMAIL, "")
@@ -43,6 +46,10 @@ def test_policy_user_values_quoted_by_where_in(policy):
         "username = '{{ current_username() }}'",
         "x = '{{ url_param(\"x\", escape_result=False) }}'",
         "x = 'a\\'' AND user_email IN {{ [current_user_email()] | where_in }}",
+        'user_email LIKE "%{{ [current_user_email()] | where_in }}%"',
+        "/* ' */ user_email LIKE '%{{ [current_user_email()] | where_in }}%'",
+        "1=1 -- don't\nAND user_email LIKE '%{{ [current_user_email()] | where_in }}%'",
+        "col = '{{ filter_values(\"col\")[0] }}'",
     ],
 )
 def test_unsafe_clauses_are_refused(clause):
