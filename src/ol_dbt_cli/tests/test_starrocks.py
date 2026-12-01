@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import socket
@@ -381,13 +382,15 @@ def test_oidc_lake_target_builds_as_the_developer(  # noqa: PLR0913
     mock_dbt_run,
     mock_connect,
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
     env: str,
     target: str,
     token_var: str,
 ) -> None:
     """The profile schema is made with the developer's token, and Vault is never asked."""
+    token_file = _id_token_file(tmp_path, expires_in=3600)
     monkeypatch.setenv("STARROCKS_USER", "alice")
-    monkeypatch.setenv(token_var, "/tmp/alice.id_token")  # noqa: S108
+    monkeypatch.setenv(token_var, str(token_file))
 
     run(env=env, target=target, vars="{schema_suffix: alice}")
 
@@ -396,36 +399,71 @@ def test_oidc_lake_target_builds_as_the_developer(  # noqa: PLR0913
     _, kwargs = mock_connect.call_args
     assert kwargs["user"] == "alice"
     assert kwargs["auth_plugin"] == "authentication_openid_connect_client"
-    assert kwargs["openid_token_file"] == "/tmp/alice.id_token"  # noqa: S105, S108
+    assert kwargs["openid_token_file"] == str(token_file)
     assert "password" not in kwargs
     _, run_kwargs = mock_dbt_run.call_args
     assert run_kwargs["target"] == target
 
 
-@pytest.mark.parametrize("missing", ["STARROCKS_USER", "STARROCKS_QA_ID_TOKEN_FILE"])
+def _id_token_file(directory: Path, expires_in: int) -> Path:
+    """Write a JWT-shaped token whose ``exp`` is *expires_in* seconds from now."""
+    payload = base64.urlsafe_b64encode(json.dumps({"exp": time.time() + expires_in}).encode()).rstrip(b"=")
+    path = directory / "alice.id_token"
+    path.write_text(f"header.{payload.decode()}.signature")
+    return path
+
+
+@pytest.mark.parametrize(
+    ("setup", "vault_role"),
+    [
+        pytest.param({"STARROCKS_QA_ID_TOKEN_FILE": "live"}, None, id="no-user"),
+        pytest.param({"STARROCKS_USER": "alice"}, None, id="no-token-file"),
+        # --mode vault, or --output env for production, leaves no QA token file.
+        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_PRODUCTION_ID_TOKEN_FILE": "live"}, None, id="other-env"),
+        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "missing"}, None, id="file-gone"),
+        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "expired"}, None, id="expired"),
+        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "live"}, "readonly", id="vault-role"),
+    ],
+)
 @patch("mysql.connector.connect")
 @patch("ol_dbt_cli.commands.starrocks._dbt_run")
 @patch("ol_dbt_cli.commands.starrocks._start_port_forward")
 @patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials")
-def test_oidc_lake_target_needs_starrocks_auth(  # noqa: PLR0913
+def test_oidc_lake_target_refuses_without_a_live_token(  # noqa: PLR0913
     mock_fetch,
     mock_port_forward,
     mock_dbt_run,
     mock_connect,
     monkeypatch: pytest.MonkeyPatch,
-    missing: str,
+    tmp_path: Path,
+    setup: dict[str, str],
+    vault_role: str | None,
 ) -> None:
-    """Without the token file from bin/starrocks-auth, nothing connects."""
-    monkeypatch.setenv("STARROCKS_USER", "alice")
-    monkeypatch.setenv("STARROCKS_QA_ID_TOKEN_FILE", "/tmp/alice.id_token")  # noqa: S108
-    monkeypatch.delenv(missing)
+    """Nothing connects unless bin/starrocks-auth left this env's token with time on it."""
+    (tmp_path / "live").mkdir()
+    (tmp_path / "expired").mkdir()
+    files = {
+        "live": str(_id_token_file(tmp_path / "live", expires_in=3600)),
+        "expired": str(_id_token_file(tmp_path / "expired", expires_in=-60)),
+        "missing": str(tmp_path / "missing.id_token"),
+    }
+    for key, value in setup.items():
+        monkeypatch.setenv(key, files.get(value, value))
 
     with pytest.raises(SystemExit):
-        run(env="qa", target="starrocks_dev_qa_oidc", vars="{schema_suffix: alice}")
+        run(env="qa", target="starrocks_dev_qa_oidc", vars="{schema_suffix: alice}", vault_role=vault_role)
 
     mock_fetch.assert_not_called()
+    mock_port_forward.assert_not_called()
     mock_connect.assert_not_called()
     mock_dbt_run.assert_not_called()
+
+
+def test_cli_names_the_token_variable_starrocks_auth_sets() -> None:
+    """The CLI reads the variable bin/starrocks-auth exports, not just one the profiles agree on."""
+    script = (Path(__file__).parents[3] / "bin" / "starrocks-auth").read_text()
+    assert 'return f"STARROCKS_{env_name.upper()}_ID_TOKEN_FILE"' in script
+    assert _id_token_env_var("qa") == "STARROCKS_QA_ID_TOKEN_FILE"
 
 
 def test_oidc_profiles_read_the_token_file_starrocks_auth_names() -> None:

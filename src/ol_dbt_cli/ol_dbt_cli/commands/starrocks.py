@@ -59,6 +59,7 @@ dbt ``profiles.yml`` must reference the env vars this command injects::
 from __future__ import annotations
 
 import atexit
+import base64
 import json
 import os
 import re
@@ -196,6 +197,33 @@ def _id_token_env_var(env: str) -> str:
     ``_oidc`` profile.
     """
     return f"STARROCKS_{env.upper()}_ID_TOKEN_FILE"
+
+
+def _require_live_id_token(target: str, env: str) -> None:
+    """Exit unless ``bin/starrocks-auth`` has left a token file with time left on it.
+
+    StarRocks checks the token at every connection, and dbt opens one per node,
+    so only ``--output exec`` (which refreshes the file) lasts a whole build. An
+    ``--output env`` export is checked here only for having a token at all.
+
+    :raises SystemExit: when the user or token file is missing, or the token has
+        expired.
+    """
+    token_var = _id_token_env_var(env)
+    run_under = (
+        f"Run this command under bin/starrocks-auth in its default browser mode, which writes that "
+        f"file and keeps it fresh for the whole build: "
+        f"bin/starrocks-auth --env {env} --output exec -- ol-dbt starrocks ..."
+    )
+    token_file = os.environ.get(token_var)
+    if not (os.environ.get("STARROCKS_USER") and token_file and Path(token_file).is_file()):
+        err_console.print(f"[red]--target {target} logs in as you, with the token file in {token_var}.[/] {run_under}")
+        sys.exit(1)
+    payload = Path(token_file).read_text().strip().split(".")[1]
+    expires = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["exp"]
+    if expires <= time.time():
+        err_console.print(f"[red]The token in {token_var} has expired.[/] {run_under}")
+        sys.exit(1)
 
 
 # Glue's database name rule as Iceberg's GlueCatalog enforces it. The same check
@@ -523,7 +551,8 @@ def run(  # noqa: PLR0913
         Parameter(
             name="--vault-role",
             help="Vault database role: readonly, app, admin. Default: admin for a lake target "
-            "(app cannot create databases in a lake catalog), app otherwise.",
+            "(app cannot create databases in a lake catalog), app otherwise. Refused with an "
+            "_oidc target, which runs under your own roles.",
             show_default=False,
         ),
     ] = None,
@@ -610,6 +639,9 @@ def run(  # noqa: PLR0913
     StarRocks FE service, injects DBT_STARROCKS_USERNAME / DBT_STARROCKS_PASSWORD /
     DBT_STARROCKS_HOST into the environment, then delegates to ``ol-dbt run``
     with full state-based incremental selection.
+
+    The ``_oidc`` lake targets skip Vault too: they log in as the developer with
+    the Keycloak ID token file ``bin/starrocks-auth`` maintains.
     """
     if env not in _ENVS:
         err_console.print(f"[red]Unknown environment:[/] {env!r}. Choose from: {', '.join(_ENVS)}")
@@ -687,20 +719,19 @@ def run(  # noqa: PLR0913
             "(b2b_analytics).[/] Pass --vault-role readonly to only read, or --allow-canonical-writes."
         )
         sys.exit(1)
+    oidc = lake is not None and lake.oidc
+    if oidc and vault_role is not None:
+        err_console.print(
+            f"[red]--target {effective_target} runs under your own StarRocks roles, so --vault-role "
+            f"does not apply.[/] Use --target {effective_target.removesuffix('_oidc')} for a Vault role."
+        )
+        sys.exit(1)
     # substructure/starrocks grants `app` only USAGE on a lake catalog and DML on
     # its tables. Building one takes CREATE DATABASE and CREATE TABLE.
     if vault_role is None:
         vault_role = "admin" if lake is not None else "app"
-    oidc = lake is not None and lake.oidc
     if oidc:
-        token_var = _id_token_env_var(env)
-        if not (os.environ.get("STARROCKS_USER") and os.environ.get(token_var)):
-            err_console.print(
-                f"[red]--target {effective_target} logs in as you, with the token file in {token_var}.[/] "
-                f"Run this command under bin/starrocks-auth, which writes that file and keeps it fresh "
-                f"for the whole build: bin/starrocks-auth --env {env} --output exec -- ol-dbt starrocks ..."
-            )
-            sys.exit(1)
+        _require_live_id_token(effective_target, env)
         login = f"{os.environ['STARROCKS_USER']} (OIDC, your own roles)"
     else:
         login = vault_role if uses_vault else "root (no Vault)"
