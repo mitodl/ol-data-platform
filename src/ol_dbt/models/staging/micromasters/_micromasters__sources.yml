@@ -852,8 +852,8 @@ sources:
       description: boolean, user profile requires parental consent on edx.org
   - name: raw__micromasters__app__postgres__roles_role
     description: Per-program roles assigned to MicroMasters users (roles.Role). The
-      app lets a user hold only one role kind across all their programs, so a user
-      has at most one row per program.
+      database keeps user, program and role unique. The app's validation also refuses
+      a second role kind for a user, but bulk writes skip it.
     columns:
     - name: id
       description: int, primary key

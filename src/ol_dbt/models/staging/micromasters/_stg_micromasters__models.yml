@@ -1075,7 +1075,7 @@ models:
     description: str, last name on user profile
 - name: stg__micromasters__app__postgres__roles_role
   description: Per-program staff and instructor roles in MicroMasters, one row per
-    user and program.
+    user, program and role.
   columns:
   - name: programrole_id
     description: int, primary key
@@ -1103,6 +1103,7 @@ models:
         column_list:
         - user_id
         - program_id
+        - programrole_role
 - name: stg__micromasters__app__postgres__wagtailcore_page
   description: Wagtail CMS page records for the MicroMasters application. Used to
     resolve program page slugs and construct public-facing URLs for programs.
