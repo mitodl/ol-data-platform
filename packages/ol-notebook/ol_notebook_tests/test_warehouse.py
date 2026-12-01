@@ -77,7 +77,7 @@ def hub(
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
     monkeypatch.setenv("JUPYTERHUB_API_TOKEN", "server-token")
-    monkeypatch.setenv("JUPYTERHUB_API_URL", "http://hub:8081/hub/api")
+    monkeypatch.setenv("JUPYTERHUB_API_URL", "https://nb.example.edu/hub/api")
     monkeypatch.setenv("JUPYTERHUB_USER", "jdoe@mit.edu")
     return state
 
@@ -179,7 +179,7 @@ def test_a_hub_server_logs_in_with_the_id_token_the_hub_holds(
     assert call["token"] == token
     assert not Path(call["openid_token_file"]).exists()
     (request,) = hub.requests
-    assert request.full_url == "http://hub:8081/hub/api/users/jdoe%40mit.edu"
+    assert request.full_url == "https://nb.example.edu/hub/api/users/jdoe%40mit.edu"
     assert request.get_header("Authorization") == "token server-token"
 
 
@@ -191,6 +191,15 @@ def test_each_hub_connection_asks_the_hub_again(
         warehouse.connect()
     assert [call["user"] for call in captured_connect] == ["first", "second"]
     assert len(hub.requests) == 2
+
+
+def test_a_plain_http_hub_is_never_sent_the_token(
+    hub: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("JUPYTERHUB_API_URL", "http://hub:8081/hub/api")
+    with pytest.raises(warehouse.WarehouseAccessError, match="not HTTPS"):
+        warehouse.connect()
+    assert hub.requests == []
 
 
 @pytest.mark.usefixtures("hub")

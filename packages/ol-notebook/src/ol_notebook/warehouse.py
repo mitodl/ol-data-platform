@@ -106,9 +106,20 @@ def hub_id_token() -> str:
     :raises WarehouseAccessError: If the hub refuses the request or holds no
         token for the user.
     """
+    api_url = os.environ["JUPYTERHUB_API_URL"]
+    # The reply holds the user's refresh token, and the request carries a token
+    # that can read it, so neither goes over plain HTTP. The hub deployment
+    # points servers at its HTTPS name (KubeSpawner.hub_connect_url).
+    if urllib.parse.urlsplit(api_url).scheme != "https":
+        msg = (
+            f"JUPYTERHUB_API_URL ({api_url}) is not HTTPS, so the notebook won't"
+            " send it your server's token. Ask the platform team to fix the hub's"
+            " hub_connect_url."
+        )
+        raise WarehouseAccessError(msg)
     user = urllib.parse.quote(os.environ["JUPYTERHUB_USER"], safe="")
-    request = urllib.request.Request(  # noqa: S310  # the hub's own http URL
-        f"{os.environ['JUPYTERHUB_API_URL']}/users/{user}",
+    request = urllib.request.Request(  # noqa: S310  # scheme checked above
+        f"{api_url}/users/{user}",
         headers={"Authorization": f"token {os.environ['JUPYTERHUB_API_TOKEN']}"},
     )
     try:

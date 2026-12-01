@@ -42,7 +42,9 @@ Where the token comes from:
   instead.
 - JupyterHub single-user server: the ID token the hub keeps from your hub
   login, read from the hub API with the server's `JUPYTERHUB_API_TOKEN` on
-  every connection. The hub refreshes it before it expires, so there is no
+  every connection. The hub API URL has to be HTTPS, since the reply holds
+  your refresh token; anything else raises `WarehouseAccessError` before the
+  token is sent. The hub refreshes it before it expires, so there is no
   login step in the notebook. If the hub's Keycloak session has ended,
   `engine()` raises `WarehouseAccessError` and asks you to sign in to
   JupyterHub again. A server started before the hub could read your tokens
