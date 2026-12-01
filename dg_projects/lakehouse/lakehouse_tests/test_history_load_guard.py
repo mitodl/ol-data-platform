@@ -6,18 +6,25 @@ import sys
 import types
 from collections.abc import Iterator
 from contextlib import nullcontext
+from pathlib import Path
 from typing import Any
 
 import pytest
 from dagster import (
+    AssetCheckEvaluation,
     AssetCheckKey,
     AssetCheckSeverity,
     AssetKey,
+    AssetMaterialization,
     AssetSelection,
     AssetSpec,
+    AutomationCondition,
+    DagsterInstance,
     Definitions,
     ExecuteInProcessResult,
+    asset,
     define_asset_job,
+    evaluate_automation_conditions,
 )
 from lakehouse.lib.history_load_guard import (
     CHECK_NAME,
@@ -25,8 +32,11 @@ from lakehouse.lib.history_load_guard import (
     GuardedTable,
     allowed_delete_snapshots,
     guarded_tables,
+    non_airbyte_load_groups,
     parse_load_counts,
 )
+from ol_dbt_cli.lib.inventory import Unit
+from ol_orchestrate.lib.automation_policies import raw_load_check_passed
 
 SOURCE = "source.open_learning.ol_warehouse_raw_data."
 DBT_MODULE = "lakehouse.assets.lakehouse.dbt"
@@ -391,3 +401,142 @@ def test_an_incomplete_answer_records_no_result_for_any_table(
 
     assert not result.success
     assert _evaluations(result) == {}
+
+
+def _unit(deployment: str, layer: str, loader: str, *raw_tables: str) -> Unit:
+    return Unit(
+        path=Path(f"{deployment}__{layer}.yml"),
+        data={
+            "deployment": deployment,
+            "layer": layer,
+            "loader": loader,
+            "tables": [{"name": t, "raw_table": t} for t in raw_tables],
+        },
+    )
+
+
+def test_tables_another_location_loads_are_grouped_by_unit() -> None:
+    groups = non_airbyte_load_groups(
+        [
+            _unit("x", "app_postgres", "dlt", "raw__x__a", "raw__x__b"),
+            _unit("y", "api", "dagster", "raw__y__c"),
+            # Airbyte tables are grouped by their connection instead.
+            _unit("z", "app_postgres", "airbyte", "raw__z__d"),
+        ]
+    )
+
+    assert groups == {
+        AssetKey(["ol_warehouse_raw_data", "raw__x__a"]): "x__app_postgres",
+        AssetKey(["ol_warehouse_raw_data", "raw__x__b"]): "x__app_postgres",
+        AssetKey(["ol_warehouse_raw_data", "raw__y__c"]): "y__api",
+    }
+
+
+def test_a_dlt_load_requests_its_check_and_a_short_one_holds_the_snapshot(
+    asset_module: types.ModuleType,
+) -> None:
+    """The load runs in data_loading, so lakehouse sees only its materialization."""
+    table = GUARDED[0]
+    check_key = AssetCheckKey(table.raw_key, CHECK_NAME)
+    (check,), sensors = asset_module.build_unit_history_load_guards(
+        [table], {table.raw_key: "x__app_postgres"}, automated=True
+    )
+
+    @asset(
+        key=AssetKey(table.snapshot),
+        deps=[table.raw_key],
+        automation_condition=AutomationCondition.eager()
+        & raw_load_check_passed(check_key),
+    )
+    def snapshot() -> None: ...
+
+    defs = Definitions(
+        assets=[snapshot],
+        asset_checks=[check],
+        sensors=sensors,
+        resources={"dbt": FakeDbt([]), "starrocks": object()},
+    )
+    instance = DagsterInstance.ephemeral()
+
+    def tick(cursor: Any) -> tuple[set[Any], Any]:
+        result = evaluate_automation_conditions(
+            defs=defs, instance=instance, cursor=cursor
+        )
+        # get_num_requested counts asset keys only, so a check's request is
+        # read from its result.
+        requested = {r.key for r in result.results if r.true_subset.size}
+        return requested, result.cursor
+
+    def load() -> None:
+        instance.report_runless_asset_event(AssetMaterialization(table.raw_key))
+
+    def check_result(*, passed: bool) -> None:
+        instance.report_runless_asset_event(
+            AssetCheckEvaluation(
+                asset_key=table.raw_key, check_name=CHECK_NAME, passed=passed
+            )
+        )
+
+    requested, cursor = tick(None)
+    assert requested == set()
+
+    load()
+    requested, cursor = tick(cursor)
+    assert requested == {check_key}
+
+    check_result(passed=False)
+    requested, cursor = tick(cursor)
+    assert requested == set()
+
+    load()
+    requested, cursor = tick(cursor)
+    assert requested == {check_key}
+
+    check_result(passed=True)
+    requested, cursor = tick(cursor)
+    assert requested == {AssetKey(table.snapshot)}
+
+
+def test_unit_checks_get_a_condition_and_a_sensor_only_where_automated(
+    asset_module: types.ModuleType,
+) -> None:
+    groups = {table.raw_key: "x__app_postgres" for table in GUARDED}
+
+    checks, sensors = asset_module.build_unit_history_load_guards(
+        GUARDED, groups, automated=True
+    )
+    (sensor,) = sensors
+    assert sensor.name == "history_load_guard_automation_sensor"
+    keys = {spec.key for check in checks for spec in check.check_specs}
+    assert (
+        sensor.asset_selection.resolve_checks(
+            Definitions(
+                asset_checks=checks,
+                resources={"dbt": FakeDbt([]), "starrocks": object()},
+            ).resolve_asset_graph()
+        )
+        == keys
+    )
+    assert all(
+        spec.automation_condition is not None
+        for check in checks
+        for spec in check.check_specs
+    )
+
+    checks, sensors = asset_module.build_unit_history_load_guards(
+        GUARDED, groups, automated=False
+    )
+    assert sensors == []
+    assert all(
+        spec.automation_condition is None
+        for check in checks
+        for spec in check.check_specs
+    )
+
+
+def test_no_unit_check_means_no_sensor(asset_module: types.ModuleType) -> None:
+    """Today every guarded table loads by Airbyte, so nothing is registered."""
+    assert asset_module.build_unit_history_load_guards(GUARDED, {}, automated=True) == (
+        [],
+        [],
+    )

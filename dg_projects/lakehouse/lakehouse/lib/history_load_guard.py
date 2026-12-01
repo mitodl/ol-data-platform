@@ -6,7 +6,10 @@ snapshot-side guard (``raw_history_delete_guard``) fails such a snapshot run.
 This is the load-side half: a ``history_load_not_short`` check on each raw table
 a live, ``absence: deleted`` snapshot reads, and the snapshot's automation
 condition waits for that check to pass against the latest load
-(``raw_load_check_passed``).
+(``raw_load_check_passed``). The check is defined here for every loader, so it
+runs on the snapshot's engine through dbt: in the ``sync_and_stage_*`` run for
+an Airbyte table, and in a run of its own after the load for a table another
+code location loads (dlt, in data_loading), which has no dbt.
 
 The counting is the dbt macro ``raw_history_load_guard``, so it reads the same
 relations on the same engine as the snapshot, and trips on the same rule and
@@ -22,6 +25,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from dagster import AssetCheckKey, AssetKey
+from ol_dbt_cli.lib.inventory import Unit
+
+from lakehouse.lib.non_airbyte_staging import AIRBYTE_LOADER
 
 # The dbt source name of the raw tables, and so the first part of their keys.
 RAW_DATA_SOURCE = "ol_warehouse_raw_data"
@@ -108,11 +114,31 @@ def snapshot_raw_table(dbt_resource_props: Mapping[str, Any]) -> str:
     return raw[0]
 
 
+def non_airbyte_load_groups(units: Iterable[Unit]) -> dict[AssetKey, str]:
+    """Group the raw tables of every unit not loaded by Airbyte by their unit.
+
+    Their checks run in lakehouse, after the other code location's load,
+    one check per unit.
+
+    :param units: Parsed inventory units.
+    :returns: each raw table's asset key, mapped to ``<deployment>__<layer>``.
+    :rtype: dict[AssetKey, str]
+    """
+    return {
+        AssetKey([RAW_DATA_SOURCE, table["raw_table"]]): (
+            f"{unit.data['deployment']}__{unit.data['layer']}"
+        )
+        for unit in units
+        if unit.data["loader"] != AIRBYTE_LOADER
+        for table in unit.tables
+    }
+
+
 def load_check_key(dbt_resource_props: Mapping[str, Any]) -> AssetCheckKey:
     """Return the guard check a raw history snapshot waits on.
 
-    The key exists only where lakehouse loads the raw table (Airbyte). The
-    snapshot's gate passes for a key with no check behind it.
+    The snapshot's gate passes for a key with no check behind it, which is
+    a raw table no inventory unit or Airbyte group covers.
 
     :param dbt_resource_props: the manifest node of a raw history snapshot.
     :returns: the ``history_load_not_short`` check key on its raw table.

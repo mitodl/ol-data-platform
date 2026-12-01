@@ -1236,6 +1236,8 @@ Each unit therefore takes these steps, in this order:
    (`tk-guard-raw-history-snapshots-against-an-empty-or--b6d53b`), so this run uses the
    guard's per-run override. `dbt_automation_sensor` starts that run on its own after the
    load, so the override is set (or the sensor paused) before the load, not after. The
+   load-side check (§11.3) fails on the same keys and holds the snapshot, so it is run again
+   by hand with `allow_short` naming the unit's tables before the snapshot run. The
    missing-key count is first checked against the key difference between the Airbyte table
    and a dlt shadow load, which writes outside the raw schema.
 
@@ -1334,9 +1336,14 @@ with the check's `allow_short` run config and the snapshot's `raw_history_allow_
 which a Dagster run sets through the `full_dbt_project` asset's run config of the same name
 (snapshot or raw table names; a name that is not a delete-recording snapshot in the run fails
 it before dbt starts).
-The check is defined only where lakehouse loads the table (Airbyte, one check step per
-connection after its `sync_and_stage_*` sync). It is not `blocking`, so staging is unaffected,
-and a table loaded in another code location has no check and nothing to wait for.
+The check is defined in lakehouse for every loader, since it runs the macro through dbt.
+For an Airbyte table it is one check step per connection, run after the sync in its
+`sync_and_stage_*` job. A table whose inventory unit has another loader (dlt, in
+`data_loading`, which has no dbt) gets one check per unit, which
+`history_load_guard_automation_sensor` requests once the load's run has finished, in
+production only, like the snapshots it holds. So a unit's cutover to dlt keeps its load-side
+guard: the `loader: dlt` edit moves the check from the connection's group to the unit's. The
+check is not `blocking`, so staging is unaffected.
 
 ### 11.4 Deletes the load does not show
 

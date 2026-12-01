@@ -38,7 +38,10 @@ from ol_orchestrate.resources.api_client_factory import ApiClientFactory
 from ol_orchestrate.resources.trino_maintenance import TrinoMaintenanceResource
 
 from lakehouse.assets.airbyte_drift import airbyte_inventory_drift
-from lakehouse.assets.history_load_guard import build_history_load_guard_checks
+from lakehouse.assets.history_load_guard import (
+    build_history_load_guard_checks,
+    build_unit_history_load_guards,
+)
 from lakehouse.assets.iceberg_maintenance import (
     WAREHOUSE_ENV,
     iceberg_dbt_layer_maintenance,
@@ -104,7 +107,7 @@ from lakehouse.lib.dbt_environment import (
     STARROCKS_IS_LOCAL,
 )
 from lakehouse.lib.executor import executor_for_environment
-from lakehouse.lib.history_load_guard import guarded_tables
+from lakehouse.lib.history_load_guard import guarded_tables, non_airbyte_load_groups
 from lakehouse.lib.inventory import INVENTORY_DIR
 from lakehouse.lib.non_airbyte_staging import (
     non_airbyte_raw_tables,
@@ -310,9 +313,10 @@ for assets_def in airbyte_assets:
 # group missing here falls through to the 24-hour default below with no error,
 # which is why this is generated rather than typed: the hand-kept literal it
 # replaces had to match connection-derived names character for character.
+inventory_units = load_units(INVENTORY_DIR)
 group_name_to_interval: dict[str, int] = {}
 if DAGSTER_ENV == "production":
-    group_name_to_interval = render_dagster_intervals(load_units(INVENTORY_DIR))
+    group_name_to_interval = render_dagster_intervals(inventory_units)
     if not group_name_to_interval:
         # An empty render means the inventory was not found or holds no
         # production connection. Carrying on would drop every 6- and 12-hour
@@ -336,6 +340,27 @@ if DAGSTER_ENV == "production":
 # (`snapshots: raw_history: +schema` in dbt_project.yml).
 RAW_HISTORY_GROUP = "history"
 
+# The load-side raw history guard (lakehouse.lib.history_load_guard) on the
+# guarded raw tables another code location loads (dlt, in data_loading): one
+# check per inventory unit, which history_load_guard_automation_sensor requests
+# after each load, since no job here runs that load. Where dbt automation is off
+# the snapshots do not run on their own, so neither do these checks (they can
+# still be run by hand).
+#
+# A paused Airbyte connection can still declare one of these tables, and a
+# sync_and_stage_* job selects the checks on its group's assets. The jobs below
+# leave these checks out, or a failed run of that job would leave the check
+# unexecuted against the latest load and hold the snapshot.
+guarded = guarded_tables(
+    get_manifest_and_translator_from_dbt_assets([full_dbt_project])[0]
+)
+non_airbyte_load_group_by_key = non_airbyte_load_groups(inventory_units)
+unit_history_load_guard_checks, unit_history_load_guard_sensors = (
+    build_unit_history_load_guards(
+        guarded, non_airbyte_load_group_by_key, automated=DBT_AUTOMATION_ENABLED
+    )
+)
+
 airbyte_asset_jobs = []
 airbyte_update_schedules = []
 group_count = len(group_names)
@@ -350,6 +375,7 @@ for group_name in group_names:
         selection=(
             AssetSelection.groups(group_name).downstream(depth=1, include_self=True)
             - AssetSelection.groups(RAW_HISTORY_GROUP)
+            - AssetSelection.checks(*unit_history_load_guard_checks)
         ).required_multi_asset_neighbors(),
     )
     interval = group_name_to_interval.get(group_name, 24)  # default to 24 hours
@@ -710,7 +736,7 @@ AWAITING_RAW_TABLE = {
     "stg__edxorg__discovery__api__programs",
 }
 
-non_airbyte_tables = non_airbyte_raw_tables(load_units(INVENTORY_DIR))
+non_airbyte_tables = non_airbyte_raw_tables(inventory_units)
 non_airbyte_staging_models = sorted(
     staging_models_reading(
         json.loads(dbt_project.manifest_path.read_text()),
@@ -882,15 +908,15 @@ openmetadata_table_fqns = (
 # after every scheduled sync, and the snapshot waits for it to pass.
 #
 # A table the inventory gives another loader is left out even when a paused
-# Airbyte connection still declares it. Its loads come from data_loading, which
-# would never run the check, so the snapshot would wait on it forever.
+# Airbyte connection still declares it: it has its unit's check instead
+# (unit_history_load_guard_checks, built before the jobs).
 history_load_guard_checks = build_history_load_guard_checks(
-    guarded_tables(get_manifest_and_translator_from_dbt_assets([full_dbt_project])[0]),
+    guarded,
     {
         key: group
         for assets_def in airbyte_assets
         for key, group in assets_def.group_names_by_key.items()
-        if key.path[-1] not in non_airbyte_tables
+        if key not in non_airbyte_load_group_by_key
     },
 )
 
@@ -931,6 +957,7 @@ defs = Definitions(
         *with_failure_hooks(qa_mirror_checks),
         # Runs dbt, so a failed invocation raises and needs the hook too.
         *with_failure_hooks(history_load_guard_checks),
+        *with_failure_hooks(unit_history_load_guard_checks),
     ],
     resources=resources_dict,
     executor=executor_for_environment(
@@ -974,6 +1001,7 @@ defs = Definitions(
             ),
             target=ocw_learn_target(full_dbt_project),
         ),
+        *unit_history_load_guard_sensors,
     ],
     jobs=[
         *airbyte_asset_jobs,
