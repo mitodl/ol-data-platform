@@ -43,6 +43,8 @@ with f_problem_engagement as (
                 order by
                     dim_course_run.effective_date desc nulls last
                     , dim_course.effective_date desc nulls last
+                    , dim_course_run.courserun_pk desc
+                    , dim_course.course_pk desc nulls last
             ) as _row_num
         from {{ ref('dim_course_run') }} as dim_course_run
         left join {{ ref('dim_course') }} as dim_course
