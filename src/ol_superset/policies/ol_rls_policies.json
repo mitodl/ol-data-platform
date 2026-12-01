@@ -44,6 +44,21 @@
       "roles": ["ol_instructor"]
     },
     {
+      "name": "researcher_business_analyst_course_scope",
+      "description": "Limits ol_researcher and ol_business_analyst to their own courses on the five datasets the hand-made Trino Base filter \"Filter by courserun_readable_id\" covers and that have a StarRocks copy. That Base filter applies only to Trino datasets, so without this one both roles would see every course once these datasets move to StarRocks. Widening it is a data owner's call, as for these roles' lake access. In the course_scope group, so a person who also holds a bypass role keeps that role's access.",
+      "filter_type": "Regular",
+      "group_key": "course_scope",
+      "clause": "courserun_readable_id IN (SELECT courserun_readable_id FROM ol_data_lake_production.ol_warehouse_production_intermediate.int__combined__user_course_roles WHERE courseaccess_role IN ('staff', 'instructor') AND user_email = '{{ current_user_email() }}')",
+      "tables": [
+        "cheating_detection_report",
+        "marts__combined_course_engagements",
+        "marts__combined_problem_submissions",
+        "marts__micromasters_course_certificates",
+        "marts__mitxonline_course_certificates"
+      ],
+      "roles": ["ol_researcher", "ol_business_analyst"]
+    },
+    {
       "name": "admin_engineer_analyst_course_scope_bypass",
       "description": "Regular filter in the course_scope group that exempts Admin, ol_data_engineer, and ol_data_analyst from instructor_enrollment_scope_with_term_expiry on per-learner datasets. Filters created by hand in Superset and not listed in this file still apply to these roles. Engineers and platform admins need unrestricted access for pipeline development, data validation, and support. Data analysts (including education technologists supporting course teams across multiple courses) need unrestricted cross-course and cross-platform visibility for institutional analysis.",
       "filter_type": "Regular",
