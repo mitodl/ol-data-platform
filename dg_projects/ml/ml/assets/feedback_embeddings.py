@@ -88,7 +88,7 @@ class FeedbackEmbeddingsConfig(Config):
 
 
 @asset(
-    code_version="feedback_embeddings_v5",
+    code_version="feedback_embeddings_v6",
     group_name="feedback",
     key=AssetKey(["intermediate", "feedback_embeddings"]),
     deps=[
@@ -152,6 +152,7 @@ def feedback_embeddings(
             "turn_count": pl.Int64,
             "embedding_input": pl.String,
             "idempotency_key": pl.String,
+            "embedding_failure": pl.String,
         }
     )
     if not config.full_refresh:
@@ -163,16 +164,26 @@ def feedback_embeddings(
             # idempotency_key is a newer column -- a table upserted before it
             # existed won't have it until upsert_chunk's schema evolution next
             # runs, and filter_unembedded keeps main's rule for those rows.
-            stored_key = (
-                pl.col("idempotency_key")
-                if "idempotency_key" in embedded_lazy.collect_schema().names()
-                else pl.lit(None, dtype=pl.String).alias("idempotency_key")
+            stored_columns = embedded_lazy.collect_schema().names()
+            stored_key, stored_failure = (
+                pl.col(name)
+                if name in stored_columns
+                else pl.lit(None, dtype=pl.String).alias(name)
+                for name in ("idempotency_key", "embedding_failure")
             )
             # Scoped to this model/dim, so a conversation with more than one
             # model's vector doesn't fan out the pk-only join in filter_unembedded.
+            # matches, not vectors: a recorded rejection may have no vector, and
+            # its key is what keeps the next run from sending it again.
             already_embedded_df = (
                 embedded_lazy.filter(model.matches())
-                .select(*JOIN_COLS, "turn_count", "embedding_input", stored_key)
+                .select(
+                    *JOIN_COLS,
+                    "turn_count",
+                    "embedding_input",
+                    stored_key,
+                    stored_failure,
+                )
                 .collect()
             )
 
@@ -199,16 +210,26 @@ def feedback_embeddings(
             log=context.log,
         )
     except BatchFailed as exc:
-        # Every chunk before the stop is already upserted into the table.
-        msg = f"feedback_embeddings stopped with model {model.model!r}: {exc}"
-        raise Failure(msg) from exc
+        # Every chunk before the stop is already upserted into the table, with
+        # the texts the provider rejected for themselves, so a run whose only new
+        # conversations were rejected fails once and the next run does not send
+        # them again.
+        notes = " ".join(getattr(exc, "__notes__", []))
+        msg = f"feedback_embeddings stopped with model {model.model!r}: {exc}. {notes}"
+        raise Failure(msg.rstrip()) from exc
 
     failed_count = len(report.failures)
+    embedded_count = embeddings_df.filter(pl.col("embedding_failure").is_null()).height
+    previously_rejected = already_embedded_df.filter(
+        pl.col("embedding_failure").is_not_null()
+    ).height
+    already_embedded_count = already_embedded_df.height - previously_rejected
     context.log.info(
-        "Embedded %d conversations (%d already embedded, %d total upstream, "
-        "%d failed, %d with no text yet, %d input tokens)",
-        embeddings_df.height,
-        already_embedded_df.height,
+        "Embedded %d conversations (%d already embedded, %d rejected earlier, "
+        "%d total upstream, %d failed, %d with no text yet, %d input tokens)",
+        embedded_count,
+        already_embedded_count,
+        previously_rejected,
         resolved_df.height,
         failed_count,
         no_text_count,
@@ -216,8 +237,12 @@ def feedback_embeddings(
     )
     if failed_count:
         context.log.warning(
-            "%d conversation(s) failed to embed this run; will retry next run. %s",
+            "%d conversation(s) failed to embed this run: %d rejected for their "
+            "text are recorded and not retried until it changes, the other %d "
+            "retry next run. %s",
             failed_count,
+            report.recorded,
+            failed_count - report.recorded,
             report.batch.describe(),
         )
 
@@ -226,11 +251,13 @@ def feedback_embeddings(
             "embedding_model": MetadataValue.text(model.model),
             "embedding_model_version": MetadataValue.text(model.model_version),
             "embedding_dim": MetadataValue.int(model.dim),
-            "embedded_count": MetadataValue.int(embeddings_df.height),
+            "embedded_count": MetadataValue.int(embedded_count),
             "failed_count": MetadataValue.int(failed_count),
+            "recorded_failure_count": MetadataValue.int(report.recorded),
             "no_text_count": MetadataValue.int(no_text_count),
             "input_tokens": MetadataValue.int(report.input_tokens),
-            "already_embedded_count": MetadataValue.int(already_embedded_df.height),
+            "already_embedded_count": MetadataValue.int(already_embedded_count),
+            "previously_rejected_count": MetadataValue.int(previously_rejected),
             "total_upstream_count": MetadataValue.int(resolved_df.height),
         }
     )

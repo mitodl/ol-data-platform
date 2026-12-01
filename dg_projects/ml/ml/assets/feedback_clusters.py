@@ -304,8 +304,8 @@ def feedback_clusters(context: AssetExecutionContext, config: FeedbackClustersCo
         )
         # Mixing vector spaces from different models/dimensions in one run is
         # meaningless -- only cluster the embeddings produced by the model
-        # currently configured.
-        .filter(embedding_model.matches())
+        # currently configured. vectors() also skips recorded rejections.
+        .filter(embedding_model.vectors())
     )
     if config.embedding_input_filter is not None:
         # Filtered before collect(): applied lazily, so the other arm's rows

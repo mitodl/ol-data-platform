@@ -506,6 +506,7 @@ def feedback_cluster_identity(
         .filter(
             (pl.col("embedding_model_version") == embedding_model_version)
             & (pl.col("embedding_dim") == embedding_dim)
+            & pl.col("embedding_vector").is_not_null()  # recorded rejections
             & pl.col("feedback_conversation_pk").is_in(
                 candidates_df["feedback_conversation_pk"]
             )
