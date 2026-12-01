@@ -8,7 +8,7 @@ import pytest
 
 from ol_dbt_cli.commands import pii as pii_command
 from ol_dbt_cli.lib.pii_lineage import ColumnTag, Origin, PiiTag
-from ol_dbt_cli.lib.pii_sync import clearing_ops, patch_ops, table_fqn
+from ol_dbt_cli.lib.pii_sync import clearing_ops, patch_ops, restore_ops, table_fqn
 from tests.openmetadata_fakes import NOT_FOUND, RecordingOpenMetadata, install
 
 if TYPE_CHECKING:
@@ -55,6 +55,14 @@ def test_derived_labels_openmetadata_adds_on_read_are_ignored() -> None:
     table = _table(("email", [_label("PII.Sensitive", "Derived"), _label("PII.Sensitive", "Manual")]), ("id", []))
     table["columns"][1]["tags"] = [_label("PII.NonSensitive", "Derived")]
     assert patch_ops(table, {"email": DECLARED}) == []
+
+
+def test_restore_puts_back_only_columns_the_set_did_not_reach() -> None:
+    table = _table(("email", [TIER, SUGGESTED]), ("name", [SUGGESTED]))
+    ops = patch_ops(table, {"email": DECLARED, "name": DECLARED})
+    clearing = clearing_ops(table, ops)
+    live = _table(("email", [TIER, _label("PII.Sensitive", "Manual")]), ("name", []))
+    assert restore_ops(table, live, clearing, ops) == [{"op": "add", "path": "/columns/1/tags", "value": [SUGGESTED]}]
 
 
 def test_a_different_tag_needs_no_clearing() -> None:
@@ -159,21 +167,24 @@ def test_sync_clears_the_suggestion_then_patches_the_declared_column(server: Fak
     assert ops == [{"op": "add", "path": "/columns/0/tags", "value": [_label("PII.Sensitive", "Manual")]}]
 
 
-def test_a_set_failing_after_its_clear_is_reported_as_such(
-    server: FakeOpenMetadata, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_a_set_failing_after_its_clear_restores_the_cleared_labels(
+    server: FakeOpenMetadata, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    calls = []
+    patches = []
 
-    def failing_second_patch(method, parts, body, query, content_type):
+    def failing_set(method, parts, body, query, content_type):
         if method == "PATCH":
-            calls.append(body)
-            if len(calls) == 2:  # noqa: PLR2004
+            patches.append(body)
+            if len(patches) == 2:  # noqa: PLR2004
                 return NOT_FOUND
+            return {}
+        if method == "GET" and parts[-1] == "t-1":
+            return _table(("email", []), ("id", []))  # cleared, not set
         return FakeOpenMetadata.route(server, method, parts, body, query, content_type)
 
-    monkeypatch.setattr(server, "route", failing_second_patch)
+    monkeypatch.setattr(server, "route", failing_set)
     assert _sync() is True
-    assert "cleared but not set" in capsys.readouterr().out
+    assert patches[-1] == [{"op": "add", "path": "/columns/0/tags", "value": [SUGGESTED]}]
 
 
 def test_a_manifest_with_no_databases_is_refused(server: FakeOpenMetadata, tmp_path: Path) -> None:

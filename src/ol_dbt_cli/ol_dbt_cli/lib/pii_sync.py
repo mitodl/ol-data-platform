@@ -140,3 +140,21 @@ def clearing_ops(table: dict[str, Any], ops: list[dict[str, Any]]) -> list[dict[
         if changed:
             clearing.append({**op, "value": [t for t in current if _key(t) not in changed]})
     return clearing
+
+
+def restore_ops(
+    table: dict[str, Any], live: dict[str, Any], clearing: list[dict[str, Any]], ops: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """JSON Patch operations that put back the labels *clearing* removed, on each column *ops* did not then set.
+
+    :param table: the table as read before *clearing* was sent.
+    :param live: the same table read again after the patch carrying *ops* failed.
+    """
+    wanted = {op["path"]: op["value"] for op in ops}
+    restore = []
+    for op in clearing:
+        index = int(op["path"].split("/")[2])
+        before, now = table["columns"][index], live["columns"][index]
+        if before["name"] == now["name"] and _identity(_stored(now)) != _identity(wanted[op["path"]]):
+            restore.append({**op, "value": _stored(before)})
+    return restore
