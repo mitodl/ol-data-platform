@@ -28,7 +28,11 @@ def _vector_lookup(embedding_dim: int, pks: pl.Series) -> dict[str, np.ndarray]:
         get_dbt_model_as_dataframe(
             database_name=database_name, table_name="feedback_embeddings"
         )
-        .filter(pl.col("feedback_conversation_pk").is_in(pks))
+        .filter(
+            pl.col("feedback_conversation_pk").is_in(pks)
+            # A recorded rejection of a conversation never embedded has no vector.
+            & pl.col("embedding_vector").is_not_null()
+        )
         .select(["feedback_conversation_pk", "embedding_vector"])
         .collect()
     )
@@ -276,6 +280,7 @@ def _incrementally_place_new_embeddings(  # noqa: PLR0913 -- one filter per scop
     ).filter(
         (pl.col("embedding_model_version") == embedding_model_version)
         & (pl.col("embedding_dim") == embedding_dim)
+        & pl.col("embedding_vector").is_not_null()
         & ~pl.col("feedback_conversation_pk").is_in(list(exclude_pks))
     )
     if embedding_input_filter is not None:

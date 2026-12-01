@@ -248,19 +248,22 @@ def test_resolve_embedding_model_rejects_a_model_it_cannot_size() -> None:
         )
 
 
-def test_matches_selects_the_model_version_and_dim() -> None:
+def test_matches_selects_vectors_of_the_model_version_and_dim() -> None:
     rows = pl.DataFrame(
         {
             "embedding_model_version": [
                 "text-embedding-3-large",
                 "text-embedding-3-large",
                 "openai:text-embedding-3-large",
+                "text-embedding-3-large",
             ],
-            "embedding_dim": [3, 1024, 3],
+            "embedding_dim": [3, 1024, 3, 3],
+            "embedding_vector": [[0.1] * 3, [0.1] * 1024, [0.1] * 3, None],
         }
     )
 
-    assert rows.filter(OPENAI.matches()).height == 1
+    assert rows.filter(OPENAI.vectors()).height == 1
+    assert rows.filter(OPENAI.matches()).height == 2, "keeps a recorded rejection"
 
 
 def test_key_changes_with_the_text_the_arm_the_model_and_the_dim() -> None:
@@ -454,7 +457,7 @@ def test_embed_and_checkpoint_updates_a_table_from_before_idempotency_key(
     table_columns = [
         field.name for field in catalog.load_table(identifier).schema().fields
     ]
-    assert table_columns == [*old_columns, "idempotency_key"]
+    assert table_columns == [*old_columns, "idempotency_key", "embedding_failure"]
     assert result.columns == table_columns
     stored = _stored_rows(catalog)
     assert stored["conversation_ref"].to_list() == ["0", "1", "2"]
@@ -530,7 +533,7 @@ def test_embed_and_checkpoint_isolates_a_rejected_text_in_a_request(
         _rows("hello", "boom", "world"), OPENAI, embedder, target
     )
 
-    assert result["conversation_ref"].to_list() == ["0", "2"]
+    assert _embedded_refs(result) == ["0", "2"]
     assert embedder.calls == [
         ["hello", "boom", "world"],
         ["hello"],
@@ -540,6 +543,8 @@ def test_embed_and_checkpoint_isolates_a_rejected_text_in_a_request(
     [failure] = report.failures
     assert failure.row["conversation_ref"] == "1"
     assert failure.retry_next_run is False
+    assert report.recorded == 1
+    _assert_recorded(target[0], "1", OPENAI.key("boom", "summary"))
 
 
 def test_cohere_isolates_a_text_bedrock_names_in_its_rejection(
@@ -553,7 +558,7 @@ def test_cohere_isolates_a_text_bedrock_names_in_its_rejection(
         _rows("hello", "boom", "world"), COHERE, embedder, target
     )
 
-    assert result["conversation_ref"].to_list() == ["0", "2"]
+    assert _embedded_refs(result) == ["0", "2"]
     assert len(embedder.calls) == 4
     [failure] = report.failures
     assert failure.row["conversation_ref"] == "1"
@@ -612,6 +617,107 @@ def test_embed_and_checkpoint_keeps_earlier_chunks_when_a_later_one_stops(
     assert _stored_rows(target[0])["conversation_ref"].to_list() == ["0"]
 
 
+def _embedded_refs(result: pl.DataFrame) -> list[str]:
+    return sorted(
+        result.filter(pl.col("embedding_failure").is_null())["conversation_ref"]
+    )
+
+
+def _assert_recorded(catalog: SqlCatalog, ref: str, key: str) -> dict[str, Any]:
+    [row] = _stored_rows(catalog).filter(pl.col("conversation_ref") == ref).to_dicts()
+    assert row["embedding_failure"] == "LLMRejected"
+    assert row["idempotency_key"] == key
+    return row
+
+
+def _slot(catalog: SqlCatalog) -> pl.DataFrame:
+    return (
+        _stored_rows(catalog)
+        .filter(OPENAI.matches())
+        .select(*embed.JOIN_COLS, "turn_count", "embedding_input", "idempotency_key")
+    )
+
+
+def test_a_run_whose_only_conversation_is_rejected_records_it_once(
+    target: Target,
+) -> None:
+    """A lone rejected text fails the run once. The probe is embedded, so the
+    request is fine and the rejection is the text's: it is recorded with its key,
+    and the next run does not send it again.
+    """
+    catalog, _ = target
+    embedder = _FakeEmbedder(OPENAI)
+    rows = _rows("boom")
+
+    with pytest.raises(BatchFailed) as excinfo:
+        embed.embed_and_checkpoint(rows, OPENAI, embedder, target)
+
+    assert embedder.calls == [["boom"], [embed.PROBE_TEXT]]
+    assert excinfo.value.report.request_rejections
+    row = _assert_recorded(catalog, "0", OPENAI.key("boom", "summary"))
+    assert row["embedding_vector"] is None
+    assert (row["embedding_model_version"], row["embedding_dim"]) == (
+        OPENAI.model_version,
+        OPENAI.dim,
+    )
+    assert embed.filter_unembedded(rows, _slot(catalog), OPENAI).height == 0
+    assert _stored_rows(catalog).filter(OPENAI.vectors()).height == 0
+
+
+def test_a_rejected_text_is_sent_again_once_it_changes(target: Target) -> None:
+    catalog, _ = target
+    with pytest.raises(BatchFailed):
+        embed.embed_and_checkpoint(_rows("boom"), OPENAI, _FakeEmbedder(OPENAI), target)
+
+    changed = _rows("fixed")
+    assert embed.filter_unembedded(changed, _slot(catalog), OPENAI).height == 1
+    embed.embed_and_checkpoint(changed, OPENAI, _FakeEmbedder(OPENAI), target)
+
+    [row] = _stored_rows(catalog).to_dicts()
+    assert row["embedding_failure"] is None
+    assert row["embedding_vector"] == [5.0] * 3
+
+
+def test_one_text_requests_record_a_rejection_beside_successes_without_a_probe(
+    target: Target,
+) -> None:
+    """Titan sends one text per request, so a rejected text is a failed request;
+    beside embedded ones, ol-llm reads it as the row's, and no probe is needed.
+    """
+    embedder = _FakeEmbedder(TITAN)
+
+    result, report = embed.embed_and_checkpoint(
+        _rows("hello", "boom", "world"), TITAN, embedder, target, max_concurrency=1
+    )
+
+    assert embed.PROBE_TEXT not in [text for call in embedder.calls for text in call]
+    assert _embedded_refs(result) == ["0", "2"]
+    assert report.recorded == 1
+    [row] = (
+        _stored_rows(target[0])
+        .filter(pl.col("embedding_failure").is_not_null())
+        .to_dicts()
+    )
+    assert row["conversation_ref"] == "1"
+    assert row["idempotency_key"] == TITAN.key("boom", "summary")
+
+
+def test_a_rejection_keeps_the_vector_embedded_from_an_earlier_text(
+    target: Target,
+) -> None:
+    catalog, _ = target
+    embed.embed_and_checkpoint(_rows("hello"), OPENAI, _FakeEmbedder(OPENAI), target)
+    [before] = _stored_rows(catalog).to_dicts()
+
+    with pytest.raises(BatchFailed):
+        embed.embed_and_checkpoint(_rows("boom"), OPENAI, _FakeEmbedder(OPENAI), target)
+
+    after = _assert_recorded(catalog, "0", OPENAI.key("boom", "summary"))
+    assert after["embedding_vector"] == before["embedding_vector"]
+    assert after["embedded_at"] == before["embedded_at"]
+    assert _stored_rows(catalog).filter(OPENAI.vectors()).height == 1
+
+
 def test_titan_shortens_a_text_over_the_token_limit_and_retries(target: Target) -> None:
     embedder = _TitanLimitEmbedder(max_chars=10_000)
 
@@ -629,7 +735,10 @@ def test_titan_fails_a_rejection_that_is_not_about_length(target: Target) -> Non
     with pytest.raises(BatchFailed, match="model identifier is invalid"):
         embed.embed_and_checkpoint(_rows("a"), TITAN, embedder, target)
 
-    assert len(embedder.calls) == 1
+    # The text, then the probe, which is rejected too: the request is wrong, so
+    # the text is not recorded and is sent again next run.
+    assert embedder.calls == [["a"], [embed.PROBE_TEXT]]
+    assert not target[0].table_exists(target[1])
 
 
 def _bedrock_response(payload: dict[str, Any]) -> dict[str, Any]:
@@ -734,7 +843,7 @@ def test_cohere_isolates_through_ol_llm_and_pydantic_ai_bedrock(
         )
         stubber.assert_no_pending_responses()
 
-    assert result["conversation_ref"].to_list() == ["0", "2"]
+    assert _embedded_refs(result) == ["0", "2"]
     [failure] = report.failures
     assert failure.row["conversation_ref"] == "1"
 

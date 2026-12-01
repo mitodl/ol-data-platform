@@ -62,7 +62,7 @@ def feedback_clusters_growth_sensor(context: SensorEvaluationContext):
     embedding_model = resolve_embedding_model()
     embeddings_lf = get_dbt_model_as_dataframe(
         database_name=cluster_database_name, table_name="feedback_embeddings"
-    ).filter((pl.col("embedding_input") == "summary") & embedding_model.matches())
+    ).filter((pl.col("embedding_input") == "summary") & embedding_model.vectors())
     embedding_count = (
         filter_conversation_scope(
             embeddings_lf,
