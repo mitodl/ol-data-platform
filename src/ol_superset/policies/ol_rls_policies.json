@@ -1,12 +1,12 @@
 {
-  "_comment": "RLS policies for the OL data governance framework. Table names should be bare table names (e.g. 'instructor_module_report') when datasets are registered without a schema in Superset, or 'schema.table_name' when a schema is set. `ol-superset apply-rls` (ol_superset/commands/apply_rls.py, with list_datasets_name_to_id in lib/superset_api.py) indexes datasets by both formats and resolves the policy table names to IDs via the Superset REST API at deploy time. Jinja clauses use current_user_email() which returns the authenticated user's email address. Never put it inside quotes in the clause: pass it through Superset's where_in filter ({{ [current_user_email()] | where_in }}), which renders a literal quoted for the dataset's own dialect, so an email containing a quote can't change the filter. The course-scope subquery reads int__combined__user_courserun_access, the course runs each member of MIT staff may see: their Open edX staff and instructor roles, every run of a MicroMasters program they hold a role on, and the unexpired grants in the user_courserun_access_grants seed (src/ol_dbt/seeds), which are whole runs.",
+  "_comment": "RLS policies for the OL data governance framework. Table names should be bare table names (e.g. 'instructor_module_report') when datasets are registered without a schema in Superset, or 'schema.table_name' when a schema is set. `ol-superset apply-rls` (ol_superset/commands/apply_rls.py, with list_datasets_name_to_id in lib/superset_api.py) indexes datasets by both formats and resolves the policy table names to IDs via the Superset REST API at deploy time. Jinja clauses use current_user_email() which returns the authenticated user's email address. Never put it inside quotes in the clause: pass it through Superset's where_in filter ({{ [current_user_email()] | where_in }}), which renders a literal quoted for the dataset's own dialect, so an email containing a quote can't change the filter. The course-scope subquery reads int__combined__user_courserun_access, the course runs each member of MIT staff may see: their Open edX staff and instructor roles, every run of a MicroMasters program they hold a role on, and the unexpired grants in the user_courserun_access_grants seed (src/ol_dbt/seeds), which are whole runs. The table is rebuilt on a schedule, so the clause also checks a grant's expires_on at query time.",
   "rls_filters": [
     {
       "name": "instructor_course_scope",
       "description": "Restricts per-learner engagement and reporting datasets to the course runs the user may see in int__combined__user_courserun_access (Open edX staff or instructor role, MicroMasters program role, or a declared grant).",
       "filter_type": "Regular",
       "group_key": "course_scope",
-      "clause": "courserun_readable_id IN (SELECT courserun_readable_id FROM ol_data_lake_production.ol_warehouse_production_intermediate.int__combined__user_courserun_access WHERE user_email IN {{ [current_user_email()] | where_in }})",
+      "clause": "courserun_readable_id IN (SELECT courserun_readable_id FROM ol_data_lake_production.ol_warehouse_production_intermediate.int__combined__user_courserun_access WHERE user_email IN {{ [current_user_email()] | where_in }} AND (expires_on IS NULL OR expires_on >= current_date))",
       "tables": [
         "instructor_module_report",
         "learner_engagement_report",
@@ -32,7 +32,7 @@
       "description": "Restricts enrollment-detail, certificate and problem-submission mart datasets to the course runs the user may see in int__combined__user_courserun_access. The name is historical: the clause has no term expiry, and apply-rls matches filters by name, so renaming it would leave the old filter behind.",
       "filter_type": "Regular",
       "group_key": "course_scope",
-      "clause": "courserun_readable_id IN (SELECT courserun_readable_id FROM ol_data_lake_production.ol_warehouse_production_intermediate.int__combined__user_courserun_access WHERE user_email IN {{ [current_user_email()] | where_in }})",
+      "clause": "courserun_readable_id IN (SELECT courserun_readable_id FROM ol_data_lake_production.ol_warehouse_production_intermediate.int__combined__user_courserun_access WHERE user_email IN {{ [current_user_email()] | where_in }} AND (expires_on IS NULL OR expires_on >= current_date))",
       "tables": [
         "marts__combined_course_enrollment_detail",
         "enrollment_detail_report",
@@ -48,7 +48,7 @@
       "description": "Base filter: every role not listed is limited to the course runs int__combined__user_courserun_access grants it, so a role added later starts scoped rather than open. The listed roles are the same three admin_engineer_analyst_course_scope_bypass exempts. It was made by hand in production Superset on the Trino datasets (exempting Admin and Alpha) and is managed here by its original name, since apply-rls matches filters by name. Table names resolve on both engines, so it also covers the StarRocks copies, where it keeps ol_researcher and ol_business_analyst to their own courses. Widening that is a data owner's call, as for these roles' lake access.",
       "filter_type": "Base",
       "group_key": "",
-      "clause": "courserun_readable_id IN (SELECT courserun_readable_id FROM ol_data_lake_production.ol_warehouse_production_intermediate.int__combined__user_courserun_access WHERE user_email IN {{ [current_user_email()] | where_in }})",
+      "clause": "courserun_readable_id IN (SELECT courserun_readable_id FROM ol_data_lake_production.ol_warehouse_production_intermediate.int__combined__user_courserun_access WHERE user_email IN {{ [current_user_email()] | where_in }} AND (expires_on IS NULL OR expires_on >= current_date))",
       "tables": [
         "cheating_detection_report",
         "marts__combined_course_engagements",
