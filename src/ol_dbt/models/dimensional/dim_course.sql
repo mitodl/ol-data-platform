@@ -46,7 +46,7 @@ with mitxonline_courses as (
             , row_number() over (
                 partition by trim(course_number)
                 order by
-                    is_on_mitxonline desc
+                    is_on_mitxonline desc nulls last
                     , mitxonline_course_id asc nulls last
                     , course_readable_id asc nulls last
             ) as _row_num
