@@ -1341,9 +1341,12 @@ The cutover:
    left null in every row. Expected: keys in the archive only are deletes Airbyte kept (for a
    keyset unit, keys absent from the last keyset). Keys in raw only are rows created since the
    last sync before step 1, up to one sync interval earlier. A difference where `updated_on`
-   differs too is a row changed since that sync. A difference with the same `updated_on`,
-   or in most keys of a column, is a loader difference (e.g. float text `1.0` vs `1` on the
-   edX.org course structure), fixed in staging or in the dlt source before step 10. A column
+   differs too is a row changed since that sync. A difference with the same `updated_on` in
+   a few keys may still be a source change: `updated_on` is Django's `auto_now`, which a
+   `queryset.update()` does not stamp, while Airbyte's `xmin` replication saw those writes.
+   Check those keys against the source. A difference in most keys of a column is a loader
+   difference (e.g. float text `1.0` vs `1` on the edX.org course structure), fixed in
+   staging or in the dlt source before step 10. A column
    null in every raw row is one the dlt source does not load: dlt wrote into the Airbyte
    table's schema, which keeps it.
 8. If the load-side check `history_load_not_short` failed on the load, run it again with
@@ -1353,6 +1356,8 @@ The cutover:
    count must not exceed step 7's keys in the archive only.
 10. Start `dbt_automation_sensor`, `non_airbyte_staging_daily` and the unit's
     `<name>_ingest_schedule`, and watch the next staging build of the unit and its tests.
+    `non_airbyte_staging_daily` covers every non-Airbyte unit, so if 06:00 UTC passed while it
+    was stopped, launch `non_airbyte_staging_job` by hand for the tick they missed.
 
 ## 11. Raw history snapshots
 

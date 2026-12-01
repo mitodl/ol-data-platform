@@ -10,8 +10,9 @@
     Reads only. For each table it logs the row counts, the keys found on one
     side only, and the columns found on one side only. For every other column
     it logs how many keys on both sides hold a different value, how many of
-    those keep the same `updated_on` (so the row did not change at the source),
-    how many loaded values do not cast to the archive's type, and whether raw
+    those keep the same `updated_on` (a loader difference, or a bulk update
+    Django's auto_now did not stamp), how many loaded values do not cast to
+    the archive's type, and whether raw
     holds the column with no value at all (dlt writes into the Airbyte table's
     schema, so a column dlt does not load stays there, null).
 
@@ -137,6 +138,10 @@
         {{ log(summary, info=True) }}
         {%- if not raw_side['dlt_loaded'] -%}
             {{ log("  raw has no _dlt_load_id column, so dlt has not loaded it", info=True) }}
+        {%- elif run_query("select count(*) from " ~ raw_relation ~ " where _dlt_load_id is not null").columns[0].values()[0] | int == 0 -%}
+            {#- dlt widens the table's schema before it writes rows, so a load
+                that failed after that leaves the column on Airbyte's rows. -#}
+            {{ log("  raw has a _dlt_load_id column but no row with a value, so no dlt load has written it", info=True) }}
         {%- endif -%}
         {%- if only_archive -%}
             {{ log("  columns only in the archive: " ~ only_archive | join(', '), info=True) }}
