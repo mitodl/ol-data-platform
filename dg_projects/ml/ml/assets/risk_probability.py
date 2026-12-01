@@ -27,7 +27,7 @@ database_name = warehouse_database("reporting")
     io_manager_key="io_manager",
     key=AssetKey(["reporting", "student_risk_probability"]),
     pool="student_risk_probability",
-    metadata={"schema": database_name},
+    metadata={"schema": database_name, "write_mode": "overwrite"},
 )
 def student_risk_probability(context: AssetExecutionContext) -> pl.DataFrame:
     """
@@ -78,7 +78,7 @@ def student_risk_probability(context: AssetExecutionContext) -> pl.DataFrame:
     ).with_columns(pl.lit(datetime.now(UTC)).alias("created_timestamp"))
 
     context.log.info(
-        "Appending %d rows to Iceberg table student_risk_probability",
+        "Overwriting Iceberg table student_risk_probability with %d rows",
         results_df.height,
     )
 
