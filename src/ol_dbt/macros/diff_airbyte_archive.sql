@@ -101,9 +101,13 @@
                 {%- endif -%}
                 {%- do aggregates.append("count(case when " ~ both ~ " and (" ~ differs ~ ") then 1 end)") -%}
                 {%- do aggregates.append("count(case when " ~ both ~ " and (" ~ differs ~ ") and " ~ same_change ~ " then 1 end)") -%}
+                {#- The last three count every row of their side, keys found on
+                    one side only included: a value that does not cast is a
+                    loader problem wherever its key is, and a column is empty
+                    only if no raw row holds a value. -#}
                 {%- do aggregates.append("count(case when loaded_" ~ i ~ " is not null and " ~ loaded ~ " is null then 1 end)") -%}
-                {%- do aggregates.append("count(case when " ~ both ~ " and loaded_" ~ i ~ " is not null then 1 end)") -%}
-                {%- do aggregates.append("count(case when " ~ both ~ " and archived_" ~ i ~ " is not null then 1 end)") -%}
+                {%- do aggregates.append("count(case when loaded_" ~ i ~ " is not null then 1 end)") -%}
+                {%- do aggregates.append("count(case when archived_" ~ i ~ " is not null then 1 end)") -%}
             {%- endfor -%}
             {%- set selected = [] -%}
             {%- for name in key -%}
@@ -162,11 +166,12 @@
                 {%- set archived_values = row[base + 4] | int -%}
                 {%- set types = " (archive " ~ archive_columns[name].data_type ~ ", raw " ~ raw_columns[name].data_type ~ ")" -%}
                 {%- if loaded_values == 0 and archived_values > 0 -%}
-                    {{ log("  " ~ name ~ types ~ ": null in every raw row, so dlt does not load it", info=True) }}
+                    {{ log("  " ~ name ~ types ~ ": null in every raw row, while " ~ archived_values
+                        ~ " archived rows hold a value; check whether the dlt source loads it", info=True) }}
                 {%- elif differ or uncast -%}
                     {{ log("  " ~ name ~ types ~ ": " ~ differ ~ " differ"
                         ~ (", " ~ unchanged ~ " of them with the same updated_on" if changed is not none and name != 'updated_on' else "")
-                        ~ (", " ~ uncast ~ " do not cast" if uncast else ""), info=True) }}
+                        ~ (", " ~ uncast ~ " raw values (any key) do not cast" if uncast else ""), info=True) }}
                 {%- endif -%}
             {%- endfor -%}
         {%- endif -%}

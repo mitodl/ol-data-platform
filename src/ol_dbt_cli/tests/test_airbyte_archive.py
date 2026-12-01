@@ -98,6 +98,14 @@ def test_the_diff_reads_the_unit_tables_after_the_flip_removes_the_connections()
     ]
 
 
+def test_the_diff_refuses_a_nested_key_path() -> None:
+    unit = _unit([_connection("production", ["a"])], [_table("a", primary_key=[["data", "id"]])])
+    with pytest.raises(RenderError, match="nested paths: raw__app__a"):
+        diff_tables(unit)
+    # The archive never reads the key, so it still copies the table.
+    assert [table.raw_table for table in archive_tables(unit)] == ["raw__app__a"]
+
+
 def test_an_appending_dlt_source_has_nothing_to_diff() -> None:
     unit = _unit(
         [_connection("production", ["a"])],

@@ -105,9 +105,21 @@ def diff_tables(unit: Unit) -> list[ArchiveTable]:
     :returns: The tables to compare, ordered by raw table name, or none for a
         unit whose dlt source appends, which has no archive.
     :rtype: list[ArchiveTable]
+    :raises RenderError: When a table's key is a nested path, which the
+        comparison cannot join on.
     """
     if (unit.data.get("dlt") or {}).get("write_disposition") == "append":
         return []
+    nested = sorted(
+        str(table["raw_table"])
+        for table in unit.tables
+        if any(len(path) > 1 for path in table.get("primary_key") or [])
+    )
+    if nested:
+        msg = (
+            f"{unit.key}: the archive comparison joins on columns, and these keys are nested paths: {', '.join(nested)}"
+        )
+        raise RenderError(msg)
     return sorted((_archive_table(table) for table in unit.tables), key=lambda table: table.raw_table)
 
 
@@ -115,6 +127,7 @@ def _archive_table(table: dict[str, Any]) -> ArchiveTable:
     return ArchiveTable(
         raw_table=str(table["raw_table"]),
         exclude_columns=tuple((table.get("history") or {}).get("exclude_columns", [])),
-        # A database table's key paths are single column names.
+        # Only the comparison reads the key, and diff_tables refuses a nested
+        # path, so the first segment is the whole key column there.
         primary_key=tuple(path[0] for path in table.get("primary_key") or []),
     )

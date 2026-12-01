@@ -460,7 +460,11 @@ def archive_diff(
     columns found on one side only, and per column how many keys differ. Keys
     deleted at the source are expected in the archive only.
     """
-    tables = diff_tables(_archive_unit(unit, target, schema_suffix, inventory_dir))
+    try:
+        tables = diff_tables(_archive_unit(unit, target, schema_suffix, inventory_dir))
+    except RenderError as error:
+        err_console.print(f"[bold red]{escape(str(error))}")
+        sys.exit(1)
     if not tables:
         console.print(f"{escape(unit)}'s dlt source appends to its Airbyte tables, so there is no archive to compare.")
         return

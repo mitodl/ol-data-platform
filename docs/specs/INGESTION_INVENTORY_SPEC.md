@@ -1346,9 +1346,10 @@ The cutover:
    `queryset.update()` does not stamp, while Airbyte's `xmin` replication saw those writes.
    Check those keys against the source. A difference in most keys of a column is a loader
    difference (e.g. float text `1.0` vs `1` on the edX.org course structure), fixed in
-   staging or in the dlt source before step 10. A column
-   null in every raw row is one the dlt source does not load: dlt wrote into the Airbyte
-   table's schema, which keeps it.
+   staging or in the dlt source before step 10. A column null in every raw row while archived
+   rows hold values is most likely one the dlt source does not load: dlt wrote into the
+   Airbyte table's schema, which keeps it. Check the source's column list before relying on
+   that.
 8. If the load-side check `history_load_not_short` failed on the load, run it again with
    `allow_short` naming the tables, once step 7 accounts for the missing keys (§11.3).
 9. Run the unit's history snapshots by hand. If the missing-key guard trips, run them again
