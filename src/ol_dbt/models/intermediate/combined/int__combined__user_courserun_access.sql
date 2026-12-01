@@ -31,6 +31,8 @@ with openedx_course_roles as (
     select * from {{ ref('int__combined__users') }}
 )
 
+-- The table only changes when it is built, so the rows keep expires_on and the RLS
+-- clause checks it as well.
 , declared_grants as (
     select * from {{ ref('user_courserun_access_grants') }}
     where expires_on >= current_date
@@ -102,6 +104,7 @@ with openedx_course_roles as (
         declared_grants.platform
         , declared_grants.scope_type
         , declared_grants.scope_id
+        , declared_grants.expires_on
         , users.user_email
     from declared_grants
     inner join users
@@ -114,6 +117,7 @@ with openedx_course_roles as (
         , courserun_readable_id
         , user_email
         , 'openedx_course_role' as grant_source
+        , cast(null as date) as expires_on
     from openedx_course_roles
     where courseaccess_role in ('staff', 'instructor')
 )
@@ -124,6 +128,7 @@ with openedx_course_roles as (
         , program_runs.courserun_readable_id
         , micromasters_users.user_email
         , 'micromasters_program_role' as grant_source
+        , cast(null as date) as expires_on
     from micromasters_program_roles
     inner join micromasters_users
         on micromasters_program_roles.user_id = micromasters_users.user_id
@@ -140,6 +145,7 @@ with openedx_course_roles as (
         program_runs.platform
         , program_runs.courserun_readable_id
         , declared_grant_users.user_email
+        , declared_grant_users.expires_on
     from declared_grant_users
     inner join program_runs
         on
@@ -153,6 +159,7 @@ with openedx_course_roles as (
         course_key_runs.platform
         , course_key_runs.courserun_readable_id
         , declared_grant_users.user_email
+        , declared_grant_users.expires_on
     from declared_grant_users
     inner join course_key_runs
         on
@@ -166,6 +173,7 @@ with openedx_course_roles as (
         course_runs.platform
         , course_runs.courserun_readable_id
         , declared_grant_users.user_email
+        , declared_grant_users.expires_on
     from declared_grant_users
     inner join course_runs
         on
@@ -175,12 +183,14 @@ with openedx_course_roles as (
 )
 
 , declared_grant_access as (
-    select distinct
+    select
         platform
         , courserun_readable_id
         , user_email
         , 'declared_grant' as grant_source
+        , max(expires_on) as expires_on
     from declared_grant_runs
+    group by platform, courserun_readable_id, user_email
 )
 
 , combined_access as (
@@ -197,5 +207,6 @@ select
     , user_email
     , {{ generate_hash_id('user_email') }} as hashed_user_email
     , grant_source
+    , expires_on
 from combined_access
 where trim(user_email) != ''
