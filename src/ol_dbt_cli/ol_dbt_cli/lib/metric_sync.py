@@ -20,7 +20,8 @@ and MetricRepository), a PUT to an existing Metric:
 
 In 2.1.0 a PUT links the assets it names and never unlinks one, and GET refuses
 ``assets`` as a field, so sync sends no assets. A 2.1.0 bot PUT also never
-removes a related metric, so dropping one from a file does not land.
+removes a related metric, so sync writes nothing for a file that drops one
+(``dropped_related_metrics``).
 
 So sync PUTs only to create the metric or change one of its own fields, sends
 the live reviewers and related metrics when the file does not set them, and then
@@ -379,6 +380,16 @@ def display_name_conflict(body: dict[str, Any], live: dict[str, Any] | None) -> 
     if not stored or stored == body.get(DISPLAY_NAME_FIELD):
         return None
     return stored
+
+
+def dropped_related_metrics(body: dict[str, Any], live: dict[str, Any] | None) -> list[str]:
+    """List the related metrics on *live* that *body* leaves out, which a bot PUT cannot remove.
+
+    Empty when the file sets no ``relatedMetrics``, because ``create_body`` then
+    sends the live ones.
+    """
+    stored = {r["fullyQualifiedName"] for r in (live or {}).get("relatedMetrics") or []}
+    return sorted(stored - set(body.get("relatedMetrics", [])))
 
 
 def after_put(body: dict[str, Any], live: dict[str, Any] | None) -> dict[str, Any]:

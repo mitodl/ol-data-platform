@@ -45,6 +45,7 @@ from ol_dbt_cli.lib.metric_sync import (
     create_body,
     display_name_conflict,
     drift,
+    dropped_related_metrics,
     last_synced_version,
     lineage_edge,
     lineage_sources,
@@ -273,6 +274,14 @@ def _sync_one(
         console.print(f"[bold red]{label.ljust(_LABEL_WIDTH)}[/]{name}: {message}")
         return False
     body = create_body(metric, owner_refs, reviewer_refs, live, bot)
+    dropped = dropped_related_metrics(body, live)
+    if dropped:
+        console.print(
+            f"[bold red]{'related'.ljust(_LABEL_WIDTH)}[/]{name}: the file's relatedMetrics leaves out "
+            f"{escape(', '.join(dropped))}, which OpenMetadata keeps against a bot's change. Remove the relation "
+            "in OpenMetadata or list it in the file; then sync again."
+        )
+        return False
     # Before any write: a PUT records the bot as updatedBy, after which a human
     # edit would no longer show as drift.
     found = drift(metric, body, live, synced)
