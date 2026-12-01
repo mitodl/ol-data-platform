@@ -41,12 +41,7 @@ union all
 
 select
     user_course_role_seed_file.platform
-    , case user_course_role_seed_file.platform
-        when '{{ var("mitxonline") }}' then 'mitxonline'
-        when '{{ var("edxorg") }}' then 'edxorg'
-        when '{{ var("mitxpro") }}' then 'mitxpro'
-        when '{{ var("residential") }}' then 'residential'
-    end as platform_code
+    , {{ platform_code('user_course_role_seed_file.platform') }} as platform_code
     , seed_file_users.user_username
     , seed_file_users.user_email
     , seed_file_users.user_full_name

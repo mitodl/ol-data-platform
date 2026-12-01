@@ -7,6 +7,7 @@ with openedx_course_roles as (
 
 , micromasters_program_roles as (
     select * from {{ ref('stg__micromasters__app__postgres__roles_role') }}
+    where programrole_role in ('staff', 'instructor')
 )
 
 , micromasters_users as (
@@ -40,6 +41,7 @@ with openedx_course_roles as (
         platform
         , courserun_readable_id
         , course_readable_id
+        , {{ platform_code("platform") }} as platform_code
         , case
             when courserun_readable_id like 'course-v1:%'
                 then {{ dbt.split_part(dbt.split_part('courserun_readable_id', "':'", 2), "'+'", 1) }}
@@ -74,7 +76,8 @@ with openedx_course_roles as (
 -- not only people who already hold an Open edX course role.
 , declared_grant_users as (
     select distinct
-        declared_grants.scope_type
+        declared_grants.platform
+        , declared_grants.scope_type
         , declared_grants.scope_id
         , users.user_email
     from declared_grants
@@ -106,6 +109,10 @@ with openedx_course_roles as (
     where program_runs.program_platform_code = 'micromasters'
 )
 
+-- A grant names the platform of its program, course or organization, because the same
+-- key exists on more than one (course-v1:PRO+AIGE on MITx Online and xPRO, the MITx org
+-- on edX.org and Residential). A program covers its runs on every platform. A MITx
+-- Online course also covers the edX.org runs int__combined__course_runs files under it.
 , declared_grant_runs as (
     select
         program_runs.platform
@@ -113,7 +120,9 @@ with openedx_course_roles as (
         , declared_grant_users.user_email
     from declared_grant_users
     inner join program_runs
-        on declared_grant_users.scope_id = program_runs.program_readable_id
+        on
+            declared_grant_users.scope_id = program_runs.program_readable_id
+            and declared_grant_users.platform = program_runs.program_platform_code
     where declared_grant_users.scope_type = 'program'
 
     union all
@@ -124,7 +133,12 @@ with openedx_course_roles as (
         , declared_grant_users.user_email
     from declared_grant_users
     inner join course_runs
-        on declared_grant_users.scope_id = course_runs.course_readable_id
+        on
+            declared_grant_users.scope_id = course_runs.course_readable_id
+            and (
+                declared_grant_users.platform = course_runs.platform_code
+                or (declared_grant_users.platform = 'mitxonline' and course_runs.platform_code = 'edxorg')
+            )
     where declared_grant_users.scope_type = 'course'
 
     union all
@@ -135,7 +149,9 @@ with openedx_course_roles as (
         , declared_grant_users.user_email
     from declared_grant_users
     inner join course_runs
-        on lower(declared_grant_users.scope_id) = lower(course_runs.courserun_organization)
+        on
+            lower(declared_grant_users.scope_id) = lower(course_runs.courserun_organization)
+            and declared_grant_users.platform = course_runs.platform_code
     where declared_grant_users.scope_type = 'organization'
 )
 
@@ -163,4 +179,4 @@ select
     , {{ generate_hash_id('user_email') }} as hashed_user_email
     , grant_source
 from combined_access
-where user_email is not null
+where trim(user_email) != ''

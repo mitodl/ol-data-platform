@@ -29,6 +29,7 @@ seeds:
   config:
     column_types:
       hashed_user_email: varchar
+      platform: varchar
       scope_type: varchar
       scope_id: varchar
       owner: varchar
@@ -39,6 +40,7 @@ seeds:
       arguments:
         combination_of_columns:
         - hashed_user_email
+        - platform
         - scope_type
         - scope_id
   columns:
@@ -46,6 +48,23 @@ seeds:
     description: str, the user's email hashed in sha256 by generate_hash_id
     tests:
     - not_null
+  - name: platform
+    description: >
+      str, the platforms seed id of the platform scope_id belongs to, because the
+      same key can exist on several (course-v1:PRO+AIGE on MITx Online and xPRO,
+      the MITx organization on edX.org and Residential MITx). A program is matched
+      on dim_program's platform_code (micromasters for a MicroMasters program such
+      as program-v1:MITx+DEADOP), and covers its runs on every platform. A course
+      or organization covers runs on this platform only, except that a mitxonline
+      course also covers the edX.org runs int__combined__course_runs files under
+      its key. xPRO partner platforms other than Emeritus and Global Alumni have no
+      id, so no course or organization grant reaches their runs.
+    tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values: ['mitxonline', 'edxorg', 'mitxpro', 'residential', 'emeritus', 'global_alumni',
+            'bootcamps', 'micromasters']
   - name: scope_type
     description: str, what scope_id names, program, course or organization
     tests:
@@ -57,11 +76,10 @@ seeds:
     description: >
       str, a dim_program program_readable_id (e.g. program-v1:MITx+DEADOP) for a
       program, which covers every run of its courses (bridge_program_course); a
-      course_readable_id (int__combined__course_runs, which files a MITx course's
-      edX.org runs under its MITx Online key) for a course, which covers all its
-      runs; or the organization in a run's id (e.g. MITxT in
-      course-v1:MITxT+14.100x+1T2026), matched without case. Runs added later are
-      covered too.
+      course_readable_id (int__combined__course_runs) for a course, which covers
+      all its runs; or the organization in a run's id (e.g. MITxT in
+      course-v1:MITxT+14.100x+1T2026), matched without case. platform narrows
+      each. Runs added later are covered too.
     tests:
     - not_null
     - relationships:
