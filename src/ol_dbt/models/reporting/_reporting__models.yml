@@ -156,7 +156,9 @@ models:
     description: Deprecated, the old name for problems_with_attempt and always equal
       to it. Removed once the Superset charts read problems_with_attempt.
   - name: number_of_problems
-    description: int, total number of problems regardless of whether they were attempted
+    description: int, number of problems in the subsection's latest course structure,
+      whether or not they were attempted. Problems removed from the course are not
+      counted.
   - name: num_of_problems_correct
     description: int, count of distinct problems the user got correct
   - name: avg_percent_grade

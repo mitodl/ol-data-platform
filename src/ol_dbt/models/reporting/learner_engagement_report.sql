@@ -231,7 +231,9 @@ with video_pre_query as (
         , count(p.problem_block_pk) as problem_numb
     from {{ ref('dim_problem') }} as p
     inner join {{ ref('dim_course_content') }} as c
-        on p.content_block_fk = c.content_block_pk
+        on
+            p.content_block_fk = c.content_block_pk
+            and c.is_latest = true
     group by c.sequential_block_id
 )
 
