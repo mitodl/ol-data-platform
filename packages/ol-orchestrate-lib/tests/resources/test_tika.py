@@ -220,7 +220,19 @@ def test_other_timeouts_are_not_read_again(
     assert mock_http.put.call_count == 1
 
 
-def test_the_default_timeout_matches_tikas_task_timeout() -> None:
+def test_a_connect_timeout_on_a_pdf_is_not_read_again(tika: TikaResource) -> None:
+    """No_ocr doesn't help the network; the file should fail, not read as empty."""
+    mock_http = _make_mock_http_client(_text_response("unused"))
+    mock_http.put.side_effect = httpx.ConnectTimeout("no route")
+    with (
+        patch("ol_orchestrate.resources.tika.httpx.Client", return_value=mock_http),
+        pytest.raises(httpx.ConnectTimeout),
+    ):
+        tika.extract_text(b"%PDF-1.7 scan", "application/pdf", ocr_strategy="auto")
+    assert mock_http.put.call_count == 1
+
+
+def test_the_default_timeout_is_900_seconds() -> None:
     resource = TikaResource(base_url="https://tika.example.com", access_token="t")
 
     assert resource.timeout == 900

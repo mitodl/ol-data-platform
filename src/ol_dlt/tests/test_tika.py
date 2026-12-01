@@ -140,17 +140,26 @@ def test_a_pdf_that_times_out_with_ocr_is_read_without_it(
     ]
 
 
-def test_other_failures_are_not_read_again(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    "failure",
+    [
+        requests.HTTPError(response=FakeResponse(status_code=500)),
+        requests.ConnectTimeout("no route"),
+    ],
+)
+def test_other_failures_are_not_read_again(
+    monkeypatch: pytest.MonkeyPatch, failure: Exception
+) -> None:
     client = tika.TikaClient("https://tika.example", "token")
     calls: list[str] = []
 
     def put(url: str, **_kwargs: Any) -> FakeResponse:
         calls.append(url)
-        raise requests.HTTPError(response=FakeResponse(status_code=500))
+        raise failure
 
     monkeypatch.setattr(client._session, "put", put)  # noqa: SLF001
 
-    with pytest.raises(requests.HTTPError):
+    with pytest.raises(type(failure)):
         client.extract_text(b"%PDF-1.7 scan")
     assert len(calls) == 1
 

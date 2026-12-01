@@ -18,6 +18,7 @@ ol-infrastructure writes in every environment. Any other profile reads
 import logging
 import os
 import socket
+import sys
 import threading
 from typing import Any
 
@@ -36,17 +37,24 @@ TIKA_VAULT_PATH = "tika/access-token"
 _BASE_URLS = {"production": "https://tika-production.ol.mit.edu"}
 _DEFAULT_BASE_URL = "https://tika-qa.ol.mit.edu"
 
-# Seconds a parse may take. It matches Tika's server taskTimeoutMillis and sits
-# just under the APISIX read timeout (ol-infrastructure applications/tika), so
-# the client gives up first and Tika stops the parse about when it does. OCR
-# runs at roughly 6.7 s per scanned page, so this allows about 130.
+# Seconds a parse may take. OCR runs at roughly 6.7 s per scanned page, so this
+# allows about 130. It sits under Tika's task timeout (960 s) and the APISIX read
+# timeout (990 s) in ol-infrastructure applications/tika, so the client gives up
+# first and gets a read timeout, which falls back to no_ocr. If Tika stopped the
+# parse first, its watchdog restart would answer with a 502 that is retried with
+# OCR instead.
 TIMEOUT_SECONDS = 900
 
 # The AWS NLB in front of APISIX drops a TCP flow after 350 s with no packets.
 # A parse sends nothing until it answers, so keepalives keep the flow open.
+# macOS names the idle-time option TCP_KEEPALIVE.
+if sys.platform == "darwin":
+    _TCP_KEEPIDLE = socket.TCP_KEEPALIVE
+else:
+    _TCP_KEEPIDLE = socket.TCP_KEEPIDLE
 KEEPALIVE_SOCKET_OPTIONS = [
     (socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1),
-    (socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 60),
+    (socket.IPPROTO_TCP, _TCP_KEEPIDLE, 60),
     (socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 30),
     (socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 5),
 ]
@@ -149,8 +157,10 @@ class TikaClient:
         headers = {"Content-Type": content_type} if content_type else {}
         try:
             response = self._put(body, timeout, headers)
-        except (requests.Timeout, requests.HTTPError) as error:
-            timed_out = isinstance(error, requests.Timeout) or (
+        # A read timeout or the gateway's 504 is the parse running long. A
+        # connect timeout is the network, which no_ocr doesn't help.
+        except (requests.ReadTimeout, requests.HTTPError) as error:
+            timed_out = isinstance(error, requests.ReadTimeout) or (
                 error.response is not None
                 and error.response.status_code == GATEWAY_TIMEOUT_STATUS
             )
