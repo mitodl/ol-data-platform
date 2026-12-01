@@ -12,10 +12,10 @@ from ml.lib.iceberg_helpers import table_exists, upsert_chunk
 from ml.resources.opik_auth import OPIK_PROJECT_NAME, seed_prompt_environment
 from ol_llm import (
     Attribution,
+    BatchFailed,
     BatchKeys,
     BatchReport,
     Chunk,
-    LLMContentFiltered,
     LLMResult,
     ManagedPrompt,
     TextTemplate,
@@ -25,6 +25,7 @@ from ol_llm import (
     load_default,
     process_batch,
 )
+from ol_llm.batch import RowFailure, rejects_the_row
 from ol_orchestrate.lib.constants import DAGSTER_ENV
 from pydantic_ai import ModelRetry, RunContext, TextOutput
 from pydantic_ai.messages import ModelResponse
@@ -47,6 +48,7 @@ SUMMARIZE_CHECKPOINT_SCHEMA = {
     "summarized_at": pl.Datetime(time_zone="UTC"),
     "prompt_template_hash": pl.String,
     "idempotency_key": pl.String,
+    "summary_failure": pl.String,
 }
 
 # Bounds how many LLM calls a crash can lose (feedback_dagster_asset_spec.md).
@@ -73,7 +75,13 @@ SUMMARY_MODEL = os.environ.get(
 # on hidden thinking before any visible output. This leaves headroom for thinking
 # plus the summary. Without a cap, pydantic-ai-slim 2.60 sends a Bedrock Claude
 # model its maximum output, and Bedrock reserves that much of the
-# tokens-per-minute quota for every concurrent request.
+# tokens-per-minute quota for every concurrent request. A conversation whose
+# thinking still uses the whole budget fails with LLMInvalidOutput and is recorded
+# under its key, which doesn't cover this value, so raising it doesn't resubmit
+# those rows: set idempotency_key = 'force-retry' where summary_failure =
+# 'LLMInvalidOutput'. A key no SHA-256 hex can equal takes filter_unsummarized's
+# key-mismatch path. A null key would not: it reads as a summary from before the
+# key, which is resubmitted only when its turn_count changed.
 SUMMARY_MAX_TOKENS = int(os.environ.get("SUMMARY_MAX_TOKENS", "1024"))
 # A 1-3 sentence summary needs little reasoning; low keeps thinking short.
 SUMMARY_THINKING: ThinkingEffort = "low"
@@ -323,49 +331,80 @@ class Summarizer:
             )
         return pl.DataFrame(records, schema=SUMMARIZE_CHECKPOINT_SCHEMA)
 
-    def filtered_frame(
+    def failed_frame(
         self,
-        rows: Sequence[dict[str, Any]],
+        failures: Sequence[RowFailure[dict[str, Any]]],
         summarized: Mapping[str, dict[str, Any]],
     ) -> pl.DataFrame:
-        """Return the feedback_summaries rows for content-filtered conversations.
+        """Return the feedback_summaries rows for conversations not to retry.
 
-        ol-llm treats a content filter as coming from the input under this prompt
-        and model, not to be retried under the same key (RowFailure.retry_next_run),
-        so each row gets the filtered text's idempotency key and
-        filter_unsummarized drops it until the text, the prompt, or the model
-        changes. Without the key, a single filtered conversation is submitted,
-        and fails the run, every time the asset runs.
+        ol-llm marks a failure that comes from the input under this prompt and
+        model with RowFailure.retry_next_run=False: invalid output (e.g. a summary
+        still blank or cut off after its retry), a content filter, an exceeded
+        usage limit, or a 400/413/422 rejection of the row. Each row gets the
+        failed text's idempotency key, so filter_unsummarized drops it until the
+        text, the prompt, or the model changes, and summary_failure names the
+        error class. Without the key, a failed conversation is submitted again,
+        and fails the run when it is the only one, every time the asset runs.
+        recorded_failures decides which failures reach this; a row rejection in
+        BatchReport.request_rejections does not.
 
         A conversation summarized before keeps its stored row, with only the key
-        replaced, the same as filter_unsummarized leaving a summary in place when
-        the text goes missing. Its summary misses the filtered turn, but its
-        summary embedding and its cluster stay consistent: incremental assignment
-        and reclustering skip the concatenated_turns arm, so moving it there
-        would leave its old cluster assignment behind. Any other conversation
-        gets no summary and every other provenance column null, as for a skipped
-        row, so it is embedded from its concatenated turns.
+        and summary_failure replaced, the same as filter_unsummarized leaving a
+        summary in place when the text goes missing. Its summary misses the
+        failed turn, but its summary embedding and its cluster stay consistent:
+        incremental assignment and reclustering skip the concatenated_turns arm,
+        so moving it there would leave its old cluster assignment behind. Any
+        other conversation gets no summary and every other provenance column
+        null, as for a skipped row, so it is embedded from its concatenated turns.
 
-        :param rows: conversations whose call raised LLMContentFiltered.
+        :param failures: the failures to record, each with retry_next_run False.
         :param summarized: the stored row of each of them that has a summary, by
             feedback_conversation_pk.
         :rtype: pl.DataFrame
         """
         records = []
-        for row in rows:
-            key = self.keys.key(row["conversation_text"])
+        for failure in failures:
+            row = failure.row
+            marks = {
+                "idempotency_key": self.keys.key(row["conversation_text"]),
+                "summary_failure": type(failure.error).__name__,
+            }
             stored = summarized.get(row["feedback_conversation_pk"])
             if stored is None:
                 records.append(
                     {
                         **_identity(row),
-                        "idempotency_key": key,
+                        **marks,
                         "embedding_input": "concatenated_turns",
                     }
                 )
             else:
-                records.append({**stored, "idempotency_key": key})
+                records.append({**stored, **marks})
         return pl.DataFrame(records, schema=SUMMARIZE_CHECKPOINT_SCHEMA)
+
+
+def recorded_failures(
+    report: BatchReport[dict[str, Any]],
+) -> list[RowFailure[dict[str, Any]]]:
+    """Return the failures summarize_and_checkpoint writes to the table.
+
+    Those are the ones ol-llm says not to retry under the same key, except its
+    request_rejections: row rejections that were more likely rejections of the
+    request every row makes (e.g. a parameter the model no longer takes). Fixing
+    the request does not change a row's key, so recording those would keep the
+    rows from being summarized after the fix. They are left out and retried next
+    run, as is every failure ol-llm says to retry.
+
+    :param report: what the batch did, from process_batch or BatchFailed.
+    :rtype: list[RowFailure]
+    """
+    request_rejections = {id(failure) for failure in report.request_rejections}
+    return [
+        failure
+        for failure in report.failures
+        if not failure.retry_next_run and id(failure) not in request_rejections
+    ]
 
 
 def skipped_frame(rows: Sequence[dict[str, Any]]) -> pl.DataFrame:
@@ -389,7 +428,7 @@ def _stored_summaries(
     """Return the stored row of each of pks that has a summary, by pk.
 
     A table from before a column was added lacks it, and the row's value for it
-    stays null when filtered_frame builds the frame.
+    stays null when failed_frame builds the frame.
     """
     if not pks or not table_exists(catalog, table_identifier):
         return {}
@@ -427,13 +466,13 @@ def summarize_and_checkpoint(  # noqa: PLR0913 -- each is an independent tuning 
     """Summarize unsummarized_df in chunks, upserting each as it completes.
 
     Conversations without text are upserted first as skipped rows. A
-    conversation the content filter stopped is upserted with its key, keeping
-    any summary it already had (see Summarizer.filtered_frame). Any other
-    failed conversation is
-    left out of the table, so the next run submits it again. process_batch
-    stops the run when its circuit breaker opens (an outage, a rate limit that
-    outlasts the retries, or a rejected credential); everything upserted before
-    that stays.
+    conversation whose failure ol-llm says not to retry is upserted with its
+    key and error class, keeping any summary it already had (see
+    Summarizer.failed_frame and recorded_failures). Any other failed
+    conversation is left out of the table, so the next run submits it again.
+    process_batch stops the run when its circuit breaker opens (an outage, a
+    rate limit that outlasts the retries, a rejected credential, or a run of
+    rejected rows); everything upserted before that stays.
 
     :param unsummarized_df: the rows filter_unsummarized kept.
     :param summarizer: the run's summarizer.
@@ -443,7 +482,8 @@ def summarize_and_checkpoint(  # noqa: PLR0913 -- each is an independent tuning 
     :param log: where to log progress, e.g. Dagster's context.log.
     :returns: every row upserted, and what the batch did.
     :rtype: tuple[pl.DataFrame, BatchReport]
-    :raises BatchFailed: if the circuit opened, or every attempted call failed.
+    :raises BatchFailed: if the circuit opened, or every attempted call failed,
+        after recording the failures recorded_failures returns for it.
     """
     catalog, table_identifier = checkpoint_target
     upserted: list[pl.DataFrame] = []
@@ -461,34 +501,55 @@ def summarize_and_checkpoint(  # noqa: PLR0913 -- each is an independent tuning 
     rows = unsummarized_df.to_dicts()
     checkpoint(skipped_frame([row for row in rows if not needs_summary(row)]))
 
-    def persist(chunk: Chunk[dict[str, Any], LLMResult[str]]) -> None:
-        filtered = [
-            failure.row
-            for failure in chunk.failed
-            if isinstance(failure.error, LLMContentFiltered)
-        ]
+    def failure_rows(failures: list[RowFailure[dict[str, Any]]]) -> pl.DataFrame:
         summarized = _stored_summaries(
             catalog,
             table_identifier,
-            [row["feedback_conversation_pk"] for row in filtered],
+            [failure.row["feedback_conversation_pk"] for failure in failures],
         )
+        return summarizer.failed_frame(failures, summarized)
+
+    def persist(chunk: Chunk[dict[str, Any], LLMResult[str]]) -> None:
+        # A row rejection waits for the end of the batch, because only the final
+        # report says whether it belongs to a run of rejections of the request
+        # (BatchReport.request_rejections), which can span chunks. Unlike invalid
+        # output it spent no tokens, so losing it to a crash costs nothing.
+        recorded = [
+            failure
+            for failure in chunk.failed
+            if not failure.retry_next_run and not rejects_the_row(failure.error)
+        ]
         checkpoint(
             pl.concat(
                 [
                     summarizer.summarized_frame(chunk.succeeded),
-                    summarizer.filtered_frame(filtered, summarized),
+                    failure_rows(recorded),
                 ]
             )
         )
 
-    report = process_batch(
-        [row for row in rows if needs_summary(row)],
-        summarizer.summarize,
-        persist,
-        chunk_size=batch_size,
-        max_workers=max_concurrency,
-        logger=log,
-    )
+    def record_row_rejections(report: BatchReport[dict[str, Any]]) -> None:
+        rejections = [
+            failure
+            for failure in recorded_failures(report)
+            if rejects_the_row(failure.error)
+        ]
+        if rejections:
+            checkpoint(failure_rows(rejections))
+
+    try:
+        report = process_batch(
+            [row for row in rows if needs_summary(row)],
+            summarizer.summarize,
+            persist,
+            chunk_size=batch_size,
+            max_workers=max_concurrency,
+            logger=log,
+        )
+    except BatchFailed as exc:
+        record_row_rejections(exc.report)
+        raise
+    record_row_rejections(report)
     if not upserted:
         return pl.DataFrame(schema=SUMMARIZE_CHECKPOINT_SCHEMA), report
     return pl.concat(upserted), report

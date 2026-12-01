@@ -278,18 +278,27 @@ models:
       Null for any other sentiment_source.
   - name: conversation_summary
     description: str, LLM abstract of the assembled redacted turns. Null until feedback_summaries
-      has materialized for this conversation, and permanently null for conversations
-      the skip rule excludes.
+      has materialized for this conversation, permanently null for conversations the
+      skip rule excludes, and null for one whose summary failed (see summary_failure)
+      until its text, the prompt, or the model changes.
   - name: summary_model_version
     description: str, which model produced the summary, in ol-llm's provider:model
-      form. Null means not summarized.
+      form. Null means not summarized, either by design or because summarizing failed
+      (see summary_failure).
   - name: prompt_version
     description: str, the Opik version of the feedback-summary prompt that produced
       the summary. Null when not summarized, or when the run used the prompt embedded
       in the code (tracing off, or Opik unreachable at the start of the run).
   - name: summarized_at
-    description: ISO8601 varchar, when the summary was generated. Null for a conversation
-      the skip rule excludes.
+    description: ISO8601 varchar, when the summary was generated. Null whenever conversation_summary
+      is.
+  - name: summary_failure
+    description: str, the ol-llm error class when the latest attempt to summarize
+      the conversation failed and is not retried until its text, the prompt, or the
+      model changes, e.g. LLMInvalidOutput, LLMContentFiltered, or LLMRejected. Such
+      a conversation is embedded from its concatenated turns unless it already had
+      a summary, which is kept. Null when the latest recorded attempt succeeded or
+      none was recorded. A failure the asset retries next run is not recorded.
   - name: embedding_vector
     description: array, the conversation's embedding. Null until feedback_embeddings
       has materialized for this conversation.
