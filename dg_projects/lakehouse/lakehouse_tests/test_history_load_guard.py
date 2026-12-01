@@ -434,69 +434,99 @@ def test_tables_another_location_loads_are_grouped_by_unit() -> None:
     }
 
 
-def test_a_dlt_load_requests_its_check_and_a_short_one_holds_the_snapshot(
-    asset_module: types.ModuleType,
-) -> None:
-    """The load runs in data_loading, so lakehouse sees only its materialization."""
-    table = GUARDED[0]
-    check_key = AssetCheckKey(table.raw_key, CHECK_NAME)
-    (check,), sensors = asset_module.build_unit_history_load_guards(
-        [table], {table.raw_key: "x__app_postgres"}, automated=True
-    )
+class _UnitGuard:
+    """A unit's check, its sensor and one snapshot on an ephemeral instance.
 
-    @asset(
-        key=AssetKey(table.snapshot),
-        deps=[table.raw_key],
-        automation_condition=AutomationCondition.eager()
-        & raw_load_check_passed(check_key),
-    )
-    def snapshot() -> None: ...
+    The load runs in data_loading, so lakehouse sees only its materialization,
+    reported here as a runless event.
+    """
 
-    defs = Definitions(
-        assets=[snapshot],
-        asset_checks=[check],
-        sensors=sensors,
-        resources={"dbt": FakeDbt([]), "starrocks": object()},
-    )
-    instance = DagsterInstance.ephemeral()
-
-    def tick(cursor: Any) -> tuple[set[Any], Any]:
-        result = evaluate_automation_conditions(
-            defs=defs, instance=instance, cursor=cursor
+    def __init__(self, asset_module: types.ModuleType) -> None:
+        table = GUARDED[0]
+        self.raw_key = table.raw_key
+        self.check_key = AssetCheckKey(table.raw_key, CHECK_NAME)
+        self.snapshot_key = AssetKey(table.snapshot)
+        (check,), sensors = asset_module.build_unit_history_load_guards(
+            [table], {table.raw_key: "x__app_postgres"}, automated=True
         )
+
+        @asset(
+            key=self.snapshot_key,
+            deps=[table.raw_key],
+            automation_condition=AutomationCondition.eager()
+            & raw_load_check_passed(self.check_key),
+        )
+        def snapshot() -> None: ...
+
+        self.defs = Definitions(
+            assets=[snapshot],
+            asset_checks=[check],
+            sensors=sensors,
+            resources={"dbt": FakeDbt([]), "starrocks": object()},
+        )
+        self.instance = DagsterInstance.ephemeral()
+        self.cursor: Any = None
+
+    def tick(self) -> set[Any]:
+        result = evaluate_automation_conditions(
+            defs=self.defs, instance=self.instance, cursor=self.cursor
+        )
+        self.cursor = result.cursor
         # get_num_requested counts asset keys only, so a check's request is
         # read from its result.
-        requested = {r.key for r in result.results if r.true_subset.size}
-        return requested, result.cursor
+        return {r.key for r in result.results if r.true_subset.size}
 
-    def load() -> None:
-        instance.report_runless_asset_event(AssetMaterialization(table.raw_key))
+    def load(self) -> None:
+        self.instance.report_runless_asset_event(AssetMaterialization(self.raw_key))
 
-    def check_result(*, passed: bool) -> None:
-        instance.report_runless_asset_event(
+    def check_result(self, *, passed: bool) -> None:
+        self.instance.report_runless_asset_event(
             AssetCheckEvaluation(
-                asset_key=table.raw_key, check_name=CHECK_NAME, passed=passed
+                asset_key=self.raw_key, check_name=CHECK_NAME, passed=passed
             )
         )
 
-    requested, cursor = tick(None)
-    assert requested == set()
 
-    load()
-    requested, cursor = tick(cursor)
-    assert requested == {check_key}
+def test_a_dlt_load_requests_its_check_and_a_short_one_holds_the_snapshot(
+    asset_module: types.ModuleType,
+) -> None:
+    guard = _UnitGuard(asset_module)
 
-    check_result(passed=False)
-    requested, cursor = tick(cursor)
-    assert requested == set()
+    assert guard.tick() == set()
 
-    load()
-    requested, cursor = tick(cursor)
-    assert requested == {check_key}
+    guard.load()
+    assert guard.tick() == {guard.check_key}
 
-    check_result(passed=True)
-    requested, cursor = tick(cursor)
-    assert requested == {AssetKey(table.snapshot)}
+    guard.check_result(passed=False)
+    assert guard.tick() == set()
+
+    guard.load()
+    assert guard.tick() == {guard.check_key}
+
+    guard.check_result(passed=True)
+    assert guard.tick() == {guard.snapshot_key}
+
+
+def test_a_load_before_the_sensors_first_tick_is_checked(
+    asset_module: types.ModuleType,
+) -> None:
+    """The cutover's first dlt load can finish before the new sensor ticks."""
+    guard = _UnitGuard(asset_module)
+
+    guard.load()
+    assert guard.tick() == {guard.check_key}
+    assert guard.tick() == set()
+
+
+def test_a_load_checked_before_the_sensors_first_tick_is_not_checked_again(
+    asset_module: types.ModuleType,
+) -> None:
+    """The last Airbyte sync before a cutover ran this check in its own job."""
+    guard = _UnitGuard(asset_module)
+
+    guard.load()
+    guard.check_result(passed=True)
+    assert guard.check_key not in guard.tick()
 
 
 def test_unit_checks_get_a_condition_and_a_sensor_only_where_automated(

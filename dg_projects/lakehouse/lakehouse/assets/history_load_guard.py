@@ -159,6 +159,28 @@ def _group_check(
     return _check
 
 
+def _after_each_load() -> AutomationCondition:
+    """Request a unit's check after each load, starting with any before the sensor.
+
+    ``eager()``'s ``since_last_handled`` also resets on the condition's initial
+    evaluation, so on the sensor's first tick a check with no result for its
+    table's latest load is not requested, and no later tick sees it newly
+    missing. The cutover's first dlt load can finish before that tick, and its
+    snapshot would then wait for the next load. Without that reset, the first
+    tick requests the check for such a load, and only for such a load: one the
+    last Airbyte sync's job already checked is not missing.
+
+    :returns: ``eager()`` without the initial-evaluation reset.
+    :rtype: AutomationCondition
+    """
+    return AutomationCondition.eager().replace(
+        "handled",
+        (
+            AutomationCondition.newly_requested() | AutomationCondition.newly_updated()
+        ).with_label("handled"),
+    )
+
+
 def build_history_load_guard_checks(
     tables: Iterable[GuardedTable],
     group_by_key: Mapping[AssetKey, str],
@@ -206,7 +228,7 @@ def build_unit_history_load_guards(
     checks = build_history_load_guard_checks(
         tables,
         group_by_key,
-        automation_condition=AutomationCondition.eager() if automated else None,
+        automation_condition=_after_each_load() if automated else None,
     )
     if not (automated and checks):
         return checks, []
