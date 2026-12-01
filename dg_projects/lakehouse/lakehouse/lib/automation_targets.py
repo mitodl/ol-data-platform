@@ -7,8 +7,14 @@ importing that needs a parsed manifest, which only the image has. The
 selections of the scheduled dbt jobs live here for the same reason.
 """
 
-from dagster import AssetsDefinition, AssetSelection
+from collections.abc import Iterable
+
+from dagster import AssetChecksDefinition, AssetsDefinition, AssetSelection
 from dagster_dbt import build_dbt_asset_selection
+
+# The dbt schema, and so the Dagster group, of the raw history snapshots
+# (`snapshots: raw_history: +schema` in dbt_project.yml).
+RAW_HISTORY_GROUP = "history"
 
 # The OCW content files, from staging to the two Learn views that read them.
 # ocw_content_publish_sensor (data_loading) loads a course a few minutes after
@@ -94,6 +100,34 @@ def dbt_job_target(dbt_assets: AssetsDefinition, dbt_select: str) -> AssetSelect
     """
     models = build_dbt_asset_selection([dbt_assets], dbt_select=dbt_select)
     return models & models.materializable()
+
+
+def sync_and_stage_target(
+    group_name: str, excluded_checks: Iterable[AssetChecksDefinition]
+) -> AssetSelection:
+    """Select an Airbyte group and its children, for its ``sync_and_stage_*`` job.
+
+    The raw history snapshots read the raw tables directly, so depth 1 reaches
+    them as it does staging. They are left to dbt_automation_sensor instead: it
+    runs them once per change to raw whichever loader made it, and a run from
+    this job would not clear the sensor's pending upstream change, so each sync
+    would snapshot twice.
+
+    ``excluded_checks`` are subtracted after ``required_multi_asset_neighbors``,
+    which selects every check on the assets it resolves and so would bring a
+    check subtracted inside it back.
+
+    :param group_name: the Airbyte group.
+    :param excluded_checks: checks on the group's assets that another
+        mechanism runs (the per-unit load guards on a cut-over unit's tables,
+        which a paused connection can still declare).
+    :returns: the job's selection.
+    :rtype: AssetSelection
+    """
+    return (
+        AssetSelection.groups(group_name).downstream(depth=1, include_self=True)
+        - AssetSelection.groups(RAW_HISTORY_GROUP)
+    ).required_multi_asset_neighbors() - AssetSelection.checks(*excluded_checks)
 
 
 def learn_integrations_qa_target(dbt_assets: AssetsDefinition) -> AssetSelection:
