@@ -295,8 +295,8 @@ permanent.
   course, sweeps the removed ones, and queues a load only for the runs whose fingerprint changed.
   Its daily beat stays as reconciliation.
 - `content_files/` stays live for Canvas after the flip, for tutor problem files. They hold
-  solutions, so no warehouse view carries them until there is a restricted layer for them, and the
-  user decided on 2026-12-01 that Learn keeps reading them from the archive. That needs a mit-learn
+  solutions, so no warehouse view carries them until there is a restricted layer for them, and we
+  decided on 2026-12-01 that Learn keeps reading them from the archive until then. That needs a mit-learn
   change (branch `tmacey/canvas-tutor-files-stay-legacy`, not merged as of 2026-12-01) giving them
   their own ownership key, `canvas`/`tutor_problem_file`, which stays `legacy`, and making
   `ingest_canvas_course` load only the archive's tutor problem files once the course and content
@@ -306,8 +306,9 @@ permanent.
   the restricted layer.
 - Latency is the same as the per-run sender would have had: Learn sees a change after the daily
   `canvas_content` load and the view rebuild, up to a day after the export, where the legacy path
-  takes minutes. A new course's tutor problem files wait longer: at export time the warehouse has
-  not written its run yet, so they load at the next export or the weekly `sync_canvas_courses`.
+  takes minutes. Once the tutor-file change above lands, a new course's tutor problem files wait
+  longer: at export time the warehouse has not written its run yet, so they load at the next
+  export or the weekly `sync_canvas_courses`.
 - `extracted_content_files/` has no Canvas sender. Whether OCW and Open edX use it or the same
   view-rebuild trigger is open.
 
