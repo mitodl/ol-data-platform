@@ -25,7 +25,9 @@ seeds:
     each grant to course runs. Partners get no grants. A grant past its
     expires_on grants nothing, so renew it by moving the date. The email is
     stored only as its hash; get it with printf '%s' 'name@mit.edu' | sha256sum,
-    using the email the person signs in to Superset with.
+    using the email the person signs in to Superset with. A grant whose hash
+    matches no user in int__combined__users fails
+    assert_user_courserun_access_grants_resolve_to_a_user.
   config:
     column_types:
       hashed_user_email: varchar
