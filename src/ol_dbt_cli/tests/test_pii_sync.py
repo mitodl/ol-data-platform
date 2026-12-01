@@ -8,7 +8,7 @@ import pytest
 
 from ol_dbt_cli.commands import pii as pii_command
 from ol_dbt_cli.lib.pii_lineage import ColumnTag, Origin, PiiTag
-from ol_dbt_cli.lib.pii_sync import patch_ops, table_fqn
+from ol_dbt_cli.lib.pii_sync import clearing_ops, patch_ops, table_fqn
 from tests.openmetadata_fakes import NOT_FOUND, RecordingOpenMetadata, install
 
 if TYPE_CHECKING:
@@ -40,9 +40,27 @@ def test_each_origin_has_its_own_label_type() -> None:
     }
     ops = patch_ops(_table(("a", []), ("b", [])), wanted)
     assert [op["value"] for op in ops] == [
-        [_label("PII.Sensitive", "Derived")],
+        [_label("PII.Sensitive", "Automated")],
         [_label("PII.NonSensitive", "Propagated")],
     ]
+
+
+def test_a_label_changing_only_its_type_is_cleared_first() -> None:
+    table = _table(("email", [TIER, SUGGESTED]), ("id", []))
+    ops = patch_ops(table, {"email": DECLARED, "id": DECLARED})
+    assert clearing_ops(table, ops) == [{"op": "add", "path": "/columns/0/tags", "value": [TIER]}]
+
+
+def test_derived_labels_openmetadata_adds_on_read_are_ignored() -> None:
+    table = _table(("email", [_label("PII.Sensitive", "Derived"), _label("PII.Sensitive", "Manual")]), ("id", []))
+    table["columns"][1]["tags"] = [_label("PII.NonSensitive", "Derived")]
+    assert patch_ops(table, {"email": DECLARED}) == []
+
+
+def test_a_different_tag_needs_no_clearing() -> None:
+    table = _table(("city", [{**SUGGESTED, "tagFQN": "PII.Sensitive"}]))
+    downgrade = ColumnTag(PiiTag.NON_SENSITIVE, Origin.DECLARED, "source.p.raw.users")
+    assert clearing_ops(table, patch_ops(table, {"city": downgrade})) == []
 
 
 def test_matching_labels_need_no_patch() -> None:
@@ -133,11 +151,29 @@ def _sync(**kwargs: Any) -> bool:
     return False
 
 
-def test_sync_patches_the_declared_column_and_skips_uncatalogued_relations(server: FakeOpenMetadata) -> None:
+def test_sync_clears_the_suggestion_then_patches_the_declared_column(server: FakeOpenMetadata) -> None:
     assert _sync() is False
-    [(method, path, ops)] = server.writes()
+    [(_, clear_path, clear), (method, path, ops)] = server.writes()
+    assert (clear_path, clear) == ("/v1/tables/t-1", [{"op": "add", "path": "/columns/0/tags", "value": []}])
     assert (method, path) == ("PATCH", "/v1/tables/t-1")
     assert ops == [{"op": "add", "path": "/columns/0/tags", "value": [_label("PII.Sensitive", "Manual")]}]
+
+
+def test_a_set_failing_after_its_clear_is_reported_as_such(
+    server: FakeOpenMetadata, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls = []
+
+    def failing_second_patch(method, parts, body, query, content_type):
+        if method == "PATCH":
+            calls.append(body)
+            if len(calls) == 2:  # noqa: PLR2004
+                return NOT_FOUND
+        return FakeOpenMetadata.route(server, method, parts, body, query, content_type)
+
+    monkeypatch.setattr(server, "route", failing_second_patch)
+    assert _sync() is True
+    assert "cleared but not set" in capsys.readouterr().out
 
 
 def test_a_manifest_with_no_databases_is_refused(server: FakeOpenMetadata, tmp_path: Path) -> None:

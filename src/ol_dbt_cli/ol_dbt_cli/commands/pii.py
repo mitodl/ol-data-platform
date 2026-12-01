@@ -19,7 +19,7 @@ from ol_dbt_cli.commands._openmetadata_output import apply_patch, console, say
 from ol_dbt_cli.lib.git_utils import get_repo_root
 from ol_dbt_cli.lib.openmetadata import OpenMetadataClient, OpenMetadataError, quote_fqn
 from ol_dbt_cli.lib.pii_lineage import Resolution, resolve
-from ol_dbt_cli.lib.pii_sync import TABLE_FIELDS, patch_ops, table_fqn
+from ol_dbt_cli.lib.pii_sync import TABLE_FIELDS, clearing_ops, patch_ops, table_fqn
 
 err_console = Console(stderr=True)
 
@@ -132,6 +132,7 @@ def sync(  # noqa: PLR0913
         if node["resource_type"] not in {"model", "snapshot", "seed", "source"} or not node.get("database"):
             continue
         fqn = table_fqn(node, service)
+        cleared = False
         try:
             table = client.get_or_none(f"/v1/tables/name/{quote_fqn(fqn)}", query={"fields": TABLE_FIELDS})
             if table is None:
@@ -139,10 +140,15 @@ def sync(  # noqa: PLR0913
                 continue
             wanted = resolution.tags.get(unique_id, {})
             ops = patch_ops(table, wanted, remove_unresolved=unique_id not in resolution.incomplete)
+            if clearing := clearing_ops(table, ops):
+                apply_patch(client, f"{fqn} (clear)", f"/v1/tables/{table['id']}", clearing, dry_run=dry_run)
+                cleared = not dry_run
             if ops or wanted:
                 apply_patch(client, fqn, f"/v1/tables/{table['id']}", ops, dry_run=dry_run, unchanged="tags match")
         except OpenMetadataError as exc:
-            say("bold red", "failed", fqn, str(exc))
+            # After a clear, the columns it cleared have no PII label until a run sets them.
+            prefix = "cleared but not set, so the cleared columns have no PII label: " if cleared else ""
+            say("bold red", "failed", fqn, f"{prefix}{exc}")
             failures += 1
     say("green", "done", service, f"{uncatalogued} relations are not in OpenMetadata yet")
     if failures or resolution.failures:
