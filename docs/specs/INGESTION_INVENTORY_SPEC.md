@@ -1238,8 +1238,8 @@ Each unit therefore takes these steps, in this order:
    load, so the override is set (or the sensor paused) before the load, not after. The
    load-side check (§11.3) fails on the same keys and holds the snapshot, so it is run again
    by hand with `allow_short` naming the unit's tables before the snapshot run. The
-   missing-key count is first checked against the key difference between the Airbyte table
-   and a dlt shadow load, which writes outside the raw schema.
+   missing-key count is first checked against the archive comparison (§10.5, step 7), whose
+   keys found only in the archive are the most the snapshot can record as deleted.
 
 A unit whose dlt table has a new name keeps its Airbyte table, which is then the archive.
 `raw__edxorg__s3__course_blocks` is the first (#2986): `retired.yml` lists it, it stays
@@ -1247,8 +1247,112 @@ registered and read-only, and it holds earlier copies of 1,918 structure files t
 table does not. A retired table's data is deleted only after someone has shown that another
 retained table holds the same history.
 
-`tk-history-gate-for-each-unit-s-production-dlt-cuto-5b7751` tracks these steps and blocks the
-per-source cutover recipe. Unit 1 is the first that has to pass it.
+`tk-history-gate-for-each-unit-s-production-dlt-cuto-5b7751` tracks these steps. §10.5 runs
+them as part of each unit's cutover, and unit 1 is the first that has to pass it.
+
+### 10.5 The per-unit cutover recipe
+
+This is the production cutover of one database unit (`ol_dlt.database`, `write_disposition:
+replace`), in order. It folds in §10.4's history steps. Unit 1, `mitxonline/app_postgres`, is
+the first to run it.
+
+There is no shadow load. Nothing loads the dlt source into production before the cutover.
+The archive (§10.4 step 3) already holds every Airbyte table as it was when the connections
+stopped. So the first production dlt load is compared with the archive before any dbt build
+reads it, and a difference is fixed forward: a staging change, or a change to the dlt source,
+merged before automation resumes. The cost is that the comparison comes after Airbyte has
+stopped. The full-volume read through the production credential path and replica is also
+first exercised by that load.
+
+Before the cutover, in any order:
+
+- The dlt source runs in `qa`, and QA staging builds on it. The unit has a `dlt:` block
+  (§10.1, step 1).
+- The production `<NAME>_DB_HOST` in the data_loading location is the read replica. The
+  replica runs with `hot_standby_feedback = 1`, and one read of every table through the
+  loader's own credential path has succeeded from the production data_loading pod.
+- Staging compiles against either loader's metadata columns, through the unit's
+  `raw_metadata_column` or the loader defaults (`ol-dbt inventory metadata-columns`).
+- The unit's history snapshots have been live for at least one load cycle, with both guards
+  (§10.4 step 1). A unit with keysets in production (`history.keyset_lakes` names
+  `production`) has already recorded the deletes Airbyte accrued, so the first snapshot run
+  after the cutover sees only deletes since the last keyset run.
+- The dlt source's column names and types (from QA raw, which dlt loads) are compared with
+  the production Airbyte table's, through each lake's `information_schema.columns`. dlt
+  writes into the Airbyte table's Iceberg schema, so a type it cannot promote that schema to
+  fails the first load. A renamed or retyped column is listed in the cutover change, since each
+  one writes one new version of every row (§10.4 step 4).
+- The unit's staging is built after each dlt load. Once a unit is not `loader: airbyte`, no
+  `sync_and_stage_*` job covers its staging, and `dbt_automation_sensor` leaves staging
+  out, so only `non_airbyte_staging_daily` builds it, once a day. A unit Airbyte synced more
+  often than daily (unit 1 every 6 hours) needs a staging build tied to its load first, or
+  everything downstream of it goes from its load cadence to daily.
+- The archive and its comparison are rehearsed into a dev schema:
+  `ol-dbt inventory archive <unit> --target dev_production --schema-suffix <name> --execute`,
+  then `ol-dbt inventory archive-diff <unit> --target dev_production --schema-suffix <name>`.
+  With Airbyte still loading raw, the comparison should show only the syncs since the copy.
+  Drop the dev archive tables afterwards; they are a copy of production raw. Done for unit 1
+  on 2026-12-01: 74 tables archived in 41 minutes and compared in 14. Every value difference
+  on a table with `updated_on` also differed in `updated_on` (the syncs during the run), and
+  one `b2b_userorganization` key was in the archive only.
+
+The cutover:
+
+1. Pause every production Airbyte connection of the unit in Airbyte. Set each one's
+   `status: inactive` in the unit file, in the working copy step 3 runs from. That edit
+   merges with the cutover change in step 5, which removes the block. Merged alone it fails
+   `ol-dbt inventory history` for a unit with keysets, whose stale-keyset age is two of its
+   active production connection's intervals (`keyset_max_age_hours`).
+2. Once the snapshot run after the connections' last sync has finished, stop
+   `dbt_automation_sensor` and the `non_airbyte_staging_daily` schedule in production.
+   Nothing reads the unit's raw tables again until step 10, so a difference found at step 7
+   reaches no staging table, snapshot or mart. Stopping them after the last sync's snapshot
+   means the snapshots hold the archive's state.
+3. Take the archive: `ol-dbt inventory archive <unit> --target production --execute`, and
+   record its `airbyte_archive` marker (§10.4 step 3).
+4. Delete the unit's production Airbyte connections, then reload the lakehouse code location.
+   Pausing is not enough: lakehouse loads every connection whose name ends in
+   `S3 Data Lake`, paused or not (`connection_selector_fn` in `lakehouse/definitions.py`),
+   and its assets carry the same keys as the dlt assets in data_loading. Dagster only warns
+   about a key materialized in two code locations ("Only one MATERIALIZATION node is allowed
+   per asset key") and does not refuse it. The archive is the record of what those
+   connections loaded.
+5. Merge the cutover change: `production` added to the unit's `<NAME>_DLT_ENVIRONMENTS` in
+   data_loading. The unit file gets `loader: dlt`, loses its `airbyte:` block (§3.3 rule 7) and
+   gains a `loader_cutover` marker. The dbt source drops the columns the dlt source does not
+   load (for unit 1, `users_user.password`). A unit with keysets retires them in the same
+   change, in every environment: its keyset assets (for unit 1,
+   `MITXONLINE_APP_KEYSET_ENVIRONMENTS`, which includes dev, ci and qa) and
+   `history.keyset_lakes`. data_loading reads the unit's keyset tables from
+   `ol_dlt/keyset/tables.json`, so an asset left behind fails the location's import. A
+   replace load drops a deleted key from raw by itself, so the snapshot records the delete
+   without them. Regenerate with `ol-dbt inventory history --write` and
+   `ol-dbt inventory keysets --write`. After it deploys, confirm that the production
+   data_loading location lists the unit's dlt assets and that lakehouse no longer lists the
+   connection's group. The unit's `<name>_ingest_schedule` deploys stopped, so it does not
+   load before step 6.
+6. Materialize the unit's dlt assets by hand (the selection of its `<name>_ingest_schedule`)
+   for its first production load.
+7. Compare: `ol-dbt inventory archive-diff <unit> --target production` (macro
+   `diff_airbyte_archive`). It reads only. For each table it reports the row counts, keys
+   found in the archive only, keys found in raw only, and columns on one side only. For each
+   other column it reports how many keys on both sides differ, how many of those keep the same
+   `updated_on`, how many loaded values do not cast to the archive's type, and a column dlt
+   left null in every row. Expected: keys in the archive only are deletes Airbyte kept (for a
+   keyset unit, keys absent from the last keyset). Keys in raw only are rows created since the
+   last sync before step 1, up to one sync interval earlier. A difference where `updated_on`
+   differs too is a row changed since that sync. A difference with the same `updated_on`,
+   or in most keys of a column, is a loader difference (e.g. float text `1.0` vs `1` on the
+   edX.org course structure), fixed in staging or in the dlt source before step 10. A column
+   null in every raw row is one the dlt source does not load: dlt wrote into the Airbyte
+   table's schema, which keeps it.
+8. If the load-side check `history_load_not_short` failed on the load, run it again with
+   `allow_short` naming the tables, once step 7 accounts for the missing keys (§11.3).
+9. Run the unit's history snapshots by hand. If the missing-key guard trips, run them again
+   with `raw_history_allow_deletes` naming the snapshots (`snapshot_raw__...`). The guard's
+   count must not exceed step 7's keys in the archive only.
+10. Start `dbt_automation_sensor`, `non_airbyte_staging_daily` and the unit's
+    `<name>_ingest_schedule`, and watch the next staging build of the unit and its tests.
 
 ## 11. Raw history snapshots
 

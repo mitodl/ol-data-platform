@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from ol_dbt_cli.lib.airbyte_archive import ArchiveTable, active_connections, archive_tables
+from ol_dbt_cli.lib.airbyte_archive import ArchiveTable, active_connections, archive_tables, diff_tables
 from ol_dbt_cli.lib.inventory import RenderError, Unit, load_units
 
 REAL_INVENTORY = Path(__file__).resolve().parents[3] / "ingestion" / "inventory"
@@ -66,7 +66,45 @@ def test_history_excludes_carry_over_and_name_the_archive() -> None:
     )
     assert archive_tables(unit) == [ArchiveTable(raw_table="raw__app__a", exclude_columns=("extra_data",))]
     assert archive_tables(unit)[0].archive_table == "airbyte_archive__raw__app__a"
-    assert archive_tables(unit)[0].as_arg() == {"raw_table": "raw__app__a", "exclude_columns": ["extra_data"]}
+    assert archive_tables(unit)[0].as_arg() == {
+        "raw_table": "raw__app__a",
+        "exclude_columns": ["extra_data"],
+        "primary_key": [],
+    }
+
+
+def test_the_primary_key_is_passed_for_the_archive_diff() -> None:
+    unit = _unit(
+        [_connection("production", ["a", "b"])],
+        [_table("a", primary_key=[["id"]]), _table("b", primary_key=[["user_id"], ["course_id"]])],
+    )
+    assert [table.as_arg()["primary_key"] for table in archive_tables(unit)] == [["id"], ["user_id", "course_id"]]
+
+
+def test_the_diff_reads_the_unit_tables_after_the_flip_removes_the_connections() -> None:
+    flipped = Unit(
+        path=Path("app__app_postgres.yml"),
+        data={
+            "deployment": "app",
+            "layer": "app_postgres",
+            "loader": "dlt",
+            "dlt": {"source_module": "ol_dlt.sources.app", "write_disposition": "replace"},
+            "tables": [_table("b", primary_key=[["id"]]), _table("a", primary_key=[["id"]])],
+        },
+    )
+    assert [table.as_arg() for table in diff_tables(flipped)] == [
+        {"raw_table": "raw__app__a", "exclude_columns": [], "primary_key": ["id"]},
+        {"raw_table": "raw__app__b", "exclude_columns": [], "primary_key": ["id"]},
+    ]
+
+
+def test_an_appending_dlt_source_has_nothing_to_diff() -> None:
+    unit = _unit(
+        [_connection("production", ["a"])],
+        [_table("a")],
+        dlt={"source_module": "ol_dlt.sources.app", "write_disposition": "append"},
+    )
+    assert diff_tables(unit) == []
 
 
 def test_a_dlt_source_appending_to_the_same_tables_needs_no_archive() -> None:
@@ -115,3 +153,5 @@ def test_first_cutover_unit_archives_every_production_stream() -> None:
     archived = archive_tables(unit)
     assert len(archived) == len(streams)
     assert all(table.raw_table.startswith("raw__mitxonline__app__postgres__") for table in archived)
+    # Every table the diff compares needs its key, or it falls back to row counts.
+    assert [table.raw_table for table in archived if not table.primary_key] == []
