@@ -6,6 +6,7 @@ from typing import Any
 from lakehouse.lib.inventory import INVENTORY_DIR
 from lakehouse.lib.non_airbyte_staging import (
     non_airbyte_raw_tables,
+    staged_after_load_raw_tables,
     staging_models_reading,
 )
 from ol_dbt_cli.lib.inventory import Unit, load_units
@@ -112,6 +113,36 @@ def test_excluded_model_is_not_walked_through() -> None:
 
 def test_unknown_raw_table_selects_nothing() -> None:
     assert staging_models_reading(MANIFEST, {"raw__not_a_source"}) == set()
+
+
+def _dlt_unit(loader: str, raw_table: str, **dlt: str) -> Unit:
+    unit = _unit(loader, raw_table)
+    unit.data["dlt"] = {"source_module": "ol_dlt.sources.x", **dlt}
+    return unit
+
+
+def test_only_dlt_units_that_opt_in_are_staged_after_load() -> None:
+    units = [
+        _dlt_unit("dlt", "raw__after_load", staging="after_load"),
+        _dlt_unit("dlt", "raw__daily"),
+        # Still loaded by Airbyte in production: its sync_and_stage job builds
+        # staging until the loader flips.
+        _dlt_unit("airbyte", "raw__not_cut_over", staging="after_load"),
+    ]
+
+    assert staged_after_load_raw_tables(units) == {"raw__after_load"}
+
+
+def test_real_inventory_opts_in_the_six_hourly_app_databases() -> None:
+    # Both load every 6 hours. Their staging moves to the sensor with the
+    # loader flip and not before, which holds on either side of the cutover.
+    units = {unit.key: unit for unit in load_units(INVENTORY_DIR)}
+    staged = staged_after_load_raw_tables(units.values())
+    for key in ("mitxonline/app_postgres", "xpro/app_postgres"):
+        unit = units[key]
+        assert unit.data["dlt"]["staging"] == "after_load"
+        cut_over = unit.data["loader"] == "dlt"
+        assert all((table["raw_table"] in staged) == cut_over for table in unit.tables)
 
 
 def test_real_inventory_includes_the_edxorg_database_tables() -> None:

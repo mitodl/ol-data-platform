@@ -93,6 +93,7 @@ from lakehouse.lib.automation_targets import (
     dbt_job_target,
     learn_integrations_qa_target,
     ocw_learn_target,
+    staging_after_load_target,
     sync_and_stage_target,
 )
 from lakehouse.lib.contract_freshness import (
@@ -112,6 +113,7 @@ from lakehouse.lib.history_load_guard import guarded_tables, non_airbyte_load_gr
 from lakehouse.lib.inventory import INVENTORY_DIR
 from lakehouse.lib.non_airbyte_staging import (
     non_airbyte_raw_tables,
+    staged_after_load_raw_tables,
     staging_models_reading,
 )
 from lakehouse.lib.openmetadata_asset_checks import (
@@ -724,18 +726,35 @@ AWAITING_RAW_TABLE = {
     "stg__edxorg__discovery__api__programs",
 }
 
+dbt_manifest = json.loads(dbt_project.manifest_path.read_text())
+# The staging of a dlt unit that sets `dlt.staging: after_load`, which
+# dlt_staging_automation_sensor builds on the tick after each of its loads. An
+# Airbyte unit's sync_and_stage job does the same after each sync, so without
+# this a unit that moves to dlt drops from its load cadence to daily (MITx
+# Online's app database loads every 6 hours).
+staged_after_load_models = sorted(
+    staging_models_reading(
+        dbt_manifest,
+        staged_after_load_raw_tables(inventory_units),
+        excluded={POSTHOG_STAGING_MODEL, *AWAITING_RAW_TABLE, *OCW_LEARN_MODELS},
+    )
+)
 non_airbyte_tables = non_airbyte_raw_tables(inventory_units)
 non_airbyte_staging_models = sorted(
     staging_models_reading(
-        json.loads(dbt_project.manifest_path.read_text()),
+        dbt_manifest,
         non_airbyte_tables,
         excluded={
             POSTHOG_STAGING_MODEL,
             *AWAITING_RAW_TABLE,
-            # Where ocw_learn_automation_sensor builds it, a daily build here
-            # would rebuild staging and the Learn views a second time for the
-            # same load.
-            *(OCW_LEARN_MODELS if DBT_AUTOMATION_ENABLED else ()),
+            # Where ocw_learn_automation_sensor or dlt_staging_automation_sensor
+            # builds one, a daily build here would rebuild it a second time for
+            # the same load.
+            *(
+                (*OCW_LEARN_MODELS, *staged_after_load_models)
+                if DBT_AUTOMATION_ENABLED
+                else ()
+            ),
         },
     )
 )
@@ -988,6 +1007,29 @@ defs = Definitions(
                 else DefaultSensorStatus.STOPPED
             ),
             target=ocw_learn_target(full_dbt_project),
+        ),
+        *(
+            [
+                AutomationConditionSensorDefinition(
+                    "dlt_staging_automation_sensor",
+                    # Staging's condition fires on the raw table's
+                    # materialization in data_loading, so a 5-minute tick puts
+                    # staging within minutes of each load, as a sync_and_stage
+                    # job does for an Airbyte unit. What reads staging waits for
+                    # dbt_automation_sensor, as it does after a sync.
+                    minimum_interval_seconds=300,
+                    default_status=(
+                        DefaultSensorStatus.RUNNING
+                        if DBT_AUTOMATION_ENABLED
+                        else DefaultSensorStatus.STOPPED
+                    ),
+                    target=staging_after_load_target(
+                        full_dbt_project, staged_after_load_models
+                    ),
+                )
+            ]
+            if staged_after_load_models
+            else []
         ),
         *unit_history_load_guard_sensors,
     ],
