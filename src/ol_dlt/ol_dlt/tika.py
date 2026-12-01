@@ -34,10 +34,11 @@ _DEFAULT_BASE_URL = "https://tika-qa.ol.mit.edu"
 TIMEOUT_SECONDS = 300
 RETRIES = 3
 
-# auto OCRs only the pages with almost no text layer, so a scanned PDF gets its
-# text while a born-digital one parses as fast as with no_ocr. MIT Learn sends
-# no_ocr (TIKA_OCR_STRATEGY in main/settings_course_etl.py), so a scanned PDF's
-# text here is a known difference from Learn's ContentFile.
+# auto OCRs each page with almost no text layer: a scan, or an image-only page
+# (a photo, a diagram slide) in an otherwise born-digital PDF. A PDF whose pages
+# all have text parses as fast as with no_ocr. MIT Learn sends no_ocr
+# (TIKA_OCR_STRATEGY in main/settings_course_etl.py), so OCR text here is a
+# known difference from Learn's ContentFile.
 OCR_STRATEGY = "auto"
 
 CONTENT_FIELD = "X-TIKA:content"

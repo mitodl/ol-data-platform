@@ -248,10 +248,11 @@ def static_references(html_bytes: bytes) -> list[str]:
     return sorted(f"static/{name}" for name in names)
 
 
-# auto OCRs only the pages with almost no text layer, so a scanned PDF gets its
-# text while a born-digital one parses as fast as with no_ocr. MIT Learn sends
-# no_ocr (its TIKA_OCR_STRATEGY default), so a scanned PDF's text here is a
-# known difference from Learn's ContentFile. The same strategy as ol_dlt.tika.
+# auto OCRs each page with almost no text layer: a scan, or an image-only page
+# (a photo, a diagram slide) in an otherwise born-digital PDF. A PDF whose pages
+# all have text parses as fast as with no_ocr. MIT Learn sends no_ocr (its
+# TIKA_OCR_STRATEGY default), so OCR text here is a known difference from
+# Learn's ContentFile. The same strategy as ol_dlt.tika.
 TIKA_PDF_OCR_STRATEGY = "auto"
 
 # Statuses that mean the caller is not allowed to use Tika at all, rather than
@@ -506,8 +507,8 @@ def build_document_rows(
         if text:
             counters[f"{tally}extracted"] += 1
         else:
-            # Tika answered but produced nothing. Common for scanned PDFs with
-            # no OCR; recorded as a row so the absence is visible downstream
+            # Tika answered but produced nothing, e.g. a handwritten scan OCR
+            # can't read; recorded as a row so the absence is visible downstream
             # rather than looking like the file was never seen.
             counters[f"{tally}empty"] += 1
 
