@@ -26,12 +26,12 @@ table_prefix: raw__mitxonline__app__postgres__
 # The mitxonline_app_keyset assets (data_loading) write the keysets after every
 # load in QA and production (production reads the RDS read replica). A lake listed
 # here turns on the delete filter in its staging and history snapshots, and the
-# first build there drops every delete accrued in raw. Production joins by owner
-# decision once its history for this unit goes live. Local is left out until a
-# local keyset run is confirmed.
+# first build there drops every delete accrued in raw. Production joined
+# 2026-11-30 by owner decision, after its history for this unit went live. Local
+# is left out until a local keyset run is confirmed.
 history:
   live: true
-  keyset_lakes: [qa]
+  keyset_lakes: [qa, production]
 # Loads QA and the local lake. Production is still the Airbyte connection below.
 dlt:
   source_module: ol_dlt.sources.mitxonline_app

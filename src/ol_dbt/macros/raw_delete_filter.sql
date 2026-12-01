@@ -83,7 +83,13 @@
             ) }}
         {%- endif -%}
     {%- endif -%}
-    {%- set loaded_at = dlt_load_id_timestamp(loader_time) if loader_time == '_dlt_load_id' else loader_time -%}
+    {%- if loader_time == '_dlt_load_id' -%}
+        {%- set loaded_at = dlt_load_id_timestamp(loader_time) -%}
+    {%- elif loader_time == '_airbyte_extracted_at' -%}
+        {%- set loaded_at = airbyte_extracted_at_timestamp(loader_time) -%}
+    {%- else -%}
+        {%- set loaded_at = loader_time -%}
+    {%- endif -%}
     {%- set trusted_after = dbt.dateadd(
         'minute', -var('raw_keyset_trust_margin_minutes', 60), 'max(live_keys._keyset_read_started_at)'
     ) -%}
@@ -129,4 +135,23 @@
 
 {% macro starrocks__dlt_load_id_timestamp(column) -%}
     cast(from_unixtime(cast(cast({{ column }} as double) as bigint)) as datetime)
+{%- endmacro %}
+
+
+{#- Airbyte's Iceberg destination writes `_airbyte_extracted_at` as epoch
+    milliseconds (bigint), on every raw table in both lakes (2026-11-30). -#}
+{% macro airbyte_extracted_at_timestamp(column) -%}
+    {{ adapter.dispatch('airbyte_extracted_at_timestamp', 'open_learning')(column) }}
+{%- endmacro %}
+
+{% macro default__airbyte_extracted_at_timestamp(column) -%}
+    from_unixtime({{ column }} / 1000e0)
+{%- endmacro %}
+
+{% macro duckdb__airbyte_extracted_at_timestamp(column) -%}
+    to_timestamp({{ column }} / 1000.0)
+{%- endmacro %}
+
+{% macro starrocks__airbyte_extracted_at_timestamp(column) -%}
+    cast(from_unixtime(cast({{ column }} / 1000 as bigint)) as datetime)
 {%- endmacro %}
