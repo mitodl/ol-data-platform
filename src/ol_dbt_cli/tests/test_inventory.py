@@ -427,10 +427,18 @@ class TestRules:
         _write(inventory, "mitxonline__mysql", unit)
         assert "staging would drop to daily" not in _messages(_run(inventory))
 
-    def test_a_daily_or_paused_connection_needs_no_after_load_staging(self, inventory: Path) -> None:
+    def test_a_paused_sub_daily_connection_still_needs_after_load_staging(self, inventory: Path) -> None:
+        # The cutover pauses the connection before it removes the block.
         unit = copy.deepcopy(APP_UNIT)
         unit["dlt"] = {"source_module": "ol_dlt.sources.edxapp", "write_disposition": "replace"}
         unit["airbyte"]["connections"][0]["status"] = "inactive"
+        _write(inventory, "mitxonline__mysql", unit)
+        assert "staging would drop to daily" in _messages(_run(inventory))
+
+    def test_daily_connections_need_no_after_load_staging(self, inventory: Path) -> None:
+        unit = copy.deepcopy(APP_UNIT)
+        unit["dlt"] = {"source_module": "ol_dlt.sources.edxapp", "write_disposition": "replace"}
+        unit["airbyte"]["connections"][0]["sync_interval_hours"] = 24
         _write(inventory, "mitxonline__mysql", unit)
         assert "staging would drop to daily" not in _messages(_run(inventory))
 

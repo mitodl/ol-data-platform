@@ -297,11 +297,13 @@ def _check_staging_cadence(unit: Unit, report: ValidationReport) -> None:
     dlt = unit.data.get("dlt")
     if not isinstance(dlt, dict) or dlt.get("staging") == DLT_STAGING_AFTER_LOAD:
         return
+    # A paused connection counts: its interval is the cadence the unit returns
+    # to, and step 1 of the cutover recipe pauses every connection before the
+    # change that removes the block.
     faster = sorted(
         connection["name"]
         for connection in unit.connections
         if connection.get("environment", DEFAULT_ENVIRONMENT) == "production"
-        and connection.get("status") == "active"
         and isinstance(connection.get("sync_interval_hours"), int)
         and connection["sync_interval_hours"] < HOURS_PER_DAY
     )

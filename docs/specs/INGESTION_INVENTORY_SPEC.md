@@ -1290,7 +1290,7 @@ Before the cutover, in any order:
   its load cadence to daily. With the setting, lakehouse's `dlt_staging_automation_sensor`
   builds the unit's staging on the tick after each load instead. It has no effect while the
   unit is `loader: airbyte`, so it goes in before the cutover change. `ol-dbt inventory
-  validate` fails a unit with a `dlt:` block and an active production connection syncing
+  validate` fails a unit with a `dlt:` block and a production connection, paused or not, syncing
   more often than daily that does not set it, since the cutover change removes the
   `airbyte:` block that records the interval. Seven units set it today: the `mitxonline`,
   `xpro`, `ocw` and `learn_ai` app databases and the three `mysql` units.
@@ -1367,12 +1367,13 @@ The cutover:
    with `raw_history_allow_deletes` naming the snapshots (`snapshot_raw__...`). The guard's
    count must not exceed step 7's keys in the archive only.
 10. Start `dbt_automation_sensor`, `non_airbyte_staging_daily`,
-    `dlt_staging_automation_sensor` and the unit's `<name>_ingest_schedule`. Confirm that
-    `dlt_staging_automation_sensor`'s first tick requests the unit's staging, and watch that
-    build and its tests. A sensor that ticked before it was stopped compares against its
-    stored cursor and sees the step 6 load. One that has never ticked (registered at step 5
-    and never started) may request nothing, and only then launch the unit's staging by
-    hand. `non_airbyte_staging_daily` covers every non-Airbyte unit without
+    `dlt_staging_automation_sensor` and the unit's `<name>_ingest_schedule`. Then launch the
+    unit's staging models once by hand and watch that build and its tests. The sensor cannot
+    request them for the step 6 load: an automation condition keeps its cursor per asset
+    key, the unit's staging models joined the sensor's target at step 5 while it was
+    stopped, and a key's first evaluation sees no data version change. Earlier units'
+    staging catches up from their own cursors when the sensor restarts.
+    `non_airbyte_staging_daily` covers every non-Airbyte unit without
     `dlt.staging: after_load`, so if 06:00 UTC passed while it was stopped, launch
     `non_airbyte_staging_job` by hand for the tick they missed.
 
