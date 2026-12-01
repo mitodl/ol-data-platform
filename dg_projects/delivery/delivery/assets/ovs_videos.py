@@ -41,6 +41,14 @@ def _partition_key_for(video: dict[str, Any]) -> str:
     return video["key"]
 
 
+def _is_watchable(video: dict[str, Any]) -> bool:
+    # include_in_learn alone lets through a private video, or one whose encode
+    # hasn't finished or failed, which has no stream to play. Learn's retired
+    # OVS ETL skipped both. Dropping one here also takes it out of
+    # api_partition_keys, so the stale-cleanup sensor deletes it from Learn.
+    return video["is_public"] and video["status"] == "Complete"
+
+
 def _video_content_hash(video: dict[str, Any]) -> str:
     content = json.dumps(video, sort_keys=True, default=str)
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
@@ -76,13 +84,22 @@ def video_api(
         )
         raise RuntimeError(msg)
 
-    videos_by_key = {_partition_key_for(v): v for v in all_videos}
+    videos = [v for v in all_videos if _is_watchable(v)]
+    skipped = sorted(_partition_key_for(v) for v in all_videos if not _is_watchable(v))
+    if skipped:
+        context.log.info(
+            "Skipping %d OVS videos that aren't public and Complete: %s",
+            len(skipped),
+            skipped,
+        )
+
+    videos_by_key = {_partition_key_for(v): v for v in videos}
     partition_keys = list(videos_by_key)
     video_content_hashes = {
         key: _video_content_hash(v) for key, v in videos_by_key.items()
     }
 
-    api_content = json.dumps(all_videos, sort_keys=True, default=str)
+    api_content = json.dumps(videos, sort_keys=True, default=str)
     data_version = hashlib.sha256(api_content.encode("utf-8")).hexdigest()
 
     result = {
@@ -95,6 +112,7 @@ def video_api(
         data_version=DataVersion(data_version),
         metadata={
             "total_video_count": len(all_videos),
+            "skipped_video_keys": MetadataValue.json(skipped),
             "partition_keys": MetadataValue.json(partition_keys),
             "processing_partition_keys": MetadataValue.json(partition_keys),
             "api_partition_keys": MetadataValue.json(partition_keys),
