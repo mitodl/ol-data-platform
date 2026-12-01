@@ -265,6 +265,11 @@ models:
     description: int, the edX user ID extracted from context field in tracking log
     tests:
     - not_null
+    config:
+      meta:
+        openmetadata:
+          tags:
+          - PII.Sensitive
   - name: courserun_readable_id
     description: str, open edX Course ID formatted as course-v1:{org}+{course}+{run}.
       Extracted from various fields - context.course_id, context.path, event_type

@@ -2160,6 +2160,11 @@ sources:
       description: int, the id representing the role of the user
     - name: user_id
       description: int, unique ID for each user on the MITx Pro platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
 
   - name: raw__xpro__openedx__mysql__django_comment_client_role
     description: MITx Pro open edX comment client role data
@@ -2200,6 +2205,11 @@ sources:
     - name: user_id
       description: int, unique ID for each user on the MITx Pro platform. Note that
         this is different from user_id on MIT xPro app
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
 
   - name: raw__xpro__openedx__mysql__assessment_criterion
     description: MITx Pro open edX assessment criteria
@@ -2372,6 +2382,11 @@ sources:
       description: int, the auto-incremented ID for this table
     - name: student_id
       description: int, reference user id in auth_user from open edX database
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: course_id
       description: str, Open edX Course ID in the format course-v1:xPro+{course code}+{run_tag}
     - name: module_id
@@ -2822,11 +2837,26 @@ sources:
       description: int, the auto-incremented ID for this table
     - name: author_id
       description: int, foreign key to auth_user for the thread author
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: author_username
       description: str, username of the thread author
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: retired_username
       description: str, placeholder username left behind when the author has been
         retired
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: course_id
       description: str, Open edX Course ID in the format course-v1:{org}+{course code}+{run_tag}
     - name: title
@@ -2845,6 +2875,11 @@ sources:
       description: boolean, whether the thread has been closed to further replies
     - name: closed_by_id
       description: int, foreign key to auth_user for whoever closed the thread
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: close_reason_code
       description: str, reason code recorded when the thread was closed
     - name: pinned
@@ -2878,11 +2913,26 @@ sources:
         replies to. Null for a top-level response to the thread
     - name: author_id
       description: int, foreign key to auth_user for the comment author
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: author_username
       description: str, username of the comment author
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: retired_username
       description: str, placeholder username left behind when the author has been
         retired
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: course_id
       description: str, Open edX Course ID in the format course-v1:{org}+{course code}+{run_tag}
     - name: body
@@ -2918,6 +2968,11 @@ sources:
       description: int, the auto-incremented ID for this table
     - name: user_id
       description: int, foreign key to auth_user for the voter
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: vote
       description: int, +1 for an upvote and -1 for a downvote. Only upvotes occur
         in practice, since the Open edX forum UI does not offer a downvote
@@ -2956,6 +3011,11 @@ sources:
       description: int, the auto-incremented ID for this table
     - name: user_id
       description: int, foreign key to auth_user for whoever raised the flag
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: flagged_at
       description: timestamp, when the content was flagged
     - name: content_type_id
@@ -2975,6 +3035,11 @@ sources:
       description: int, the auto-incremented ID for this table
     - name: user_id
       description: int, foreign key to auth_user for whoever raised the flag
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: flagged_at
       description: timestamp, when the content was flagged
     - name: content_type_id

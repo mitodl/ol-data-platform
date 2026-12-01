@@ -109,6 +109,11 @@ models:
     - not_null
   - name: ticket_source_email
     description: str, source email address of the ticket
+    config:
+      meta:
+        openmetadata:
+          tags:
+          - PII.Sensitive
   - name: ticket_source_rel
     description: str, the relationship of the source channel to the ticket. e.g. "follow_up"
   - name: ticket_source_ticket_id
@@ -174,6 +179,11 @@ models:
     - not_null
   - name: comment_source_email
     description: str, source email address of the ticket
+    config:
+      meta:
+        openmetadata:
+          tags:
+          - PII.Sensitive
   - name: comment_source_rel
     description: str, comment relationship to the ticket.
   - name: comment_unix_timestamp

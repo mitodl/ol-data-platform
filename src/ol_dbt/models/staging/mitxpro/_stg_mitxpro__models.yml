@@ -73,8 +73,18 @@ models:
     description: str, authorization code from cybersource payment
   - name: b2breceipt_bill_to_address_state
     description: str, address state from cybersource payment
+    config:
+      meta:
+        openmetadata:
+          tags:
+          - PII.NonSensitive
   - name: b2breceipt_bill_to_address_country
     description: str, address country from cybersource payment
+    config:
+      meta:
+        openmetadata:
+          tags:
+          - PII.NonSensitive
 
 - name: stg__mitxpro__app__postgres__b2becommerce_b2borderaudit
   columns:
@@ -1599,6 +1609,11 @@ models:
       context field.
     tests:
     - not_null
+    config:
+      meta:
+        openmetadata:
+          tags:
+          - PII.Sensitive
   - name: courserun_readable_id
     description: str, Open edX Course ID formatted as course-v1:{org}+{course number}+{run_tag}.
       Extracted from various fields - context.course_id, context.path, event_type

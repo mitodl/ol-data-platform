@@ -57,6 +57,8 @@ Use `PII.Sensitive` for a value that identifies a person on its own (a name, ema
 
 Declare it once, on the source. `ol-dbt pii sync` carries each tag to every downstream column that keeps the value (a rename, `lower()`, `coalesce`, `max_by`), but not to one that keeps only a property of it (a comparison, a count, a hash), and writes them to OpenMetadata daily. `ol-dbt pii report --manifest <production manifest> --catalog <its catalog.json>` prints what each column resolves to and where it came from. A tag declared on a model column overrides what lineage gives it, and the report lists each such override.
 
+A JSON payload that mixes personal and other data (a tracking log's `context`, a payment receipt's `data`) is the exception. Declaring the payload would tag every field extracted from it, amounts and course ids included, so leave it undeclared and declare each personal field on the model that extracts it (e.g. the user id each tracking-log staging model extracts from `context`, `receipt_payer_email` on `int__mitxpro__ecommerce_receipt`). A masked card number (only its last four digits) is `PII.NonSensitive`.
+
 ### Addressing Null Values (or not addressing)
 For fields that are not transformed, please leave null values in place. When we transform the values of fields (e.g., converting multiple booleans to categorical values), we should account for null values. _We will have future discussions on this topic._
 
