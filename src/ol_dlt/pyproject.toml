@@ -31,6 +31,10 @@ dependencies = [
     # arguments -- a date window and a chunk size -- rather than env vars.
     "cyclopts~=5.5.1",
     "google-ads>=35,<36",
+    # The GA4 and Search Console exports in mitol01's BigQuery
+    # (ol_dlt.bigquery), read as Arrow through the Storage Read API.
+    "google-cloud-bigquery>=3.27,<4",
+    "google-cloud-bigquery-storage[pyarrow]>=2.27,<3",
 ]
 
 [dependency-groups]

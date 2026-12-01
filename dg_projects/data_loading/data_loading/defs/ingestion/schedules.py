@@ -14,9 +14,11 @@ from ol_orchestrate.lib.constants import DAGSTER_ENV
 
 from data_loading.defs.ingestion.assets import (
     TRACKING_LOGS_DEPLOYMENTS,
+    ga4_events_assets,
     google_ads_assets,
     mitxonline_app_assets,
     qa_first_app_database_assets,
+    search_console_assets,
     tracking_logs_table,
     xpro_app_assets,
 )
@@ -95,6 +97,28 @@ google_ads_ingest_schedule = dg.ScheduleDefinition(
     # its cursors per batch, so the next run resumes where this one stopped. A
     # normal run took 3 h 51 min on 2026-11-19, most of it the keyword_daily merge.
     tags={"dagster/max_runtime": str(6 * 60 * 60)},
+)
+
+# The GA4 and Search Console exports in mitol01's BigQuery. GA4 writes the
+# previous day's table during the morning (US), and the source only reads tables
+# old enough that GA4 has stopped changing them. Search Console's export lands
+# within two days. Stopped by default: neither export exists until the GA4 link
+# and the Search Console bulk export are made by hand (ol-infrastructure's gcp
+# stack README), and until then every tick fails on the missing dataset. The
+# Search Analytics API backfill has no schedule; it is launched by hand once.
+ga4_events_ingest_schedule = dg.ScheduleDefinition(
+    name="ga4_events_ingest_daily_schedule",
+    target=dg.AssetSelection.assets(ga4_events_assets),
+    cron_schedule="0 14 * * *",
+    execution_timezone="Etc/UTC",
+    default_status=dg.DefaultScheduleStatus.STOPPED,
+)
+search_console_ingest_schedule = dg.ScheduleDefinition(
+    name="search_console_ingest_daily_schedule",
+    target=dg.AssetSelection.assets(*search_console_assets),
+    cron_schedule="30 14 * * *",
+    execution_timezone="Etc/UTC",
+    default_status=dg.DefaultScheduleStatus.STOPPED,
 )
 
 # Sloan Executive Education, ahead of the lakehouse's non_airbyte_staging_daily
@@ -524,6 +548,8 @@ defs = dg.Definitions(
         podcast_rss_ingest_schedule,
         youtube_ingest_schedule,
         google_ads_ingest_schedule,
+        ga4_events_ingest_schedule,
+        search_console_ingest_schedule,
         see_ingest_schedule,
         news_events_ingest_schedule,
         keycloak_ingest_schedule,
