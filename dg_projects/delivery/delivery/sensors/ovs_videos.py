@@ -102,8 +102,8 @@ def ovs_videos_discovery_sensor(context):
 @sensor(
     name="ovs_videos_stale_cleanup_sensor",
     description=(
-        "Detects stale OVS video partitions (no longer include_in_learn) and "
-        "triggers the deletion webhook workflow."
+        "Detects stale OVS video partitions (no longer include_in_learn, or "
+        "not yet encoded) and triggers the deletion webhook workflow."
     ),
     minimum_interval_seconds=3600 * 24,
     # RUNNING in the learning_resources location at the time of the move to

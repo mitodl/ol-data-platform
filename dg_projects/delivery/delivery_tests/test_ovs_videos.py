@@ -12,7 +12,6 @@ def video(key: str, **overrides: Any) -> dict[str, Any]:
     return {
         "key": key,
         "title": f"Video {key}",
-        "is_public": True,
         "status": "Complete",
         "collection": {"key": "c1", "title": "A collection"},
         **overrides,
@@ -25,16 +24,16 @@ def run_video_api(monkeypatch: pytest.MonkeyPatch, videos: list[dict[str, Any]])
     return output
 
 
-def test_only_public_complete_videos_get_partitions(
+def test_videos_with_no_encode_yet_get_no_partition(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     output = run_video_api(
         monkeypatch,
         [
             video("a"),
-            video("b", is_public=False),
+            video("b", status="Uploading"),
             video("c", status="Transcoding"),
-            video("d", status="Error"),
+            video("d", status="Transcode failed video error"),
         ],
     )
 
@@ -45,11 +44,25 @@ def test_only_public_complete_videos_get_partitions(
     assert output.metadata["skipped_video_keys"].value == ["b", "c", "d"]
 
 
+@pytest.mark.parametrize(
+    "status", ["Retranscode scheduled", "Retranscoding", "Retranscode failed error"]
+)
+def test_a_retranscoding_video_stays_in_learn(
+    monkeypatch: pytest.MonkeyPatch, status: str
+) -> None:
+    # It still serves its earlier encode; leaving it out would delete it.
+    output = run_video_api(monkeypatch, [video("a", status=status)])
+
+    assert output.metadata["api_partition_keys"].value == ["a"]
+
+
 def test_skipped_videos_do_not_move_the_data_version(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     alone = run_video_api(monkeypatch, [video("a")])
-    with_skipped = run_video_api(monkeypatch, [video("a"), video("b", status="Error")])
+    with_skipped = run_video_api(
+        monkeypatch, [video("a"), video("b", status="Uploading")]
+    )
 
     assert alone.data_version == with_skipped.data_version
 

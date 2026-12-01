@@ -41,12 +41,26 @@ def _partition_key_for(video: dict[str, Any]) -> str:
     return video["key"]
 
 
+# OVS statuses (ui/constants.py VideoStatus in odl-video-service) of a video
+# whose first encode hasn't produced a stream. A Retranscode* video keeps
+# serving its earlier encode, and a retranscode moves the new files onto the
+# same keys, so it stays in Learn: dropping it here would take it out of
+# api_partition_keys, and the stale-cleanup sensor would delete it from Learn.
+NOT_YET_ENCODED_STATUSES = frozenset(
+    {
+        "Created",
+        "Uploading",
+        "Upload failed",
+        "Transcoding",
+        "Transcode failed internal error",
+        "Transcode failed video error",
+    }
+)
+
+
 def _is_watchable(video: dict[str, Any]) -> bool:
-    # include_in_learn alone lets through a private video, or one whose encode
-    # hasn't finished or failed, which has no stream to play. Learn's retired
-    # OVS ETL skipped both. Dropping one here also takes it out of
-    # api_partition_keys, so the stale-cleanup sensor deletes it from Learn.
-    return video["is_public"] and video["status"] == "Complete"
+    # The public videos API already leaves out private videos.
+    return video["status"] not in NOT_YET_ENCODED_STATUSES
 
 
 def _video_content_hash(video: dict[str, Any]) -> str:
@@ -88,7 +102,7 @@ def video_api(
     skipped = sorted(_partition_key_for(v) for v in all_videos if not _is_watchable(v))
     if skipped:
         context.log.info(
-            "Skipping %d OVS videos that aren't public and Complete: %s",
+            "Skipping %d OVS videos with no encode yet: %s",
             len(skipped),
             skipped,
         )
