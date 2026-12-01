@@ -1,9 +1,13 @@
 """Tell MIT Learn about each Canvas course export.
 
 The export itself is data_loading's (data_loading.defs.canvas.assets); this is
-the push half, moved here from the canvas code location (issue #2260). It still
-calls the content_files webhook. Moving it onto the scoped-pull endpoint is an
-edit to this asset (tk-platform-scoped-pull-sender-client-method-then-s-b3aca9).
+the push half, moved here from the canvas code location (issue #2260). It calls
+the content_files webhook, and stays on it after Learn's Canvas pull takes over:
+Learn then reads the archive only for its tutor problem files, which no warehouse
+view carries. Learn's warehouse pull of Canvas courses and content files is
+triggered by warehouse_views_rebuilt instead, since this asset runs before the
+export reaches the warehouse (docs/design/contentfile_scoped_pull_contract.md,
+"Coexistence and retirement").
 """
 
 import time
