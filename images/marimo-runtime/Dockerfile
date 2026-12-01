@@ -10,7 +10,7 @@
 #   notebook's own environment. Anything installed there would override the
 #   versions a notebook declares, so marimo gets its own venv instead and that
 #   directory holds only pip.
-FROM ghcr.io/astral-sh/uv:0.13.8@sha256:5cc1805e2426484abca4ad46ea783bab281fdb225fd82d8ce6d66a81254bac85 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.11@sha256:1ea230654c80de5037be1cee4885211349a1cbae3606d4d69c9bd975783759e1 AS uv
 
 FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS ol-notebook-wheel
 COPY --from=uv /uv /usr/bin/uv
