@@ -280,7 +280,7 @@ models:
       # that took 2.9 s of a 3.4 s plan for count(*) on dim_course_run, past the
       # 3 s new_planner_optimize_timeout; with rewrite off it planned in 0.3 s.
       # A model that sets its own `properties` replaces this dict, so it must
-      # repeat both keys.
+      # repeat it, per target.
       +properties: "{{ {'enable_query_rewrite': 'false'} if target.name == 'starrocks_local_b2b'\
         \ else {'resource_group': 'batch', 'enable_query_rewrite': 'false'} }}"
       +meta:
