@@ -46,6 +46,8 @@ schema:
 - `assets` is not allowed: it takes catalog ids a file cannot know. The tables
   under `implemented_by` become lineage instead. Sync keeps the assets a
   metric has in OpenMetadata.
+- `parent`, `metricGroup` and `experts` are not allowed: sync does not support
+  them. Set them in OpenMetadata.
 - `domains`, `dataProducts` and `extension` are not allowed: a bot's PUT does
   not change them on an existing metric, so a file change would never land.
 - `lifeCycle` is not allowed: OpenMetadata keeps it current, and a PUT keeps
@@ -56,6 +58,11 @@ schema:
   (`EntityUpdater.updateDisplayName`). So when the file and OpenMetadata
   differ, sync prints a `stale` line, syncs the rest of the metric and counts
   it as failed. Change the display name in OpenMetadata to match the file.
+- `relatedMetrics` can add a relation but not remove one, because OpenMetadata
+  keeps it against a bot's change. A file whose list leaves out a related metric
+  fails and nothing is written for it, so remove the relation in OpenMetadata.
+  Relations are mutual: if one file lists another metric, that metric's file
+  must list it back or leave `relatedMetrics` out.
 - `status` is required and takes only `Draft` or `Approved` of the server's
   statuses (see "Status and approval"). A PUT resets the status in
   OpenMetadata, so sync always restores it from the file.

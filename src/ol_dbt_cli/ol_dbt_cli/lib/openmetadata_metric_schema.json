@@ -1,5 +1,5 @@
 {
-  "x-openmetadata-version": "2.0.6",
+  "x-openmetadata-version": "2.1.0",
   "type": "object",
   "properties": {
     "metric": {
@@ -151,10 +151,26 @@
               "$ref": "#/components/schemas/EntityReference"
             }
           },
+          "parent": {
+            "maxLength": 3072,
+            "minLength": 1,
+            "type": "string"
+          },
+          "metricGroup": {
+            "maxLength": 3072,
+            "minLength": 1,
+            "type": "string"
+          },
           "owners": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/EntityReference"
+            }
+          },
+          "experts": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           },
           "reviewers": {

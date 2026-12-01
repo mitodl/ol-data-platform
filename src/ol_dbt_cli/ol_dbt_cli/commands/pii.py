@@ -19,7 +19,7 @@ from ol_dbt_cli.commands._openmetadata_output import apply_patch, console, say
 from ol_dbt_cli.lib.git_utils import get_repo_root
 from ol_dbt_cli.lib.openmetadata import OpenMetadataClient, OpenMetadataError, quote_fqn
 from ol_dbt_cli.lib.pii_lineage import Resolution, resolve
-from ol_dbt_cli.lib.pii_sync import TABLE_FIELDS, patch_ops, table_fqn
+from ol_dbt_cli.lib.pii_sync import TABLE_FIELDS, clearing_ops, patch_ops, restore_ops, table_fqn
 
 err_console = Console(stderr=True)
 
@@ -90,6 +90,33 @@ def report(
             console.print(f"  {escape(column)}: {tag.tag} ({tag.origin}, {escape(tag.via)})")
 
 
+def _set_after_clear(
+    client: OpenMetadataClient,
+    fqn: str,
+    table: dict[str, Any],
+    clearing: list[dict[str, Any]],
+    ops: list[dict[str, Any]],
+) -> None:
+    """Send *ops* once *clearing* has landed, and if that fails, put back what *clearing* removed and then re-raise.
+
+    The clear leaves a column with no PII label until the set lands, so a set
+    that fails (an error status or a dropped connection, which may still have
+    applied it) re-reads the table and restores the labels on each cleared
+    column that did not get its new one.
+    """
+    path = f"/v1/tables/{table['id']}"
+    try:
+        apply_patch(client, fqn, path, ops, dry_run=False)
+    except (OpenMetadataError, OSError):
+        try:
+            live = client.request("GET", path, query={"fields": TABLE_FIELDS})
+            if restore := restore_ops(table, live, clearing, ops):
+                apply_patch(client, f"{fqn} (restore)", path, restore, dry_run=False)
+        except (OpenMetadataError, OSError) as restore_exc:
+            say("bold red", "failed", f"{fqn} (restore)", f"cleared columns have no PII label: {restore_exc}")
+        raise
+
+
 @pii_app.command
 def sync(  # noqa: PLR0913
     *,
@@ -139,9 +166,14 @@ def sync(  # noqa: PLR0913
                 continue
             wanted = resolution.tags.get(unique_id, {})
             ops = patch_ops(table, wanted, remove_unresolved=unique_id not in resolution.incomplete)
+            if clearing := clearing_ops(table, ops):
+                apply_patch(client, f"{fqn} (clear)", f"/v1/tables/{table['id']}", clearing, dry_run=dry_run)
+                if not dry_run:
+                    _set_after_clear(client, fqn, table, clearing, ops)
+                    continue
             if ops or wanted:
                 apply_patch(client, fqn, f"/v1/tables/{table['id']}", ops, dry_run=dry_run, unchanged="tags match")
-        except OpenMetadataError as exc:
+        except (OpenMetadataError, OSError) as exc:
             say("bold red", "failed", fqn, str(exc))
             failures += 1
     say("green", "done", service, f"{uncatalogued} relations are not in OpenMetadata yet")

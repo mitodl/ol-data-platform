@@ -10,17 +10,22 @@ and MetricRepository), a PUT to an existing Metric:
   and ``setDefaultStatus`` fills it before the update is compared;
 - replaces reviewers with the body's, so a body without them clears them;
 - merges tags and never removes one (``updateTags``);
-- replaces the metric's own fields and its related metrics and assets
-  (``MetricUpdater.entitySpecificUpdate``), so a body without them clears them;
+- replaces the metric's own fields (``MetricUpdater.entitySpecificUpdate``),
+  so a body without them clears them;
 - keeps a stored non-empty ``displayName`` that differs from the body's,
   because every bot's DefaultBotPolicy denies EditDisplayName
   (``EntityUpdater.updateDisplayName``). A PATCH of it is refused outright.
   So sync sets a display name only where the metric has none, and reports a
   stored one that differs from the file (``display_name_conflict``).
 
+In 2.1.0 a PUT links the assets it names and never unlinks one, and GET refuses
+``assets`` as a field, so sync sends no assets. A 2.1.0 bot PUT also never
+removes a related metric, so sync writes nothing for a file that drops one
+(``dropped_related_metrics``).
+
 So sync PUTs only to create the metric or change one of its own fields, sends
-the live reviewers and related metrics when the file does not set them and the
-live assets always, and then PATCHes
+the live reviewers and related metrics when the file does not set them, and then
+PATCHes
 description, owners, reviewers and status wherever they still differ, with
 the file's digest (below) when it changed. A PATCH also removes the tags the
 bot applied that the file has dropped (``stale_tags``); tags applied by anyone
@@ -119,7 +124,7 @@ REVIEW_HOLD_STATUSES = {
     ),
 }
 # Fields GET /v1/metrics/name/{fqn} returns only when asked for.
-METRIC_FIELDS = "owners,reviewers,tags,relatedMetrics,assets,extension"
+METRIC_FIELDS = "owners,reviewers,tags,relatedMetrics,extension"
 EXTENSION_FIELD = "extension"
 # The custom property holding file_digest(), a string property on the metric
 # type that ol-infrastructure defines (om_server_config).
@@ -274,9 +279,8 @@ def create_body(
     :param reviewers: resolved reviewer references, ``[]`` to clear them;
         ``None`` when the file does not set ``reviewers``, in which case the
         live reviewers are sent so the PUT keeps them.
-    :param live: the metric as OpenMetadata has it, or ``None``. Its assets,
-        and its related metrics when the file sets none, are sent so a PUT
-        keeps them.
+    :param live: the metric as OpenMetadata has it, or ``None``. Its related
+        metrics are sent when the file sets none, so a PUT keeps them.
     :param bot: the sync bot's user name, sent as each tag's ``appliedBy``.
         Creating a metric stores the request's ``appliedBy``; a PUT or PATCH
         to an existing one stamps the caller on the tags it adds
@@ -292,11 +296,8 @@ def create_body(
         body["reviewers"] = reviewers
     elif live is not None and _live_refs(live.get("reviewers")):
         body["reviewers"] = _live_refs(live.get("reviewers"))
-    if live is not None:
-        if live.get("assets"):
-            body["assets"] = _live_refs(live["assets"])
-        if "relatedMetrics" not in body and live.get("relatedMetrics"):
-            body["relatedMetrics"] = [r["fullyQualifiedName"] for r in live["relatedMetrics"]]
+    if live is not None and "relatedMetrics" not in body and live.get("relatedMetrics"):
+        body["relatedMetrics"] = [r["fullyQualifiedName"] for r in live["relatedMetrics"]]
     return body
 
 
@@ -346,8 +347,7 @@ def structural_changes(body: dict[str, Any], live: dict[str, Any]) -> list[str]:
     """List the fields a PUT has to change on *live* to match *body*, leaving out those sync PATCHes."""
     changed = set()
     for key, want in body.items():
-        # assets is always the live list (create_body).
-        if key in ("name", "assets") or key in _PATCHED_FIELDS:
+        if key == "name" or key in _PATCHED_FIELDS:
             continue
         have = live.get(key)
         if key == DISPLAY_NAME_FIELD and have:
@@ -380,6 +380,16 @@ def display_name_conflict(body: dict[str, Any], live: dict[str, Any] | None) -> 
     if not stored or stored == body.get(DISPLAY_NAME_FIELD):
         return None
     return stored
+
+
+def dropped_related_metrics(body: dict[str, Any], live: dict[str, Any] | None) -> list[str]:
+    """List the related metrics on *live* that *body* leaves out, which a bot PUT cannot remove.
+
+    Empty when the file sets no ``relatedMetrics``, because ``create_body`` then
+    sends the live ones.
+    """
+    stored = {r["fullyQualifiedName"] for r in (live or {}).get("relatedMetrics") or []}
+    return sorted(stored - set(body.get("relatedMetrics", [])))
 
 
 def after_put(body: dict[str, Any], live: dict[str, Any] | None) -> dict[str, Any]:

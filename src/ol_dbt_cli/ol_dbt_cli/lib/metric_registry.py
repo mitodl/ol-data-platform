@@ -64,6 +64,7 @@ _SYNC_OWNED = "`ol-dbt metrics sync` resolves it; remove it."
 # changes (EntityUpdater.updateDomains, updateDataProducts, updateExtension in
 # 2.0.5), and sync PATCHes none of them.
 _BOT_PUT_KEEPS = "A bot's PUT does not change it on an existing metric, so a change to it in a file would never land."
+_SYNC_UNSUPPORTED = "`ol-dbt metrics sync` does not support it; set it in OpenMetadata."
 # Fields a file may not set, and why. `assets` is a CreateMetric field, but it
 # takes entity ids, which only exist in the live catalog.
 EXCLUDED_FIELDS = {
@@ -77,6 +78,12 @@ EXCLUDED_FIELDS = {
     # A PUT keeps each live lifeCycle timestamp newer than the body's
     # (EntityUpdater.updateLifeCycle in 2.0.5), so a file's would stop matching
     # and be PUT on every sync.
+    # METRIC_FIELDS does not read these back, so a file setting one would be PUT
+    # on every sync, and a bot's PUT keeps the stored value when the body names
+    # none (MetricRepository in 2.1.0), so removing it would never land.
+    "parent": _SYNC_UNSUPPORTED,
+    "metricGroup": _SYNC_UNSUPPORTED,
+    "experts": _SYNC_UNSUPPORTED,
     "lifeCycle": "It records when the metric was created, updated and accessed, which OpenMetadata keeps up to "
     "date itself; remove it.",
 }
@@ -249,10 +256,12 @@ def _schema_refs(node: Any) -> Iterator[str]:
             yield from _schema_refs(value)
 
 
-def build_schema_snapshot(openapi: dict[str, Any]) -> dict[str, Any]:
+def build_schema_snapshot(openapi: dict[str, Any], version: str) -> dict[str, Any]:
     """Cut the schema for a metric file out of an OpenMetadata server's OpenAPI document.
 
     :param openapi: the parsed ``swagger.json`` the server publishes.
+    :param version: the server's ``/v1/system/version``. The document's own
+        ``info.version`` reads ``2.0.0-SNAPSHOT`` on a 2.1.0 server.
     :returns: a JSON Schema for ``{"metric": <CreateMetric body>, "status": <entityStatus>}``
         holding only the component schemas ``CreateMetric`` reaches, stamped
         with the server's version.
@@ -267,7 +276,7 @@ def build_schema_snapshot(openapi: dict[str, Any]) -> dict[str, Any]:
             reached[name] = schemas[name]
             pending.extend(_schema_refs(schemas[name]))
     return {
-        SCHEMA_VERSION_KEY: openapi["info"]["version"],
+        SCHEMA_VERSION_KEY: version,
         "type": "object",
         "properties": {
             "metric": {"$ref": f"{_SCHEMA_REF_PREFIX}{_CREATE_METRIC}"},
