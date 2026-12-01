@@ -197,18 +197,16 @@ def test_committed_snapshot_is_what_refresh_writes() -> None:
     """The snapshot holds only server schemas, so rebuilding it from itself changes nothing."""
     snapshot = json.loads(SCHEMA_SNAPSHOT.read_text())
     openapi = {
-        "info": {"version": snapshot[SCHEMA_VERSION_KEY]},
         "components": {
             "schemas": snapshot["components"]["schemas"]
             | {"Metric": {"properties": {"entityStatus": snapshot["properties"]["status"]}}}
         },
     }
-    assert build_schema_snapshot(openapi) == snapshot
+    assert build_schema_snapshot(openapi, snapshot[SCHEMA_VERSION_KEY]) == snapshot
 
 
 def test_snapshot_keeps_only_schemas_create_metric_reaches() -> None:
     openapi = {
-        "info": {"version": "9.9.9"},
         "components": {
             "schemas": {
                 "CreateMetric": {
@@ -225,7 +223,7 @@ def test_snapshot_keeps_only_schemas_create_metric_reaches() -> None:
             }
         },
     }
-    snapshot = build_schema_snapshot(openapi)
+    snapshot = build_schema_snapshot(openapi, "9.9.9")
     assert list(snapshot["components"]["schemas"]) == ["CreateMetric", "EntityReference", "Style", "TagLabel"]
     assert snapshot[SCHEMA_VERSION_KEY] == "9.9.9"
     assert snapshot["properties"]["status"] == {"enum": ["Draft"]}

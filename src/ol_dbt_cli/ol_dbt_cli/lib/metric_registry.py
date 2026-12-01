@@ -249,10 +249,12 @@ def _schema_refs(node: Any) -> Iterator[str]:
             yield from _schema_refs(value)
 
 
-def build_schema_snapshot(openapi: dict[str, Any]) -> dict[str, Any]:
+def build_schema_snapshot(openapi: dict[str, Any], version: str) -> dict[str, Any]:
     """Cut the schema for a metric file out of an OpenMetadata server's OpenAPI document.
 
     :param openapi: the parsed ``swagger.json`` the server publishes.
+    :param version: the server's ``/v1/system/version``. The document's own
+        ``info.version`` reads ``2.0.0-SNAPSHOT`` on a 2.1.0 server.
     :returns: a JSON Schema for ``{"metric": <CreateMetric body>, "status": <entityStatus>}``
         holding only the component schemas ``CreateMetric`` reaches, stamped
         with the server's version.
@@ -267,7 +269,7 @@ def build_schema_snapshot(openapi: dict[str, Any]) -> dict[str, Any]:
             reached[name] = schemas[name]
             pending.extend(_schema_refs(schemas[name]))
     return {
-        SCHEMA_VERSION_KEY: openapi["info"]["version"],
+        SCHEMA_VERSION_KEY: version,
         "type": "object",
         "properties": {
             "metric": {"$ref": f"{_SCHEMA_REF_PREFIX}{_CREATE_METRIC}"},
