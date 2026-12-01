@@ -291,7 +291,8 @@ builtins-allowed-modules = ["secrets", "platform"]
 #   F401     libraries are pre-imported for the reader's own cells to use
 #   F841     a named cell result is the rendered output, not a dead local
 #   E501     markdown tables inside mo.md() cells cannot be wrapped
-"images/marimo-jupyterlab/templates/*.py" = ["PLC0415", "B018", "PLR1711", "F401", "F841", "E501"]
+#   S608     every SQL cell interpolates the environment's catalog and schema
+"images/marimo-jupyterlab/templates/*.py" = ["PLC0415", "B018", "PLR1711", "F401", "F841", "E501", "S608"]
 "scripts/**" = ["T201", "ERA001", "B", "BLE001", "PLR", "E501", "G004", "FBT", "C90", "INP001"]
 "**/tests/**" = ["S101", "PLR", "RUF059", "S106", "SLF001", "ERA001"]
 "**/*_tests/**" = ["S101", "PLR", "RUF059", "S106", "SLF001", "ERA001", "D103"]

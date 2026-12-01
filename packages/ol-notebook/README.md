@@ -40,6 +40,16 @@ Where the token comes from:
   page load or UI interaction (anywidget, `mo.ui.chat` and table callbacks)
   has no request, so it raises `WarehouseAccessError`; query from a cell
   instead.
+- JupyterHub single-user server: the ID token the hub keeps from your hub
+  login, read from the hub API with the server's `JUPYTERHUB_API_TOKEN` on
+  every connection. The hub API URL has to be HTTPS, since the reply holds
+  your refresh token; anything else raises `WarehouseAccessError` before the
+  token is sent. The hub refreshes it before it expires, so there is no
+  login step in the notebook. If the hub's Keycloak session has ended,
+  `engine()` raises `WarehouseAccessError` and asks you to sign in to
+  JupyterHub again. A server started before the hub could read your tokens
+  gets none back, and the error asks you to stop it from the JupyterHub
+  control panel (`/hub/home`) and start it again.
 - Anywhere else: `bin/starrocks-auth` sets `STARROCKS_USER`, `STARROCKS_HOST`
   and `STARROCKS_ID_TOKEN_FILE`. `--output exec` keeps the port-forward open
   and the token file fresh while the command runs, and the forward ends at
@@ -58,7 +68,7 @@ Configuration, all from the environment:
 | `STARROCKS_HOST` | FE host. Required. TLS is checked against this name, so it must be one the FE certificate covers. |
 | `STARROCKS_PORT` | FE MySQL port, default 9030. |
 | `STARROCKS_TLS_VERIFY_IDENTITY` | `false` skips the host name check, for a port-forward to 127.0.0.1. The chain is still verified. |
-| `STARROCKS_ID_TOKEN_FILE`, `STARROCKS_USER` | Log in with this token file instead of the request header. |
+| `STARROCKS_ID_TOKEN_FILE`, `STARROCKS_USER` | Log in with this token file instead of the hub's token or the request header. |
 
 StarRocks checks the token only at login, and `engine()` opens a new connection
 for each query, so keep queries inside the cell that runs them rather than
