@@ -214,12 +214,9 @@ def feedback_embeddings(
         # the texts the provider rejected for themselves, so a run whose only new
         # conversations were rejected fails once and the next run does not send
         # them again.
-        msg = (
-            f"feedback_embeddings stopped with model {model.model!r}: {exc}. "
-            "Texts rejected for themselves are recorded and not sent again; the "
-            "run's log says which, and whether a probe settled them."
-        )
-        raise Failure(msg) from exc
+        notes = " ".join(getattr(exc, "__notes__", []))
+        msg = f"feedback_embeddings stopped with model {model.model!r}: {exc}. {notes}"
+        raise Failure(msg.rstrip()) from exc
 
     failed_count = len(report.failures)
     embedded_count = embeddings_df.filter(pl.col("embedding_failure").is_null()).height

@@ -654,6 +654,8 @@ def test_a_run_whose_only_conversation_is_rejected_records_it_once(
 
     assert embedder.calls == [["boom"], [embed.PROBE_TEXT]]
     assert excinfo.value.report.request_rejections
+    [note] = excinfo.value.__notes__
+    assert note.startswith("1 conversation(s) rejected for their own text")
     row = _assert_recorded(catalog, "0", OPENAI.key("boom", "summary"))
     assert row["embedding_vector"] is None
     assert (row["embedding_model_version"], row["embedding_dim"]) == (

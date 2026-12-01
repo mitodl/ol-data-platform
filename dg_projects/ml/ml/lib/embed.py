@@ -719,29 +719,23 @@ def _rejected_texts(
     run of rejections ol-llm reads as the request's (request_rejections), which
     can span chunks. A probe settles those.
     """
-    opened_by = report.circuit_opened_by
-    if (
-        opened_by is not None
-        and not rejects_the_row(opened_by)
-        and not report.succeeded
-    ):
-        # An outage or a rejected credential, and no request succeeded: no
-        # evidence the request itself was valid, and probing would only spend the
-        # retries again. Everything retries next run.
+    if not report.succeeded and any(f.retry_next_run for f in report.failures):
+        # An outage, a rate limit or a rejected credential, and no request
+        # succeeded: no evidence the request itself was valid, and probing would
+        # only spend the retries again. Everything retries next run.
         log.warning(
-            "No request succeeded before %s; no rejection is recorded",
-            type(opened_by).__name__,
+            "No request succeeded and some failures retry; no rejection is recorded"
         )
         return []
     rejected = [f for f in report.failures if model.rejects_one_text(f.error)]
     of_request = {id(failure) for failure in report.request_rejections}
-    if any(id(failure) in of_request for failure in rejected):
+    if unproven := [f for f in rejected if id(f) in of_request]:
         accepted = _accepts_requests(embedder, log)
         log.warning(
-            "Every text this run sent was rejected; the probe text was %s, so the "
-            "%d rejected conversation(s) are %s",
+            "ol-llm read %d rejected conversation(s) as rejections of the request; "
+            "the probe text was %s, so they are %s",
+            sum(len(failure.row) for failure in unproven),
             "embedded" if accepted else "rejected too",
-            sum(len(failure.row) for failure in rejected),
             "recorded" if accepted else "retried next run",
         )
         if not accepted:
@@ -855,6 +849,12 @@ def embed_and_checkpoint(  # noqa: PLR0913 -- each is an independent tuning knob
         )
     except BatchFailed as exc:
         record_rejected_requests(exc.report)
+        if recorded:
+            exc.add_note(
+                f"{recorded} conversation(s) rejected for their own text were "
+                "recorded and are not sent again until it changes; ol-llm's "
+                "count of rejected rows to clear above does not apply to them."
+            )
         raise
     record_rejected_requests(report)
     embedded_df = (
