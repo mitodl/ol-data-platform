@@ -13,6 +13,13 @@ def video(key: str, **overrides: Any) -> dict[str, Any]:
         "key": key,
         "title": f"Video {key}",
         "status": "Complete",
+        "sources": [
+            {
+                "src": f"https://cdn.example/transcoded/{key}/video__index.m3u8",
+                "label": "HLS",
+                "type": "application/x-mpegURL",
+            }
+        ],
         "collection": {"key": "c1", "title": "A collection"},
         **overrides,
     }
@@ -24,16 +31,15 @@ def run_video_api(monkeypatch: pytest.MonkeyPatch, videos: list[dict[str, Any]])
     return output
 
 
-def test_videos_with_no_encode_yet_get_no_partition(
+def test_videos_with_no_hls_source_get_no_partition(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     output = run_video_api(
         monkeypatch,
         [
             video("a"),
-            video("b", status="Uploading"),
-            video("c", status="Transcoding"),
-            video("d", status="Transcode failed video error"),
+            video("b", status="Uploading", sources=[]),
+            video("c", status="Transcode failed video error", sources=[]),
         ],
     )
 
@@ -41,16 +47,26 @@ def test_videos_with_no_encode_yet_get_no_partition(
     assert list(output.value["videos_by_key"]) == ["a"]
     # The stale-cleanup sensor deletes from Learn whatever this list lacks.
     assert output.metadata["api_partition_keys"].value == ["a"]
-    assert output.metadata["skipped_video_keys"].value == ["b", "c", "d"]
+    assert output.metadata["skipped_video_keys"].value == ["b", "c"]
 
 
 @pytest.mark.parametrize(
-    "status", ["Retranscode scheduled", "Retranscoding", "Retranscode failed error"]
+    "status",
+    [
+        "Retranscode scheduled",
+        "Retranscoding",
+        "Retranscode failed error",
+        # A replace or re-upload of the source restarts from these.
+        "Created",
+        "Uploading",
+        "Upload failed",
+        "Transcoding",
+    ],
 )
-def test_a_retranscoding_video_stays_in_learn(
+def test_a_video_that_still_has_its_stream_stays_in_learn(
     monkeypatch: pytest.MonkeyPatch, status: str
 ) -> None:
-    # It still serves its earlier encode; leaving it out would delete it.
+    # Its earlier encode keeps playing; leaving it out would delete it.
     output = run_video_api(monkeypatch, [video("a", status=status)])
 
     assert output.metadata["api_partition_keys"].value == ["a"]
@@ -61,7 +77,7 @@ def test_skipped_videos_do_not_move_the_data_version(
 ) -> None:
     alone = run_video_api(monkeypatch, [video("a")])
     with_skipped = run_video_api(
-        monkeypatch, [video("a"), video("b", status="Uploading")]
+        monkeypatch, [video("a"), video("b", status="Uploading", sources=[])]
     )
 
     assert alone.data_version == with_skipped.data_version
