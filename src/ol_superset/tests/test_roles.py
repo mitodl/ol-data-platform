@@ -16,6 +16,7 @@ from ol_superset.lib.role_management import (
     load_governance_roles,
     parse_allowed_databases,
     parse_allowed_datasets,
+    rls_filtered_dataset_ids,
     role_dataset_access_is_managed,
     uncovered_dataset_schemas,
     unmatched_allowed_databases,
@@ -184,6 +185,155 @@ def test_uncovered_dataset_schemas_counts_single_table_grants():
         "ol_warehouse_production_raw": 1,
         "public": 1,
     }
+
+
+RLS_DATASETS: list[dict[str, object]] = [
+    {"id": 1, "schema": "reporting", "table_name": "learner_engagement_report"},
+    {"id": 2, "schema": "mart", "table_name": "m"},
+    {"id": 3, "schema": "reporting", "table_name": "m"},
+    {"id": 4, "schema": "mart", "table_name": "orders"},
+    {"id": 5, "schema": "reporting", "table_name": "data_freshness"},
+]
+# A live filter as GET /api/v1/rowlevelsecurity/ returns it.
+INSTRUCTOR_FILTER: dict[str, Any] = {
+    "id": 1,
+    "name": "instructor_course_scope",
+    "filter_type": "Regular",
+    "tables": [{"id": 1, "table_name": "learner_engagement_report"}, {"id": 2}],
+    "roles": [{"id": 20, "name": "ol_instructor"}],
+}
+
+
+GROUPED_INSTRUCTOR_FILTER = {**INSTRUCTOR_FILTER, "group_key": "course_scope"}
+# The engineer bypass (clause 1 = 1) on table 1, also listing the instructor.
+BYPASS_FILTER: dict[str, Any] = {
+    "id": 2,
+    "name": "engineer_bypass",
+    "filter_type": "Regular",
+    "tables": [{"id": 1}],
+    "roles": [{"id": 20, "name": "ol_instructor"}, {"id": 1, "name": "Admin"}],
+    "group_key": "course_scope",
+}
+# A Base filter on table 1 that doesn't exempt the instructor.
+BASE_FILTER: dict[str, Any] = {
+    "id": 3,
+    "name": "base",
+    "filter_type": "Base",
+    "tables": [{"id": 1}],
+    "roles": [{"id": 1, "name": "Admin"}],
+    "group_key": "course_scope",
+}
+
+
+@pytest.mark.parametrize(
+    ("live_filters", "filtered"),
+    [
+        ([INSTRUCTOR_FILTER], {1, 2}),
+        # A Base filter applies to the roles it does not list.
+        ([{**INSTRUCTOR_FILTER, "filter_type": "Base"}], set()),
+        # Shared with a role that reads unfiltered, e.g. the engineer bypass.
+        (
+            [
+                {
+                    **INSTRUCTOR_FILTER,
+                    "roles": [
+                        {"id": 20, "name": "ol_instructor"},
+                        {"id": 1, "name": "Admin"},
+                    ],
+                }
+            ],
+            set(),
+        ),
+        ([{**INSTRUCTOR_FILTER, "roles": [{"id": 9, "name": "other"}]}], set()),
+        # Superset ORs filters that share a group_key, so the bypass opens
+        # table 1; table 2 has only the instructor filter.
+        ([GROUPED_INSTRUCTOR_FILTER, BYPASS_FILTER], {2}),
+        ([GROUPED_INSTRUCTOR_FILTER, BASE_FILTER], {2}),
+        # In another group, or ungrouped, the other filter is ANDed.
+        ([GROUPED_INSTRUCTOR_FILTER, {**BYPASS_FILTER, "group_key": "x"}], {1, 2}),
+        ([INSTRUCTOR_FILTER, {**BYPASS_FILTER, "group_key": ""}], {1, 2}),
+        ([GROUPED_INSTRUCTOR_FILTER, {**BASE_FILTER, "group_key": None}], {1, 2}),
+        # A Base filter that lists the role doesn't apply to it.
+        (
+            [
+                GROUPED_INSTRUCTOR_FILTER,
+                {**BASE_FILTER, "roles": [{"id": 20, "name": "ol_instructor"}]},
+            ],
+            {1, 2},
+        ),
+    ],
+)
+def test_rls_filtered_dataset_ids(
+    live_filters: list[dict[str, Any]], filtered: set[int]
+):
+    assert (
+        rls_filtered_dataset_ids("ol_instructor", live_filters, {"ol_instructor"})
+        == filtered
+    )
+
+
+def test_require_rls_role_is_managed_without_allowed_datasets():
+    # Reconciled as an empty list, so a stale grant is revoked.
+    assert role_dataset_access_is_managed({"name": "i", "require_rls": True})
+
+
+@pytest.mark.parametrize(
+    ("role", "message"),
+    [
+        ({"name": "i", "require_rls": "yes"}, "require_rls must be true or false"),
+        ({"name": "i", "require_rls": True, "allowed_schemas": ["s"]}, "may list only"),
+        (
+            {"name": "i", "require_rls": True, "allowed_databases": ["Trino"]},
+            "may list only",
+        ),
+        (
+            {
+                "name": "i",
+                "require_rls": True,
+                "permissions": [
+                    {
+                        "permission": {"name": "all_datasource_access"},
+                        "view_menu": {"name": "all_datasource_access"},
+                    }
+                ],
+            },
+            "found ['all_datasource_access']",
+        ),
+        (
+            {
+                "name": "i",
+                "require_rls": True,
+                "permissions": [
+                    {
+                        "permission": {"name": "can_execute_sql_query"},
+                        "view_menu": {"name": "SQLLab"},
+                    }
+                ],
+            },
+            "found ['can_execute_sql_query']",
+        ),
+        (
+            {"name": "i", "rls_exempt_datasets": "s.t"},
+            "rls_exempt_datasets must be a list",
+        ),
+        (
+            {"name": "i", "allowed_datasets": ["s.a"], "rls_exempt_datasets": ["s.t"]},
+            "rls_exempt_datasets entries missing from allowed_datasets: ['s.t']",
+        ),
+        ({"require_rls": "yes"}, "every role needs a 'name' string"),
+        (
+            {"name": "i", "permissions": [{"view_menu": {"name": "SQLLab"}}]},
+            "i: each permission needs permission.name and view_menu.name",
+        ),
+    ],
+)
+def test_load_governance_roles_refuses_a_require_rls_role_that_bypasses_rls(
+    tmp_path: Path, capsys, role: dict[str, Any], message: str
+):
+    policy = tmp_path / "ol_governance_roles.json"
+    policy.write_text(json.dumps([role]))
+    assert load_governance_roles(policy) == []
+    assert message in capsys.readouterr().err
 
 
 def test_load_governance_roles_refuses_a_malformed_policy(tmp_path: Path, capsys):
@@ -574,3 +724,151 @@ def test_sync_fails_when_superset_rejects_the_update(
             update_succeeds=False,
         )
     assert exit_info.value.code == 1
+
+
+# ---------------------------------------------------------------------------
+# require_rls through roles sync
+# ---------------------------------------------------------------------------
+
+# datasource_access permission id = 700 + dataset id
+DATASET_PERMS: list[dict[str, object]] = [
+    {
+        "id": 700 + cast(int, ds["id"]),
+        "permission_name": "datasource_access",
+        "view_menu_name": f"[Trino].[{ds['table_name']}](id:{ds['id']})",
+    }
+    for ds in RLS_DATASETS
+]
+SQL_LAB_EXECUTE: dict[str, object] = {
+    "id": 801,
+    "permission_name": "can_execute_sql_query",
+    "view_menu_name": "SQLLab",
+}
+INSTRUCTOR = {
+    "name": "ol_instructor",
+    "permissions": [],
+    "require_rls": True,
+    "allowed_schemas": [],
+    "allowed_datasets": [
+        "reporting.learner_engagement_report",
+        "mart.m",
+        "mart.orders",
+        "reporting.data_freshness",
+    ],
+    "rls_exempt_datasets": ["reporting.data_freshness"],
+}
+
+
+def _run_instructor_sync(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    live_filters: list[dict[str, Any]],
+    *,
+    held: list[dict[str, object]] | None = None,
+    skip_revoke: bool = False,
+    dry_run: bool = False,
+) -> tuple[list[tuple[int, set[int], set[int]]], int | str | None]:
+    """Sync INSTRUCTOR, by default holding orders; return updates and exit code."""
+    from ol_superset.commands import roles  # noqa: PLC0415
+
+    governance = tmp_path / "ol_governance_roles.json"
+    governance.write_text(json.dumps([INSTRUCTOR]))
+    updates: list[tuple[int, set[int], set[int]]] = []
+
+    def record(_session, _base_url, role_id, to_add, to_revoke):
+        updates.append((role_id, to_add, to_revoke))
+        return True
+
+    stubs = {
+        "get_instance_config": lambda _instance: {"url": "https://superset.test"},
+        "create_authenticated_session": lambda _instance: object(),
+        "get_superset_datasets": lambda _session, _url: RLS_DATASETS,
+        "get_all_roles": lambda _session, _url: [{"id": 20, "name": "ol_instructor"}],
+        "get_superset_databases": lambda _session, _url: API_DATABASES,
+        "get_rls_filters": lambda _session, _url: live_filters,
+        "get_permission_views": lambda _session, _url, _names: [
+            *DATASET_PERMS,
+            *DATABASE_PERMS,
+        ],
+        "get_role_dataset_permissions": lambda _session, _url, _id: (
+            held if held is not None else [DATASET_PERMS[3]]
+        ),
+        "set_role_datasource_permissions": record,
+    }
+    for name, stub in stubs.items():
+        monkeypatch.setattr(roles, name, stub)
+
+    try:
+        roles.roles_sync(
+            "superset-qa",
+            assets_dir_path=str(tmp_path),
+            governance_json_path=str(governance),
+            skip_confirmation=True,
+            skip_revoke=skip_revoke,
+            dry_run=dry_run,
+        )
+    except SystemExit as exc:
+        return updates, exc.code
+    return updates, 0
+
+
+@pytest.mark.parametrize("skip_revoke", [False, True])
+def test_sync_revokes_a_require_rls_dataset_no_live_filter_narrows(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys, skip_revoke: bool
+):
+    # orders has no live filter for the role (dropped from the policy, or
+    # created since apply-rls): the held grant goes, even with --skip-revoke.
+    updates, code = _run_instructor_sync(
+        monkeypatch, tmp_path, [INSTRUCTOR_FILTER], skip_revoke=skip_revoke
+    )
+    assert updates == [(20, {701, 702, 705}, {704})]
+    assert code == 1
+    assert "['mart.orders']" in capsys.readouterr().err
+
+
+def test_sync_grants_a_fully_filtered_require_rls_role(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    with_orders = {
+        **INSTRUCTOR_FILTER,
+        "tables": [*INSTRUCTOR_FILTER["tables"], {"id": 4}],
+    }
+    updates, code = _run_instructor_sync(monkeypatch, tmp_path, [with_orders])
+    # orders is held already; nothing is revoked.
+    assert updates == [(20, {701, 702, 705}, set())]
+    assert code == 0
+
+
+def test_sync_revokes_bypassing_grants_a_require_rls_role_holds(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    # Left on the live role from before require_rls: database access and a
+    # global grant, none listed in its definition.
+    with_orders = {
+        **INSTRUCTOR_FILTER,
+        "tables": [*INSTRUCTOR_FILTER["tables"], {"id": 4}],
+    }
+    held = [
+        DATASET_PERMS[3],
+        DATABASE_PERMS[0],
+        DATABASE_PERMS[2],
+        DATABASE_PERMS[3],
+        SQL_LAB_EXECUTE,
+    ]
+    updates, code = _run_instructor_sync(
+        monkeypatch, tmp_path, [with_orders], held=held, skip_revoke=True
+    )
+    assert updates == [(20, {701, 702, 705}, {501, 503, 601, 801})]
+    assert code == 0
+
+
+def test_dry_run_reports_an_unfiltered_require_rls_dataset(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys
+):
+    updates, code = _run_instructor_sync(
+        monkeypatch, tmp_path, [INSTRUCTOR_FILTER], dry_run=True
+    )
+    out = capsys.readouterr()
+    assert (updates, code) == ([], 1)
+    assert "Would REVOKE access to: ['orders']" in out.out
+    assert "left ungranted for: ['ol_instructor']" in out.err

@@ -21,6 +21,8 @@ from ol_superset.lib.role_management import (
     get_role_dataset_permissions,
     get_superset_datasets,
     load_governance_roles,
+    parse_allowed_datasets,
+    rls_filtered_dataset_ids,
     role_dataset_access_is_managed,
     set_role_datasource_permissions,
     uncovered_dataset_schemas,
@@ -30,6 +32,7 @@ from ol_superset.lib.role_management import (
 from ol_superset.lib.superset_api import (
     create_authenticated_session,
     get_instance_config,
+    get_rls_filters,
     get_superset_databases,
 )
 from ol_superset.lib.utils import confirm_action, get_assets_dir
@@ -313,6 +316,14 @@ def roles_sync(
     or Superset rejecting a role update, makes the command exit 1 once the
     other roles are synced.
 
+    A role with 'require_rls' (e.g. ol_instructor) gets only the datasets a
+    live Regular RLS filter for it narrows, plus its 'rls_exempt_datasets'.
+    Any other entry in its allowed_datasets is revoked, not granted, and makes
+    the command exit 1, so a dataset that lost its filter, or was created since
+    the last apply-rls, isn't readable unfiltered. Such a role also loses any
+    database, catalog, schema or global access grant it holds. Both happen even
+    with --skip-revoke.
+
     Examples:
         Dry-run to preview changes:
             ol-superset roles sync superset-qa --dry-run
@@ -334,6 +345,9 @@ def roles_sync(
     governance_roles = load_governance_roles(gov_json)
     if not governance_roles:
         sys.exit(1)
+    require_rls_roles = {
+        str(role["name"]) for role in governance_roles if role.get("require_rls")
+    }
 
     is_production = "production" in instance.lower()
 
@@ -401,6 +415,8 @@ def roles_sync(
     print(f"  Found {len(api_databases)} database(s) in {instance}")
     print()
 
+    live_rls_filters = get_rls_filters(session, base_url) if require_rls_roles else []
+
     print("  Fetching data-access permissions from API...")
     access_perms = get_permission_views(
         session,
@@ -444,6 +460,7 @@ def roles_sync(
     total_revoked = 0
     total_skipped = 0
     failed_roles: list[str] = []
+    unfiltered_roles: list[str] = []
 
     for gov_role in governance_roles:
         role_name = gov_role.get("name", "")
@@ -486,6 +503,31 @@ def roles_sync(
                     f"    ⚠️  allowed_datasets with no dataset in {instance}: "
                     f"{unmatched}"
                 )
+            if role_name in require_rls_roles:
+                exempt = parse_allowed_datasets(
+                    cast(list[str], gov_role.get("rls_exempt_datasets", []))
+                )
+                permitted = rls_filtered_dataset_ids(
+                    role_name, live_rls_filters, require_rls_roles
+                ) | {
+                    cast(int, ds["id"])
+                    for ds in api_datasets
+                    if (ds.get("schema"), ds.get("table_name")) in exempt
+                }
+                unfiltered = desired_ds_ids - permitted
+                if unfiltered:
+                    names = sorted(
+                        f"{ds.get('schema')}.{ds.get('table_name')}"
+                        for ds in api_datasets
+                        if ds.get("id") in unfiltered
+                    )
+                    print(
+                        "    ❌ require_rls: no live RLS filter for this role "
+                        f"narrows {names}; not granting them",
+                        file=sys.stderr,
+                    )
+                    desired_ds_ids -= unfiltered
+                    unfiltered_roles.append(role_name)
 
             # Map current perm IDs back to dataset IDs
             current_ds_ids: set[int] = {
@@ -496,7 +538,7 @@ def roles_sync(
             to_add_ds_ids = desired_ds_ids - current_ds_ids
             # Roles with all_datasource_access keep any extra permissions they
             # already hold — only add what's missing, never revoke.
-            if not (skip_revoke or has_all_access):
+            if role_name in require_rls_roles or not (skip_revoke or has_all_access):
                 to_revoke_ds_ids = current_ds_ids - desired_ds_ids
 
             if has_all_access:
@@ -542,7 +584,7 @@ def roles_sync(
             failed_roles.append(role_name)
             print()
             continue
-        if skip_revoke:
+        if skip_revoke and role_name not in require_rls_roles:
             revoke_access = set()
 
         print(f"    To add:   {len(to_add_ds_ids)} dataset(s), {sorted(add_access)}")
@@ -630,8 +672,15 @@ def roles_sync(
         )
     print("=" * 60)
     print()
+    if unfiltered_roles:
+        print(
+            "❌ Listed datasets that no live RLS filter narrows were left "
+            f"ungranted for: {unfiltered_roles}",
+            file=sys.stderr,
+        )
     if failed_roles:
         print(f"❌ Not synced: {failed_roles}", file=sys.stderr)
+    if failed_roles or unfiltered_roles:
         sys.exit(1)
 
 
