@@ -605,9 +605,15 @@ tables:
   modeled: true
   # last_login changed in 15,622 of 161,623 versions written 2026-11-21..30;
   # its history is not worth a version per login (owner decision 2026-11-30).
+  # The HubSpot sync rewrites hubspot_sync_datetime and updated_on on rows it
+  # touches: after last_login was ignored, 5,614 of 5,619 new versions changed
+  # nothing else. A version is a change to another column (owner decision
+  # 2026-12-01).
   history:
     ignore_columns:
     - last_login
+    - updated_on
+    - hubspot_sync_datetime
 - name: users_user_b2b_contracts
   raw_table: raw__mitxonline__app__postgres__users_user_b2b_contracts
   sync_mode: incremental_deduped_history
