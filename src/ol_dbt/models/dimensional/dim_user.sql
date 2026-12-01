@@ -992,6 +992,7 @@ with mitx_users as (
         , company
         , job_title
         , industry
+        , row_num
         , coalesce(
             nullif(trim(company), '')
             , nullif(trim(job_title), '')
@@ -1023,8 +1024,9 @@ with mitx_users as (
 )
 
 -- Company, job title and industry describe one job, so they come together from the first
--- account that has any of them. Take one row rather than min_by per column, which skips
--- NULLs on DuckDB and would fill each from a different account.
+-- account other than the base row that has any of them. The base row is left out so a
+-- company it has cannot stop a job title from filling. Take one row rather than min_by per
+-- column, which skips NULLs on DuckDB and would fill each from a different account.
 , ranked_employment as (
     select
         user_pk
@@ -1033,7 +1035,7 @@ with mitx_users as (
         , industry
         , row_number() over (partition by user_pk order by fill_rank asc nulls last) as employment_row_num
     from ranked_fill
-    where has_employment
+    where has_employment and row_num > 1
 )
 
 , employment_view as (

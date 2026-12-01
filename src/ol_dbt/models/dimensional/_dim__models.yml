@@ -2568,8 +2568,9 @@ unit_tests:
     accounts in the order Learn, MITx Online, then the rest, newest first within a
     tier, and not newest first overall. A value the base row has stays as it is,
     padding included. Company, job title and industry come together from one
-    account, so a job title the first account lacks stays null and is not taken
-    from a later one.
+    account other than the base row, so a job title that account lacks stays null
+    and is not taken from a later one, and a company on the base row does not stop
+    the job title filling.
   model: dim_user
   given:
   - input: ref('stg__mitxpro__app__postgres__users_user')
@@ -2580,11 +2581,14 @@ unit_tests:
       user_joined_on: '2020-01-01T00:00:00'}
     - {user_id: 3, user_username: frank-pro, user_email: frank@example.com, user_is_active: true,
       user_joined_on: '2020-01-01T00:00:00'}
+    - {user_id: 4, user_username: gina-pro, user_email: gina@example.com, user_is_active: true,
+      user_joined_on: '2025-01-01T00:00:00'}
   - input: ref('stg__mitxpro__app__postgres__users_profile')
     rows:
     - {user_id: 1, user_gender: Female, user_birth_year: 1990, user_highest_education: Doctorate}
     - {user_id: 2, user_company: Pro Co, user_job_title: Engineer, user_industry: Software}
     - {user_id: 3, user_company: Pro Co}
+    - {user_id: 4, user_company: Gina Co}
   - input: ref('int__bootcamps__users')
     rows:
     - {user_id: 1, user_username: dana-boot, user_email: dana@example.com, user_is_active: true,
@@ -2594,6 +2598,8 @@ unit_tests:
       user_joined_on: '2025-01-01T00:00:00', user_company: Boot Co, user_job_title: ''}
     - {user_id: 3, user_username: frank-boot, user_email: frank@example.com, user_is_active: true,
       user_joined_on: '2022-01-01T00:00:00', user_job_title: Bootcamp Role}
+    - {user_id: 4, user_username: gina-boot, user_email: gina@example.com, user_is_active: true,
+      user_joined_on: '2020-01-01T00:00:00', user_job_title: Analyst}
   - input: ref('stg__mitxresidential__openedx__auth_user')
     rows:
     - {user_id: 1, user_username: dana-res, user_email: dana@example.com, user_is_active: true,
@@ -2636,6 +2642,8 @@ unit_tests:
       highest_education: null, company: Boot Co, job_title: Engineer, industry: Software}
     - {email: frank@example.com, gender: Male, address_country: null, birth_year: null,
       highest_education: null, company: Pro Co, job_title: null, industry: null}
+    - {email: gina@example.com, gender: null, address_country: null, birth_year: null,
+      highest_education: null, company: Gina Co, job_title: Analyst, industry: null}
 - name: test_dim_user_address_parts_come_from_one_account
   description: >
     Street, city and postal code are filled from a single account. The
