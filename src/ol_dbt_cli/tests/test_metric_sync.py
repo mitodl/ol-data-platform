@@ -276,6 +276,9 @@ class FakeOpenMetadata(OpenMetadataClient):
             case ("GET", "metrics", "name", name) if name in self.broken:
                 raise OpenMetadataError(f"{method} {path} -> 500: boom", 500)
             case ("GET", "metrics", "name", name) if name in self.metrics:
+                # MetricRepository drops it from allowedFields in 2.1.0.
+                assert query is not None
+                assert "assets" not in query["fields"].split(",")
                 return copy.deepcopy(self.metrics[name])
             case ("GET", "metrics", metric_id, "versions"):
                 [name] = [n for n, m in self.metrics.items() if m["id"] == metric_id]
@@ -326,9 +329,14 @@ class FakeOpenMetadata(OpenMetadataClient):
             self._record(created)
             return copy.deepcopy(created)
         updated = {**copy.deepcopy(body), "id": live["id"], "fullyQualifiedName": live["fullyQualifiedName"]}
-        # MetricUpdater replaces both relationship lists with the body's.
-        updated["relatedMetrics"] = self._related_refs(body)
-        updated["assets"] = body.get("assets", [])
+        # withUnrequestedRelatedMetrics: a bot PUT adds related metrics and never removes one.
+        requested = self._related_refs(body)
+        requested_ids = {r["id"] for r in requested}
+        updated["relatedMetrics"] = requested + [
+            r for r in live.get("relatedMetrics", []) if r["id"] not in requested_ids
+        ]
+        # linkRequestedAssets: a PUT never unlinks one.
+        updated["assets"] = live.get("assets", [])
         # keepsStoredDescription for a bot PUT; otherwise updateDescription sanitizes.
         updated["description"] = live.get("description") or _sanitize(body.get("description"))
         # DefaultBotPolicy denies a bot EditDisplayName, so updateDisplayName keeps a stored one.
@@ -1001,27 +1009,38 @@ def test_a_failed_read_skips_only_that_metric(server: FakeOpenMetadata, metrics_
     assert set(server.metrics) == {"learner_completion_status"}
 
 
-@pytest.mark.parametrize("file_related", [None, []])
 def test_a_put_keeps_assets_and_the_related_metrics_the_file_does_not_set(
-    server: FakeOpenMetadata, metrics_dir: Path, file_related: list[str] | None
+    server: FakeOpenMetadata, metrics_dir: Path
 ) -> None:
     _sync(metrics_dir)
     metric = server.metrics["certified_learners"]
     other = server.metrics["learner_completion_status"]
     metric["assets"] = [{"id": "dashboard-1", "type": "dashboard", "name": "Contract health"}]
     metric["relatedMetrics"] = [{"id": other["id"], "type": "metric", "fullyQualifiedName": other["name"]}]
-    fields: dict[str, Any] = {"metricType": "SUM"}
-    if file_related is not None:
-        fields["relatedMetrics"] = file_related
-    _edit_file(metrics_dir, "certified_learners", **fields)
+    _edit_file(metrics_dir, "certified_learners", metricType="SUM")
     assert _sync(metrics_dir, names=("certified_learners",)) is False
     metric = server.metrics["certified_learners"]
     assert metric["metricType"] == "SUM"
-    assert metric["assets"] == [{"id": "dashboard-1", "type": "dashboard"}]
-    # An explicit empty list in the file clears them.
-    assert [r["fullyQualifiedName"] for r in metric["relatedMetrics"]] == (
-        [] if file_related == [] else ["learner_completion_status"]
-    )
+    assert metric["assets"] == [{"id": "dashboard-1", "type": "dashboard", "name": "Contract health"}]
+    assert [r["fullyQualifiedName"] for r in metric["relatedMetrics"]] == ["learner_completion_status"]
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_a_file_that_drops_a_related_metric_writes_nothing(
+    server: FakeOpenMetadata, metrics_dir: Path, capsys: pytest.CaptureFixture[str], dry_run: bool
+) -> None:
+    _sync(metrics_dir)
+    other = server.metrics["learner_completion_status"]
+    server.metrics["certified_learners"]["relatedMetrics"] = [
+        {"id": other["id"], "type": "metric", "fullyQualifiedName": other["name"]}
+    ]
+    _edit_file(metrics_dir, "certified_learners", metricType="SUM", relatedMetrics=[])
+    server.calls.clear()
+    capsys.readouterr()
+    assert _sync(metrics_dir, names=("certified_learners",), dry_run=dry_run) is True
+    assert server.writes() == []
+    out = " ".join(capsys.readouterr().out.split())
+    assert "relatedMetrics leaves out learner_completion_status" in out
 
 
 def test_version_mismatch_stops_before_the_first_file(server: FakeOpenMetadata, metrics_dir: Path) -> None:

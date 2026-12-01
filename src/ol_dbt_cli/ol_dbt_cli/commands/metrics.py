@@ -45,6 +45,7 @@ from ol_dbt_cli.lib.metric_sync import (
     create_body,
     display_name_conflict,
     drift,
+    dropped_related_metrics,
     last_synced_version,
     lineage_edge,
     lineage_sources,
@@ -86,7 +87,7 @@ def refresh_schema(
 
     Run this after the server is upgraded and commit the result, so the change
     in what a metric file may contain is reviewed. The server publishes its
-    OpenAPI document without authentication, so no token is needed.
+    OpenAPI document and version without authentication, so no token is needed.
     """
     api_root = (server_url or os.environ["OM_SERVER_URL"]).rstrip("/")
     # The OpenAPI document is served beside the API root, not under it.
@@ -94,8 +95,10 @@ def refresh_schema(
     if not url.startswith("https://"):
         msg = f"--server-url must be an https URL, got {api_root!r}"
         raise ValueError(msg)
+    with urllib.request.urlopen(f"{api_root}/v1/system/version", timeout=HTTP_TIMEOUT_SECONDS) as resp:  # noqa: S310
+        version = json.load(resp)["version"]
     with urllib.request.urlopen(url, timeout=HTTP_TIMEOUT_SECONDS) as resp:  # noqa: S310
-        snapshot = build_schema_snapshot(json.load(resp))
+        snapshot = build_schema_snapshot(json.load(resp), version)
     SCHEMA_SNAPSHOT.write_text(json.dumps(snapshot, indent=2) + "\n")
     console.print(f"Wrote {SCHEMA_SNAPSHOT} from OpenMetadata {snapshot[SCHEMA_VERSION_KEY]} ({url})")
 
@@ -271,6 +274,14 @@ def _sync_one(
         console.print(f"[bold red]{label.ljust(_LABEL_WIDTH)}[/]{name}: {message}")
         return False
     body = create_body(metric, owner_refs, reviewer_refs, live, bot)
+    dropped = dropped_related_metrics(body, live)
+    if dropped:
+        console.print(
+            f"[bold red]{'related'.ljust(_LABEL_WIDTH)}[/]{name}: the file's relatedMetrics leaves out "
+            f"{escape(', '.join(dropped))}, which OpenMetadata keeps against a bot's change. Remove the relation "
+            "in OpenMetadata or list it in the file; then sync again."
+        )
+        return False
     # Before any write: a PUT records the bot as updatedBy, after which a human
     # edit would no longer show as drift.
     found = drift(metric, body, live, synced)
