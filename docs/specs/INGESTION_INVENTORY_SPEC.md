@@ -1289,8 +1289,13 @@ Before the cutover, in any order:
   `non_airbyte_staging_daily` builds it, once a day, and everything downstream drops from
   its load cadence to daily. With the setting, lakehouse's `dlt_staging_automation_sensor`
   builds the unit's staging on the tick after each load instead. It has no effect while the
-  unit is `loader: airbyte`, so it can go in before the cutover change (units 1 and 2 have
-  it).
+  unit is `loader: airbyte`, so it goes in before the cutover change. `ol-dbt inventory
+  validate` fails a unit with a `dlt:` block and an active production connection syncing
+  more often than daily that does not set it, since the cutover change removes the
+  `airbyte:` block that records the interval. Seven units set it today: the `mitxonline`,
+  `xpro`, `ocw` and `learn_ai` app databases and the three `mysql` units.
+  `micromasters` and `mitlearn` sync daily. `ovs` syncs every 6 hours and has no `dlt:` block
+  yet, so validate requires the setting when the block is added.
 - The archive and its comparison are rehearsed into a dev schema:
   `ol-dbt inventory archive <unit> --target dev_production --schema-suffix <name> --execute`,
   then `ol-dbt inventory archive-diff <unit> --target dev_production --schema-suffix <name>`.
@@ -1308,7 +1313,8 @@ The cutover:
    `ol-dbt inventory history` for a unit with keysets, whose stale-keyset age is two of its
    active production connection's intervals (`keyset_max_age_hours`).
 2. Once the snapshot run after the connections' last sync has finished, stop
-   `dbt_automation_sensor` and the `non_airbyte_staging_daily` schedule in production.
+   `dbt_automation_sensor`, the `non_airbyte_staging_daily` schedule, and
+   `dlt_staging_automation_sensor` where an earlier cutover registered it, in production.
    Nothing reads the unit's raw tables again until step 10, so a difference found at step 7
    reaches no staging table, snapshot or mart. Stopping them after the last sync's snapshot
    means the snapshots hold the archive's state.
@@ -1334,10 +1340,8 @@ The cutover:
    `ol-dbt inventory keysets --write`. After it deploys, confirm that the production
    data_loading location lists the unit's dlt assets and that lakehouse no longer lists the
    connection's group. The unit's `<name>_ingest_schedule` deploys stopped, so it does not
-   load before step 6. For a unit with `dlt.staging: after_load`, stop
-   `dlt_staging_automation_sensor` before step 6 (it is registered running when the first
-   such unit flips), or it builds the unit's staging from the load before step 7 has
-   compared it.
+   load before step 6. The first `dlt.staging: after_load` unit to flip registers
+   `dlt_staging_automation_sensor`, also stopped.
 6. Materialize the unit's dlt assets by hand (the selection of its `<name>_ingest_schedule`)
    for its first production load.
 7. Compare: `ol-dbt inventory archive-diff <unit> --target production` (macro
@@ -1363,12 +1367,14 @@ The cutover:
    with `raw_history_allow_deletes` naming the snapshots (`snapshot_raw__...`). The guard's
    count must not exceed step 7's keys in the archive only.
 10. Start `dbt_automation_sensor`, `non_airbyte_staging_daily`,
-    `dlt_staging_automation_sensor` and the unit's `<name>_ingest_schedule`. Launch the
-    unit's staging models once by hand rather than waiting: the step 6 load landed while
-    `dlt_staging_automation_sensor` was stopped, and its staging condition reacts to a data
-    version changing between two of its ticks. Watch that build and its tests.
-    `non_airbyte_staging_daily` covers every non-Airbyte unit, so if 06:00 UTC passed while it
-    was stopped, launch `non_airbyte_staging_job` by hand for the tick they missed.
+    `dlt_staging_automation_sensor` and the unit's `<name>_ingest_schedule`. Confirm that
+    `dlt_staging_automation_sensor`'s first tick requests the unit's staging, and watch that
+    build and its tests. A sensor that ticked before it was stopped compares against its
+    stored cursor and sees the step 6 load. One that has never ticked (registered at step 5
+    and never started) may request nothing, and only then launch the unit's staging by
+    hand. `non_airbyte_staging_daily` covers every non-Airbyte unit without
+    `dlt.staging: after_load`, so if 06:00 UTC passed while it was stopped, launch
+    `non_airbyte_staging_job` by hand for the tick they missed.
 
 ## 11. Raw history snapshots
 

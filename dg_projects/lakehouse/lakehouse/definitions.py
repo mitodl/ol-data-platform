@@ -1018,11 +1018,15 @@ defs = Definitions(
                     # job does for an Airbyte unit. What reads staging waits for
                     # dbt_automation_sensor, as it does after a sync.
                     minimum_interval_seconds=300,
-                    default_status=(
-                        DefaultSensorStatus.RUNNING
-                        if DBT_AUTOMATION_ENABLED
-                        else DefaultSensorStatus.STOPPED
-                    ),
+                    # Registered by the first unit's cutover change, whose
+                    # recipe (INGESTION_INVENTORY_SPEC.md "10.5 The per-unit
+                    # cutover recipe") compares the first dlt load before
+                    # anything builds on it and starts this sensor at its last
+                    # step. Seeded RUNNING it would build that unit's staging
+                    # within minutes of the deploy's first load. Outside
+                    # DBT_AUTOMATION_ENVIRONMENTS staging carries no condition,
+                    # so a started sensor requests nothing there.
+                    default_status=DefaultSensorStatus.STOPPED,
                     target=staging_after_load_target(
                         full_dbt_project, staged_after_load_models
                     ),

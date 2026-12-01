@@ -268,7 +268,12 @@ class TestRules:
         # whose production load is still Airbyte can already ingest locally.
         unit = copy.deepcopy(APP_UNIT)
         unit["strategies"] = {"qa": "ingest", "local": "ingest"}
-        unit["dlt"] = {"source_module": "ol_dlt.sources.mitxonline_app", "write_disposition": "replace"}
+        # Its 12-hour connection also needs after-load staging.
+        unit["dlt"] = {
+            "source_module": "ol_dlt.sources.mitxonline_app",
+            "write_disposition": "replace",
+            "staging": "after_load",
+        }
         _write(inventory, "mitxonline__mysql", unit)
         report = _run(inventory)
         assert report.errors == [], _messages(report)
@@ -410,6 +415,24 @@ class TestRules:
         _write(inventory, "edxorg__s3", unit)
         report = _run(inventory)
         assert "`airbyte:` is present but loader is 'dlt'" in _messages(report)
+
+    def test_a_sub_daily_unit_with_a_dlt_source_must_stage_after_load(self, inventory: Path) -> None:
+        # APP_UNIT's first production connection syncs every 12 hours.
+        unit = copy.deepcopy(APP_UNIT)
+        unit["dlt"] = {"source_module": "ol_dlt.sources.edxapp", "write_disposition": "replace"}
+        _write(inventory, "mitxonline__mysql", unit)
+        assert "staging would drop to daily" in _messages(_run(inventory))
+
+        unit["dlt"]["staging"] = "after_load"
+        _write(inventory, "mitxonline__mysql", unit)
+        assert "staging would drop to daily" not in _messages(_run(inventory))
+
+    def test_a_daily_or_paused_connection_needs_no_after_load_staging(self, inventory: Path) -> None:
+        unit = copy.deepcopy(APP_UNIT)
+        unit["dlt"] = {"source_module": "ol_dlt.sources.edxapp", "write_disposition": "replace"}
+        unit["airbyte"]["connections"][0]["status"] = "inactive"
+        _write(inventory, "mitxonline__mysql", unit)
+        assert "staging would drop to daily" not in _messages(_run(inventory))
 
     def test_dlt_block_is_rejected_on_a_dagster_unit(self, inventory: Path) -> None:
         unit = copy.deepcopy(DLT_UNIT)
