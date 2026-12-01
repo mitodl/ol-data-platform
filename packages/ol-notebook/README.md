@@ -45,7 +45,9 @@ Where the token comes from:
   every connection. The hub refreshes it before it expires, so there is no
   login step in the notebook. If the hub's Keycloak session has ended,
   `engine()` raises `WarehouseAccessError` and asks you to sign in to
-  JupyterHub again.
+  JupyterHub again. A server started before the hub could read your tokens
+  gets none back, and the error asks you to stop it from the JupyterHub
+  control panel (`/hub/home`) and start it again.
 - Anywhere else: `bin/starrocks-auth` sets `STARROCKS_USER`, `STARROCKS_HOST`
   and `STARROCKS_ID_TOKEN_FILE`. `--output exec` keeps the port-forward open
   and the token file fresh while the command runs, and the forward ends at
