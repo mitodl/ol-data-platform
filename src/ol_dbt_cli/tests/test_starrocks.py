@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import datetime
 import json
 import os
 import socket
@@ -200,14 +201,29 @@ def test_lake_target_refuses_a_var_it_would_not_use(  # noqa: PLR0913
     mock_dbt_run.assert_not_called()
 
 
-@pytest.mark.parametrize(("login", "cli_vars"), [("alice", "{schema_label: my-branch}"), ("a.lice", None)])
+@pytest.mark.parametrize(
+    ("login", "cli_vars"),
+    [
+        # Names Glue can't load.
+        ("alice", "{schema_label: my-branch}"),
+        ("a.lice", None),
+        # The sources strip schema_suffix with a plain replace: "use" is inside
+        # "warehouse", and "stag" inside "staging".
+        ("use", None),
+        ("stag", None),
+        # Would build into alice's own unlabelled staging schema.
+        ("alice", "{schema_label: staging}"),
+    ],
+)
+@patch("mysql.connector.connect")
 @patch("ol_dbt_cli.commands.starrocks._dbt_run")
 @patch("ol_dbt_cli.commands.starrocks._start_port_forward")
 @patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials")
-def test_lake_target_refuses_a_schema_glue_cannot_load(  # noqa: PLR0913
+def test_developer_lake_target_refuses_a_schema_name_it_cannot_use(  # noqa: PLR0913
     mock_fetch,
     mock_port_forward,
     mock_dbt_run,
+    mock_connect,
     alice: Path,
     monkeypatch: pytest.MonkeyPatch,
     login: str,
@@ -218,7 +234,31 @@ def test_lake_target_refuses_a_schema_glue_cannot_load(  # noqa: PLR0913
         run(env="qa", target="starrocks_dev_qa", vars=cli_vars)
 
     mock_fetch.assert_not_called()
+    mock_port_forward.assert_not_called()
+    mock_connect.assert_not_called()
     mock_dbt_run.assert_not_called()
+
+
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._dbt_run")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward")
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials")
+def test_developer_lake_target_keeps_the_other_vars(
+    mock_fetch, mock_port_forward, mock_dbt_run, mock_connect, alice: Path
+) -> None:
+    """The rewritten --vars still carries what was passed, with its YAML types (a date stays a date)."""
+    run(
+        env="qa",
+        target="starrocks_dev_qa",
+        vars="{schema_label: zendesk, edxorg_migration_entitlement_expiration_cutoff: 2025-01-01}",
+    )
+
+    _, run_kwargs = mock_dbt_run.call_args
+    assert yaml.safe_load(run_kwargs["vars"]) == {
+        "schema_label": "zendesk",
+        "schema_suffix": "alice_zendesk",
+        "edxorg_migration_entitlement_expiration_cutoff": datetime.date(2025, 1, 1),
+    }
 
 
 @pytest.mark.parametrize(

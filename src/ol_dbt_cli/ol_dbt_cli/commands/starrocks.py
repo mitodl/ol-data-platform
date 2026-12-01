@@ -7,12 +7,14 @@ StarRocks lakehouse without manually managing credentials or tunnels.
 StarRocks uses native-password auth for service accounts (dbt, Vault dynamic
 users). Credentials are issued by Vault's database secrets engine
 (vault-plugin-database-starrocks) and are short-lived (default TTL: 3 months,
-max: 6 months). The full OIDC flow documented in ``bin/starrocks-auth`` is
-for human interactive sessions; dbt uses the Vault path exclusively.
+max: 6 months). The canonical and default_catalog targets use them.
 
-The exception is ``--env dev``, the lake in the ol-infrastructure local-dev
-cluster. It has no Vault: the local StarRocks takes a passwordless root, and
-``--vault-role`` / ``--vault-oidc-role`` are ignored.
+Two exceptions. ``--env dev``, the lake in the ol-infrastructure local-dev
+cluster, has no Vault: the local StarRocks takes a passwordless root, and
+``--vault-role`` / ``--vault-oidc-role`` are ignored. The developer lake targets
+(``starrocks_dev_qa``, ``starrocks_dev_production``) log in as the developer
+with the Keycloak ID token ``bin/starrocks-auth`` maintains, and name the copy
+after that login.
 
 Workflow::
 
@@ -385,6 +387,35 @@ def _refuse_canonical_schemas(target: str, lake: _LakeTarget, schema: str, dbt_d
         sys.exit(1)
 
 
+def _refuse_ambiguous_login_suffix(
+    target: str, lake: _LakeTarget, suffix: str, label: str | None, dbt_dir: Path
+) -> None:
+    """Exit when a login-derived suffix would name the wrong schema somewhere.
+
+    The source definitions and warehouse_env strip schema_suffix from a schema
+    name with a plain ``replace``, which removes it wherever it occurs, so the
+    suffix can't appear in the base schema or a layer name (login ``use`` would
+    turn ``ol_warehouse_qa`` into ``ol_wareh_qa``). A label named after a layer
+    makes the profile schema the developer's own unlabelled copy of that layer.
+
+    :raises SystemExit: in either case.
+    """
+    layers = _layer_schemas(dbt_dir) | {"raw"}
+    if suffix in lake.schema or any(suffix in layer for layer in layers):
+        err_console.print(
+            f"[red]--target {target} can't name a copy {lake.schema}_{suffix}:[/] {suffix!r} occurs inside "
+            f"{lake.schema} or a layer name, and the dbt sources strip schema_suffix wherever it occurs. "
+            "Add a schema_label to make it unique."
+        )
+        sys.exit(1)
+    if label in layers:
+        err_console.print(
+            f"[red]--target {target} with schema_label {label!r} would build into your own unlabelled copy's "
+            f"{label} schema.[/] Pick a label that is not a layer name."
+        )
+        sys.exit(1)
+
+
 def _ensure_profile_schema(lake: _LakeTarget, schema: str, host: str, dbt_dir: Path, cli_vars: dict[str, Any]) -> None:
     """Create the profile's schema in *lake*'s catalog, with a location, if it is missing.
 
@@ -737,10 +768,14 @@ def run(  # noqa: PLR0913
         if lake_schema != lake.schema:
             _refuse_canonical_schemas(effective_target, lake, lake_schema, _find_dbt_dir(project_dir))
         if login_suffix is not None:
+            _refuse_ambiguous_login_suffix(
+                effective_target, lake, login_suffix, cli_vars.get("schema_label"), _find_dbt_dir(project_dir)
+            )
             # The profile and macros such as dev_schema_source read schema_suffix,
-            # so the login-derived name reaches dbt through it.
+            # so the login-derived name reaches dbt through it. YAML, as dbt reads
+            # --vars, so values such as dates keep their type.
             cli_vars["schema_suffix"] = login_suffix
-            vars = json.dumps(cli_vars)
+            vars = yaml.safe_dump(cli_vars, default_flow_style=True).strip()
     # The canonical production layer schemas are the ones the production Trino
     # build writes until the cutover (see profiles.yml).
     if lake is not None and lake.env == "production" and lake.suffix == "none" and not allow_canonical_writes:
