@@ -1,7 +1,3 @@
-{{ config(
-    unique_key='date_key'
-) }}
-
 with date_spine as (
     {{ dbt_utils.date_spine(
         datepart="day",

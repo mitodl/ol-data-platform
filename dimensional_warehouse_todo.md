@@ -370,7 +370,7 @@ However, incremental models require explicit `unique_key` and `incremental_strat
 | `dim_program.sql` | `table` | — |
 | `dim_organization.sql` | `table` | — |
 | `dim_instructor.sql` | `table` | — |
-| `dim_date.sql` | `table` | `date_key` |
+| `dim_date.sql` | `table` | — |
 | `dim_topic.sql` | `table` | — |
 | `dim_department.sql` | `table` | — |
 | `dim_payment_method.sql` | `table` | — |
