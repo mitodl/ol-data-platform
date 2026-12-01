@@ -57,6 +57,7 @@ def load_governance_roles(governance_json_path: Path) -> list[dict[str, object]]
         roles = json.load(f)
     try:
         for role in roles:
+            check_role_shape(role)
             parse_allowed_datasets(role.get("allowed_datasets", []))
             parse_allowed_databases(role.get("allowed_databases", []))
             check_require_rls_definition(role)
@@ -64,6 +65,34 @@ def load_governance_roles(governance_json_path: Path) -> list[dict[str, object]]
         print(f"Error: {governance_json_path}: {e}", file=sys.stderr)
         return []
     return roles
+
+
+def check_role_shape(role: object) -> None:
+    """
+    Refuse a role definition without the fields every command indexes.
+
+    Args:
+        role: An entry from ol_governance_roles.json
+
+    Raises:
+        ValueError: When the entry has no ``name`` string, or a permission
+            lacks ``permission.name`` or ``view_menu.name``
+    """
+    if not isinstance(role, dict) or not isinstance(role.get("name"), str):
+        msg = f"every role needs a 'name' string, got {role!r:.200}"
+        raise ValueError(msg)
+    permissions = role.get("permissions", [])
+    if not isinstance(permissions, list) or not all(
+        isinstance(p, dict)
+        and isinstance(p.get(key), dict)
+        and isinstance(p[key].get("name"), str)
+        for p in permissions
+        for key in ("permission", "view_menu")
+    ):
+        msg = (
+            f"{role['name']}: each permission needs permission.name and view_menu.name"
+        )
+        raise ValueError(msg)
 
 
 def check_require_rls_definition(role: dict[str, object]) -> None:
@@ -79,14 +108,30 @@ def check_require_rls_definition(role: dict[str, object]) -> None:
         role: A role definition from ol_governance_roles.json
 
     Raises:
-        ValueError: When ``require_rls`` is not a boolean, or a ``require_rls``
-            role lists schemas, databases or a bypassing permission
+        ValueError: When ``require_rls`` is not a boolean, an
+            ``rls_exempt_datasets`` entry isn't in ``allowed_datasets``, or a
+            ``require_rls`` role lists schemas, databases or a bypassing
+            permission
     """
     require_rls = role.get("require_rls", False)
     if not isinstance(require_rls, bool):
         msg = f"{role['name']}: require_rls must be true or false"
         raise ValueError(msg)
-    parse_allowed_datasets(cast("list[str]", role.get("rls_exempt_datasets", [])))
+    # Exempting a dataset only skips the filter check; the grant itself comes
+    # from allowed_datasets, so an entry listed only here would grant nothing.
+    exempt = parse_allowed_datasets(
+        cast("list[str]", role.get("rls_exempt_datasets", [])),
+        "rls_exempt_datasets",
+    )
+    if missing := exempt - parse_allowed_datasets(
+        cast("list[str]", role.get("allowed_datasets", []))
+    ):
+        names = sorted(f"{schema}.{table}" for schema, table in missing)
+        msg = (
+            f"{role['name']}: rls_exempt_datasets entries missing from "
+            f"allowed_datasets: {names}"
+        )
+        raise ValueError(msg)
     if not require_rls:
         return
     bypassing = sorted(
@@ -113,15 +158,21 @@ def rls_filtered_dataset_ids(
     require_rls_roles: set[str],
 ) -> set[int]:
     """
-    Return the ids of the datasets a live RLS filter narrows for a role.
+    Return the ids of the datasets whose live RLS filters narrow a role's rows.
 
     Read from the filters Superset holds now, not from the policy file: a
     filter is attached to dataset ids as of the last ``apply-rls``, so a
     dataset created since (e.g. a StarRocks twin) has no filter yet, whatever
-    its name. A Regular filter applies to the roles it lists (a Base filter to
-    every role it doesn't). A filter that also lists a role without
-    ``require_rls`` doesn't count, since that is how a bypass filter (clause
-    ``1 = 1``, e.g. for engineers) would hand the role every row.
+    its name.
+
+    On a table, a user holding only this role gets every Regular filter that
+    lists the role and every Base filter that doesn't. Superset ORs the
+    clauses of filters sharing a ``group_key`` and ANDs the groups and the
+    ungrouped filters (``SqlaTable.get_sqla_row_level_filters``). A table is
+    narrowed when one of those ANDed terms holds only Regular filters whose
+    roles all set ``require_rls``. Any other filter's clause is unknown here,
+    e.g. the engineer bypass (``1 = 1``) or a Base filter, so a group holding
+    one may return every row.
 
     Args:
         role_name: The ``require_rls`` role
@@ -131,16 +182,22 @@ def rls_filtered_dataset_ids(
     Returns:
         The narrowed dataset ids
     """
-    filtered: set[int] = set()
+    # (table id, term) -> whether every filter in the term narrows
+    terms: dict[tuple[int, tuple[str, object]], bool] = {}
     for rls_filter in live_filters:
         roles = {str(role["name"]) for role in rls_filter.get("roles", [])}
-        if (
-            rls_filter.get("filter_type") == "Regular"
-            and role_name in roles
-            and roles <= require_rls_roles
-        ):
-            filtered |= {int(table["id"]) for table in rls_filter.get("tables", [])}
-    return filtered
+        is_regular = rls_filter["filter_type"] == "Regular"
+        # Skips a Regular filter for other roles and a Base filter exempting
+        # this one.
+        if is_regular != (role_name in roles):
+            continue
+        narrows = is_regular and roles <= require_rls_roles
+        group_key = rls_filter.get("group_key")
+        term = ("group", group_key) if group_key else ("filter", rls_filter["id"])
+        for table in rls_filter.get("tables", []):
+            key = (int(table["id"]), term)
+            terms[key] = terms.get(key, True) and narrows
+    return {table_id for (table_id, _), narrows in terms.items() if narrows}
 
 
 def get_local_datasets(assets_dir: Path) -> list[dict[str, object]]:
@@ -300,7 +357,7 @@ def get_role_dataset_permissions(
     Get current data-access permissions for a role.
 
     Filters to datasource, schema, catalog and database-level permissions (not
-    UI permissions), global access permissions included.
+    UI permissions), global access permissions and SQL Lab execute included.
 
     The GET /api/v1/security/roles/{id}/permissions/ endpoint returns flat dicts
     with keys "id", "permission_name", "view_menu_name".
@@ -333,7 +390,7 @@ def get_role_dataset_permissions(
         for p in results
         if "datasource" in (p.get("permission_name") or "").lower()
         or "schema" in (p.get("permission_name") or "").lower()
-        or p.get("permission_name") in RLS_BYPASSING_ACCESS
+        or p.get("permission_name") in RLS_BYPASSING_PERMISSIONS
     ]
 
 
@@ -450,7 +507,9 @@ def compute_schema_to_datasets(
     return schema_map
 
 
-def parse_allowed_datasets(allowed_datasets: list[str]) -> set[tuple[str, str]]:
+def parse_allowed_datasets(
+    allowed_datasets: list[str], field: str = "allowed_datasets"
+) -> set[tuple[str, str]]:
     """
     Split a role's ``allowed_datasets`` entries into (schema, table_name) pairs.
 
@@ -461,6 +520,7 @@ def parse_allowed_datasets(allowed_datasets: list[str]) -> set[tuple[str, str]]:
 
     Args:
         allowed_datasets: The role's ``allowed_datasets`` entries
+        field: The field the entries came from, for the error message
 
     Returns:
         The (schema, table_name) pairs
@@ -473,13 +533,13 @@ def parse_allowed_datasets(allowed_datasets: list[str]) -> set[tuple[str, str]]:
     if not isinstance(allowed_datasets, list) or not all(
         isinstance(entry, str) for entry in allowed_datasets
     ):
-        msg = "allowed_datasets must be a list of '<schema>.<table_name>' strings"
+        msg = f"{field} must be a list of '<schema>.<table_name>' strings"
         raise ValueError(msg)
     pairs: set[tuple[str, str]] = set()
     for entry in allowed_datasets:
         schema, _, table_name = entry.partition(".")
         if not schema or not table_name or "." in table_name:
-            msg = f"allowed_datasets entry {entry!r} is not '<schema>.<table_name>'"
+            msg = f"{field} entry {entry!r} is not '<schema>.<table_name>'"
             raise ValueError(msg)
         pairs.add((schema, table_name))
     return pairs
@@ -557,7 +617,7 @@ def access_permission_changes(
     A role with an ``allowed_databases`` key gets ``database_access`` on exactly
     those databases; its other ``database_access`` grants are revoked, so an
     empty list revokes them all. A ``require_rls`` role loses every database,
-    catalog, schema and global access grant it holds.
+    catalog, schema, global access and SQL Lab execute grant it holds.
 
     Args:
         gov_role: A role definition from ``load_governance_roles``
@@ -577,7 +637,7 @@ def access_permission_changes(
     # The loader refuses a require_rls definition that lists any of these, so
     # a held one is left over from before the role set require_rls.
     if gov_role.get("require_rls"):
-        to_revoke |= {pv for pv in held if pv[0] in RLS_BYPASSING_ACCESS}
+        to_revoke |= {pv for pv in held if pv[0] in RLS_BYPASSING_PERMISSIONS}
     to_add: set[PermissionView] = set()
     if "allowed_databases" in gov_role:
         allowed = parse_allowed_databases(
@@ -650,6 +710,8 @@ def role_dataset_access_is_managed(role: dict[str, object]) -> bool:
     A role with allowed schemas is managed, and so is one with an
     ``allowed_datasets`` key, even an empty one: emptying the list must revoke
     what it granted rather than leave the role unmanaged with its old grants.
+    A ``require_rls`` role is always managed, its datasets read as an empty
+    list when the key is missing, so no unfiltered grant survives.
 
     Args:
         role: A role definition from ``load_governance_roles``
@@ -657,7 +719,11 @@ def role_dataset_access_is_managed(role: dict[str, object]) -> bool:
     Returns:
         True when the role's dataset permissions should be synced
     """
-    return bool(role.get("allowed_schemas")) or "allowed_datasets" in role
+    return (
+        bool(role.get("require_rls"))
+        or bool(role.get("allowed_schemas"))
+        or "allowed_datasets" in role
+    )
 
 
 def uncovered_dataset_schemas(

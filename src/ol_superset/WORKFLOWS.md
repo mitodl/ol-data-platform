@@ -412,12 +412,16 @@ lists them.
 
 `require_rls: true` marks a role that may read a dataset only through an RLS filter for it
 (`ol_instructor`, scoped to its own course runs). Such a role lists only `allowed_datasets`, and sync
-grants just the datasets that a live Regular RLS filter naming only `require_rls` roles is attached
-to, plus its `rls_exempt_datasets` (e.g. `data_freshness`, which holds table load times). Any other
-entry is revoked, even with `--skip-revoke`, and sync exits 1. That covers a table taken out of
-`policies/ol_rls_policies.json` and a dataset created since the last `apply-rls` (e.g. a new StarRocks
-twin), so run `apply-rls` first; the next sync then grants it. Sync also revokes any database,
-catalog, schema or global access grant such a role holds.
+grants just the ones a live Regular RLS filter narrows: one naming only `require_rls` roles, in a
+`group_key` group that no other filter applying to the role shares (Superset ORs a group's clauses,
+so the engineer `1 = 1` filter or a Base filter in it would return every row). An
+`allowed_datasets` entry also listed in `rls_exempt_datasets` (e.g. `data_freshness`, which holds
+table load times) skips that check; the loader refuses an exempt entry missing from
+`allowed_datasets`. Any other entry is revoked, even with `--skip-revoke`, and sync exits 1. That
+covers a table taken out of `policies/ol_rls_policies.json` and a dataset created since the last
+`apply-rls` (e.g. a new StarRocks twin), so run `apply-rls` first; the next sync then grants it.
+Sync also revokes any database, catalog, schema, global access or SQL Lab execute grant such a role
+holds.
 
 Run this after any of the following events:
 - A new Trino or StarRocks dataset is added to the YAML assets

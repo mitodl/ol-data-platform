@@ -204,31 +204,77 @@ INSTRUCTOR_FILTER: dict[str, Any] = {
 }
 
 
+GROUPED_INSTRUCTOR_FILTER = {**INSTRUCTOR_FILTER, "group_key": "course_scope"}
+# The engineer bypass (clause 1 = 1) on table 1, also listing the instructor.
+BYPASS_FILTER: dict[str, Any] = {
+    "id": 2,
+    "name": "engineer_bypass",
+    "filter_type": "Regular",
+    "tables": [{"id": 1}],
+    "roles": [{"id": 20, "name": "ol_instructor"}, {"id": 1, "name": "Admin"}],
+    "group_key": "course_scope",
+}
+# A Base filter on table 1 that doesn't exempt the instructor.
+BASE_FILTER: dict[str, Any] = {
+    "id": 3,
+    "name": "base",
+    "filter_type": "Base",
+    "tables": [{"id": 1}],
+    "roles": [{"id": 1, "name": "Admin"}],
+    "group_key": "course_scope",
+}
+
+
 @pytest.mark.parametrize(
-    ("live_filter", "filtered"),
+    ("live_filters", "filtered"),
     [
-        (INSTRUCTOR_FILTER, {1, 2}),
+        ([INSTRUCTOR_FILTER], {1, 2}),
         # A Base filter applies to the roles it does not list.
-        ({**INSTRUCTOR_FILTER, "filter_type": "Base"}, set()),
+        ([{**INSTRUCTOR_FILTER, "filter_type": "Base"}], set()),
         # Shared with a role that reads unfiltered, e.g. the engineer bypass.
         (
-            {
-                **INSTRUCTOR_FILTER,
-                "roles": [
-                    {"id": 20, "name": "ol_instructor"},
-                    {"id": 1, "name": "Admin"},
-                ],
-            },
+            [
+                {
+                    **INSTRUCTOR_FILTER,
+                    "roles": [
+                        {"id": 20, "name": "ol_instructor"},
+                        {"id": 1, "name": "Admin"},
+                    ],
+                }
+            ],
             set(),
         ),
-        ({**INSTRUCTOR_FILTER, "roles": [{"id": 9, "name": "other"}]}, set()),
+        ([{**INSTRUCTOR_FILTER, "roles": [{"id": 9, "name": "other"}]}], set()),
+        # Superset ORs filters that share a group_key, so the bypass opens
+        # table 1; table 2 has only the instructor filter.
+        ([GROUPED_INSTRUCTOR_FILTER, BYPASS_FILTER], {2}),
+        ([GROUPED_INSTRUCTOR_FILTER, BASE_FILTER], {2}),
+        # In another group, or ungrouped, the other filter is ANDed.
+        ([GROUPED_INSTRUCTOR_FILTER, {**BYPASS_FILTER, "group_key": "x"}], {1, 2}),
+        ([INSTRUCTOR_FILTER, {**BYPASS_FILTER, "group_key": ""}], {1, 2}),
+        ([GROUPED_INSTRUCTOR_FILTER, {**BASE_FILTER, "group_key": None}], {1, 2}),
+        # A Base filter that lists the role doesn't apply to it.
+        (
+            [
+                GROUPED_INSTRUCTOR_FILTER,
+                {**BASE_FILTER, "roles": [{"id": 20, "name": "ol_instructor"}]},
+            ],
+            {1, 2},
+        ),
     ],
 )
-def test_rls_filtered_dataset_ids(live_filter: dict[str, Any], filtered: set[int]):
+def test_rls_filtered_dataset_ids(
+    live_filters: list[dict[str, Any]], filtered: set[int]
+):
     assert (
-        rls_filtered_dataset_ids("ol_instructor", [live_filter], {"ol_instructor"})
+        rls_filtered_dataset_ids("ol_instructor", live_filters, {"ol_instructor"})
         == filtered
     )
+
+
+def test_require_rls_role_is_managed_without_allowed_datasets():
+    # Reconciled as an empty list, so a stale grant is revoked.
+    assert role_dataset_access_is_managed({"name": "i", "require_rls": True})
 
 
 @pytest.mark.parametrize(
@@ -244,7 +290,12 @@ def test_rls_filtered_dataset_ids(live_filter: dict[str, Any], filtered: set[int
             {
                 "name": "i",
                 "require_rls": True,
-                "permissions": [{"permission": {"name": "all_datasource_access"}}],
+                "permissions": [
+                    {
+                        "permission": {"name": "all_datasource_access"},
+                        "view_menu": {"name": "all_datasource_access"},
+                    }
+                ],
             },
             "found ['all_datasource_access']",
         ),
@@ -252,11 +303,28 @@ def test_rls_filtered_dataset_ids(live_filter: dict[str, Any], filtered: set[int
             {
                 "name": "i",
                 "require_rls": True,
-                "permissions": [{"permission": {"name": "can_execute_sql_query"}}],
+                "permissions": [
+                    {
+                        "permission": {"name": "can_execute_sql_query"},
+                        "view_menu": {"name": "SQLLab"},
+                    }
+                ],
             },
             "found ['can_execute_sql_query']",
         ),
-        ({"name": "i", "rls_exempt_datasets": "s.t"}, "must be a list"),
+        (
+            {"name": "i", "rls_exempt_datasets": "s.t"},
+            "rls_exempt_datasets must be a list",
+        ),
+        (
+            {"name": "i", "allowed_datasets": ["s.a"], "rls_exempt_datasets": ["s.t"]},
+            "rls_exempt_datasets entries missing from allowed_datasets: ['s.t']",
+        ),
+        ({"require_rls": "yes"}, "every role needs a 'name' string"),
+        (
+            {"name": "i", "permissions": [{"view_menu": {"name": "SQLLab"}}]},
+            "i: each permission needs permission.name and view_menu.name",
+        ),
     ],
 )
 def test_load_governance_roles_refuses_a_require_rls_role_that_bypasses_rls(
@@ -671,6 +739,11 @@ DATASET_PERMS: list[dict[str, object]] = [
     }
     for ds in RLS_DATASETS
 ]
+SQL_LAB_EXECUTE: dict[str, object] = {
+    "id": 801,
+    "permission_name": "can_execute_sql_query",
+    "view_menu_name": "SQLLab",
+}
 INSTRUCTOR = {
     "name": "ol_instructor",
     "permissions": [],
@@ -775,11 +848,17 @@ def test_sync_revokes_bypassing_grants_a_require_rls_role_holds(
         **INSTRUCTOR_FILTER,
         "tables": [*INSTRUCTOR_FILTER["tables"], {"id": 4}],
     }
-    held = [DATASET_PERMS[3], DATABASE_PERMS[0], DATABASE_PERMS[2], DATABASE_PERMS[3]]
+    held = [
+        DATASET_PERMS[3],
+        DATABASE_PERMS[0],
+        DATABASE_PERMS[2],
+        DATABASE_PERMS[3],
+        SQL_LAB_EXECUTE,
+    ]
     updates, code = _run_instructor_sync(
         monkeypatch, tmp_path, [with_orders], held=held, skip_revoke=True
     )
-    assert updates == [(20, {701, 702, 705}, {501, 503, 601})]
+    assert updates == [(20, {701, 702, 705}, {501, 503, 601, 801})]
     assert code == 0
 
 
