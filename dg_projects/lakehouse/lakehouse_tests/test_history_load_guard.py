@@ -25,7 +25,9 @@ from dagster import (
     asset,
     define_asset_job,
     evaluate_automation_conditions,
+    multi_asset,
 )
+from lakehouse.lib.automation_targets import sync_and_stage_target
 from lakehouse.lib.history_load_guard import (
     CHECK_NAME,
     LOG_PREFIX,
@@ -540,3 +542,54 @@ def test_no_unit_check_means_no_sensor(asset_module: types.ModuleType) -> None:
         [],
         [],
     )
+
+
+def test_a_paused_connections_job_leaves_out_the_units_check(
+    asset_module: types.ModuleType,
+) -> None:
+    """A cut-over table its paused Airbyte connection still declares.
+
+    The job would run the unit's check; a failed sync would then leave the
+    check unexecuted against the latest dlt load and hold the snapshot.
+    """
+    airbyte_table, cut_over = GUARDED
+    group = "x_s3_data_lake"
+
+    @multi_asset(
+        specs=[
+            AssetSpec(airbyte_table.raw_key, group_name=group),
+            AssetSpec(cut_over.raw_key, group_name=group),
+        ]
+    )
+    def sync(): ...
+
+    @asset(group_name="staging", deps=[cut_over.raw_key])
+    def stg() -> None: ...
+
+    @asset(
+        key=AssetKey(cut_over.snapshot), group_name="history", deps=[cut_over.raw_key]
+    )
+    def snapshot() -> None: ...
+
+    airbyte_checks = asset_module.build_history_load_guard_checks(
+        [airbyte_table], {airbyte_table.raw_key: group}
+    )
+    unit_checks, _ = asset_module.build_unit_history_load_guards(
+        [cut_over], {cut_over.raw_key: "x__app_postgres"}, automated=True
+    )
+    defs = Definitions(
+        assets=[sync, stg, snapshot],
+        asset_checks=[*airbyte_checks, *unit_checks],
+        resources={"dbt": FakeDbt([]), "starrocks": object()},
+    )
+    graph = defs.resolve_asset_graph()
+    selection = sync_and_stage_target(group, unit_checks)
+
+    assert selection.resolve(graph) == {
+        airbyte_table.raw_key,
+        cut_over.raw_key,
+        AssetKey("stg"),
+    }
+    assert selection.resolve_checks(graph) == {
+        AssetCheckKey(airbyte_table.raw_key, CHECK_NAME)
+    }

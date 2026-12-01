@@ -93,6 +93,7 @@ from lakehouse.lib.automation_targets import (
     dbt_job_target,
     learn_integrations_qa_target,
     ocw_learn_target,
+    sync_and_stage_target,
 )
 from lakehouse.lib.contract_freshness import (
     contract_freshness_bounds,
@@ -336,10 +337,6 @@ if DAGSTER_ENV == "production":
             stacklevel=2,
         )
 
-# The dbt schema, and so the Dagster group, of the raw history snapshots
-# (`snapshots: raw_history: +schema` in dbt_project.yml).
-RAW_HISTORY_GROUP = "history"
-
 # The load-side raw history guard (lakehouse.lib.history_load_guard) on the
 # guarded raw tables another code location loads (dlt, in data_loading): one
 # check per inventory unit, which history_load_guard_automation_sensor requests
@@ -367,16 +364,7 @@ group_count = len(group_names)
 for group_name in group_names:
     job = define_asset_job(
         name=f"sync_and_stage_{group_name}",
-        # The raw history snapshots read the raw tables directly, so depth 1
-        # reaches them as it does staging. They are left to dbt_automation_sensor
-        # instead: it runs them once per change to raw whichever loader made it,
-        # and a run from this job would not clear the sensor's pending upstream
-        # change, so each sync would snapshot twice.
-        selection=(
-            AssetSelection.groups(group_name).downstream(depth=1, include_self=True)
-            - AssetSelection.groups(RAW_HISTORY_GROUP)
-            - AssetSelection.checks(*unit_history_load_guard_checks)
-        ).required_multi_asset_neighbors(),
+        selection=sync_and_stage_target(group_name, unit_history_load_guard_checks),
     )
     interval = group_name_to_interval.get(group_name, 24)  # default to 24 hours
     # No offset needed - K8s autoscaling handles concurrent syncs
