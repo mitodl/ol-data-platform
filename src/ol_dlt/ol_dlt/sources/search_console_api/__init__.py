@@ -66,22 +66,18 @@ SCHEMA_CONTRACT = config.JSON_API_SCHEMA_CONTRACT
 _STATE_KEY = "last_loaded_date"
 
 
-def days_to_load(
-    *, last_loaded: date | None, start: date, end: date, limit: int
-) -> list[date]:
-    """Return the next ``limit`` days after ``last_loaded`` (or from ``start``).
+def days_to_load(*, last_loaded: date | None, start: date, end: date) -> list[date]:
+    """Return every day after ``last_loaded`` (or from ``start``) through ``end``.
 
     :param last_loaded: The last day a previous load finished, if any.
     :param start: The first day to load on a first run.
     :param end: The last day to load.
-    :param limit: Days this load covers.
 
     :returns: The days, oldest first.
     :rtype: list[date]
     """
     first = max(start, last_loaded + timedelta(days=1)) if last_loaded else start
-    count = max(0, min(limit, (end - first).days + 1))
-    return [first + timedelta(days=offset) for offset in range(count)]
+    return [first + timedelta(days=offset) for offset in range((end - first).days + 1)]
 
 
 def query_day(
@@ -168,8 +164,9 @@ def search_console_api_source(
             Search Console still keeps.
         end_date: Last day to load. Defaults to the day before the bulk
             export's first ``data_date``.
-        days_per_load: Days this load reads. A caller drains the range by
-            running the source until a load reads nothing.
+        days_per_load: Days with rows this load reads; days with none are
+            crossed without counting. A caller drains the range by running the
+            source until a load reads nothing.
         table_format: ``native`` (parquet) or ``iceberg``; defaults to the active
             profile's table format.
     """
@@ -188,14 +185,25 @@ def search_console_api_source(
             last_loaded=date.fromisoformat(stored) if stored else None,
             start=start_date or today - RETENTION + timedelta(days=1),
             end=end_date or first_export_date() - timedelta(days=1),
-            limit=days_per_load,
         )
-        logger.info("Search Analytics API: loading %s", days)
+        logger.info(
+            "Search Analytics API: %d day(s) left, from %s", len(days), days[:1]
+        )
         session = authorized_session()
+        # Only days that returned rows count toward the load, so a load that
+        # reads nothing has reached the end of the range, which is what the
+        # Dagster drain loop takes an empty load to mean. A run of empty days is
+        # crossed in one load rather than ending the drain early.
+        days_with_rows = 0
         for day in days:
+            if days_with_rows == days_per_load:
+                break
             retrieved_at = datetime.now(UTC)
+            rows = 0
             for row in query_day(session, site_url, day):
+                rows += 1
                 yield {**row, "retrieved_at": retrieved_at}
+            days_with_rows += bool(rows)
             # dlt persists resource state with the load that carried these rows.
             state[_STATE_KEY] = day.isoformat()
 

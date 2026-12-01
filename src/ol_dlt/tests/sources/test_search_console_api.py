@@ -15,27 +15,34 @@ START = date(2025, 8, 1)
 
 def test_days_to_load_resumes_after_the_cursor_and_stops_at_the_end() -> None:
     assert search_console_api.days_to_load(
-        last_loaded=None, start=START, end=date(2025, 8, 3), limit=7
+        last_loaded=None, start=START, end=date(2025, 8, 3)
     ) == [date(2025, 8, 1), date(2025, 8, 2), date(2025, 8, 3)]
     assert search_console_api.days_to_load(
-        last_loaded=date(2025, 8, 2), start=START, end=date(2025, 8, 10), limit=2
+        last_loaded=date(2025, 8, 2), start=START, end=date(2025, 8, 4)
     ) == [date(2025, 8, 3), date(2025, 8, 4)]
     assert (
         search_console_api.days_to_load(
-            last_loaded=date(2025, 8, 10), start=START, end=date(2025, 8, 10), limit=2
+            last_loaded=date(2025, 8, 10), start=START, end=date(2025, 8, 10)
         )
         == []
     )
 
 
 class FakeSession:
-    """Serves ROW_LIMIT + 1 rows for every day, so each day takes two pages."""
+    """Serves ROW_LIMIT + 1 rows a day, so each day takes two pages.
+
+    Days in ``EMPTY_DAYS`` return no rows.
+    """
+
+    EMPTY_DAYS: frozenset[str] = frozenset()
 
     def __init__(self) -> None:
         self.requests: list[dict[str, Any]] = []
 
     def post(self, url: str, *, json: dict[str, Any], timeout: int) -> FakeResponse:  # noqa: ARG002
         self.requests.append({"url": url, **json})
+        if json["startDate"] in self.EMPTY_DAYS:
+            return FakeResponse(json_data={})
         total = search_console_api.ROW_LIMIT + 1
         count = min(search_console_api.ROW_LIMIT, total - json["startRow"])
         rows = [
@@ -132,3 +139,30 @@ def test_range_ends_the_day_before_the_export(
     )
     table = pipeline.dataset()[search_console_api.RESOURCE_NAME].arrow()
     assert set(table.column("date").to_pylist()) == {"2025-08-01", "2025-08-02"}
+
+
+class EmptyStartSession(FakeSession):
+    EMPTY_DAYS = frozenset({"2025-08-01", "2025-08-02"})
+
+
+@pytest.mark.integration
+def test_empty_days_do_not_end_the_drain(
+    test_profile: Path,  # noqa: ARG001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A load reads nothing only once the range is exhausted.
+
+    The Dagster drain stops at the first load that reads no rows, so a run of
+    empty days at least ``days_per_load`` long must not form a load of its own.
+    """
+    monkeypatch.setattr(search_console_api, "ROW_LIMIT", 2)
+    monkeypatch.setattr(search_console_api, "authorized_session", EmptyStartSession)
+    pipeline = config.pipeline_for("search_console", pipeline_name="sc_api_empty")
+    pipeline.run(
+        search_console_api.search_console_api_source(
+            start_date=START, end_date=date(2025, 8, 4), days_per_load=2
+        ),
+        loader_file_format="parquet",
+    )
+    table = pipeline.dataset()[search_console_api.RESOURCE_NAME].arrow()
+    assert set(table.column("date").to_pylist()) == {"2025-08-03", "2025-08-04"}
