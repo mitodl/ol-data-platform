@@ -5,7 +5,8 @@ That is a Dagster resource, which ol_dlt must not import, so this is the client
 for a dlt source. It calls ``/rmeta/text`` and joins the text of the document
 and everything embedded in it, which is what MIT Learn's tika-python client
 does, so the text here is byte-for-byte the text Learn stores and the MD5 of
-it equals ``ContentFile.checksum``.
+it equals ``ContentFile.checksum``, except for the PDF pages OCR reads (see
+``OCR_STRATEGY``).
 
 The qa and production profiles read the token from Vault at
 ``secret-operations/tika/access-token``, the path the tika stack in
@@ -33,9 +34,11 @@ _DEFAULT_BASE_URL = "https://tika-qa.ol.mit.edu"
 TIMEOUT_SECONDS = 300
 RETRIES = 3
 
-# What MIT Learn sends (TIKA_OCR_STRATEGY in main/settings_course_etl.py), so a
-# scanned PDF yields the same nothing here as it does there.
-OCR_STRATEGY = "no_ocr"
+# auto OCRs only the pages with almost no text layer, so a scanned PDF gets its
+# text while a born-digital one parses as fast as with no_ocr. MIT Learn sends
+# no_ocr (TIKA_OCR_STRATEGY in main/settings_course_etl.py), so a scanned PDF's
+# text here is a known difference from Learn's ContentFile.
+OCR_STRATEGY = "auto"
 
 CONTENT_FIELD = "X-TIKA:content"
 

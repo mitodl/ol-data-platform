@@ -119,3 +119,9 @@ def test_each_thread_gets_its_own_session() -> None:
     assert client._session is client._session  # noqa: SLF001
     assert sessions[0] is not client._session  # noqa: SLF001
     assert sessions[0].headers["X-Access-Token"] == "token"
+
+
+def test_scanned_pdf_pages_are_ocred() -> None:
+    client = tika.TikaClient("https://tika.example", "token")
+
+    assert client._session.headers["X-Tika-PDFOcrStrategy"] == "auto"  # noqa: SLF001

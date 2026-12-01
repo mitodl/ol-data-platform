@@ -248,13 +248,15 @@ def static_references(html_bytes: bytes) -> list[str]:
     return sorted(f"static/{name}" for name in names)
 
 
+# auto OCRs only the pages with almost no text layer, so a scanned PDF gets its
+# text while a born-digital one parses as fast as with no_ocr. MIT Learn sends
+# no_ocr (its TIKA_OCR_STRATEGY default), so a scanned PDF's text here is a
+# known difference from Learn's ContentFile. The same strategy as ol_dlt.tika.
+TIKA_PDF_OCR_STRATEGY = "auto"
+
 # Statuses that mean the caller is not allowed to use Tika at all, rather than
 # that this particular document is unparseable. An empty access token -- what a
 # Vault read failure leaves behind -- produces exactly this.
-# MIT Learn sends this on every extraction (its TIKA_OCR_STRATEGY default), so a
-# scanned PDF has no text there. Without the header Tika applies its own default.
-TIKA_PDF_OCR_STRATEGY = "no_ocr"
-
 _TIKA_AUTH_STATUSES = frozenset({401, 403})
 _SERVER_ERROR_FLOOR = 500
 # The APISIX gateway in front of Tika answers 504 when Tika is slower than its
