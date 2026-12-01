@@ -46,6 +46,8 @@ schema:
 - `assets` is not allowed: it takes catalog ids a file cannot know. The tables
   under `implemented_by` become lineage instead. Sync keeps the assets a
   metric has in OpenMetadata.
+- `parent`, `metricGroup` and `experts` are not allowed: sync does not support
+  them. Set them in OpenMetadata.
 - `domains`, `dataProducts` and `extension` are not allowed: a bot's PUT does
   not change them on an existing metric, so a file change would never land.
 - `lifeCycle` is not allowed: OpenMetadata keeps it current, and a PUT keeps

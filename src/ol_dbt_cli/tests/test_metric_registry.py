@@ -234,9 +234,13 @@ def test_openmetadata_enum_values_pass(tmp_path: Path) -> None:
     assert _run(tmp_path, _metric(body)) == []
 
 
-@pytest.mark.parametrize("field", ["id", "fullyQualifiedName", "glossaryTerms"])
+@pytest.mark.parametrize("field", ["id", "fullyQualifiedName", "glossaryTerms", "parent", "metricGroup"])
 def test_field_the_file_may_not_set_errors(tmp_path: Path, field: str) -> None:
     assert _run(tmp_path, _metric({field: "x"})) == [f"`metric.{field}` is not a field the file may set"]
+
+
+def test_experts_is_rejected_since_sync_does_not_support_it(tmp_path: Path) -> None:
+    assert _run(tmp_path, _metric({"experts": ["jdoe"]})) == ["`metric.experts` is not a field the file may set"]
 
 
 def test_lifecycle_is_rejected_since_openmetadata_keeps_it(tmp_path: Path) -> None:

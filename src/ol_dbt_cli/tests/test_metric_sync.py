@@ -276,6 +276,9 @@ class FakeOpenMetadata(OpenMetadataClient):
             case ("GET", "metrics", "name", name) if name in self.broken:
                 raise OpenMetadataError(f"{method} {path} -> 500: boom", 500)
             case ("GET", "metrics", "name", name) if name in self.metrics:
+                # MetricRepository drops it from allowedFields in 2.1.0.
+                assert query is not None
+                assert "assets" not in query["fields"].split(",")
                 return copy.deepcopy(self.metrics[name])
             case ("GET", "metrics", metric_id, "versions"):
                 [name] = [n for n, m in self.metrics.items() if m["id"] == metric_id]
@@ -328,7 +331,8 @@ class FakeOpenMetadata(OpenMetadataClient):
         updated = {**copy.deepcopy(body), "id": live["id"], "fullyQualifiedName": live["fullyQualifiedName"]}
         # MetricUpdater replaces both relationship lists with the body's.
         updated["relatedMetrics"] = self._related_refs(body)
-        updated["assets"] = body.get("assets", [])
+        # linkRequestedAssets: a PUT never unlinks one.
+        updated["assets"] = live.get("assets", [])
         # keepsStoredDescription for a bot PUT; otherwise updateDescription sanitizes.
         updated["description"] = live.get("description") or _sanitize(body.get("description"))
         # DefaultBotPolicy denies a bot EditDisplayName, so updateDisplayName keeps a stored one.
@@ -1017,7 +1021,7 @@ def test_a_put_keeps_assets_and_the_related_metrics_the_file_does_not_set(
     assert _sync(metrics_dir, names=("certified_learners",)) is False
     metric = server.metrics["certified_learners"]
     assert metric["metricType"] == "SUM"
-    assert metric["assets"] == [{"id": "dashboard-1", "type": "dashboard"}]
+    assert metric["assets"] == [{"id": "dashboard-1", "type": "dashboard", "name": "Contract health"}]
     # An explicit empty list in the file clears them.
     assert [r["fullyQualifiedName"] for r in metric["relatedMetrics"]] == (
         [] if file_related == [] else ["learner_completion_status"]
