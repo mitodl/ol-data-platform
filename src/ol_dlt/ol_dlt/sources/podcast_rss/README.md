@@ -35,7 +35,7 @@ Each YAML config in `mitodl/open-podcast-data/podcasts/` contains:
 
 ```yaml
 rss_url: https://feeds.simplecast.com/8fQdS6Dx   # required
-website: https://chalk-radio.simplecast.com/      # required
+website: https://chalk-radio.simplecast.com/      # optional, null when absent
 topics: Pedagogy and Curriculum, Digital Learning  # optional, comma-separated
 offered_by: OCW                                    # optional
 podcast_title: Chalk Radio                         # optional, overrides RSS title

@@ -42,7 +42,9 @@ models:
   - name: description
     description: Podcast description from the RSS channel.
   - name: url
-    description: The podcast's website URL from its YAML config.
+    description: >
+      The podcast's website URL from its YAML config, or NULL when the config
+      has none, as MIT Learn stores it.
   - name: image_url
     description: Cover art URL, or NULL if the feed exposes none.
   - name: topics
