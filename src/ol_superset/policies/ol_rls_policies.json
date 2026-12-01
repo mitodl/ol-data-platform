@@ -44,6 +44,22 @@
       "roles": ["ol_instructor"]
     },
     {
+      "name": "Filter by courserun_readable_id",
+      "description": "Base filter: every role not listed is limited to the courses it is staff or instructor on, so a role added later starts scoped rather than open. The listed roles are the same three admin_engineer_analyst_course_scope_bypass exempts. It was made by hand in production Superset on the Trino datasets (exempting Admin and Alpha) and is managed here by its original name, since apply-rls matches filters by name. Table names resolve on both engines, so it also covers the StarRocks copies, where it keeps ol_researcher and ol_business_analyst to their own courses. Widening that is a data owner's call, as for these roles' lake access.",
+      "filter_type": "Base",
+      "group_key": "",
+      "clause": "courserun_readable_id IN (SELECT courserun_readable_id FROM ol_data_lake_production.ol_warehouse_production_intermediate.int__combined__user_course_roles WHERE courseaccess_role IN ('staff', 'instructor') AND user_email = '{{ current_user_email() }}')",
+      "tables": [
+        "cheating_detection_report",
+        "marts__combined_course_engagements",
+        "marts__combined_problem_submissions",
+        "marts__micromasters_course_certificates",
+        "marts__mitxonline_course_certificates",
+        "marts__mitxonline_problem_submissions"
+      ],
+      "roles": ["Admin", "ol_data_engineer", "ol_data_analyst"]
+    },
+    {
       "name": "admin_engineer_analyst_course_scope_bypass",
       "description": "Regular filter in the course_scope group that exempts Admin, ol_data_engineer, and ol_data_analyst from instructor_enrollment_scope_with_term_expiry on per-learner datasets. Filters created by hand in Superset and not listed in this file still apply to these roles. Engineers and platform admins need unrestricted access for pipeline development, data validation, and support. Data analysts (including education technologists supporting course teams across multiple courses) need unrestricted cross-course and cross-platform visibility for institutional analysis.",
       "filter_type": "Regular",
