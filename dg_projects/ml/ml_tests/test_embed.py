@@ -664,6 +664,42 @@ def test_a_run_whose_only_conversation_is_rejected_records_it_once(
     assert _stored_rows(catalog).filter(OPENAI.vectors()).height == 0
 
 
+def test_a_request_whose_every_text_is_rejected_records_each_after_the_probe(
+    target: Target,
+) -> None:
+    embedder = _FakeEmbedder(OPENAI)
+
+    with pytest.raises(BatchFailed):
+        embed.embed_and_checkpoint(_rows("boom", "boom"), OPENAI, embedder, target)
+
+    assert embedder.calls == [["boom", "boom"], ["boom"], ["boom"], [embed.PROBE_TEXT]]
+    stored = _stored_rows(target[0])
+    assert stored["conversation_ref"].to_list() == ["0", "1"]
+    assert stored["embedding_failure"].to_list() == ["LLMRejected"] * 2
+
+
+def test_no_rejection_is_recorded_when_an_outage_stops_a_run_with_no_success(
+    target: Target,
+) -> None:
+    """A 400 then a 401 with nothing embedded: no evidence the request was valid,
+    so the 400's text is retried next run and no probe is sent.
+    """
+    embedder = _FakeEmbedder(TITAN)
+
+    with pytest.raises(BatchFailed):
+        embed.embed_and_checkpoint(
+            _rows("boom", "denied", "hello"),
+            TITAN,
+            embedder,
+            target,
+            batch_size=1,
+            max_concurrency=1,
+        )
+
+    assert [embed.PROBE_TEXT] not in embedder.calls
+    assert not target[0].table_exists(target[1])
+
+
 def test_a_rejected_text_is_sent_again_once_it_changes(target: Target) -> None:
     catalog, _ = target
     with pytest.raises(BatchFailed):

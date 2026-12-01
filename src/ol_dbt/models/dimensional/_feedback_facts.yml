@@ -301,7 +301,8 @@ models:
       none was recorded. A failure the asset retries next run is not recorded.
   - name: embedding_vector
     description: array, the conversation's embedding. Null until feedback_embeddings
-      has materialized for this conversation.
+      has materialized for this conversation, and for a conversation whose text the
+      embedding provider rejected before any vector of it was stored.
   - name: embedding_dim
     description: int, dimensionality of the embedding vector.
   - name: embedding_model_version

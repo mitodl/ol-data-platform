@@ -17,6 +17,7 @@ from ol_orchestrate.lib.glue_helper import (
 from pyiceberg.exceptions import NoSuchTableError
 from pyiceberg.expressions import And, EqualTo, In
 from pyiceberg.io.pyarrow import ArrowScan
+from pyiceberg.table import Table
 
 
 def warehouse_database(layer: str) -> str:
@@ -177,6 +178,28 @@ def load_rows_by_key(  # noqa: PLR0913
             .collect()
         )
     table = load_dbt_model_table(database_name, table_name)
+    return scan_rows_by_key(table, columns, key_column, keys, equals=equals)
+
+
+def scan_rows_by_key(
+    table: Table,
+    columns: Sequence[str],
+    key_column: str,
+    keys: Sequence[str],
+    *,
+    equals: Mapping[str, str | int] | None = None,
+) -> pl.DataFrame:
+    """Read an Iceberg table's rows whose key is one of the given keys, a file at a
+    time, as load_rows_by_key does for a dbt model.
+
+    :param table: the table
+    :param columns: the columns to read
+    :param key_column: the column to match
+    :param keys: the keys to keep
+    :param equals: column values every returned row also has
+    :returns: the matching rows, with ``columns`` in the order given
+    :rtype: pl.DataFrame
+    """
     row_filter = reduce(
         And,
         (EqualTo(column, value) for column, value in (equals or {}).items()),

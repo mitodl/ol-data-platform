@@ -152,6 +152,7 @@ def feedback_embeddings(
             "turn_count": pl.Int64,
             "embedding_input": pl.String,
             "idempotency_key": pl.String,
+            "embedding_failure": pl.String,
         }
     )
     if not config.full_refresh:
@@ -163,10 +164,12 @@ def feedback_embeddings(
             # idempotency_key is a newer column -- a table upserted before it
             # existed won't have it until upsert_chunk's schema evolution next
             # runs, and filter_unembedded keeps main's rule for those rows.
-            stored_key = (
-                pl.col("idempotency_key")
-                if "idempotency_key" in embedded_lazy.collect_schema().names()
-                else pl.lit(None, dtype=pl.String).alias("idempotency_key")
+            stored_columns = embedded_lazy.collect_schema().names()
+            stored_key, stored_failure = (
+                pl.col(name)
+                if name in stored_columns
+                else pl.lit(None, dtype=pl.String).alias(name)
+                for name in ("idempotency_key", "embedding_failure")
             )
             # Scoped to this model/dim, so a conversation with more than one
             # model's vector doesn't fan out the pk-only join in filter_unembedded.
@@ -174,7 +177,13 @@ def feedback_embeddings(
             # its key is what keeps the next run from sending it again.
             already_embedded_df = (
                 embedded_lazy.filter(model.matches())
-                .select(*JOIN_COLS, "turn_count", "embedding_input", stored_key)
+                .select(
+                    *JOIN_COLS,
+                    "turn_count",
+                    "embedding_input",
+                    stored_key,
+                    stored_failure,
+                )
                 .collect()
             )
 
@@ -205,16 +214,25 @@ def feedback_embeddings(
         # the texts the provider rejected for themselves, so a run whose only new
         # conversations were rejected fails once and the next run does not send
         # them again.
-        msg = f"feedback_embeddings stopped with model {model.model!r}: {exc}"
+        msg = (
+            f"feedback_embeddings stopped with model {model.model!r}: {exc}. "
+            "Texts rejected for themselves are recorded and not sent again; the "
+            "run's log says which, and whether a probe settled them."
+        )
         raise Failure(msg) from exc
 
     failed_count = len(report.failures)
     embedded_count = embeddings_df.filter(pl.col("embedding_failure").is_null()).height
+    previously_rejected = already_embedded_df.filter(
+        pl.col("embedding_failure").is_not_null()
+    ).height
+    already_embedded_count = already_embedded_df.height - previously_rejected
     context.log.info(
-        "Embedded %d conversations (%d already embedded, %d total upstream, "
-        "%d failed, %d with no text yet, %d input tokens)",
+        "Embedded %d conversations (%d already embedded, %d rejected earlier, "
+        "%d total upstream, %d failed, %d with no text yet, %d input tokens)",
         embedded_count,
-        already_embedded_df.height,
+        already_embedded_count,
+        previously_rejected,
         resolved_df.height,
         failed_count,
         no_text_count,
@@ -241,7 +259,8 @@ def feedback_embeddings(
             "recorded_failure_count": MetadataValue.int(report.recorded),
             "no_text_count": MetadataValue.int(no_text_count),
             "input_tokens": MetadataValue.int(report.input_tokens),
-            "already_embedded_count": MetadataValue.int(already_embedded_df.height),
+            "already_embedded_count": MetadataValue.int(already_embedded_count),
+            "previously_rejected_count": MetadataValue.int(previously_rejected),
             "total_upstream_count": MetadataValue.int(resolved_df.height),
         }
     )

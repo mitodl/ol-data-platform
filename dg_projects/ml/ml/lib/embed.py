@@ -21,6 +21,7 @@ from typing import Any
 
 import polars as pl
 from ml.lib.iceberg_helpers import table_exists, upsert_chunk
+from ml.lib.warehouse import scan_rows_by_key
 from ml.resources.opik_auth import OPIK_PROJECT_NAME
 from ol_llm import (
     Attribution,
@@ -43,7 +44,6 @@ from ol_orchestrate.lib.embeddings.models import (
     OlLlmEmbedder,
 )
 from pyiceberg.catalog import Catalog
-from pyiceberg.expressions import In
 
 JOIN_COLS = ["feedback_conversation_pk"]
 
@@ -668,22 +668,26 @@ def _stored_vectors(
 ) -> dict[str, dict[str, Any]]:
     """Return the stored row with a vector of this model and length for each pk.
 
+    Reads a file at a time (scan_rows_by_key): the pks are spread across every
+    file, and a whole-table scan of the vectors holds most of the table in memory.
     A table from before a column was added lacks it, and the row's value for it
     stays null when _failed_frame builds the frame.
     """
     if not pks or not table_exists(catalog, table_identifier):
         return {}
-    stored = (
-        catalog.load_table(table_identifier)
-        .scan(row_filter=In("feedback_conversation_pk", pks))
-        .to_polars()
-        .filter(model.vectors())
-    )
-    columns = [col for col in EMBEDDING_CHECKPOINT_SCHEMA if col in stored.columns]
-    return {
-        row["feedback_conversation_pk"]: row
-        for row in stored.select(columns).to_dicts()
-    }
+    table = catalog.load_table(table_identifier)
+    present = {field.name for field in table.schema().fields}
+    stored = scan_rows_by_key(
+        table,
+        [col for col in EMBEDDING_CHECKPOINT_SCHEMA if col in present],
+        "feedback_conversation_pk",
+        pks,
+        equals={
+            "embedding_model_version": model.model_version,
+            "embedding_dim": model.dim,
+        },
+    ).filter(pl.col("embedding_vector").is_not_null())
+    return {row["feedback_conversation_pk"]: row for row in stored.to_dicts()}
 
 
 def _accepts_requests(embedder: Embedder, log: logging.Logger) -> bool:
@@ -699,6 +703,52 @@ def _accepts_requests(embedder: Embedder, log: logging.Logger) -> bool:
         log.warning("The probe embedding failed too (%s)", error)
         return False
     return True
+
+
+def _rejected_texts(
+    report: BatchReport[list[dict[str, Any]]],
+    model: FeedbackEmbeddingModel,
+    embedder: Embedder,
+    log: logging.Logger,
+) -> list[RowFailure[dict[str, Any]]]:
+    """Return the texts of failed requests that were rejected for themselves.
+
+    A failed request whose error rejects one text is either one text sent alone,
+    or a request whose every text _one_at_a_time rejected alone. They are settled
+    at the end of the batch: only the final report says whether one was part of a
+    run of rejections ol-llm reads as the request's (request_rejections), which
+    can span chunks. A probe settles those.
+    """
+    opened_by = report.circuit_opened_by
+    if (
+        opened_by is not None
+        and not rejects_the_row(opened_by)
+        and not report.succeeded
+    ):
+        # An outage or a rejected credential, and no request succeeded: no
+        # evidence the request itself was valid, and probing would only spend the
+        # retries again. Everything retries next run.
+        log.warning(
+            "No request succeeded before %s; no rejection is recorded",
+            type(opened_by).__name__,
+        )
+        return []
+    rejected = [f for f in report.failures if model.rejects_one_text(f.error)]
+    of_request = {id(failure) for failure in report.request_rejections}
+    if any(id(failure) in of_request for failure in rejected):
+        accepted = _accepts_requests(embedder, log)
+        log.warning(
+            "Every text this run sent was rejected; the probe text was %s, so the "
+            "%d rejected conversation(s) are %s",
+            "embedded" if accepted else "rejected too",
+            sum(len(failure.row) for failure in rejected),
+            "recorded" if accepted else "retried next run",
+        )
+        if not accepted:
+            rejected = [f for f in rejected if id(f) not in of_request]
+    return [
+        RowFailure(row, failure.error) for failure in rejected for row in failure.row
+    ]
 
 
 def embed_and_checkpoint(  # noqa: PLR0913 -- each is an independent tuning knob
@@ -719,10 +769,19 @@ def embed_and_checkpoint(  # noqa: PLR0913 -- each is an independent tuning knob
     once on its threads. Threads do not inherit the caller's Opik context, and the
     asset has no trace open, so each request is its own root trace.
 
-    A failed request leaves its conversations out of the table, so the next run
-    sends them again. process_batch stops the run when its circuit breaker opens
-    (an outage, a rate limit that outlasts the retries, or a rejected credential);
-    everything upserted before that stays.
+    A text the provider rejects for itself is upserted with its key and
+    embedding_failure (_failed_frame), so the next run does not send it again
+    until its key changes; a probe embedding decides when every text the run sent
+    was rejected. Any other failed request leaves its conversations out of the
+    table, so the next run sends them again. process_batch stops the run when its
+    circuit breaker opens (an outage, a rate limit that outlasts the retries, or a
+    rejected credential); everything upserted before that stays.
+
+    A recorded rejection is not retried when only the cut limits or the Titan
+    shortening change, since the key does not cover them. To send those texts
+    again, set idempotency_key = 'force-retry' where embedding_failure is not
+    null: a key no SHA-256 hex can equal takes filter_unembedded's key-mismatch
+    path.
 
     :param df: filter_unembedded's output.
     :param model: the run's model.
@@ -780,24 +839,9 @@ def embed_and_checkpoint(  # noqa: PLR0913 -- each is an independent tuning knob
         )
         checkpoint(pl.concat([embedded, record(isolated)]) if isolated else embedded)
 
-    def record_lone_rejections(report: BatchReport[list[dict[str, Any]]]) -> None:
-        # A one-text request whose text was rejected waits for the end of the
-        # batch: only the final report says whether it was one of a run of
-        # rejections ol-llm reads as the request's (request_rejections), which can
-        # span chunks. A probe settles those.
-        lone = [
-            failure
-            for failure in report.failures
-            if len(failure.row) == 1 and model.rejects_one_text(failure.error)
-        ]
-        of_request = {id(failure) for failure in report.request_rejections}
-        if any(id(f) in of_request for f in lone) and not _accepts_requests(
-            embedder, log
-        ):
-            lone = [failure for failure in lone if id(failure) not in of_request]
-        rejected = [RowFailure(failure.row[0], failure.error) for failure in lone]
-        if rejected:
-            checkpoint(record(rejected))
+    def record_rejected_requests(report: BatchReport[list[dict[str, Any]]]) -> None:
+        if texts := _rejected_texts(report, model, embedder, log):
+            checkpoint(record(texts))
 
     process = _RequestEmbedder(model, embedder, log)
     try:
@@ -810,9 +854,9 @@ def embed_and_checkpoint(  # noqa: PLR0913 -- each is an independent tuning knob
             logger=log,
         )
     except BatchFailed as exc:
-        record_lone_rejections(exc.report)
+        record_rejected_requests(exc.report)
         raise
-    record_lone_rejections(report)
+    record_rejected_requests(report)
     embedded_df = (
         pl.concat(upserted)
         if upserted
