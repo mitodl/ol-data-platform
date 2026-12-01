@@ -133,12 +133,21 @@ def test_only_dlt_units_that_opt_in_are_staged_after_load() -> None:
     assert staged_after_load_raw_tables(units) == {"raw__after_load"}
 
 
-def test_real_inventory_opts_in_the_six_hourly_app_databases() -> None:
-    # Both load every 6 hours. Their staging moves to the sensor with the
-    # loader flip and not before, which holds on either side of the cutover.
+def test_real_inventory_opts_in_every_sub_daily_unit() -> None:
+    # The seven units whose production Airbyte sync is every 6 or 12 hours.
+    # Their staging moves to the sensor with the loader flip and not before,
+    # which holds on either side of each cutover.
     units = {unit.key: unit for unit in load_units(INVENTORY_DIR)}
     staged = staged_after_load_raw_tables(units.values())
-    for key in ("mitxonline/app_postgres", "xpro/app_postgres"):
+    for key in (
+        "mitxonline/app_postgres",
+        "xpro/app_postgres",
+        "ocw/app_postgres",
+        "learn_ai/app_postgres",
+        "mitxonline/mysql",
+        "mitx/mysql",
+        "xpro/mysql",
+    ):
         unit = units[key]
         assert unit.data["dlt"]["staging"] == "after_load"
         cut_over = unit.data["loader"] == "dlt"
