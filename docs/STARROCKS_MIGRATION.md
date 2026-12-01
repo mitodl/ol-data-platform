@@ -33,7 +33,20 @@ Iceberg catalog of the local-dev StarRocks cluster. See [LOCAL_LAKE.md](LOCAL_LA
 Against the QA or production lake, `--target starrocks_dev_qa` (with `--env qa`) or
 `--target starrocks_dev_production` (with `--env production`) and
 `--vars '{schema_suffix: <name>}'` build your own `ol_warehouse_<env>_<name>_<layer>`
-copy. A suffix named after a layer (e.g. `dimensional` or `raw`) is refused, because
+copy. Those targets log in with a Vault service account (`--vault-role`, admin by
+default). To build the copy as yourself, under the StarRocks roles your Keycloak groups
+give you, use `starrocks_dev_qa_oidc` or `starrocks_dev_production_oidc` and run the
+command under `bin/starrocks-auth`, which logs you in and keeps the token file fresh for
+the whole build:
+
+```bash
+bin/starrocks-auth --env qa --output exec -- \
+    ol-dbt starrocks build --env qa --target starrocks_dev_qa_oidc \
+    --vars '{schema_suffix: <name>}' --select +my_model
+```
+
+Leave `--port-forward` off `starrocks-auth` here, because `ol-dbt starrocks` starts its
+own. A suffix named after a layer (e.g. `dimensional` or `raw`) is refused, because
 the copy would land in a canonical schema. The canonical targets, `starrocks_qa_lake` and `starrocks_production_lake`,
 refuse a `schema_suffix` because their profiles drop it, and
 `starrocks_production_lake` also refuses to run without `--allow-canonical-writes`.

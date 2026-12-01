@@ -59,6 +59,12 @@ NLB is internal to the data VPC.
   starrocks-auth --env qa --port-forward --output exec -- \
       dbt build --target starrocks_qa --select my_model
 
+  # Your own copy of a lake (starrocks_dev_production_oidc for production).
+  # ol-dbt starrocks starts its own port-forward, so leave --port-forward off.
+  starrocks-auth --env qa --output exec -- \
+      ol-dbt starrocks build --env qa --target starrocks_dev_qa_oidc \
+      --vars '{schema_suffix: <name>}' --select my_model
+
   dbt reconnects for every node, so while the command runs this script keeps
   the token file fresh through the Keycloak refresh token.
 
@@ -92,8 +98,9 @@ StarRocks has two disjoint authentication paths:
 
   - Native-auth service accounts (dbt, Vault dynamic users): use --mode vault.
     Their dbt profiles (e.g. starrocks_qa_vault) reference STARROCKS_USER /
-    STARROCKS_PASSWORD, not an OIDC token; starrocks_qa is the OIDC target for
-    humans. Arrow Flight SQL also only supports native-password auth.
+    STARROCKS_PASSWORD, not an OIDC token. The OIDC targets for humans are
+    starrocks_qa and the starrocks_dev_<env>_oidc lake targets. Arrow Flight
+    SQL also only supports native-password auth.
 """
 
 import argparse

@@ -16,6 +16,7 @@ from ol_dbt_cli.commands.run import IndirectSelection
 from ol_dbt_cli.commands.starrocks import (
     _ENVS,
     _LAKE_TARGETS,
+    _id_token_env_var,
     _local_raw_row_counts,
     _port_is_free,
     _profile_schema,
@@ -116,6 +117,8 @@ _RENDER_CASES = [
     ("starrocks_qa_lake", {}, "ol_warehouse_qa"),
     ("starrocks_production_lake", {}, "ol_warehouse_production"),
     ("starrocks_dev_production", {"schema_suffix": "alice"}, "ol_warehouse_production_alice"),
+    ("starrocks_dev_qa_oidc", {"schema_suffix": "alice"}, "ol_warehouse_qa_alice"),
+    ("starrocks_dev_production_oidc", {"schema_suffix": "alice"}, "ol_warehouse_production_alice"),
 ]
 
 
@@ -126,7 +129,14 @@ def test_profile_schema_is_what_dbt_renders(target: str, cli_vars: dict[str, str
     renderer = pytest.importorskip("dbt.config.renderer")
     from dbt_common.context import set_invocation_context  # noqa: PLC0415
 
-    set_invocation_context({"DBT_STARROCKS_USERNAME": "u", "DBT_STARROCKS_PASSWORD": "p"})
+    set_invocation_context(
+        {
+            "DBT_STARROCKS_USERNAME": "u",
+            "DBT_STARROCKS_PASSWORD": "p",
+            "STARROCKS_USER": "u",
+            _id_token_env_var(_LAKE_TARGETS[target].env): "/token",
+        }
+    )
     raw = yaml.safe_load((_DBT_DIR / "profiles.yml").read_text())["open_learning"]
     _, rendered = profile.Profile.render_profile(raw, "open_learning", target, renderer.ProfileRenderer(cli_vars))
 
@@ -355,6 +365,81 @@ def test_lake_target_gets_its_profile_schema_with_a_location_first(  # noqa: PLR
 
 
 @pytest.mark.parametrize(
+    ("env", "target", "token_var"),
+    [
+        ("qa", "starrocks_dev_qa_oidc", "STARROCKS_QA_ID_TOKEN_FILE"),
+        ("production", "starrocks_dev_production_oidc", "STARROCKS_PRODUCTION_ID_TOKEN_FILE"),
+    ],
+)
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._dbt_run")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward")
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials")
+def test_oidc_lake_target_builds_as_the_developer(  # noqa: PLR0913
+    mock_fetch,
+    mock_port_forward,
+    mock_dbt_run,
+    mock_connect,
+    monkeypatch: pytest.MonkeyPatch,
+    env: str,
+    target: str,
+    token_var: str,
+) -> None:
+    """The profile schema is made with the developer's token, and Vault is never asked."""
+    monkeypatch.setenv("STARROCKS_USER", "alice")
+    monkeypatch.setenv(token_var, "/tmp/alice.id_token")  # noqa: S108
+
+    run(env=env, target=target, vars="{schema_suffix: alice}")
+
+    mock_fetch.assert_not_called()
+    assert "DBT_STARROCKS_PASSWORD" not in os.environ
+    _, kwargs = mock_connect.call_args
+    assert kwargs["user"] == "alice"
+    assert kwargs["auth_plugin"] == "authentication_openid_connect_client"
+    assert kwargs["openid_token_file"] == "/tmp/alice.id_token"  # noqa: S105, S108
+    assert "password" not in kwargs
+    _, run_kwargs = mock_dbt_run.call_args
+    assert run_kwargs["target"] == target
+
+
+@pytest.mark.parametrize("missing", ["STARROCKS_USER", "STARROCKS_QA_ID_TOKEN_FILE"])
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._dbt_run")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward")
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials")
+def test_oidc_lake_target_needs_starrocks_auth(  # noqa: PLR0913
+    mock_fetch,
+    mock_port_forward,
+    mock_dbt_run,
+    mock_connect,
+    monkeypatch: pytest.MonkeyPatch,
+    missing: str,
+) -> None:
+    """Without the token file from bin/starrocks-auth, nothing connects."""
+    monkeypatch.setenv("STARROCKS_USER", "alice")
+    monkeypatch.setenv("STARROCKS_QA_ID_TOKEN_FILE", "/tmp/alice.id_token")  # noqa: S108
+    monkeypatch.delenv(missing)
+
+    with pytest.raises(SystemExit):
+        run(env="qa", target="starrocks_dev_qa_oidc", vars="{schema_suffix: alice}")
+
+    mock_fetch.assert_not_called()
+    mock_connect.assert_not_called()
+    mock_dbt_run.assert_not_called()
+
+
+def test_oidc_profiles_read_the_token_file_starrocks_auth_names() -> None:
+    """Each _oidc profile reads its own environment's token, so a production token can't build QA."""
+    for target, lake in _LAKE_TARGETS.items():
+        output = _PROFILE_OUTPUTS[target]
+        if lake.oidc:
+            assert output["auth_plugin"] == "authentication_openid_connect_client"
+            assert _id_token_env_var(lake.env) in output["openid_token_file"]
+        else:
+            assert "auth_plugin" not in output
+
+
+@pytest.mark.parametrize(
     ("cli_vars", "location"),
     [
         (
@@ -526,6 +611,9 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
         "DBT_STARROCKS_PASSWORD",
         "DBT_STARROCKS_HOST",
         "DBT_DATA_LAKE_ENV",
+        "STARROCKS_USER",
+        "STARROCKS_QA_ID_TOKEN_FILE",
+        "STARROCKS_PRODUCTION_ID_TOKEN_FILE",
     ):
         monkeypatch.delenv(key, raising=False)
 

@@ -193,6 +193,21 @@ open_learning:
       username: '{{ env_var("DBT_STARROCKS_USERNAME") }}'
       password: '{{ env_var("DBT_STARROCKS_PASSWORD") }}'
       threads: 4
+    # The same copy built as yourself: the keycloak_jwt login with the ID token
+    # bin/starrocks-auth keeps fresh, so the build runs under your StarRocks roles
+    # rather than a Vault service account.
+    starrocks_dev_qa_oidc:
+      type: starrocks
+      host: '{{ env_var("DBT_STARROCKS_HOST", "127.0.0.1") }}'
+      port: 9030
+      catalog: ol_data_lake_qa
+      schema: ol_warehouse_qa{{ "_{}".format(var('schema_suffix')) }}
+      username: '{{ env_var("STARROCKS_USER") }}'
+      password: ''
+      auth_plugin: authentication_openid_connect_client
+      openid_token_file: '{{ env_var("STARROCKS_QA_ID_TOKEN_FILE") }}'
+      use_pure: 'true'
+      threads: 4
     starrocks_production_lake:
       type: starrocks
       host: '{{ env_var("DBT_STARROCKS_HOST", "lakehouse-starrocks-fe-service.starrocks.svc.cluster.local")
@@ -213,6 +228,18 @@ open_learning:
       schema: ol_warehouse_production{{ "_{}".format(var('schema_suffix')) }}
       username: '{{ env_var("DBT_STARROCKS_USERNAME") }}'
       password: '{{ env_var("DBT_STARROCKS_PASSWORD") }}'
+      threads: 4
+    starrocks_dev_production_oidc:
+      type: starrocks
+      host: '{{ env_var("DBT_STARROCKS_HOST", "127.0.0.1") }}'
+      port: 9030
+      catalog: ol_data_lake_production
+      schema: ol_warehouse_production{{ "_{}".format(var('schema_suffix')) }}
+      username: '{{ env_var("STARROCKS_USER") }}'
+      password: ''
+      auth_plugin: authentication_openid_connect_client
+      openid_token_file: '{{ env_var("STARROCKS_PRODUCTION_ID_TOKEN_FILE") }}'
+      use_pure: 'true'
       threads: 4
     # CI StarRocks writing its own lake (ol-infrastructure#6533). DBT_TARGET_MAP
     # in lakehouse.lib.dbt_environment names this output for DAGSTER_ENVIRONMENT=ci.

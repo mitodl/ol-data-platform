@@ -35,6 +35,12 @@ Workflow::
     ol-dbt starrocks run --env production --target starrocks_dev_production \
         --vars '{schema_suffix: alice}' --select +my_model
 
+    # Your own copy built as yourself (keycloak_jwt, your StarRocks roles) instead
+    # of a Vault service account. starrocks-auth writes the ID token file and keeps
+    # it fresh for the whole build; Vault is not used.
+    bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks run \
+        --target starrocks_dev_qa_oidc --vars '{schema_suffix: alice}' --select +my_model
+
     # A PR build in the CI lake: no deferral, so select the parents too
     ol-dbt starrocks run --env ci --target ci --vars '{schema_suffix: pr_123}' --select +my_model
 
@@ -183,6 +189,15 @@ _ENVS: dict[str, dict[str, Any]] = {
 _VAULT_DEFAULT_CATALOG_TARGETS = frozenset({"starrocks_production", "starrocks_qa_vault"})
 
 
+def _id_token_env_var(env: str) -> str:
+    """Name the variable ``bin/starrocks-auth`` sets to the *env* ID token file.
+
+    Mirrors ``_id_token_env_var`` there, and the ``openid_token_file`` of each
+    ``_oidc`` profile.
+    """
+    return f"STARROCKS_{env.upper()}_ID_TOKEN_FILE"
+
+
 # Glue's database name rule as Iceberg's GlueCatalog enforces it. The same check
 # generate_schema_name.sql makes on every layer schema.
 _GLUE_DATABASE_NAME = re.compile(r"[a-z0-9_]{1,252}")
@@ -202,6 +217,9 @@ class _LakeTarget:
         resolves in this target's catalog whatever manifest it came from. A
         target whose catalog no other manifest describes (``ci``: the deferred
         parents would be QA's) builds its parents instead.
+    :param oidc: Whether the profile logs in as the developer with the
+        Keycloak ID token ``bin/starrocks-auth`` writes, rather than with the
+        credential fetched from Vault.
     """
 
     env: str
@@ -209,6 +227,7 @@ class _LakeTarget:
     schema: str
     suffix: Literal["required", "optional", "none"]
     can_defer: bool = True
+    oidc: bool = False
 
 
 # Every lake profile in profiles.yml except starrocks_local, whose schema the
@@ -219,11 +238,15 @@ class _LakeTarget:
 _LAKE_TARGETS: dict[str, _LakeTarget] = {
     "starrocks_qa_lake": _LakeTarget("qa", "ol_data_lake_qa", "ol_warehouse_qa", "none"),
     "starrocks_dev_qa": _LakeTarget("qa", "ol_data_lake_qa", "ol_warehouse_qa", "required"),
+    "starrocks_dev_qa_oidc": _LakeTarget("qa", "ol_data_lake_qa", "ol_warehouse_qa", "required", oidc=True),
     "starrocks_production_lake": _LakeTarget(
         "production", "ol_data_lake_production", "ol_warehouse_production", "none"
     ),
     "starrocks_dev_production": _LakeTarget(
         "production", "ol_data_lake_production", "ol_warehouse_production", "required"
+    ),
+    "starrocks_dev_production_oidc": _LakeTarget(
+        "production", "ol_data_lake_production", "ol_warehouse_production", "required", oidc=True
     ),
     # CI builds the parents of what it builds from the fixtures in its own raw
     # schema rather than reading QA's tables through ol_data_lake_ci.
@@ -329,14 +352,20 @@ def _ensure_profile_schema(lake: _LakeTarget, schema: str, host: str, dbt_dir: P
         )
         sys.exit(1)
     location = f"{roots[lake.catalog]}/{schema}"
+    # The same login the profile uses, so the database is made by whoever the
+    # build runs as.
+    login: dict[str, Any] = (
+        {
+            "user": os.environ["STARROCKS_USER"],
+            "auth_plugin": "authentication_openid_connect_client",
+            "openid_token_file": os.environ[_id_token_env_var(lake.env)],
+            "use_pure": True,
+        }
+        if lake.oidc
+        else {"user": os.environ["DBT_STARROCKS_USERNAME"], "password": os.environ["DBT_STARROCKS_PASSWORD"]}
+    )
     try:
-        connection = mysql.connector.connect(
-            host=host,
-            port=_STARROCKS_PORT,
-            user=os.environ["DBT_STARROCKS_USERNAME"],
-            password=os.environ["DBT_STARROCKS_PASSWORD"],
-            autocommit=True,
-        )
+        connection = mysql.connector.connect(host=host, port=_STARROCKS_PORT, autocommit=True, **login)
         try:
             connection.cursor().execute(
                 f"CREATE DATABASE IF NOT EXISTS {qualified_name(lake.catalog, schema)} "
@@ -662,17 +691,30 @@ def run(  # noqa: PLR0913
     # its tables. Building one takes CREATE DATABASE and CREATE TABLE.
     if vault_role is None:
         vault_role = "admin" if lake is not None else "app"
+    oidc = lake is not None and lake.oidc
+    if oidc:
+        token_var = _id_token_env_var(env)
+        if not (os.environ.get("STARROCKS_USER") and os.environ.get(token_var)):
+            err_console.print(
+                f"[red]--target {effective_target} logs in as you, with the token file in {token_var}.[/] "
+                f"Run this command under bin/starrocks-auth, which writes that file and keeps it fresh "
+                f"for the whole build: bin/starrocks-auth --env {env} --output exec -- ol-dbt starrocks ..."
+            )
+            sys.exit(1)
+        login = f"{os.environ['STARROCKS_USER']} (OIDC, your own roles)"
+    else:
+        login = vault_role if uses_vault else "root (no Vault)"
     console.print(
         f"[bold]ol-dbt starrocks[/] — env: [cyan]{env}[/], "
         f"cluster: [cyan]{env_cfg['host']}[/], "
         f"reading: [cyan]ol_data_lake_{env_cfg['data_lake_env']}[/], "
         + (f"writing: [cyan]{lake.catalog}.{lake_schema}_<layer>[/], " if lake is not None else "")
         + f"target: [cyan]{effective_target}[/], "
-        f"role: [cyan]{vault_role if uses_vault else 'root (no Vault)'}[/], "
+        f"role: [cyan]{login}[/], "
         f"port-forward: [cyan]{port_forward}[/]"
     )
 
-    if uses_vault:
+    if uses_vault and not oidc:
         console.print(f"[dim]Fetching Vault credentials ({env_cfg['vault_mount']}/creds/{vault_role})...[/]")
         username, password = fetch_vault_db_credentials(
             env_cfg["vault_addr"], env_cfg["vault_mount"], env, vault_role, vault_oidc_role
