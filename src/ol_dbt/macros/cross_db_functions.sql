@@ -1763,6 +1763,19 @@
     cast(to_json({{ array_expr }}) as varchar)
 {%- endmacro %}
 
+{% macro starrocks__array_to_json_string(array_expr) -%}
+    {# StarRocks cannot cast an array to JSON (4.1.8: "Invalid type cast from
+       array<varchar> to json"), so each element is encoded by json_object, from a
+       one-key object whose wrapper is stripped as in starrocks__json_object_from_pairs,
+       and the array is assembled as a string. json_object writes ": " after each key of
+       an object element, which starrocks_compact_json_text drops. #}
+    {{ starrocks_compact_json_text(
+        "concat('[', array_join(array_map(_element -> regexp_extract(cast(json_object('v', _element) as varchar), "
+        ~ starrocks_string_literal("'^\\{\"v\": (.*)\\}$'")
+        ~ ", 1), " ~ array_expr ~ "), ','), ']')"
+    ) }}
+{%- endmacro %}
+
 
 {#
     json_object_pair: a native JSON object with one key, for intra-query composition
@@ -1777,6 +1790,10 @@
 {%- endmacro %}
 
 {% macro duckdb__json_object_pair(key_expr, value_expr) -%}
+    json_object({{ key_expr }}, {{ value_expr }})
+{%- endmacro %}
+
+{% macro starrocks__json_object_pair(key_expr, value_expr) -%}
     json_object({{ key_expr }}, {{ value_expr }})
 {%- endmacro %}
 
