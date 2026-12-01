@@ -133,7 +133,7 @@ class TikaResource(ConfigurableResource[None]):
     timeout: int = Field(
         default=PARSE_TIMEOUT_SECONDS,
         description=(
-            "HTTP timeout in seconds for Tika requests. The default matches "
+            "HTTP timeout in seconds for Tika requests. The default sits under "
             "Tika's own task timeout; see PARSE_TIMEOUT_SECONDS."
         ),
     )
