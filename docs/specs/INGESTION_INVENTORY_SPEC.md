@@ -1052,9 +1052,9 @@ once that unit has a dlt source. This section merges the two. Of the 29 units th
 
 A unit moves in two steps, and they are separate changes:
 
-1. The dlt source is built and runs in `dev`, `ci` and `qa`. `mitxonline/app_postgres` and
-   `xpro/app_postgres` are here today (`MITXONLINE_APP_DLT_ENVIRONMENTS` and
-   `XPRO_APP_DLT_ENVIRONMENTS` in `dg_projects/data_loading`). `mitlearn/app_postgres`,
+1. The dlt source is built and runs in `dev`, `ci` and `qa`. `xpro/app_postgres` is here
+   today (`XPRO_APP_DLT_ENVIRONMENTS` in `dg_projects/data_loading`);
+   `mitxonline/app_postgres` passed through it and has moved on to step 2. `mitlearn/app_postgres`,
    `learn_ai/app_postgres`, `ocw/app_postgres` and the three `mysql` units run in `ci` and
    `qa` only (`QA_FIRST_APP_DATABASES`), because their local strategy is `fixture`. While
    Airbyte still loads production, the unit's `dlt:` block makes its QA staging dedup on
@@ -1094,7 +1094,7 @@ Local app is the directory under `ol-infrastructure/local-dev/apps/` that runs t
 
 | # | Unit | Local app | Models downstream | Learn views | State |
 |---|---|---|---|---|---|
-| 1 | `mitxonline/app_postgres` | `mitxonline` | 220 | 3 | Source built, production on Airbyte |
+| 1 | `mitxonline/app_postgres` | `mitxonline` | 220 | 3 | Production on dlt (cutover recipe, §10.5) |
 | 2 | `xpro/app_postgres` | none | 183 | 3 | Source built, production on Airbyte |
 | 3 | `micromasters/app_postgres` | to be added | 175 | 1 | No local app today |
 | 4 | `mitlearn/app_postgres` | `mit-learn` | 63 | 3 | The 3 Learn views depend on it for build order only (`int__learn__offeror_topic_lookup`) and read none of its rows |
@@ -1331,10 +1331,11 @@ The cutover:
    data_loading. The unit file gets `loader: dlt`, loses its `airbyte:` block (§3.3 rule 7) and
    gains a `loader_cutover` marker. The dbt source drops the columns the dlt source does not
    load (for unit 1, `users_user.password`). A unit with keysets retires them in the same
-   change, in every environment: its keyset assets (for unit 1,
-   `MITXONLINE_APP_KEYSET_ENVIRONMENTS`, which includes dev, ci and qa) and
+   change, in every environment: its keyset assets in data_loading and their automation
+   sensor, its entry in `KEYSET_SPECS` (`ol_dlt/keyset/specs.py`), and
    `history.keyset_lakes`. data_loading reads the unit's keyset tables from
-   `ol_dlt/keyset/tables.json`, so an asset left behind fails the location's import. A
+   `ol_dlt/keyset/tables.json`, so an asset left behind fails the location's import, and
+   ol_dlt's tests require `KEYSET_SPECS` to name the same units that file does. A
    replace load drops a deleted key from raw by itself, so the snapshot records the delete
    without them. Regenerate with `ol-dbt inventory history --write` and
    `ol-dbt inventory keysets --write`. After it deploys, confirm that the production
@@ -1504,9 +1505,11 @@ Dagster dependency comes from the snapshot's `meta.raw_history` instead (`keyset
 a dependency and gives the snapshot `keyset_snapshot_upstream_or_code_changes`: it runs on the
 keyset's update, not the raw table's, so a load gives one keyset run and then one snapshot run.
 The keyset assets depend on their raw tables and run after each load where data_loading
-automates them (`MITXONLINE_APP_KEYSET_AUTOMATION_ENVIRONMENTS`, QA and production), with a
-freshness policy that fails at the unit's `max_age_hours` (rendered into
-`ol_dlt/keyset/tables.json`).
+automates them, with a freshness policy that fails at the unit's `max_age_hours` (rendered
+into `ol_dlt/keyset/tables.json`). No unit runs keysets today: the only one that did,
+`mitxonline/app_postgres`, retired its assets and their automation sensor in its cutover
+change (§10.5 step 5). A unit that adds them again restores both, and the
+`KeysetDltTranslator` in data_loading that gives a keyset asset its condition and policy.
 While that policy reads FAIL, a raw change starts the snapshot again, so a keyset that stops
 running delays deletes but not changes.
 

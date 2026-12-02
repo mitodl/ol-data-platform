@@ -156,10 +156,10 @@ mitxonline_app_ingest_schedule = (
         # not by the "mitxonline" group, which the MITx Online course structure
         # blocks share.
         target=dg.AssetSelection.assets(mitxonline_app_assets),
-        # Every six hours, matching the cadence of the Airbyte connection this
-        # replaces (inventory unit mitxonline/app_postgres,
-        # sync_interval_hours: 6). Offset off the hour so it does not start
-        # alongside the lakehouse dbt runs.
+        # Every six hours, the cadence of the Airbyte connection this replaced.
+        # Offset off the hour so it does not start alongside the lakehouse dbt
+        # runs. No default_status: it deploys stopped, and the production
+        # cutover starts it after the first hand-run load is compared.
         cron_schedule="20 */6 * * *",
         execution_timezone="Etc/UTC",
     )

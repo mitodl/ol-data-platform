@@ -18,6 +18,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: >-
@@ -51,6 +59,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -84,6 +100,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: >-
@@ -109,19 +133,22 @@ snapshots:
     table b2b_userb2bcontract): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__mitxonline__app__postgres__b2b_userb2bcontract__keyset) has been
-    read; until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__b2b_userb2bcontract__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -155,6 +182,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -188,6 +223,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: >-
@@ -221,6 +264,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -254,6 +305,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: >-
@@ -287,6 +346,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -320,6 +387,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -353,6 +428,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: >-
@@ -386,6 +469,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: >-
@@ -411,19 +502,22 @@ snapshots:
     table courses_blockedcountry): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__mitxonline__app__postgres__courses_blockedcountry__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__courses_blockedcountry__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -457,6 +551,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -490,6 +592,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -523,6 +633,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -548,19 +666,22 @@ snapshots:
     table courses_courserun_b2b_contracts): one row per version of each record, with
     every source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__mitxonline__app__postgres__courses_courserun_b2b_contracts__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__courses_courserun_b2b_contracts__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -594,6 +715,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -620,19 +749,22 @@ snapshots:
     table courses_courseruncertificate): one row per version of each record, with
     every source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__mitxonline__app__postgres__courses_courseruncertificate__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__courses_courseruncertificate__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -658,19 +790,22 @@ snapshots:
     table courses_courserunenrollment): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__mitxonline__app__postgres__courses_courserunenrollment__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__courses_courserunenrollment__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -696,19 +831,22 @@ snapshots:
     table courses_courserunenrollmentaudit): one row per version of each record, with
     every source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__mitxonline__app__postgres__courses_courserunenrollmentaudit__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__courses_courserunenrollmentaudit__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -735,19 +873,22 @@ snapshots:
     table courses_courserungrade): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__mitxonline__app__postgres__courses_courserungrade__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__courses_courserungrade__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -773,19 +914,22 @@ snapshots:
     table courses_coursestopic): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__mitxonline__app__postgres__courses_coursestopic__keyset) has been
-    read; until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__courses_coursestopic__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -811,19 +955,22 @@ snapshots:
     table courses_department): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__mitxonline__app__postgres__courses_department__keyset) has been read;
-    until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__courses_department__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -857,6 +1004,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -882,19 +1037,22 @@ snapshots:
     table courses_paidcourserun): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__mitxonline__app__postgres__courses_paidcourserun__keyset) has been
-    read; until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__courses_paidcourserun__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -928,6 +1086,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -961,6 +1127,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -994,6 +1168,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1020,19 +1202,22 @@ snapshots:
     table courses_programcertificate): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__mitxonline__app__postgres__courses_programcertificate__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__courses_programcertificate__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1058,19 +1243,22 @@ snapshots:
     table courses_programenrollment): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__mitxonline__app__postgres__courses_programenrollment__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__courses_programenrollment__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1096,19 +1284,22 @@ snapshots:
     table courses_programenrollmentaudit): one row per version of each record, with
     every source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__mitxonline__app__postgres__courses_programenrollmentaudit__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__courses_programenrollmentaudit__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1142,6 +1333,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1175,6 +1374,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1200,19 +1407,22 @@ snapshots:
     table django_content_type): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__mitxonline__app__postgres__django_content_type__keyset) has been
-    read; until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__django_content_type__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1238,19 +1448,22 @@ snapshots:
     table ecommerce_basket): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__mitxonline__app__postgres__ecommerce_basket__keyset) has been read;
-    until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__ecommerce_basket__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1276,19 +1489,22 @@ snapshots:
     table ecommerce_basketdiscount): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__mitxonline__app__postgres__ecommerce_basketdiscount__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__ecommerce_basketdiscount__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1314,19 +1530,22 @@ snapshots:
     table ecommerce_basketitem): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__mitxonline__app__postgres__ecommerce_basketitem__keyset) has been
-    read; until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__ecommerce_basketitem__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1352,19 +1571,22 @@ snapshots:
     table ecommerce_discount): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__mitxonline__app__postgres__ecommerce_discount__keyset) has been read;
-    until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__ecommerce_discount__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1390,19 +1612,22 @@ snapshots:
     table ecommerce_discountproduct): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__mitxonline__app__postgres__ecommerce_discountproduct__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__ecommerce_discountproduct__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1428,19 +1653,22 @@ snapshots:
     table ecommerce_discountredemption): one row per version of each record, with
     every source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__mitxonline__app__postgres__ecommerce_discountredemption__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__ecommerce_discountredemption__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1474,6 +1702,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1507,6 +1743,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1532,19 +1776,22 @@ snapshots:
     table ecommerce_product): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__mitxonline__app__postgres__ecommerce_product__keyset) has been read;
-    until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__ecommerce_product__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1578,6 +1825,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1611,6 +1866,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1636,19 +1899,22 @@ snapshots:
     (mitxonline/app_postgres, table flexiblepricing_countryincomethreshold): one row
     per version of each record, with every source column except the loader's, secret-pattern
     columns and any the inventory excludes. Resolution is one snapshot run, and history
-    starts at the first run. A record deleted at the source gets a final row with
-    dbt_is_deleted 'True' once the unit's keyset (raw__mitxonline__app__postgres__flexiblepricing_countryincomethreshold__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    starts at the first run. A record that leaves the source gets a final row with
+    dbt_is_deleted 'True', since every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__flexiblepricing_countryincomethreshold__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1675,19 +1941,22 @@ snapshots:
     (mitxonline/app_postgres, table flexiblepricing_currencyexchangerate): one row
     per version of each record, with every source column except the loader's, secret-pattern
     columns and any the inventory excludes. Resolution is one snapshot run, and history
-    starts at the first run. A record deleted at the source gets a final row with
-    dbt_is_deleted 'True' once the unit's keyset (raw__mitxonline__app__postgres__flexiblepricing_currencyexchangerate__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    starts at the first run. A record that leaves the source gets a final row with
+    dbt_is_deleted 'True', since every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__flexiblepricing_currencyexchangerate__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1722,6 +1991,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1747,19 +2024,22 @@ snapshots:
     table flexiblepricing_flexiblepricetier): one row per version of each record,
     with every source column except the loader's, secret-pattern columns and any the
     inventory excludes. Resolution is one snapshot run, and history starts at the
-    first run. A record deleted at the source gets a final row with dbt_is_deleted
-    'True' once the unit's keyset (raw__mitxonline__app__postgres__flexiblepricing_flexiblepricetier__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    first run. A record that leaves the source gets a final row with dbt_is_deleted
+    'True', since every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__flexiblepricing_flexiblepricetier__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1786,19 +2066,22 @@ snapshots:
     table openedx_openedxuser): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__mitxonline__app__postgres__openedx_openedxuser__keyset) has been
-    read; until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__openedx_openedxuser__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1824,19 +2107,22 @@ snapshots:
     table reversion_revision): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__mitxonline__app__postgres__reversion_revision__keyset) has been read;
-    until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__reversion_revision__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1862,19 +2148,22 @@ snapshots:
     table reversion_version): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__mitxonline__app__postgres__reversion_version__keyset) has been read;
-    until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__reversion_version__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1908,6 +2197,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1943,6 +2240,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: primary key of the mitxonline/app_postgres users_user record.
@@ -1975,6 +2280,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -2008,6 +2321,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -2033,19 +2354,22 @@ snapshots:
     table wagtailcore_page): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__mitxonline__app__postgres__wagtailcore_page__keyset) has been read;
-    until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__wagtailcore_page__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -2079,6 +2403,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -2104,19 +2436,22 @@ snapshots:
     table wagtailimages_image): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__mitxonline__app__postgres__wagtailimages_image__keyset) has been
-    read; until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__wagtailimages_image__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-

@@ -149,9 +149,9 @@ def test_a_stream_with_no_table_entry_fails() -> None:
         archive_tables(unit)
 
 
-def test_first_cutover_unit_archives_every_production_stream() -> None:
+def test_next_cutover_unit_archives_every_production_stream() -> None:
     units = {unit.key: unit for unit in load_units(REAL_INVENTORY)}
-    unit = units["mitxonline/app_postgres"]
+    unit = units["xpro/app_postgres"]
     streams = {
         stream
         for connection in unit.connections
@@ -160,6 +160,6 @@ def test_first_cutover_unit_archives_every_production_stream() -> None:
     }
     archived = archive_tables(unit)
     assert len(archived) == len(streams)
-    assert all(table.raw_table.startswith("raw__mitxonline__app__postgres__") for table in archived)
+    assert all(table.raw_table.startswith("raw__xpro__app__postgres__") for table in archived)
     # Every table the diff compares needs its key, or it falls back to row counts.
     assert [table.raw_table for table in archived if not table.primary_key] == []
