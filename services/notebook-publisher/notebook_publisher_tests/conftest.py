@@ -64,13 +64,24 @@ def operator_pod(notebook: dict[str, Any]) -> dict[str, Any]:
             "name": "marimo",
             "image": spec["image"],
             "args": ["run", "--headless", "--sandbox", "operator-default"],
+            # The operator sets its own env (pkg/resources/pod.go); overrides
+            # merge into it by name.
+            "env": [
+                {"name": "VIRTUAL_ENV", "value": "/opt/venv"},
+                {"name": "PYTHONPATH", "value": "/opt/venv/lib"},
+            ],
         }
     }
     init_containers = {
         init: {"name": init, "image": "busybox"} for init in render.INIT_CONTAINERS
     }
     for override in overrides.pop("containers", []):
-        containers.setdefault(override["name"], {}).update(override)
+        container = containers.setdefault(override["name"], {})
+        env = {entry["name"]: entry for entry in container.get("env", [])}
+        env |= {entry["name"]: entry for entry in override.pop("env", [])}
+        container.update(override)
+        if env:
+            container["env"] = list(env.values())
     for override in overrides.pop("initContainers", []):
         init_containers.setdefault(override["name"], {}).update(override)
     return {

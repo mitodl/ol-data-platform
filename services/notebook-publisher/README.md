@@ -62,7 +62,10 @@ The `marimo_data` stack in ol-infrastructure deploys it. It needs:
   the in-cluster Service, so the env carries `STARROCKS_HOST` (the
   `fe_tls_server_name` output of `applications/starrocks`) and
   `STARROCKS_CATALOG`, and the host aliases point that name at the FE
-  Service's ClusterIP, as JupyterHub does for single-user servers.
+  Service's ClusterIP, as JupyterHub does for single-user servers. Both are
+  copied into each app's MarimoNotebook when it is published, so an app
+  published before a change to them keeps the old values until its owner
+  publishes it again.
   Optional settings are in `src/notebook_publisher/settings.py`.
 - `JUPYTERHUB_API_URL` and `JUPYTERHUB_SERVICE_NAME=notebook-publisher`. The
   hub registers the service and proxies `/services/notebook-publisher/` to it.
