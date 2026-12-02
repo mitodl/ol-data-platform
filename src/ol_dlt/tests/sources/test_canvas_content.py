@@ -743,7 +743,7 @@ def test_a_forced_course_is_read_once_and_alone(
     per_course = first // 2
     assert len(forced) == len(again) == first + per_course
     assert len(fake_tika.calls) == calls * 3 // 2
-    assert force == {"not-a-course"}
+    assert force == set()
     assert _resource_state().get("resume_after") == resume_after
 
 
@@ -759,6 +759,12 @@ def test_a_forced_course_that_cannot_be_parsed_is_dropped(bucket: FakeS3) -> Non
 
     assert {row["course_id"] for row in rows} == {"42"}
     assert force == set()
+
+
+@pytest.mark.usefixtures("test_profile", "fake_tika", "bucket")
+def test_a_forced_load_that_matches_no_export_fails() -> None:
+    with pytest.raises(Exception, match="No Canvas export for any forced course"):
+        _load(force={"true"})
 
 
 @pytest.mark.usefixtures("test_profile", "fake_tika")

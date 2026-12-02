@@ -693,7 +693,9 @@ def canvas_content_source(
         courses, and leaves gone courses and the sweep's resume point alone.
         Each id is taken out of the set once its course is read, so a caller
         that runs the source again until a load reads nothing (data_loading's
-        ``drain``) reads it once.
+        ``drain``) reads it once. An id with no export is dropped with a
+        warning.
+    :raises ValueError: No forced course has an export.
     :raises RuntimeError: The landing zone has no Canvas exports, none of them
         could be parsed, or Tika is down.
     """
@@ -718,7 +720,12 @@ def canvas_content_source(
         if force is not None:
             pending = sorted(force & set(archives))
             if missing := sorted(force - set(archives)):
+                if not pending:
+                    # A forced run that reads nothing looks like one that worked.
+                    msg = f"No Canvas export for any forced course: {missing}"
+                    raise ValueError(msg)
                 logger.warning("Forced courses with no export: %s", missing)
+                force.difference_update(missing)
         else:
             gone = sorted(set(versions) - set(archives))
             if gone:
