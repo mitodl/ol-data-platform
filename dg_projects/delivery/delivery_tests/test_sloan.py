@@ -152,3 +152,17 @@ def test_an_empty_table_is_not_delivered(
     """An empty table is a broken build; sending it would unpublish courses."""
     with pytest.raises(RuntimeError, match=f"{empty_table} has no rows"):
         _deliver(monkeypatch, {sloan._COURSES_TABLE: courses, sloan._RUNS_TABLE: runs})
+
+
+def test_a_course_with_no_runs_is_not_delivered(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Tables read from different builds would send a course Learn unpublishes."""
+    with pytest.raises(RuntimeError, match="different builds"):
+        _deliver(
+            monkeypatch,
+            {
+                sloan._COURSES_TABLE: [course_row(), course_row(readable_id="new")],
+                sloan._RUNS_TABLE: [run_row()],
+            },
+        )

@@ -167,6 +167,15 @@ def sloan_webhook(
         if frame.is_empty():
             msg = f"{table} has no rows; not delivering Sloan to MIT Learn"
             raise RuntimeError(msg)
+    # One build gives every course runs, so a course without any means the
+    # tables were read from different builds (a run started by hand mid-rebuild).
+    runless = set(courses_df["readable_id"]) - set(runs_df["readable_id"])
+    if runless:
+        msg = (
+            f"{len(runless)} Sloan courses have no runs in {_RUNS_TABLE}, so the "
+            f"tables are from different builds; not delivering: {sorted(runless)[:5]}"
+        )
+        raise RuntimeError(msg)
 
     resources = build_resources(
         courses_df.iter_rows(named=True), runs_df.iter_rows(named=True)
