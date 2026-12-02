@@ -126,6 +126,7 @@ with enrollment as (
         , courserun_readable_id
         , user_email
         , redeemed_email
+        , order_type
     from combined__orders
     group by
         order_id
@@ -133,6 +134,7 @@ with enrollment as (
         , courserun_readable_id
         , user_email
         , redeemed_email
+        , order_type
 )
 
 , combined_enrollment_detail as (
@@ -231,7 +233,11 @@ select
     , program.program_name
     , discount_type.discount_type_name
     , order_emails.redeemed_email
-    , contract.b2b_contract_is_active
+    , case when order_emails.order_type = 'B2B' then true 
+        when contract.b2b_contract_is_active = true then true 
+        else null
+        end 
+    as b2b_indicator
     , if(
         enrollment.platform = 'mitxonline'
         , concat('https://mitxonline.mit.edu/orders/receipt/', cast(f_order.order_id as varchar))
