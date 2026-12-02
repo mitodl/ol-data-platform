@@ -3,9 +3,10 @@ with source as (
 )
 
 select
-    readable_id                                 as episode_readable_id
-    , channel_readable_id                       as podcast_dlt_readable_id
-    , channel_rss_url                           as podcast_rss_url
+    channel_rss_url                             as podcast_rss_url
+    , episode_key                               as episode_key
+    , guid                                      as episode_guid
+    , has_enclosure                             as episode_has_enclosure
     , title                                     as episode_title
     , description                               as episode_description
     , url                                       as episode_url
@@ -20,4 +21,3 @@ select
     -- load that saw it. See integrations__learn__podcast_episodes.
     , _dlt_load_id                              as episode_dlt_load_id
 from source
-where readable_id is not null and audio_url is not null

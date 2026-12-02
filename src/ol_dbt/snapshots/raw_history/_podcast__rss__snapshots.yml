@@ -19,7 +19,7 @@ snapshots:
         absence: aged_out
         delete_capture: aged_out
   columns:
-  - name: readable_id
+  - name: rss_url
     description: >-
       primary key of the podcast/rss raw__podcast__rss__channels record.
   - name: dbt_scd_id
@@ -48,7 +48,10 @@ snapshots:
         absence: aged_out
         delete_capture: aged_out
   columns:
-  - name: readable_id
+  - name: channel_rss_url
+    description: >-
+      primary key of the podcast/rss raw__podcast__rss__episodes record.
+  - name: episode_key
     description: >-
       primary key of the podcast/rss raw__podcast__rss__episodes record.
   - name: dbt_scd_id

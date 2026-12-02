@@ -115,10 +115,6 @@ def _parse_channel_record(
     channel_elem: Element, podcast_config: dict[str, Any]
 ) -> dict[str, Any]:
     """Extract channel-level fields from an RSS <channel> element."""
-    rss_url = podcast_config["rss_url"]
-    # Derive a stable readable_id from the URL path, matching Learn's convention
-    readable_id = rss_url.split("//")[-1].rstrip("/")
-
     # Prefer iTunes namespace image; fall back to standard <image><url>
     itunes_image = channel_elem.find(f"{{{ITUNES_NS}}}image")
     if itunes_image is not None:
@@ -129,8 +125,7 @@ def _parse_channel_record(
         image_url = url_elem.text if url_elem is not None else None
 
     return {
-        "readable_id": readable_id,
-        "rss_url": rss_url,
+        "rss_url": podcast_config["rss_url"],
         "website": podcast_config.get("website"),
         # YAML config may override the RSS channel title
         "title": (
@@ -144,31 +139,35 @@ def _parse_channel_record(
         "topics": podcast_config.get("topics"),
         "apple_podcasts_url": podcast_config.get("apple_podcasts_url"),
         "google_podcasts_url": podcast_config.get("google_podcasts_url"),
-        "etl_source": "podcast",
     }
 
 
 def _parse_episode_record(
     item_elem: Element,
-    channel_readable_id: str,
     channel_rss_url: str,
     channel_image_url: str | None,
 ) -> dict[str, Any] | None:
     """Extract episode fields from an RSS <item> element.
 
-    Returns None if the item has no <enclosure> (i.e. no audio file).
+    An item with no audio file is kept, flagged by ``has_enclosure``, so a
+    consumer other than MIT Learn can use it.
+
+    :returns: the record, or None for an item with no guid, link or audio URL,
+        since nothing identifies it.
     """
     enclosure = item_elem.find("enclosure")
-    if enclosure is None:
-        return None
-    audio_url = enclosure.get("url")
-    if not audio_url:
-        return None
-
+    audio_url = enclosure.get("url") if enclosure is not None else None
     episode_link = _elem_text(item_elem, "link")
     guid = _elem_text(item_elem, "guid")
-    # Use GUID as the stable readable_id; fall back to URL path
-    readable_id = guid or (episode_link or audio_url).split("//")[-1]
+    # A guid is unique only within its feed, so the key is (channel_rss_url,
+    # episode_key). RSS makes guid optional, and an item without one falls back
+    # to its link, then its audio URL.
+    episode_key = guid or episode_link or audio_url
+    if not episode_key:
+        logger.warning(
+            "Skipping an item with no guid, link or audio URL in %s", channel_rss_url
+        )
+        return None
 
     itunes_duration = item_elem.find(f"{{{ITUNES_NS}}}duration")
     itunes_image = item_elem.find(f"{{{ITUNES_NS}}}image")
@@ -177,9 +176,10 @@ def _parse_episode_record(
     )
 
     return {
-        "readable_id": readable_id,
-        "channel_readable_id": channel_readable_id,
         "channel_rss_url": channel_rss_url,
+        "episode_key": episode_key,
+        "guid": guid,
+        "has_enclosure": bool(audio_url),
         "title": _elem_text(item_elem, "title"),
         "description": _elem_text(item_elem, "description"),
         "url": episode_link or audio_url,
@@ -191,7 +191,6 @@ def _parse_episode_record(
         # The <item> fragment, stored by MIT Learn as PodcastEpisode.rss. Its
         # transcript job reads the <podcast:transcript> tags back out of it.
         "rss": tostring(item_elem, encoding="unicode"),
-        "etl_source": "podcast",
     }
 
 
@@ -262,7 +261,7 @@ def podcast_rss_source(  # noqa: C901
         data_from=podcast_feeds,
         name="raw__podcast__rss__channels",
         write_disposition="merge",
-        primary_key="readable_id",
+        primary_key="rss_url",
         table_format=config.active_table_format(),
     )
     def podcast_channels(feed: dict[str, Any]) -> Generator[dict[str, Any]]:
@@ -273,7 +272,7 @@ def podcast_rss_source(  # noqa: C901
         data_from=podcast_feeds,
         name="raw__podcast__rss__episodes",
         write_disposition="merge",
-        primary_key="readable_id",
+        primary_key=["channel_rss_url", "episode_key"],
         table_format=config.active_table_format(),
     )
     def podcast_episodes(feed: dict[str, Any]) -> Generator[dict[str, Any]]:
@@ -282,7 +281,6 @@ def podcast_rss_source(  # noqa: C901
         for item_elem in feed["channel_elem"].findall("item"):
             episode = _parse_episode_record(
                 item_elem,
-                channel_readable_id=channel_record["readable_id"],
                 channel_rss_url=feed["rss_url"],
                 channel_image_url=channel_record["image_url"],
             )

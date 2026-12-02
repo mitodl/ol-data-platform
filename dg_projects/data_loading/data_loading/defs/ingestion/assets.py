@@ -66,6 +66,29 @@ from data_loading.defs.ingestion.translators import (
     RawDataDltTranslator,
 )
 
+# A run tagged ol/dlt_refresh=drop_resources drops the tables it loads, with
+# their dlt schema and state, before loading them again. That's how a table
+# changes its primary key: dlt keeps the old key columns' hints in its stored
+# schema, so the next load fails on them. Raw history should have run on the
+# table first, since the drop loses the rows the source no longer returns.
+DLT_REFRESH_TAG = "ol/dlt_refresh"
+DLT_REFRESH_MODES = frozenset({"drop_resources"})
+
+
+def dlt_refresh(context: AssetExecutionContext) -> dict[str, str]:
+    """Return the ``refresh`` argument a run's tag asks dlt for, if any.
+
+    :raises ValueError: The tag names a mode other than drop_resources.
+    """
+    value = context.run.tags.get(DLT_REFRESH_TAG)
+    if value is None:
+        return {}
+    if value not in DLT_REFRESH_MODES:
+        msg = f"{DLT_REFRESH_TAG} is one of {sorted(DLT_REFRESH_MODES)}, not {value!r}"
+        raise ValueError(msg)
+    context.log.warning("dlt refresh=%s: dropping this run's tables first", value)
+    return {"refresh": value}
+
 
 def build_ingest_assets(
     *,
@@ -86,7 +109,7 @@ def build_ingest_assets(
     def _assets(
         context: AssetExecutionContext, dlt: DagsterDltResource
     ) -> Iterable[Any]:
-        yield from dlt.run(context=context, dlt_source=source)
+        yield from dlt.run(context=context, dlt_source=source, **dlt_refresh(context))
 
     return _assets
 

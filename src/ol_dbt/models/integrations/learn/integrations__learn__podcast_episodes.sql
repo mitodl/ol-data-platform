@@ -39,18 +39,30 @@ with episodes as (
     from (select distinct episode_dlt_load_id from episodes) as episode_loads
 )
 
+-- MIT Learn's PodcastEpisode needs an audio file, so items without one, which
+-- raw keeps, stop here.
 , current_episodes as (
     select episodes.*
     from episodes
     inner join loads on episodes.episode_dlt_load_id = loads.episode_dlt_load_id
-    where loads.loads_ago <= {{ var('podcast_absence_grace_loads', 3) }}
+    where
+        loads.loads_ago <= {{ var('podcast_absence_grace_loads', 3) }}
+        and episodes.episode_audio_url is not null
 )
 
 select
-    -- The dlt source already derives the episode identifier the way MIT Learn
-    -- does (<guid>, else the link/audio URL with the scheme stripped), so this
-    -- one passes through unchanged -- unlike the channel identifier.
-    current_episodes.episode_readable_id                     as readable_id
+    -- MIT Learn's readable_id (learning_resources/etl/podcast.py,
+    -- transform_episode): the <guid>, else the link or audio URL with the scheme
+    -- stripped. Raw keys an episode on its feed and guid instead, because a guid
+    -- is unique only within its feed.
+    coalesce(
+        nullif(current_episodes.episode_guid, '')
+        , {{ regexp_replace_all(
+            "coalesce(nullif(current_episodes.episode_link, ''), current_episodes.episode_audio_url)",
+            "'^.*//'",
+            "''"
+        ) }}
+    )                                                        as readable_id
     , podcasts.readable_id                                   as podcast_readable_id
     , current_episodes.episode_title                         as title
     , current_episodes.episode_description                   as description

@@ -86,7 +86,8 @@ models:
     across all configured podcasts. Sourced from stg__podcast__rss__episodes,
     joined to integrations__learn__podcasts for the inherited topics and
     offered_by values.
-    Episodes with no <enclosure> (no audio file) are dropped at ingest.
+    Episodes with no audio file, which raw keeps, are left out here, since
+    MIT Learn's PodcastEpisode needs one.
     NOTE: duration_raw and published_on_raw are deliberately un-normalized —
     both are free-form/RFC 2822 strings that MIT Learn parses with its own
     iso8601_duration() and dateutil parse.
@@ -103,7 +104,9 @@ models:
   - name: readable_id
     description: >
       The episode <guid> when present, otherwise the episode link (or audio
-      URL) with the scheme stripped. Used for upsert matching.
+      URL) with the scheme stripped, as MIT Learn's podcast ETL builds it.
+      Built here from the guid, link and audio URL; raw keys episodes on
+      (feed URL, episode_key) instead. Used for upsert matching.
     tests: [not_null, unique]
   - name: podcast_readable_id
     description: >
@@ -414,3 +417,32 @@ unit_tests:
   expect:
     rows:
     - {readable_id: example.com/feed.xml, last_modified: "2026-10-19T12:00:00.000000Z"}
+
+- name: test_integrations__learn__podcast_episodes_builds_learns_readable_id
+  description: >
+    readable_id is the guid, else the link, else the audio URL, with the scheme
+    stripped from a URL, as MIT Learn's transform_episode builds it. An item
+    with no audio file, which raw keeps, is left out.
+  model: integrations__learn__podcast_episodes
+  given:
+  - input: ref('stg__podcast__rss__episodes')
+    rows:
+    - {podcast_rss_url: "https://example.com/feed.xml", episode_key: g1, episode_guid: g1,
+      episode_link: "https://example.com/ep1", episode_audio_url: "https://cdn.example.com/1.mp3",
+      episode_dlt_load_id: '1'}
+    - {podcast_rss_url: "https://example.com/feed.xml", episode_key: "https://example.com/ep2",
+      episode_guid: null, episode_link: "https://example.com/ep2", episode_audio_url: "https://cdn.example.com/2.mp3",
+      episode_dlt_load_id: '1'}
+    - {podcast_rss_url: "https://example.com/feed.xml", episode_key: "https://cdn.example.com/3.mp3",
+      episode_guid: null, episode_link: null, episode_audio_url: "https://cdn.example.com/3.mp3",
+      episode_dlt_load_id: '1'}
+    - {podcast_rss_url: "https://example.com/feed.xml", episode_key: g4, episode_guid: g4,
+      episode_link: "https://example.com/ep4", episode_audio_url: null, episode_dlt_load_id: '1'}
+  - input: ref('integrations__learn__podcasts')
+    rows:
+    - {readable_id: example.com/feed.xml}
+  expect:
+    rows:
+    - {readable_id: g1, podcast_readable_id: example.com/feed.xml}
+    - {readable_id: example.com/ep2, podcast_readable_id: example.com/feed.xml}
+    - {readable_id: cdn.example.com/3.mp3, podcast_readable_id: example.com/feed.xml}

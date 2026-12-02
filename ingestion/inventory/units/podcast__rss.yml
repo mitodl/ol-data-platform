@@ -12,7 +12,7 @@ loader: dlt
 table_prefix: raw__podcast__rss__
 # An RSS feed may carry only a show's recent episodes, so an episode that drops
 # out of the feed was not necessarily deleted.
-# Live so the snapshots hold every episode raw has before the tables are
+# Live so the snapshots held every episode raw had before the tables were
 # rebuilt on the feed's guid key: a merge-key change can't be made in place.
 history:
   live: true
@@ -25,11 +25,13 @@ tables:
   raw_table: raw__podcast__rss__channels
   sync_mode: full_refresh_overwrite_deduped
   primary_key:
-  - - readable_id
+  - - rss_url
   modeled: true
 - name: raw__podcast__rss__episodes
   raw_table: raw__podcast__rss__episodes
   sync_mode: full_refresh_overwrite_deduped
+  # A guid is unique only within its feed.
   primary_key:
-  - - readable_id
+  - - channel_rss_url
+  - - episode_key
   modeled: true
