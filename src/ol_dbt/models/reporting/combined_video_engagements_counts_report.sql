@@ -20,6 +20,7 @@ with combined_video_engagements as (
         on videos.platform = chapters.platform
         and videos.courserun_readable_id = chapters.courserun_readable_id
         and videos.chapter_block_id = chapters.block_id
+        and chapters.block_category = 'chapter'
     where videos.block_category = 'video'
     group by
         videos.platform
