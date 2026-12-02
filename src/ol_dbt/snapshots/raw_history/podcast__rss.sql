@@ -10,7 +10,7 @@
     'raw__podcast__rss__channels',
     unique_key='readable_id',
     absence='aged_out',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -19,6 +19,6 @@
     'raw__podcast__rss__episodes',
     unique_key='readable_id',
     absence='aged_out',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
