@@ -21,9 +21,6 @@ import yaml
 from data_loading.definitions import defs
 from data_loading.defs.ingestion.assets import (
     MITXONLINE_APP_DLT_ENVIRONMENTS,
-    MITXONLINE_APP_KEYSET_AUTOMATION_ENVIRONMENTS,
-    MITXONLINE_APP_KEYSET_ENVIRONMENTS,
-    MITXONLINE_APP_KEYSET_UNIT,
     QA_FIRST_APP_DATABASE_ENVIRONMENTS,
     QA_FIRST_APP_DATABASES,
     XPRO_APP_DLT_ENVIRONMENTS,
@@ -73,10 +70,7 @@ _B2B_PILOT_ASSET_KEYS = (
 
 
 def _is_mitxonline_app_table(key: str) -> bool:
-    """Return True for a MITx Online app raw table, and not its keyset."""
-    return "raw__mitxonline__app__postgres__" in key and not key.endswith(
-        keyset.KEYSET_SUFFIX
-    )
+    return "raw__mitxonline__app__postgres__" in key
 
 
 @contextmanager
@@ -280,31 +274,10 @@ def test_mitxonline_app_assets_load_where_dlt_owns_the_unit(environment: str) ->
             for key in repo.get_job(schedule.job_name).asset_layer.selected_asset_keys
         }
         assert scheduled == {key for key in asset_keys if _is_mitxonline_app_table(key)}
-
-
-def test_mitxonline_app_dlt_does_not_run_in_production() -> None:
-    """Production still loads this unit through Airbyte, and the keys collide.
-
-    The lakehouse code location prefixes every Airbyte stream asset with
-    ``ol_warehouse_raw_data`` and keys it on the connection prefix plus the
-    stream name -- exactly the keys these dlt assets produce. Two code
-    locations claiming one asset key, and two loaders writing one Iceberg
-    table. Adding ``production`` to the gate is only correct in the same change
-    that disables the Airbyte connection.
-
-    Builds the code location under ``production`` rather than inspecting the
-    gate's constant: dropping the conditional the constant guards is the
-    regression this exists to catch, and a constant-only assertion would not
-    notice.
-    """
-    with _repository_for("production") as repo:
-        asset_keys = {key.to_user_string() for key in repo.assets_defs_by_key}
-        assert asset_keys, "code location exposed no assets under production"
-        # The keyset tables are not Airbyte streams, so they collide with nothing.
-        assert not [key for key in asset_keys if _is_mitxonline_app_table(key)]
-        assert "mitxonline_app_ingest_schedule" not in {
-            s.name for s in repo.schedule_defs
-        }
+        # The production cutover loads the unit by hand first and compares it
+        # with the Airbyte archive before the schedule starts (cutover recipe,
+        # steps 6 to 10), so the schedule deploys stopped.
+        assert schedule.default_status == dg.DefaultScheduleStatus.STOPPED
 
 
 _QA_FIRST_SPECS = {
@@ -366,29 +339,6 @@ def test_qa_first_app_databases_do_not_run_outside_their_environments(
         assert not {f"{name}_ingest_schedule" for name in _QA_FIRST_SPECS} & (
             schedule_names
         )
-
-
-@pytest.mark.parametrize("environment", sorted(MITXONLINE_APP_KEYSET_ENVIRONMENTS))
-def test_mitxonline_app_keysets_load_unscheduled(environment: str) -> None:
-    """One keyset asset per rendered table, and no schedule runs them.
-
-    The run after every load belongs to the keyset automation, which has to
-    order it after the load and before the snapshots.
-    """
-    with _repository_for(environment) as repo:
-        keyset_keys = {
-            key.to_user_string()
-            for key in repo.assets_defs_by_key
-            if key.to_user_string().endswith(keyset.KEYSET_SUFFIX)
-        }
-        assert keyset_keys == {
-            "ol_warehouse_raw_data/raw__mitxonline__app__postgres__"
-            f"{table.name}{keyset.KEYSET_SUFFIX}"
-            for table in keyset.inventory_keyset_tables()[MITXONLINE_APP_KEYSET_UNIT]
-        }
-        for schedule in repo.schedule_defs:
-            selected = repo.get_job(schedule.job_name).asset_layer.selected_asset_keys
-            assert not {key.to_user_string() for key in selected} & keyset_keys
 
 
 @pytest.mark.parametrize("environment", sorted(XPRO_APP_DLT_ENVIRONMENTS))
@@ -640,62 +590,28 @@ def test_production_landing_zone_schedules_are_not_defined_in_qa(
     assert (schedule_name in names) == (environment != "qa")
 
 
-KEYSET_SENSOR = "mitxonline_app_keyset_automation_sensor"
 _INVENTORY_UNITS = Path(__file__).parents[3] / "ingestion" / "inventory" / "units"
 
 
-def _keyset_specs(repo: Any) -> dict[str, dg.AssetSpec]:
-    return {
-        key.to_user_string(): assets_def.get_asset_spec(key)
-        for key, assets_def in repo.assets_defs_by_key.items()
-        if key.to_user_string().endswith(keyset.KEYSET_SUFFIX)
-    }
+@pytest.mark.parametrize("environment", ["dev", "ci", "qa", "production"])
+def test_no_keyset_assets_load(environment: str) -> None:
+    """MITx Online's keysets retired with its dlt cutover, and no unit has any.
 
-
-@pytest.mark.parametrize("environment", sorted(MITXONLINE_APP_KEYSET_ENVIRONMENTS))
-def test_each_keyset_depends_on_its_raw_table(environment: str) -> None:
-    """A keyset runs after the load of its own raw table, from either location."""
-    with _repository_for(environment) as repo:
-        specs = _keyset_specs(repo)
-    assert specs
-    for key, spec in specs.items():
-        raw_key = key.removesuffix(keyset.KEYSET_SUFFIX)
-        assert {dep.asset_key.to_user_string() for dep in spec.deps} == {raw_key}
-
-
-@pytest.mark.parametrize("environment", sorted(MITXONLINE_APP_KEYSET_ENVIRONMENTS))
-def test_keysets_are_automated_only_where_declared(environment: str) -> None:
-    """Condition, freshness policy and sensor come together, or not at all.
-
-    A condition with no declared sensor would be picked up by Dagster's
-    synthesized default sensor, and a freshness policy where keysets run by
-    hand would read FAIL between hand runs.
+    A unit that adds keysets again adds their assets, their automation sensor
+    and the tests that held them, which this change removed.
     """
-    automated = environment in MITXONLINE_APP_KEYSET_AUTOMATION_ENVIRONMENTS
     with _repository_for(environment) as repo:
-        specs = _keyset_specs(repo)
-        sensors = {sensor.name for sensor in repo.sensor_defs}
-    for spec in specs.values():
-        assert (spec.automation_condition is not None) == automated
-        assert (spec.freshness_policy is not None) == automated
-    assert (KEYSET_SENSOR in sensors) == automated
-    assert "default_automation_condition_sensor" not in sensors
+        keys = {key.to_user_string() for key in repo.assets_defs_by_key}
+    assert not {key for key in keys if key.endswith(keyset.KEYSET_SUFFIX)}
 
 
-def test_keysets_run_after_each_load_in_qa_and_production() -> None:
-    """Production joined after its first sweep on the replica took 39 s."""
-    assert {"qa", "production"} == MITXONLINE_APP_KEYSET_AUTOMATION_ENVIRONMENTS
-
-
-def test_every_keyset_lake_runs_its_keysets_after_each_load() -> None:
-    """A lake in any unit's keyset_lakes needs automated keysets and their policy.
+def test_no_unit_declares_keyset_lakes() -> None:
+    """A lake in a unit's keyset_lakes needs keyset assets this location runs.
 
     The lakehouse location starts that lake's history snapshots from the
-    keyset, and from raw changes only while the keyset's freshness policy reads
-    FAIL. With hand-run keysets and no policy, history would move only when
-    someone ran a keyset, and a unit whose keyset assets this location does not
-    define would leave its snapshots depending on assets nothing materializes.
-    The local lake has no Dagster deployment.
+    keyset, and staging's delete filter fails the build on a missing one, so a
+    unit naming a lake whose keysets nothing materializes would stop both. The
+    local lake has no Dagster deployment.
     """
     declared: dict[str, set[str]] = {}
     for path in sorted(_INVENTORY_UNITS.glob("*.yml")):
@@ -704,6 +620,4 @@ def test_every_keyset_lake_runs_its_keysets_after_each_load() -> None:
         lakes = set((unit.get("history") or {}).get("keyset_lakes", [])) - {"local"}
         if lakes:
             declared[f"{unit['deployment']}/{unit['layer']}"] = lakes
-    assert set(declared) <= {MITXONLINE_APP_KEYSET_UNIT}
-    for lakes in declared.values():
-        assert lakes <= MITXONLINE_APP_KEYSET_AUTOMATION_ENVIRONMENTS
+    assert not declared

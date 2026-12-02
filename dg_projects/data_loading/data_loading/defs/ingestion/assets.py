@@ -63,10 +63,8 @@ from ol_orchestrate.lib.failures import with_failure_hooks
 
 from data_loading.defs.ingestion.translators import (
     EdxorgDltTranslator,
-    KeysetDltTranslator,
     RawDataDltTranslator,
 )
-from ol_dlt import keyset
 
 
 def build_ingest_assets(
@@ -243,26 +241,17 @@ keycloak_assets = build_ingest_assets(
     source=keycloak.build_source(),
     pipeline=keycloak.keycloak_pipeline,
 )
-# Environments where dlt owns the MITx Online app-database load.
+# Environments where dlt owns the MITx Online app-database load: all of them
+# since the production cutover (INGESTION_INVENTORY_SPEC.md "10.5 The per-unit
+# cutover recipe"). Production joined only after the Airbyte connection "MITx
+# Online Production App DB → S3 Data Lake" was deleted. The lakehouse code
+# location builds an asset for every connection whose name ends in "S3 Data
+# Lake", paused or not, keyed exactly as these dlt assets are, so the two would
+# have claimed one asset key and written one Iceberg table.
 #
-# Production is deliberately absent, and it is not a preference. The Airbyte
-# connection "MITx Online Production App DB → S3 Data Lake" still loads that
-# unit there, and the lakehouse code location builds one asset per stream keyed
-# ol_warehouse_raw_data/raw__mitxonline__app__postgres__<table> -- byte-for-byte
-# the keys these dlt assets produce (definitions.py:182, and dagster_airbyte
-# keys on stream_prefix + stream_name). Registering both is a duplicate asset
-# key across two code locations, and two loaders writing one Iceberg table.
-#
-# QA has nothing to collide with: per the 2026-08-28 Airbyte snapshot its
-# connection is named "MITx Online QA Application DB → OL S3 Glue Data Lake -
-# QA", which the lakehouse selector (endswith "s3 data lake") drops, and it
-# still points at the legacy Glue destination that was never migrated to
-# Iceberg. That is why QA raw for this unit is frozen at 2025-01-19 despite the
-# connection being enabled, and it is what RFC 12711 step 8 exists to fix.
-#
-# Add "production" here in the SAME change that disables the Airbyte connection
-# and flips the inventory unit to `loader: dlt`. Never before.
-MITXONLINE_APP_DLT_ENVIRONMENTS = frozenset({"dev", "ci", "qa"})
+# Production reads the MITx Online RDS read replica: ol-infrastructure's Dagster
+# stack sets MITXONLINE_APP_DB_HOST to the app stack's rds_replica_host there.
+MITXONLINE_APP_DLT_ENVIRONMENTS = frozenset({"dev", "ci", "qa", "production"})
 
 mitxonline_app_assets = (
     build_ingest_assets(
@@ -345,43 +334,6 @@ qa_first_app_database_assets: dict[str, AssetsDefinition] = (
     }
     if DAGSTER_ENV in QA_FIRST_APP_DATABASE_ENVIRONMENTS
     else {}
-)
-# Keys-only reads of the MITx Online app database (ol_dlt.keyset), for the
-# history snapshots and staging to tell deleted keys from live ones. Each keyset
-# runs after every load of its raw table where MITXONLINE_APP_KEYSET_AUTOMATED
-# (keyset_automation.py), and by hand elsewhere.
-#
-# Production reads the MITx Online RDS read replica: ol-infrastructure's Dagster
-# stack sets MITXONLINE_APP_DB_HOST to the app stack's rds_replica_host there.
-# The keyset tables have no Airbyte counterpart, so unlike mitxonline_app_assets
-# these keys do not collide with the lakehouse location's. Staging and the
-# history snapshots read a production keyset only once the unit's
-# history.keyset_lakes names production.
-MITXONLINE_APP_KEYSET_ENVIRONMENTS = frozenset({"dev", "ci", "qa", "production"})
-MITXONLINE_APP_KEYSET_UNIT = "mitxonline/app_postgres"
-# Where the keysets run after every load and carry a freshness policy at the
-# unit's stale-keyset age. In production a raw table's load is its Airbyte sync
-# in the lakehouse location. The first production sweep on the replica read all
-# 29 tables in 39 s (run 6f864f0b, 2026-11-18), against a 6 h load interval.
-MITXONLINE_APP_KEYSET_AUTOMATION_ENVIRONMENTS = frozenset({"qa", "production"})
-MITXONLINE_APP_KEYSET_AUTOMATED = (
-    DAGSTER_ENV in MITXONLINE_APP_KEYSET_AUTOMATION_ENVIRONMENTS
-)
-
-mitxonline_app_keyset_assets = (
-    build_ingest_assets(
-        name="mitxonline_app_keyset",
-        source=keyset.build_unit_keyset_source(MITXONLINE_APP_KEYSET_UNIT),
-        pipeline=keyset.unit_keyset_pipeline(MITXONLINE_APP_KEYSET_UNIT),
-        translator=KeysetDltTranslator(
-            max_age_hours=keyset.inventory_keyset_max_age_hours(
-                MITXONLINE_APP_KEYSET_UNIT
-            ),
-            automated=MITXONLINE_APP_KEYSET_AUTOMATED,
-        ),
-    )
-    if DAGSTER_ENV in MITXONLINE_APP_KEYSET_ENVIRONMENTS
-    else None
 )
 see_assets = build_ingest_assets(
     name="see_ingest", source=see.build_source(), pipeline=see.see_pipeline
@@ -899,7 +851,6 @@ defs = Definitions(
             podcast_rss_assets,
             keycloak_assets,
             *([mitxonline_app_assets] if mitxonline_app_assets else []),
-            *([mitxonline_app_keyset_assets] if mitxonline_app_keyset_assets else []),
             *([xpro_app_assets] if xpro_app_assets else []),
             *qa_first_app_database_assets.values(),
             youtube_assets,
