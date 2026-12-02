@@ -11,7 +11,10 @@ Superset has no read replica (ol-infrastructure#6129), so this reads the
 primary. ``logs`` is the only large table (3.16M rows on 2026-12-02), and it is
 read incrementally on its id: Superset inserts log rows and never updates them,
 and production's ids are in timestamp order (no row has a dttm a minute or more
-before its predecessor's). It is appended, not merged, and each run reads at
+before its predecessor's). Only rows at least LOGS_SETTLE_PERIOD old are read:
+Postgres hands out ids before commit, so a row a slow transaction commits after
+a higher id would fall below the saved cursor and never be read. It is appended,
+not merged, and each run reads at
 most LOGS_MAX_ROWS_PER_RUN rows in id order, so the backfill takes several runs
 and later runs read only new rows. The other tables are small and replaced each
 run, which also carries deletes.
@@ -43,10 +46,13 @@ which is what would have to be dropped. SQL Lab use is in ``logs`` as events.
 """
 
 import json
+import math
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 import pyarrow as pa
+from sqlalchemy import Select, Table
 
 from ol_dlt.database import (
     DatabaseSourceSpec,
@@ -120,12 +126,31 @@ _SCALAR = (str, int, float, bool)
 LOG_JSON_MAX_STRING_LENGTH = 100
 # A load holds all of its rows in memory, so the 3.16M-row backfill is split.
 LOGS_MAX_ROWS_PER_RUN = 500_000
+# A log row's transaction would have to stay open this long to be skipped.
+LOGS_SETTLE_PERIOD = timedelta(hours=1)
 
 
 def _keep(item: object) -> bool:
     if isinstance(item, str):
         return len(item) <= LOG_JSON_MAX_STRING_LENGTH
+    if isinstance(item, float):
+        # 1e400 parses to inf without reaching parse_constant.
+        return math.isfinite(item)
     return isinstance(item, _SCALAR)
+
+
+def settled_logs_only(query: Select[Any], table: Table) -> Select[Any]:
+    """Limit a logs read to rows older than LOGS_SETTLE_PERIOD.
+
+    :param query: The SELECT dlt built for logs.
+    :param table: The reflected logs table.
+
+    :returns: The query, restricted on dttm.
+    :rtype: Select
+    """
+    # Superset writes dttm as naive UTC (datetime.utcnow), so compare naive UTC.
+    cutoff = datetime.now(UTC).replace(tzinfo=None) - LOGS_SETTLE_PERIOD
+    return query.where(table.c.dttm < cutoff)
 
 
 def _reject_constant(name: str) -> None:
@@ -181,17 +206,27 @@ def strip_url_query(value: str | None) -> str | None:
 
     :param value: A URL, or None.
 
-    :returns: The URL's scheme, host and path, or None for a null or
-        malformed URL (the Referer header is whatever the client sent).
+    :returns: The URL's scheme, host, port and path, or None for a null value or
+        anything but an absolute http(s) URL (the Referer header is whatever the
+        client sent). User info is dropped, since it can hold a password.
     :rtype: str | None
     """
     if value is None:
         return None
     try:
         parts = urlsplit(value)
+        host = parts.hostname
+        port = parts.port
     except ValueError:
         return None
-    return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+    if parts.scheme not in {"http", "https"} or not host:
+        return None
+    if any(char.isspace() for char in host):
+        return None
+    authority = f"[{host}]" if ":" in host else host
+    if port is not None:
+        authority = f"{authority}:{port}"
+    return urlunsplit((parts.scheme, authority, parts.path, "", ""))
 
 
 def sanitize_logs(batch: pa.Table) -> pa.Table:
@@ -229,6 +264,7 @@ SUPERSET_APP_SPEC = DatabaseSourceSpec(
             transform=sanitize_logs,
             insert_only=True,
             max_rows_per_run=LOGS_MAX_ROWS_PER_RUN,
+            query_adapter=settled_logs_only,
             # json averages 853 bytes a row, and its largest in the 30 days to
             # 2026-12-02 was 4.5 MB.
             chunk_size=10_000,

@@ -600,6 +600,31 @@ def test_a_capped_insert_only_table_drains_in_cursor_order_across_runs(
     assert sorted(seqs) == list(range(1, 26))
 
 
+@pytest.mark.integration
+def test_a_query_adapter_narrows_what_a_table_reads(
+    test_profile: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _widget_database(tmp_path, monkeypatch)
+    spec = _sqlite_spec(
+        DatabaseTable(
+            name="widget",
+            primary_key="id",
+            query_adapter=lambda query, table: query.where(table.c.name != "second"),
+        )
+    )
+    pipeline = config.pipeline_for("example")
+    assert not pipeline.run(
+        database.build_database_source(spec, profile="test")
+    ).has_failed_jobs
+    names = (
+        pipeline.dataset()["raw__example__app__postgres__widget"]
+        .arrow()
+        .column("name")
+        .to_pylist()
+    )
+    assert names == ["first"]
+
+
 def test_insert_only_and_max_rows_per_run_need_a_cursor() -> None:
     with pytest.raises(ValueError, match="cursor_column"):
         DatabaseTable(name="widget", primary_key="id", insert_only=True)

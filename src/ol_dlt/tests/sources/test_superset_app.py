@@ -1,11 +1,13 @@
 """Tests for the Superset metadata-database source."""
 
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
 import pytest
+import sqlalchemy as sa
 import yaml
 
 from ol_dlt.sources import superset_app
@@ -87,6 +89,11 @@ def test_unparseable_and_non_object_documents_become_null() -> None:
     assert superset_app.sanitize_log_json('{"duration": NaN}') is None
 
 
+def test_an_overflowing_number_is_dropped_not_written_as_infinity() -> None:
+    kept = superset_app.sanitize_log_json('{"duration": 1e400, "pk": 3}')
+    assert json.loads(kept) == {"pk": 3}
+
+
 def test_an_allow_listed_string_longer_than_the_cap_is_dropped() -> None:
     long_value = "x" * (superset_app.LOG_JSON_MAX_STRING_LENGTH + 1)
     kept = superset_app.sanitize_log_json(
@@ -97,6 +104,33 @@ def test_an_allow_listed_string_longer_than_the_cap_is_dropped() -> None:
 
 def test_a_malformed_referrer_becomes_null() -> None:
     assert superset_app.strip_url_query("http://[::1/x") is None
+    assert superset_app.strip_url_query("not a url at all") is None
+    assert superset_app.strip_url_query("/superset/dashboard/3/") is None
+    assert superset_app.strip_url_query("javascript:alert(1)") is None
+
+
+def test_referrer_drops_user_info_and_keeps_host_and_port() -> None:
+    assert (
+        superset_app.strip_url_query(
+            "https://user:secret@bi.ol.mit.edu:8443/x/?a=1"  # pragma: allowlist secret
+        )
+        == "https://bi.ol.mit.edu:8443/x/"
+    )
+    assert superset_app.strip_url_query("http://[::1]:8088/p") == "http://[::1]:8088/p"
+
+
+def test_logs_reads_only_rows_older_than_the_settle_period() -> None:
+    metadata = sa.MetaData()
+    logs = sa.Table(
+        "logs", metadata, sa.Column("id", sa.Integer), sa.Column("dttm", sa.DateTime)
+    )
+    query = superset_app.settled_logs_only(sa.select(logs), logs)
+    where = query.whereclause
+    assert where is not None
+    assert str(where) == "logs.dttm < :dttm_1"
+    cutoff = where.right.value
+    expected = datetime.now(UTC).replace(tzinfo=None) - superset_app.LOGS_SETTLE_PERIOD
+    assert abs(cutoff - expected) < timedelta(minutes=1)
 
 
 def test_sanitize_logs_refuses_a_batch_missing_a_column() -> None:
@@ -138,6 +172,7 @@ def test_logs_is_read_incrementally_and_sanitized() -> None:
     assert logs.transform is superset_app.sanitize_logs
     assert logs.write_disposition == "append"
     assert logs.max_rows_per_run == superset_app.LOGS_MAX_ROWS_PER_RUN
+    assert logs.query_adapter is superset_app.settled_logs_only
 
 
 def test_no_other_table_is_incremental() -> None:

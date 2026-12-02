@@ -125,6 +125,9 @@ class DatabaseTable:
             where this one stopped. A load holds all of its rows in memory, so
             this bounds a large first load; it takes several runs. Needs
             ``cursor_column``.
+        query_adapter: Narrows the SELECT for this table, as dlt's
+            ``query_adapter_callback``: called with the query and the reflected
+            table, it returns the query to run, e.g. with a WHERE clause added.
     """
 
     name: str
@@ -136,6 +139,7 @@ class DatabaseTable:
     transform: Callable[[pa.Table], pa.Table] | None = None
     insert_only: bool = False
     max_rows_per_run: int | None = None
+    query_adapter: Callable[[Any, Any], Any] | None = None
 
     def __post_init__(self) -> None:
         """Reject incremental options on a table with no cursor or key."""
@@ -441,6 +445,7 @@ def build_table_resource(
             mysql_boolean_adapter if spec.drivername == MYSQL_DRIVER else None
         ),
         excluded_columns=list(table.excluded_columns) or None,
+        query_adapter_callback=table.query_adapter,
         write_disposition=table.write_disposition,
         primary_key=table.primary_key,
         engine_adapter_callback=(
