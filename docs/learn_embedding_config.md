@@ -1,8 +1,8 @@
 # MIT Learn embedding configuration
 
-MIT Learn writes three Qdrant collections from Celery tasks in `vector_search/`. Cohort 5 of the Learn ETL migration moves that work to the data platform. This document records what Learn does today, so that anything the platform writes can be compared with it, and lists what has to be decided before the platform assets are built.
+MIT Learn writes three Qdrant collections from Celery tasks in `vector_search/`. Cohort 5 of the Learn ETL migration moves that work to the data platform. This document records what Learn does today, so that anything the platform writes can be compared with it, and the decisions made for the platform assets.
 
-Read from mit-learn `main` at `236023503` and ol-infrastructure `main` at `df1f06a4d` on 2026-10-06. File references are to mit-learn unless they say otherwise. Nothing here was read from a running Qdrant cluster. The values under "Deployed settings" are what the Pulumi program sets, not what a pod reports.
+Read from mit-learn `main` at `236023503` and ol-infrastructure `main` at `df1f06a4d` on 2026-10-06, except where a section names a later commit. File references are to mit-learn unless they say otherwise. The values under "Deployed settings" are what the Pulumi program sets, not what a pod reports. "Live collections" and "Decisions" were added on 2026-12-02 from mit-learn `main` at `bc4870b28` and read-only calls to the production Qdrant cluster.
 
 ## Deployed settings
 
@@ -36,9 +36,9 @@ Library pins in mit-learn `pyproject.toml`: `litellm==1.96.2`, `qdrant-client[fa
 - `<base>.content_files`: one point per chunk of a content file, plus the chunks of each resource's metadata document.
 - `<base>.topics`: one point per topic name.
 
-All three are created with the same parameters (`vector_search/utils.py:259-303`):
+All three are created with the same parameters (`vector_search/utils.py:259-303`). The live collections differ in places; see "Live collections" below.
 
-- a named dense vector, cosine distance, sized by embedding the string `test` and taking the length of the result (`encoders/base.py:34-38`). OpenAI documents 3072 as the default length for `text-embedding-3-large`; the live collection's size was not read.
+- a named dense vector, cosine distance, sized by embedding the string `test` and taking the length of the result (`encoders/base.py:34-38`). OpenAI documents 3072 as the default length for `text-embedding-3-large`, and the live collections are 3072.
 - a named sparse vector with an on-disk index and the IDF modifier. The code comment says the live collections were switched to IDF by hand.
 - `shard_number=6`, `replication_factor=2`, `on_disk_payload=True`, binary quantization held in RAM, HNSW in RAM, `default_segment_number=2`, `prevent_unoptimized=True`.
 - strict mode on, with unindexed filtering refused for both reads and updates. A filter, a delete-by-filter or a `set_payload`-by-filter on a payload key with no index is rejected.
@@ -46,6 +46,20 @@ All three are created with the same parameters (`vector_search/utils.py:259-303`
 The vector name is the second `/`-separated segment of the model name, or the whole name when there is no `/` (`encoders/base.py:17-26`): `text-embedding-3-large` and `bm25`.
 
 Payload indexes are listed in `vector_search/constants.py`: `QDRANT_LEARNING_RESOURCE_INDEXES` (25 keys), `QDRANT_CONTENT_FILE_INDEXES` (`key`, `title`, `platform.code`, `offered_by.code`, `file_extension`, `run_readable_id`, `resource_readable_id`, `edx_module_id`, `url`) and `QDRANT_TOPIC_INDEXES` (`name`).
+
+### Live collections
+
+Read on 2026-12-02 from the production cluster (`mitlearn-production`) with `get_collection`, `get_aliases`, `/telemetry` and `/metrics`. The cluster has no aliases.
+
+| Collection | Points | Dense vector | `bm25` modifier | Shards x replicas | Payload indexes |
+|---|---|---|---|---|---|
+| `content_files` | 15,491,317 | `text-embedding-3-large`, 3072, cosine | IDF | 6 x 2 | the 9 in `QDRANT_CONTENT_FILE_INDEXES` |
+| `topics` | 112 | same | none | 6 x 2 | `name` |
+| `resources` | 12,664 | same | IDF | 2 x 3 | 28 |
+
+All three use binary quantization held in RAM. Two things differ from the code: `topics` has no IDF modifier, and `resources` is 2 x 3 where the create code above makes 6 x 2. A platform collection should copy the live settings, not the code's.
+
+The cluster is 3 nodes with 255 GiB of disk each (ol-infrastructure `Pulumi.mitlearn.Production.yaml`). Each node holds 4 of the 12 `content_files` shard replicas: 10,339,173 points, 122.9 GiB of vectors and 34.3 GiB of payload, before the HNSW graph and payload indexes. Each node has 15.7 to 16.5 GiB resident, so the nodes are 32 GiB packages, not the 8 GiB `mx2` the stack config names (the package id is in `ignore_changes`).
 
 ## Point ids
 
@@ -132,7 +146,7 @@ Per chunk (`utils.py:1039-1050`): `resource_point_id` (the id of the parent reso
 
 Which rows get points: resources that are published or in test mode, and published content files of every run of those resources, not only the best run (`qdrant_content_files`, `utils.py:1294-1304`).
 
-Deletion is not symmetric with publication. When a run of a source in `QDRANT_RETAINED_SOURCES` (mit_edx, mitxonline, xpro, oll, canvas; `learning_resources/etl/constants.py:105-111`) is unpublished, its content-file points stay (`plugins.py:224-246`). They go when the run or the resource is deleted. A platform writer that deletes what is absent from the current models would remove points Learn keeps.
+Deletion is not symmetric with publication. When a run of a source in `QDRANT_RETAINED_SOURCES` (mitxonline, xpro, oll, canvas at `bc4870b28`, `learning_resources/etl/constants.py:114-119`; mit_edx left it when mit-learn #4193 retired that source) is unpublished, its content-file points stay (`plugins.py:224-246`). They go when the run or the resource is deleted. A platform writer that deletes what is absent from the current models would remove points Learn keeps.
 
 Three management commands also write: `generate_embeddings` (full or by-id re-embed, optionally recreating the collections), `create_qdrant_collections` and `sync_topic_embeddings`.
 
@@ -153,14 +167,54 @@ The task descriptions for Cohort 5 were written in June against a simpler pictur
 3. Sparse vectors need no platform code. Sending the text as a `Document` to a client with cloud inference on is the whole of it.
 4. Content-file embedding is interleaved with LLM summarization, which writes back to Learn's database.
 
-The content-file points are the tractable part. `integrations__learn__content_files` and `integrations__learn__ocw_content_files` carry `key`, `run_readable_id`, `checksum`, `content` and most of the payload fields, so the chunking and most of the payload can be reproduced. They cover mitxonline, xpro and OCW only; the collection also holds mit_edx, oll, canvas and marketing-page files. For mitxonline and xpro OLX blocks the model's text approximates Tika's (the `content` column description in `_integrations__learn__cohort4__schema.yml`), so for those files point ids will match Learn's but checksums and chunks will not. They do not carry `resource_readable_id` or the platform code, and the point id needs both, so the embedding asset has to join each file to its run's resource in the catalog models (that join is not written yet). The embedding asset has to read these models and not the extracted text upstream of them. `integrations__learn__content_files` marks every row published, and Learn's visibility rules (staff-only subtrees, unreferenced static files and the rest of `excluded_olx_paths`) are applied in the model, since #2812. Text embedded from an earlier layer would put content Learn hides into search. Also missing: `summary`, `flashcards`, `run_title`, `course_number`, `content_feature_type` (the OCW model has `content_tags`) and the `platform` / `offered_by` objects.
+The content-file points are the tractable part. `integrations__learn__content_files` and `integrations__learn__ocw_content_files` carry `key`, `run_readable_id`, `checksum`, `content` and most of the payload fields, so the chunking and most of the payload can be reproduced. They cover mitxonline, xpro and OCW only; the collection also holds oll, canvas and marketing-page files (and held mit_edx files; mit-learn #4254 added a command that deletes them). For mitxonline and xpro OLX blocks the model's text approximates Tika's (the `content` column description in `_integrations__learn__cohort4__schema.yml`), so for those files point ids will match Learn's but checksums and chunks will not. They do not carry `resource_readable_id` or the platform code, and the point id needs both, so the embedding asset has to join each file to its run's resource in the catalog models (that join is not written yet). The embedding asset has to read these models and not the extracted text upstream of them. `integrations__learn__content_files` marks every row published, and Learn's visibility rules (staff-only subtrees, unreferenced static files and the rest of `excluded_olx_paths`) are applied in the model, since #2812. Text embedded from an earlier layer would put content Learn hides into search. Also missing: `summary`, `flashcards`, `run_title`, `course_number`, `content_feature_type` (the OCW model has `content_tags`) and the `platform` / `offered_by` objects.
 
-## Open decisions
+## Decisions
 
-The first four need an answer from the MIT Learn developers before the assets are built. The fifth is a lookup.
+Made on 2026-12-02, except where noted.
 
-1. Same collections or separate ones. I recommend separate collections for the first build (e.g. `<base>.platform_content_files`), because the live ones serve search and strict mode, binary quantization and the hand-applied IDF change make a wrong write hard to notice and hard to undo. Point ids should still be computed with Learn's keys so the two can be compared id by id (ids and payload fields; chunk text will differ where the extracted text does). Moving to the live names is then the cutover, the same way an `ETLSourceOwnership` row is for catalog sources.
-2. Who writes the `resources` collection. Three options: Learn keeps it (the platform only takes over content files and topics); the platform writes vectors and Learn writes payloads (two writers on one point, ordered by `embedding_checksum`); or Learn stops serving hits from the payload so the payload can shrink to filter fields the platform has. I recommend the first until content files have been cut over. It costs nothing now and the second and third both need Learn changes.
-3. Where summaries and flashcards are generated once the platform writes content-file points: stay in Learn and be pulled into the payload, or move with the embedding.
-4. Whether the platform should store vectors in Iceberg as well as Qdrant. It would let a collection be rebuilt, or a second one filled, without paying for the embeddings again. `docs/design/adr_embedding_compute_strategy.md` (status: proposed) proposes the same for feedback embeddings (an Iceberg `ARRAY<float>` column).
-5. Whether the dense vector size in the live collections is 3072. One `get_collection` call answers it.
+### The platform writes its own content-file collection on Learn's cluster
+
+The platform writes content-file points to `<base>.platform_content_files` (the `learn_v1_content_files` strategy's collection in `dg_projects/ml/ml/embedding_strategies.yaml`), not into Learn's live `content_files`. Two writers on one collection would undo each other: Learn's payload pre-pass rewrites any payload that differs from its database, and its re-embed replaces a file's points whenever the checksums differ, which they will for Open edX files. Point ids are still Learn's, so the two collections can be compared id by id.
+
+The comparison needs no Learn deploy: the content-file search endpoint takes `collection_name` and queries `<base>.<collection_name>` (`vector_search/views.py:842-846`, `bc4870b28`), and learn-ai's client already passes it through.
+
+Cutover is a settings change in mit-learn, which the data platform team makes: Learn reads the content-file collection's connection (host, API key and collection name) from settings that default to today's values. Switching, and rolling back, is then configuration, after which Learn's content-file embedding tasks stop. Today one constant names the collection for both reads and writes (`vector_search/constants.py:5`) and one cached client serves every collection (`vector_search/utils.py:98-125`).
+
+The platform's collection copies the live `content_files` settings (table above), not the create code's.
+
+### A separate or self-hosted cluster only for a cost or capability gain
+
+A separate cluster, self-hosted or Qdrant Cloud, is an option, not a requirement, and is decided at cutover. On the platform side it is one Vault path (`QdrantResource` reads `host` and `api_key`). On Learn's side it needs the connection settings above. Self-hosting may lose Qdrant Cloud inference for `qdrant/bm25`, which would move BM25 encoding into Learn's query path; check whether open-source Qdrant encodes BM25 on the server before choosing it.
+
+The cost model below makes the same cluster the cheaper choice by a wide margin.
+
+### The cost of a second content-file collection
+
+Rates are the Qdrant Cloud booking catalogue for AWS us-east-1, read through the management API on 2026-12-02. The catalogue's `unitIntPricePerHour` gives no unit. At 1e-5 USD it reproduces November 2026's Marketplace charge for all three clusters ($2,109.91, "Qdrant Vector Database" in Vantage) within $11, with production as 3 `core2` nodes (8 vCPU, 32 GiB) on the balanced storage tier at about $1,666 a month; which 32 GiB package production uses is inferred, since the cluster record does not name it. Extra disk is 61 units per GiB-hour, $0.445 per GiB-month per node.
+
+A second copy at replication 2 needs about 380 GiB of disk per node (twice the measured 157 GiB, plus indexes and 20% headroom), against 255 GiB today, and about 22 GiB of RAM per node (16.5 GiB today plus about 3.7 GiB of binary-quantized vectors and 1.5 GiB of HNSW graph), which is 69% of 32 GiB and under Qdrant's 80% guideline. So no node change is needed, only disk.
+
+| Option | Change | Added per month |
+|---|---|---|
+| Same cluster, replication 1 while comparing | about +31 GiB disk per node | about $42 |
+| Same cluster, replication 2 | about +125 GiB disk per node | about $168 |
+| Separate HA cluster | 3 x `mx3` (16 GiB) with about 191 GiB disk | about $578 |
+
+The increase lasts while both collections exist. After cutover Learn's `content_files` is dropped. The plan is replication 1 while the collections are compared, since Learn does not serve from the platform's collection until cutover, and replication 2 before cutover. The disk change goes through ol-infrastructure's `qdrant_cloud` stack (`desired_disk_gib`).
+
+### The platform generates summaries and flashcards, and Learn pulls them
+
+Today Learn summarizes inside the content-file embedding pass (`vector_search/utils.py:1222-1246`, `bc4870b28`) and nowhere else except the `generate_summary_flashcards` command. A file is summarized when it matches an active `ContentSummarizerConfiguration` (platform, content type, extension) and it already has a summary, its resource has `require_summaries`, or another file of its run has one. In production one configuration is active: MITx Online transcripts (`.srt`, `.vtt`) with `gpt-4o-mini`. 2,121,874 content files have a summary (1,365,066 published), including files created on 2026-12-01, so it is still running.
+
+Both fields go into the payload of every chunk of a file (`QDRANT_CONTENT_FILE_PARAM_MAP`, and the serialized file is each chunk's metadata), but they are not embedded or indexed. Their reader is the AI drawer on video blocks in the MITx Online LMS, which fetches Learn's `/learn/api/v1/contentfiles/?edx_module_id=<transcript>` (ol-infrastructure `edxapp/k8s_configmaps.py:208`) and renders the flashcards with smoot-design's `FlashcardsScreen`, so it reads Learn's database. No reader of the Qdrant copy was found in learn-ai, mit-learn's frontends or open-edx-plugins.
+
+The platform takes over generating them, and Learn pulls them from the warehouse with the rest of the content-file contract. The platform asset has to backfill the existing summaries from raw rather than regenerate them, summarize again only when a file's checksum changes, produce the flashcards JSON `FlashcardsScreen` reads, and reproduce the eligibility rule above or replace it on purpose. At cutover Learn turns its summarizer off for the files the platform owns. The platform payload can carry both fields so search API responses do not change.
+
+### Vectors are stored in Iceberg
+
+Answered on 2026-10-22 by `docs/design/embedding_substrate_and_search_engine.md`: the platform stores every chunk and vector in Iceberg, and Qdrant is a projection that can be rebuilt without paying for embeddings again.
+
+### Learn keeps writing the `resources` collection
+
+Not revisited. The `resources` payload is Learn's search-serializer output, so Learn keeps writing it until content files have been cut over. The alternatives (the platform writes vectors and Learn writes payloads, or Learn stops serving hits from the payload) both need Learn changes, and the choice matters only if resources move.
