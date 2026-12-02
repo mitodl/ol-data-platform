@@ -738,7 +738,7 @@ models:
       arguments:
         column_list: ["courserun_readable_id", "user_email", "section_title"]
 
-- name: Enrollment_Activity_Counts_Dataset
+- name: enrollment_activity_counts_dataset
   description: Enrollment activity per learner (user_email), course run and activity_date.
     Each count is 0 or 1, whether the learner had that activity on that run and day,
     so two of a learner's enrollments in the same run on the same day count once.
@@ -2612,7 +2612,7 @@ unit_tests:
     verified_count reads tfact_enrollment.is_verified, not the mode, and counts only
     active enrollments. An edX.org enrollment matches the fact on the learner and
     run.
-  model: Enrollment_Activity_Counts_Dataset
+  model: enrollment_activity_counts_dataset
   given:
   - input: ref('marts__combined_course_enrollment_detail')
     rows:
