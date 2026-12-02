@@ -610,6 +610,22 @@ def drain(
         )
 
 
+# A run tag that reads courses again whether or not they changed, e.g. after an
+# extraction setting changed. On ocw_course_content_load it is "true" and forces
+# the run's partitions. On canvas_content_ingest it lists course ids, separated
+# by commas, and the run reads only those. A forced run reads each course once:
+# the source takes it out of the set it was given once it is read.
+FORCE_REREAD_TAG = "ol/force_reread"
+
+
+def forced_canvas_courses(context: AssetExecutionContext) -> set[str] | None:
+    """Return the Canvas course ids a run's tag forces, or None."""
+    value = context.run.tags.get(FORCE_REREAD_TAG)
+    if value is None:
+        return None
+    return {course_id.strip() for course_id in value.split(",") if course_id.strip()}
+
+
 def sources_for_run(
     build_source: Callable[..., Any], *, list_once: bool
 ) -> Callable[[], Any]:
@@ -632,13 +648,15 @@ def build_batched_assets(  # noqa: PLR0913
     translator: RawDataDltTranslator,
     pool: str | None = None,
     list_once: bool = False,
+    run_kwargs: Callable[[AssetExecutionContext], dict[str, Any]] | None = None,
 ) -> AssetsDefinition:
     """Wrap a one-table budgeted source as an ``@dlt_assets`` op that drains it.
 
     ``build_source`` is called once for the asset definition, once per run for
     the table's name and once per batch (see ``drain``). Its single resource
     names the table. With ``list_once`` it also takes a ``listing`` keyword,
-    one per run (see ``sources_for_run``).
+    one per run (see ``sources_for_run``). ``run_kwargs`` builds keywords from
+    the run, once per run, that every batch's source gets.
     """
 
     @dlt_assets(
@@ -652,10 +670,13 @@ def build_batched_assets(  # noqa: PLR0913
     def _asset(
         context: AssetExecutionContext, dlt: DagsterDltResource
     ) -> Iterable[Any]:
+        extra = run_kwargs(context) if run_kwargs else {}
         yield from drain(
             context=context,
             dlt=dlt,
-            build_source=sources_for_run(build_source, list_once=list_once),
+            build_source=sources_for_run(
+                partial(build_source, **extra), list_once=list_once
+            ),
             pipeline=pipeline,
         )
 
@@ -759,6 +780,7 @@ canvas_content_assets = build_batched_assets(
     build_source=canvas_content.build_source,
     pipeline=canvas_content.canvas_content_pipeline,
     translator=RawDataDltTranslator(),
+    run_kwargs=lambda context: {"force": forced_canvas_courses(context)},
 )
 
 
@@ -872,15 +894,25 @@ def report_raw_table(
 def ocw_course_load_assets(
     context: AssetExecutionContext, dlt: DagsterDltResource
 ) -> Iterable[Any]:
-    """Load the courses of the run's partitions, each only if it changed."""
+    """Load the courses of the run's partitions, each only if it changed.
+
+    With the ``FORCE_REREAD_TAG`` run tag set to "true", each is read once
+    whether or not it changed.
+    """
     courses = list(context.partition_keys)
-    context.log.info("Loading %s OCW courses: %s", len(courses), courses)
+    force = set(courses) if context.run.tags.get(FORCE_REREAD_TAG) == "true" else None
+    context.log.info(
+        "Loading %s OCW courses%s: %s",
+        len(courses),
+        " (forced)" if force else "",
+        courses,
+    )
     yield from report_raw_table(
         context,
         drain(
             context=context,
             dlt=dlt,
-            build_source=partial(ocw_content.build_source, courses),
+            build_source=partial(ocw_content.build_source, courses, force=force),
             pipeline=ocw_content.ocw_course_pipeline,
         ),
         courses,

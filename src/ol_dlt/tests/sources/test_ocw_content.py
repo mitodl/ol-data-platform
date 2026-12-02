@@ -638,16 +638,29 @@ def test_named_courses_are_read_again_unchanged_when_forced(
     test_profile: Path, bucket: FakeS3, fake_tika: FakeTika
 ) -> None:
     _load()
+    force = {"b-course", "not-a-course"}
 
-    rows = _load(courses=["b-course", "not-a-course"], force=True)
+    rows = _load(courses=["b-course", "not-a-course"], force=force)
 
     assert len(rows) == 9  # noqa: PLR2004
     assert fake_tika.calls == 3  # noqa: PLR2004
+    assert force == {"not-a-course"}
 
 
-def test_force_without_courses_is_refused() -> None:
-    with pytest.raises(ValueError, match="name them in courses"):
-        ocw_content.ocw_content_source(bucket=_BUCKET, force=True)
+@pytest.mark.integration
+def test_a_forced_course_is_read_once_when_the_load_runs_again(
+    test_profile: Path, bucket: FakeS3, fake_tika: FakeTika
+) -> None:
+    """drain runs the source until a load reads nothing, with the same set."""
+    _load()
+    force = {"b-course"}
+
+    first = _load(force=force)
+    second = _load(force=force)
+
+    assert len(first) == len(second) == 9  # noqa: PLR2004
+    assert fake_tika.calls == 3  # noqa: PLR2004
+    assert force == set()
 
 
 def _resource_state() -> dict[str, Any]:

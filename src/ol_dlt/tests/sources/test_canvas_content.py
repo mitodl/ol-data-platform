@@ -726,6 +726,48 @@ def test_a_course_that_did_not_change_is_not_read_again(fake_tika: FakeTika) -> 
     assert len(fake_tika.calls) == calls
 
 
+@pytest.mark.usefixtures("test_profile")
+def test_a_forced_course_is_read_once_and_alone(
+    bucket: FakeS3, fake_tika: FakeTika
+) -> None:
+    """drain runs the source until a load reads nothing, with the same set."""
+    bucket.objects.update(_export("43", "v1", _MEMBERS))
+    first = len(_load())
+    calls = len(fake_tika.calls)
+    resume_after = _resource_state().get("resume_after")
+    force = {"42", "not-a-course"}
+
+    forced = _load(force=force)
+    again = _load(force=force)
+
+    per_course = first // 2
+    assert len(forced) == len(again) == first + per_course
+    assert len(fake_tika.calls) == calls * 3 // 2
+    assert force == {"not-a-course"}
+    assert _resource_state().get("resume_after") == resume_after
+
+
+@pytest.mark.usefixtures("test_profile", "fake_tika")
+def test_a_forced_load_does_not_mark_gone_courses(bucket: FakeS3) -> None:
+    other = _export("7", "v1", _MEMBERS)
+    bucket.objects.update(other)
+    _load()
+    for key in other:
+        del bucket.objects[key]
+    rows = _load(force={"42"})
+    assert not [row for row in rows if row["content_kind"] == "unpublished"]
+    rows = _load()
+    marker = [row for row in rows if row["content_kind"] == "unpublished"]
+    assert [row["course_id"] for row in marker] == ["7"]
+
+
+def _resource_state() -> dict[str, Any]:
+    pipeline = config.pipeline_for("canvas", pipeline_name="canvas_content")
+    return pipeline.state["sources"]["canvas_content_ingest"]["resources"][
+        canvas_content.RAW_TABLE
+    ]
+
+
 @pytest.mark.usefixtures("test_profile", "fake_tika")
 def test_the_newest_export_is_the_course(bucket: FakeS3) -> None:
     _load()

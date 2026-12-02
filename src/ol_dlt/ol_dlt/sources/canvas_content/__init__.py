@@ -678,6 +678,8 @@ def canvas_content_source(
     bucket: str = BUCKET,
     budget_bytes: int = BUDGET_BYTES,
     table_format: config.TableFormat | None = None,
+    *,
+    force: set[str] | None = None,
 ) -> Any:  # noqa: ANN401
     """Load the Canvas courses that changed since the last load.
 
@@ -686,6 +688,12 @@ def canvas_content_source(
         never split, so a load can exceed it by one course.
     :param table_format: ``native`` or ``iceberg``; defaults to the active
         profile's.
+    :param force: Course ids to read whether or not they changed, e.g. to read
+        files again with a new extraction setting. The load reads only these
+        courses, and leaves gone courses and the sweep's resume point alone.
+        Each id is taken out of the set once its course is read, so a caller
+        that runs the source again until a load reads nothing (data_loading's
+        ``drain``) reads it once.
     :raises RuntimeError: The landing zone has no Canvas exports, none of them
         could be parsed, or Tika is down.
     """
@@ -707,19 +715,23 @@ def canvas_content_source(
             msg = f"No Canvas exports under s3://{bucket}/{PREFIX}/."
             raise RuntimeError(msg)
 
-        gone = sorted(set(versions) - set(archives))
-        if gone:
-            yield pa.Table.from_pylist(
-                [_unpublished_row(course_id, now) for course_id in gone], schema=SCHEMA
-            )
-        for course_id in gone:
-            del versions[course_id]
+        if force is not None:
+            pending = sorted(force & set(archives))
+        else:
+            gone = sorted(set(versions) - set(archives))
+            if gone:
+                yield pa.Table.from_pylist(
+                    [_unpublished_row(course_id, now) for course_id in gone],
+                    schema=SCHEMA,
+                )
+            for course_id in gone:
+                del versions[course_id]
 
-        resume_after = state.get("resume_after", "")
-        live = sorted(archives)
-        pending = [course_id for course_id in live if course_id > resume_after] + [
-            course_id for course_id in live if course_id <= resume_after
-        ]
+            resume_after = state.get("resume_after", "")
+            live = sorted(archives)
+            pending = [course_id for course_id in live if course_id > resume_after] + [
+                course_id for course_id in live if course_id <= resume_after
+            ]
         # Built on this thread: the workers must not touch dlt's config, whose
         # injectable context is not thread-safe (see .dlt/config.toml).
         client = tika.client_for_profile()
@@ -751,7 +763,8 @@ def canvas_content_source(
                             facts,
                         )
                         recorded = versions.get(course_id)
-                        if not needs_read(recorded, version, now):
+                        forced = force is not None and course_id in force
+                        if not forced and not needs_read(recorded, version, now):
                             continue
                         rows, tutor_rows, read_bytes, retry = read_course(
                             pool=pool,
@@ -784,19 +797,23 @@ def canvas_content_source(
                         TUTOR_TABLE,
                     )
                 versions[course_id] = record_read(recorded, version, now, retry=retry)
+                if force is not None:
+                    force.discard(course_id)
                 spent += read_bytes
                 if spent >= budget_bytes:
-                    state["resume_after"] = course_id
+                    if force is None:
+                        state["resume_after"] = course_id
                     return
         finally:
             # Not waited for: when Tika is down, the calls in flight would each
             # hold the failure back by a timeout.
             pool.shutdown(wait=False, cancel_futures=True)
-        if unreadable == len(pending):
+        if pending and unreadable == len(pending):
             # Not one bad export: the landing zone or this code is the problem.
             msg = f"None of the {unreadable} Canvas exports could be parsed."
             raise RuntimeError(msg)
-        state["resume_after"] = ""
+        if force is None:
+            state["resume_after"] = ""
 
     return course_content
 
@@ -804,6 +821,10 @@ def canvas_content_source(
 canvas_content_pipeline = config.pipeline_for("canvas", pipeline_name="canvas_content")
 
 
-def build_source() -> Any:  # noqa: ANN401
-    """Instantiate the source for the active profile."""
-    return config.with_nullable_load_id(canvas_content_source())
+def build_source(force: set[str] | None = None) -> Any:  # noqa: ANN401
+    """Instantiate the source for the active profile.
+
+    :param force: Course ids to read whether or not they changed, emptied as
+        they are read (see ``canvas_content_source``).
+    """
+    return config.with_nullable_load_id(canvas_content_source(force=force))
