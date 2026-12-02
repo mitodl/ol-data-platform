@@ -965,6 +965,7 @@ unit_tests:
       transaction_amount: 100.00
       transaction_type: "payment"
       transaction_status: "fulfilled"
+      is_successful: false
       transaction_created_on: "2024-01-15T00:00:00"
     - payment_key: "unrelated-later-payment"
       payment_id: 99999
