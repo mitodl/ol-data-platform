@@ -356,7 +356,8 @@ the courses published since its last tick. It ships stopped. The reasons:
 
 How a scoped load behaves (`ocw_content_source(courses=[...])`):
 
-- It reads a named course only when its digest changed (`force=True` reads it regardless). The
+- It reads a named course only when its digest changed (`force={...}` reads the courses it names regardless, once
+  each; the `ol/force_reread: true` run tag sets it to the run's partitions). The
   rows it writes carry the new digest, so the sweep, which reads the same rows, skips it.
 - It never unpublishes. A named course gone from the bucket, or whose prefix has no `data.json`,
   is skipped: it does not mark the prefix empty, does not count toward the 10% limit, and runs on

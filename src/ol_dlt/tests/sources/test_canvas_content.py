@@ -12,11 +12,13 @@ import dlt
 import pypdf
 import pytest
 import requests
+from dlt.pipeline.exceptions import PipelineStepFailed
 
 from ol_dlt import config
 from ol_dlt.extraction import FAILURES_BEFORE_PROBE, PROBE_DOCUMENT, collect
 from ol_dlt.sources import canvas_content
 from ol_dlt.sources.canvas_content import cartridge
+from tests.conftest import resource_state
 
 _BUCKET = "landing-zone-test"
 _NOW = datetime(2026, 6, 1, tzinfo=UTC)
@@ -724,6 +726,81 @@ def test_a_course_that_did_not_change_is_not_read_again(fake_tika: FakeTika) -> 
     calls = len(fake_tika.calls)
     assert len(_load()) == first
     assert len(fake_tika.calls) == calls
+
+
+@pytest.mark.usefixtures("test_profile")
+def test_a_forced_course_is_read_once_and_alone(
+    bucket: FakeS3, fake_tika: FakeTika
+) -> None:
+    """drain runs the source until a load reads nothing, with the same set."""
+    bucket.objects.update(_export("43", "v1", _MEMBERS))
+    first = len(_load())
+    calls = len(fake_tika.calls)
+    resume_after = _resource_state().get("resume_after")
+    force = {"42", "not-a-course"}
+
+    forced = _load(force=force)
+    again = _load(force=force)
+
+    per_course = first // 2
+    assert len(forced) == len(again) == first + per_course
+    assert len(fake_tika.calls) == calls * 3 // 2
+    assert force == set()
+    assert _resource_state().get("resume_after") == resume_after
+
+
+@pytest.mark.usefixtures("test_profile", "fake_tika")
+def test_a_forced_course_that_cannot_be_parsed_is_dropped(bucket: FakeS3) -> None:
+    """Else drain's next load would find every course it tried unparseable."""
+    bucket.objects.update(_export("43", "v1", _MEMBERS))
+    bucket.objects[f"{canvas_content.PREFIX}/43/v1.imscc"] = b"not a zip"
+    force = {"42", "43"}
+
+    rows = _load(force=force)
+    _load(force=force)
+
+    assert {row["course_id"] for row in rows} == {"42"}
+    assert force == set()
+
+
+@pytest.mark.usefixtures("test_profile", "fake_tika")
+def test_a_bad_export_left_after_a_forced_load_hit_its_budget(bucket: FakeS3) -> None:
+    """The next load tries only the bad export, which is no reason to fail."""
+    bucket.objects.update(_export("43", "v1", _MEMBERS))
+    bucket.objects[f"{canvas_content.PREFIX}/43/v1.imscc"] = b"not a zip"
+    force = {"42", "43"}
+
+    rows = _load(force=force, budget_bytes=1)
+    _load(force=force, budget_bytes=1)
+
+    assert {row["course_id"] for row in rows} == {"42"}
+    assert force == set()
+
+
+@pytest.mark.usefixtures("test_profile", "fake_tika", "bucket")
+def test_a_forced_load_that_matches_no_export_fails() -> None:
+    with pytest.raises(PipelineStepFailed, match="No Canvas export for any"):
+        _load(force={"true"})
+
+
+@pytest.mark.usefixtures("test_profile", "fake_tika")
+def test_a_forced_load_does_not_mark_gone_courses(bucket: FakeS3) -> None:
+    other = _export("7", "v1", _MEMBERS)
+    bucket.objects.update(other)
+    _load()
+    for key in other:
+        del bucket.objects[key]
+    rows = _load(force={"42"})
+    assert not [row for row in rows if row["content_kind"] == "unpublished"]
+    rows = _load()
+    marker = [row for row in rows if row["content_kind"] == "unpublished"]
+    assert [row["course_id"] for row in marker] == ["7"]
+
+
+def _resource_state() -> dict[str, Any]:
+    return resource_state(
+        "canvas", "canvas_content", "canvas_content_ingest", canvas_content.RAW_TABLE
+    )
 
 
 @pytest.mark.usefixtures("test_profile", "fake_tika")
