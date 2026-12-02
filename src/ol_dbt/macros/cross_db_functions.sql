@@ -1768,7 +1768,9 @@
        array<varchar> to json"), so each element is encoded by json_object, from a
        one-key object whose wrapper is stripped as in starrocks__json_object_from_pairs,
        and the array is assembled as a string. json_object writes ": " after each key of
-       an object element, which starrocks_compact_json_text drops. #}
+       an object element, which starrocks_compact_json_text drops. A number element, or one
+       inside an object element, is written by StarRocks' JSON serializer, which formats
+       some numbers unlike Trino (see starrocks__json_to_varchar). #}
     {{ starrocks_compact_json_text(
         "concat('[', array_join(array_map(_element -> regexp_extract(cast(json_object('v', _element) as varchar), "
         ~ starrocks_string_literal("'^\\{\"v\": (.*)\\}$'")
