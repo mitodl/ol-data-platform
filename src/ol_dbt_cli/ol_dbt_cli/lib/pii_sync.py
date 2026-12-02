@@ -32,7 +32,7 @@ from ol_dbt_cli.lib.data_contracts import relation_fqn
 from ol_dbt_cli.lib.pii_lineage import Origin
 
 if TYPE_CHECKING:
-    from ol_dbt_cli.lib.pii_lineage import ColumnTag
+    from ol_dbt_cli.lib.pii_lineage import ColumnTag, Resolution
 
 PII_CLASSIFICATION_PREFIX = "PII."
 LABEL_TYPES = {Origin.DECLARED: "Manual", Origin.GLOSSARY: "Automated", Origin.PROPAGATED: "Propagated"}
@@ -40,12 +40,42 @@ SYNC_LABEL_TYPES = {LABEL_TYPES[Origin.GLOSSARY], LABEL_TYPES[Origin.PROPAGATED]
 CLASSIFIER_LABEL_TYPE = "Generated"
 BOOKKEEPING_PREFIXES = ("_airbyte_", "_ab_cdc_", "_dlt_")
 TABLE_FIELDS = "columns,tags"
+SYNCED_RESOURCE_TYPES = {"model", "snapshot", "seed", "source"}
 
 
 def table_fqn(node: dict[str, Any], service: str) -> str:
     """Return OpenMetadata's FQN for the relation a raw manifest node builds or reads."""
     name = node.get("identifier") or node.get("alias") or node["name"]
     return relation_fqn(service, node["database"], node["schema"], name)
+
+
+def relation_tags(
+    nodes: dict[str, dict[str, Any]], resolution: Resolution, service: str
+) -> dict[str, tuple[dict[str, ColumnTag], bool]]:
+    """Return each relation's resolved column tags, and whether its resolution is complete, keyed by table FQN.
+
+    Several manifest nodes can name one relation: a dimensional model is also
+    declared as a source so that downstream models can read it. Syncing each
+    node on its own would let the source, which resolves nothing, remove the
+    labels the model's patch had just set. The nodes are merged instead, the
+    built node's tag winning over the source's for a column both resolve, as
+    in :func:`~ol_dbt_cli.lib.pii_lineage.resolve`. So a tag declared on a
+    read-back source column does not override what the model resolves:
+    declare it upstream of the model.
+
+    :param nodes: manifest sources and nodes by unique id.
+    """
+    relations: dict[str, tuple[dict[str, ColumnTag], bool]] = {}
+    built_first = sorted(nodes.items(), key=lambda item: (item[1]["resource_type"] == "source", item[0]))
+    for unique_id, node in built_first:
+        if node["resource_type"] not in SYNCED_RESOURCE_TYPES or not node.get("database"):
+            continue
+        fqn = table_fqn(node, service)
+        wanted, complete = relations.get(fqn, ({}, True))
+        for column, tag in resolution.tags.get(unique_id, {}).items():
+            wanted.setdefault(column, tag)
+        relations[fqn] = (wanted, complete and unique_id not in resolution.incomplete)
+    return relations
 
 
 def label(tag: ColumnTag) -> dict[str, str]:
