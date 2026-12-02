@@ -64,13 +64,13 @@ select
     , course_title
     , course_description_html
     , course_primary_course_number
-    -- Learn splits any non-empty string and strips each number, so "6.1, " and " "
-    -- keep an empty number.
-    , case
-        when extra_course_numbers != ''
-            then {{ array_transform(regexp_split('extra_course_numbers', "','"), 'number', python_strip('number')) }}
-        else {{ empty_varchar_array() }}
-    end as course_extra_course_numbers
+    -- Learn keeps the empty number left by "6.1, " or " "; this does not.
+    , coalesce(
+        {{ array_filter_nonempty(
+            array_transform(regexp_split('extra_course_numbers', "','"), 'number', python_strip('number'))
+        ) }}
+        , {{ empty_varchar_array() }}
+    ) as course_extra_course_numbers
     , course_term
     , course_year
     -- Learn iterates these fields, so an object gives its keys. Any other shape is
@@ -105,11 +105,8 @@ select
     ) as course_image_alt
     , {{ json_extract_scalar('course_data_json', "'$.course_image_metadata.description'") }}
         as course_image_description
-    -- Learn reads hide_download for its truth, so the string "false" hides it too.
-    , coalesce(
-        hide_download_json not in ('null', 'false', '""', '[]', '{}')
-        and coalesce({{ try_cast('hide_download_json', 'double') }} != 0, true)
-        , false
-    ) as course_hides_download
+    -- OCW publishes a JSON boolean. Learn reads it for its Python truth, so the
+    -- string "false" would hide the download there; here only true does.
+    , coalesce(lower(hide_download_json) in ('true', '"true"'), false) as course_hides_download
     , course_retrieved_on
 from parsed
