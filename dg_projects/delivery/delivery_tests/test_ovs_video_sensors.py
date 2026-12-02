@@ -137,6 +137,19 @@ def test_video_deleted_while_its_partition_stayed_gets_a_new_run_key(instance):
     assert _run_keys(instance)[VIDEO] == f"ovs_videos_{VIDEO}_h1_{delete_run_id}"
 
 
+def test_stale_tagged_run_without_a_partition_is_ignored(instance):
+    _report_api(instance, {VIDEO: "h1"})
+    _run_keys(instance)
+    create_run_for_test(
+        instance,
+        job_name=OVS_DELETE_JOB_NAME,
+        status=DagsterRunStatus.SUCCESS,
+        tags={STALE_CLEANUP_TAG: "true"},
+    )
+
+    assert _run_keys(instance)[VIDEO] == f"ovs_videos_{VIDEO}_h1"
+
+
 def test_delete_not_launched_by_the_stale_cleanup_keeps_the_key(instance):
     _report_api(instance, {VIDEO: "h1"})
     _run_keys(instance)

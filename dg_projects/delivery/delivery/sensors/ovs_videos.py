@@ -51,7 +51,10 @@ def _last_stale_delete_run_ids(instance: DagsterInstance) -> dict[str, str]:
     # get_runs returns the newest run first, so the first run seen per
     # partition is its latest delete.
     for run in runs:
-        last_delete.setdefault(run.tags["dagster/partition"], run.run_id)
+        # A hand-launched run can carry the stale tag without a partition; skip
+        # it rather than fail every discovery tick.
+        if partition_key := run.tags.get("dagster/partition"):
+            last_delete.setdefault(partition_key, run.run_id)
     return last_delete
 
 
