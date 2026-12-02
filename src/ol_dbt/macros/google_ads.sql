@@ -81,6 +81,12 @@
 {%- endmacro %}
 
 
+{% macro google_ads_match_type(match_type_expr) -%}
+    {#- Google's enum in the title case ads-optimizer uses: EXACT as Exact. -#}
+    concat(upper(substr({{ match_type_expr }}, 1, 1)), lower(substr({{ match_type_expr }}, 2)))
+{%- endmacro %}
+
+
 {% macro google_ads_campaign_region(campaign_expr) -%}
     {#- ad_opt_v2's region rule: the first "-"-separated part naming USA/US, or A, B or C (optionally "Region A"). -#}
     {%- set pattern = "'(?:^|-)(?:[^-]*\\b(USA?)\\b|\\s*(?:Region )?([ABC])(?:[ /(]|\\s*(?:-|$)))'" -%}

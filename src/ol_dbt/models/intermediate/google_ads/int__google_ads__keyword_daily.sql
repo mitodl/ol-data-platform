@@ -110,11 +110,8 @@ select
     , {{ google_ads_campaign_region('coalesce(keyword_totals.campaign_name, conversion_totals.campaign_name)') }}
     as campaign_region
     , coalesce(keyword_totals.keyword_text, conversion_totals.keyword_text) as keyword_text
-    -- The pull writes Google's enum in title case, e.g. EXACT as Exact.
-    , concat(
-        upper(substr(coalesce(keyword_totals.keyword_match_type, conversion_totals.keyword_match_type), 1, 1))
-        , lower(substr(coalesce(keyword_totals.keyword_match_type, conversion_totals.keyword_match_type), 2))
-    ) as keyword_match_type
+    , {{ google_ads_match_type('coalesce(keyword_totals.keyword_match_type, conversion_totals.keyword_match_type)') }}
+    as keyword_match_type
     , coalesce(keyword_totals.clicks, 0) as clicks
     , round(coalesce(keyword_totals.cost, 0), 2) as cost
     , round(coalesce(conversion_totals.all_conversions, 0), 2) as all_conversions

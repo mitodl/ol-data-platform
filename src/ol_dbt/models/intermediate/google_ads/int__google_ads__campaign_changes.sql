@@ -580,10 +580,7 @@ select
     , current_changes.keyword_action
     , current_changes.keyword_text
     , case when current_changes.keyword_match_type is not null
-        then concat(
-            upper(substr(current_changes.keyword_match_type, 1, 1))
-            , lower(substr(current_changes.keyword_match_type, 2))
-        )
+        then {{ google_ads_match_type('current_changes.keyword_match_type') }}
     end as keyword_match_type
     , current_changes.previous_value
     , current_changes.new_value
