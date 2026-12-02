@@ -11,7 +11,8 @@ unit_tests:
     course with the same key, and an organization grant matches the org
     without case on its own platform only. An expired grant or a hash with no
     user grants nothing. A declared row carries the latest expires_on of the
-    grants giving it, and role rows carry none.
+    grants giving it, or none when one of them has no end date, and role rows
+    carry none.
   model: int__combined__user_courserun_access
   given:
   - input: ref('int__combined__openedx_user_course_roles')
@@ -165,6 +166,13 @@ unit_tests:
       expires_on: '2099-12-31'
       reason: example course grant
     - hashed_user_email: 1f930aac9f5544531e42eeba927ea1c8206d9b3804597bfab0bab00c7056abfe  # pragma: allowlist secret
+      platform: micromasters
+      scope_type: program
+      scope_id: program-v1:MITx+DEADOP
+      owner: Example Owner
+      expires_on:
+      reason: example program grant with no end date overlapping a dated course grant
+    - hashed_user_email: 1f930aac9f5544531e42eeba927ea1c8206d9b3804597bfab0bab00c7056abfe  # pragma: allowlist secret
       platform: mitxonline
       scope_type: course
       scope_id: course-v1:PRO+AIGE
@@ -238,12 +246,12 @@ unit_tests:
       courserun_readable_id: course-v1:MITxT+JPAL102x+3T2026
       user_email: course.lead@example.edu
       grant_source: declared_grant
-      expires_on: '2099-12-31'
+      expires_on:
     - platform: MITx Online
       courserun_readable_id: course-v1:MITxT+JPAL102x+1T2099
       user_email: course.lead@example.edu
       grant_source: declared_grant
-      expires_on: '2099-12-31'
+      expires_on:
     - platform: edX.org
       courserun_readable_id: MITx/JPAL102x/1T2016
       user_email: program.manager@example.edu
@@ -253,7 +261,7 @@ unit_tests:
       courserun_readable_id: MITx/JPAL102x/1T2016
       user_email: course.lead@example.edu
       grant_source: declared_grant
-      expires_on: '2099-12-31'
+      expires_on:
     - platform: edX.org
       courserun_readable_id: MITx/JPAL102x/1T2016
       user_email: org.lead@example.edu

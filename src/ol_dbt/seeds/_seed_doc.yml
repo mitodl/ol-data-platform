@@ -22,8 +22,9 @@ seeds:
     Reviewed grants of whole-run access to learner data in Superset for MIT staff
     whose work is not covered by an Open edX course role or a MicroMasters program
     role, e.g. a program manager. int__combined__user_courserun_access expands
-    each grant to course runs. Partners get no grants. A grant past its
-    expires_on grants nothing, so renew it by moving the date. The email is
+    each grant to course runs. Partners get no grants. A grant with no
+    expires_on lasts until its row is deleted; one past its expires_on grants
+    nothing, so renew it by moving the date. The email is
     stored only as its hash; get it with printf '%s' 'name@mit.edu' | sha256sum,
     using the email the person signs in to Superset with. A grant whose hash
     matches no user in int__combined__users fails
@@ -103,9 +104,9 @@ seeds:
     - not_null
   - name: expires_on
     data_type: date
-    description: date, the last day the grant applies
-    tests:
-    - not_null
+    description: >
+      date, the last day the grant applies, e.g. the end of a term for a TA. Empty
+      for a grant with no end date, which lasts until its row is deleted.
   - name: reason
     description: str, the work the access is for
     tests:

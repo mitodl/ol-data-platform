@@ -389,13 +389,9 @@ models:
           values: ['openedx_course_role', 'micromasters_program_role', 'declared_grant']
   - name: expires_on
     description: date, for a declared_grant row the latest expires_on of the grants
-      that give it; null for the role sources. The build drops expired grants, but
-      the table keeps a row until the next build, so the RLS clauses also require
-      it to be null or not before current_date.
-    tests:
-    - not_null:
-        config:
-          where: "grant_source = 'declared_grant'"
+      that give it, or null when any of them has no end date; null for the role sources.
+      The build drops expired grants, but the table keeps a row until the next build,
+      so the RLS clauses also require it to be null or not before current_date.
   tests:
   - dbt_expectations.expect_compound_columns_to_be_unique:
       arguments:
