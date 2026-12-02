@@ -5,9 +5,9 @@ unit_tests:
     A course enrollment takes its run's current certificate, and keeps a revoked one
     when that is all there is, with no link to it. A program enrollment takes one
     current program certificate, an unrevoked one over a later revoked one, never
-    one
-    deleted at the source, and never a course certificate. A
-    deferred order shows the run it was bought for. An enrollment with no resolved
+    one deleted at the source, and never a course certificate. An edX.org enrollment
+    takes the MicroMasters copy of its certificate when edX.org has none. A deferred
+    MITx Online order shows the run it was bought for. An enrollment with no resolved
     user is dropped, since it can't be looked up.
   model: learner_support_lookup_report
   given:
@@ -17,8 +17,10 @@ unit_tests:
       program_fk: null, platform: "mitxonline", platform_fk: "P_MXO"}
     - {enrollment_key: "COURSE_REVOKED", enrollment_type: "course", user_fk: "U2",
       courserun_fk: "CR1", program_fk: null, platform: "mitxonline", platform_fk: "P_MXO"}
-    - {enrollment_key: "DEFERRED", enrollment_type: "course", user_fk: "U1", courserun_fk: "CR2",
-      program_fk: null, platform: "mitxpro", platform_fk: "P_XPRO"}
+    - {enrollment_key: "DEFERRED", enrollment_type: "course", user_fk: "U2", courserun_fk: "CR2",
+      program_fk: null, platform: "mitxonline", platform_fk: "P_MXO"}
+    - {enrollment_key: "EDX_MM", enrollment_type: "course", user_fk: "U1", courserun_fk: "CR3",
+      program_fk: null, platform: "edxorg", platform_fk: "P_EDX"}
     - {enrollment_key: "PROGRAM", enrollment_type: "program", user_fk: "U1", courserun_fk: null,
       program_fk: "PR1", platform: "mitxonline", platform_fk: "P_MXO"}
     - {enrollment_key: "NO_USER", enrollment_type: "course", user_fk: null, courserun_fk: "CR1",
@@ -26,13 +28,15 @@ unit_tests:
   - input: ref('dim_user')
     rows:
     - {user_pk: "U1", email: "one@example.com", user_mitxonline_username: "one_mxo",
-      user_mitxpro_username: "one_xpro"}
+      user_edxorg_username: "one_edx"}
     - {user_pk: "U2", email: "two@example.com", user_mitxonline_username: "two_mxo"}
   - input: ref('dim_course_run')
     rows:
     - {courserun_pk: "CR1", courserun_readable_id: "course-v1:MITxT+14.100x+1T2024",
       is_current: true}
-    - {courserun_pk: "CR2", courserun_readable_id: "course-v1:xPRO+AI+R2", is_current: true}
+    - {courserun_pk: "CR2", courserun_readable_id: "course-v1:MITxT+14.100x+2T2024",
+      is_current: true}
+    - {courserun_pk: "CR3", courserun_readable_id: "MITx/14.73x/1T2023", is_current: true}
   - input: ref('dim_course')
     rows: []
   - input: ref('dim_program')
@@ -40,7 +44,7 @@ unit_tests:
     - {program_pk: "PR1", program_readable_id: "program-v1:MITx+DEDP"}
   - input: ref('tfact_enrollment_order')
     rows:
-    - {enrollment_key: "DEFERRED", order_reference_number: "xpro-1", deferred_from_courserun_readable_id: "course-v1:xPRO+AI+R1"}
+    - {enrollment_key: "DEFERRED", order_reference_number: "mitxonline-1", deferred_from_courserun_readable_id: "course-v1:MITxT+14.100x+1T2024"}
   - input: ref('dim_contract')
     rows: []
   - input: ref('dim_organization')
@@ -53,6 +57,9 @@ unit_tests:
     - {certificate_key: "C2", certificate_scope: "course", is_current: true, user_fk: "U2",
       courserun_fk: "CR1", program_fk: null, platform_fk: "P_MXO", certificate_uuid: "uuid-c2",
       certificate_is_revoked: true, certificate_issued_on: "2024-05-02 00:00:00"}
+    - {certificate_key: "MM1", certificate_scope: "course", is_current: true, user_fk: "U1",
+      courserun_fk: "CR3", program_fk: null, platform_fk: "P_MM", certificate_uuid: "uuid-mm1",
+      certificate_is_revoked: false, certificate_issued_on: "2023-06-01 00:00:00"}
     - {certificate_key: "P_OK", certificate_scope: "program", is_current: true, user_fk: "U1",
       courserun_fk: null, program_fk: "PR1", platform_fk: "P_MXO", certificate_uuid: "uuid-p-ok",
       certificate_is_revoked: false, certificate_issued_on: "2024-06-01 00:00:00"}
@@ -71,8 +78,10 @@ unit_tests:
       deferred_from_courserun_readable_id: null}
     - {enrollment_key: "COURSE_REVOKED", platform: "MITx Online", user_username: "two_mxo",
       certificate_is_revoked: true, certificate_url: null, deferred_from_courserun_readable_id: null}
-    - {enrollment_key: "DEFERRED", platform: "xPro", user_username: "one_xpro", certificate_is_revoked: null,
-      certificate_url: null, deferred_from_courserun_readable_id: "course-v1:xPRO+AI+R1"}
+    - {enrollment_key: "DEFERRED", platform: "MITx Online", user_username: "two_mxo",
+      certificate_is_revoked: null, certificate_url: null, deferred_from_courserun_readable_id: "course-v1:MITxT+14.100x+1T2024"}
+    - {enrollment_key: "EDX_MM", platform: "edX.org", user_username: "one_edx", certificate_is_revoked: false,
+      certificate_url: null, deferred_from_courserun_readable_id: null}
     - {enrollment_key: "PROGRAM", platform: "MITx Online", user_username: "one_mxo",
       certificate_is_revoked: false, certificate_url: "https://learn.mit.edu/certificate/program/uuid-p-ok",
       deferred_from_courserun_readable_id: null}

@@ -38,7 +38,9 @@ with enrollment as (
 )
 
 -- is_current picks one certificate per learner and run, an unrevoked one first, and
--- keeps a revoked one when it is all there is, so support can see the revocation.
+-- keeps a revoked one when it is all there is, so support can see the revocation. It
+-- ranks across platforms, so an edX.org run's current certificate can be the
+-- MicroMasters copy; the join below does not compare platforms for that reason.
 , course_certificate as (
     select * from {{ ref('tfact_certificate') }}
     where certificate_scope = 'course' and is_current
@@ -142,7 +144,6 @@ left join course_certificate
         enrollment.enrollment_type = 'course'
         and enrollment.user_fk = course_certificate.user_fk
         and enrollment.courserun_fk = course_certificate.courserun_fk
-        and enrollment.platform_fk = course_certificate.platform_fk
 left join program_certificate
     on
         enrollment.enrollment_type = 'program'

@@ -2360,7 +2360,8 @@ models:
     description: boolean, tfact_enrollment.is_verified.
   - name: deferred_from_courserun_readable_id
     description: str, the course run the learner's order was bought for, when it was
-      deferred to this run. Null otherwise.
+      deferred to this run. MITx Online only (tfact_enrollment_order resolves deferrals
+      for no other platform). Null otherwise.
   - name: order_reference_number
     description: str, the reference number of the order behind the enrollment, for
       finding it in the orders dashboard.
