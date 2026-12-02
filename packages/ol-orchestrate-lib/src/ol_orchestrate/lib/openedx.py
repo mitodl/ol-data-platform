@@ -634,10 +634,13 @@ def process_course_xml_blocks(  # noqa: C901, PLR0912, PLR0915
                 if member.path == f"{archive_root_name}/course.xml":
                     block_type = "course"
 
-                # drafts/ is the Studio draft workspace. Its contents are unpublished
-                # by definition, so they are skipped outright -- neither parsed as
-                # blocks nor collected as files. Publishing draft content downstream
-                # would put unreviewed material into the catalogue.
+                # drafts/ is the Studio draft workspace, unpublished by definition.
+                # It is skipped outright, neither parsed as blocks nor collected as
+                # files: no platform consumer reads draft content, extracting it
+                # costs as much as published content, and keeping it risks
+                # unreviewed material leaking into anything built on this. If
+                # authoring analytics ever needs drafts, add them with an is_draft
+                # flag instead of mixing them in.
                 if block_type == "drafts":
                     continue
 
