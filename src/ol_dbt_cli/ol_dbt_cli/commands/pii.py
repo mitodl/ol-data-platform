@@ -154,13 +154,22 @@ def sync(  # noqa: PLR0913
             "[red]Error:[/] no node in the manifest names a database; pass --database (e.g. ol_data_lake_production)."
         )
         sys.exit(1)
+    synced = {
+        unique_id: node
+        for unique_id, node in nodes.items()
+        if node["resource_type"] in {"model", "snapshot", "seed", "source"} and node.get("database")
+    }
+    # A source can name a table this project builds (b2b_analytics reads the
+    # dimensional tables as a source). The model's tags are the table's; the
+    # source declares none, and syncing it would strip them again.
+    built = {table_fqn(node, service) for node in synced.values() if node["resource_type"] != "source"}
     client = OpenMetadataClient.from_env()
     failures = 0
     uncatalogued = 0
-    for unique_id, node in sorted(nodes.items()):
-        if node["resource_type"] not in {"model", "snapshot", "seed", "source"} or not node.get("database"):
-            continue
+    for unique_id, node in sorted(synced.items()):
         fqn = table_fqn(node, service)
+        if node["resource_type"] == "source" and fqn in built:
+            continue
         try:
             table = client.get_or_none(f"/v1/tables/name/{quote_fqn(fqn)}", query={"fields": TABLE_FIELDS})
             if table is None:

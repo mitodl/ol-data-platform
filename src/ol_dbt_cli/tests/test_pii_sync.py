@@ -203,6 +203,40 @@ def test_a_dry_run_writes_nothing(server: FakeOpenMetadata) -> None:
     assert server.writes() == []
 
 
+def test_a_source_reading_a_built_table_leaves_the_models_tags(server: FakeOpenMetadata, tmp_path: Path) -> None:
+    # b2b_analytics declares the dimensional tables as a source with no tags; the model's tags must survive it.
+    path = tmp_path / "dbt" / "target" / "manifest.json"
+    manifest = json.loads(path.read_text())
+    stg = {
+        "unique_id": "model.p.stg_users",
+        "name": "stg_users",
+        "resource_type": "model",
+        "database": "lake",
+        "schema": "staging",
+        "alias": "stg_users",
+        "compiled_code": "select email from lake.raw.users",
+        "depends_on": {"nodes": ["source.p.raw.users"]},
+        "columns": {},
+    }
+    reread = {
+        "unique_id": "source.b2b.dimensional.stg_users",
+        "name": "stg_users",
+        "resource_type": "source",
+        "database": "lake",
+        "schema": "staging",
+        "identifier": "stg_users",
+        "columns": {},
+    }
+    manifest["nodes"] = {stg["unique_id"]: stg}
+    manifest["sources"][reread["unique_id"]] = reread
+    path.write_text(json.dumps(manifest))
+    # As an earlier sync left it: the model's tag is already in place, so nothing should touch the table.
+    labelled = _table(("email", [_label("PII.Sensitive", "Propagated")]))
+    server.tables[f"{SERVICE}.lake.staging.stg_users"] = {**labelled, "id": "t-stg"}
+    assert _sync() is False
+    assert [ops for _, table, ops in server.writes() if table == "/v1/tables/t-stg"] == []
+
+
 def test_a_starrocks_manifest_syncs_under_the_database_given(server: FakeOpenMetadata, tmp_path: Path) -> None:
     # dbt-starrocks leaves database null on the lake's relations; --database names the Glue database.
     path = tmp_path / "dbt" / "target" / "manifest.json"
