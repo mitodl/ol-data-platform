@@ -978,6 +978,23 @@ with mitx_users as (
     where address_row_num = 1
 )
 
+-- The email on the person's Keycloak account, matched on user_global_id. Rows are still
+-- grouped on the platform emails above, so where another row is grouped under this
+-- email the row keeps its platform email, or the two rows would share one.
+, keycloak_email as (
+    select
+        agg_view.user_pk
+        , lower(keycloak_users.user_email) as email
+    from agg_view
+    inner join {{ ref('stg__keycloak__app__postgres__user_entity') }} as keycloak_users
+        on agg_view.user_global_id = keycloak_users.user_id
+    left join base_info as email_owner
+        on lower(keycloak_users.user_email) = email_owner.email
+    where
+        keycloak_users.user_email is not null
+        and (email_owner.user_pk is null or email_owner.user_pk = agg_view.user_pk)
+)
+
 select
     base.user_pk
     -- Reported as the platform. The key still hashes the two mitxonline id namespaces
@@ -1005,7 +1022,7 @@ select
     , agg.emeritus_identity_key
     , agg.global_alumni_identity_key
     , agg.micromasters_user_id
-    , base.email
+    , coalesce(keycloak_email.email, base.email) as email
     , coalesce(nullif(trim(base.full_name), ''), agg.agg_full_name) as full_name
     , base.address_country
     , base.highest_education
@@ -1042,6 +1059,7 @@ select
 from base_info as base
 inner join agg_view as agg on base.user_pk = agg.user_pk
 left join address_view on base.user_pk = address_view.user_pk
+left join keycloak_email on base.user_pk = keycloak_email.user_pk
 left join learn_profile on base.mitlearn_user_id = learn_profile.user_id
 left join learn_user_topic_interests on learn_profile.profile_id = learn_user_topic_interests.profile_id
 left join latest_income on agg.mitxonline_application_user_id = latest_income.user_id

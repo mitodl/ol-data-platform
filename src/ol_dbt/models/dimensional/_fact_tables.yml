@@ -25,6 +25,7 @@ models:
       - emeritus/bigquery
       - global_alumni/bigquery
       - irx/bigquery
+      - keycloak/app_postgres
       - micromasters/app_postgres
       - mitlearn/app_postgres
       - mitx/mysql
@@ -633,6 +634,7 @@ models:
       - emeritus/bigquery
       - global_alumni/bigquery
       - irx/bigquery
+      - keycloak/app_postgres
       - micromasters/app_postgres
       - mitlearn/app_postgres
       - mitx/mysql
