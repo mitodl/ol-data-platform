@@ -20,7 +20,8 @@ select
 from video_events
 inner join
     videos
-    on video_events.courserun_readable_id = videos.courserun_readable_id
+    on video_events.platform = videos.platform
+    and video_events.courserun_readable_id = videos.courserun_readable_id
     and video_events.video_block_fk = substring(videos.video_block_pk, strpos(videos.video_block_pk, 'block@') + 6)
 inner join
     course_runs
