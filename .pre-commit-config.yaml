@@ -54,7 +54,7 @@ repos:
     - '^\s*template_hash:\s*["'']?[0-9a-f]{64}["'']?\s*$'
 - repo: https://github.com/astral-sh/ruff-pre-commit
   # Ruff version.
-  rev: 'v0.17.5'
+  rev: 'v0.17.6'
   hooks:
   - id: ruff-format
   - id: ruff-check
@@ -113,7 +113,7 @@ repos:
     pass_filenames: false
     require_serial: true
 - repo: https://github.com/zizmorcore/zizmor-pre-commit
-  rev: v1.32.0
+  rev: v1.33.1
   hooks:
   - id: zizmor
     args: [--no-progress, --min-severity=medium, --min-confidence=medium]

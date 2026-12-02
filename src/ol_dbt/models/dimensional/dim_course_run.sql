@@ -281,8 +281,12 @@ with micromasters_courseruns as (
 )
 
 -- OCW publishes one site per course offering and has no run table. The run is the published
--- site, keyed by MIT Learn's OCW run id, which is the id courseware extractions carry. Its course
--- is the ocw-studio website dim_course holds, found by the path the site is published at.
+-- site, and its course is the ocw-studio website dim_course holds, found by the path the site is
+-- published at.
+-- The run is keyed by MIT Learn's OCW run id (legacy_uid, else site_uid, without dashes). That is
+-- a deliberate platform decision, not Learn parity: courseware extractions are keyed by it, so a
+-- different key would mean re-keying and backfilling every extraction for no gain to readers.
+-- A site with neither uid has no run here; int__ocw__live_courses keeps it, with a warning test.
 , ocw_courseruns as (
     select
         live_courses.courserun_readable_id

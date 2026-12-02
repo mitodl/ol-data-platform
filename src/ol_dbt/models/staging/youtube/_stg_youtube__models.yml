@@ -88,7 +88,10 @@ models:
   - name: video_channel_id
     description: str, id of the channel that uploaded the video
   - name: video_title
-    description: str, localized video title (snippet.localized.title)
+    description: str, video title in the video's default language (snippet.title)
+  - name: video_localized_title
+    description: str, video title localized for the API request (snippet.localized.title),
+      the title MIT Learn shows
   - name: video_description
     description: str, video description, plain text and uncleaned
   - name: video_image_url

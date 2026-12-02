@@ -60,6 +60,7 @@ airbyte:
     - profiles_education
     - profiles_employment
     - profiles_profile
+    - roles_role
     - social_auth_usersocialauth
     - wagtailcore_page
     - wagtailimages_image
@@ -314,6 +315,16 @@ tables:
   modeled: true
 - name: profiles_profile
   raw_table: raw__micromasters__app__postgres__profiles_profile
+  sync_mode: full_refresh_overwrite
+  namespace: public
+  primary_key:
+  - - id
+  modeled: true
+# Program staff and instructor roles, which drive Superset course access.
+# Full refresh because xmin can't see a deleted row, and this unit has no
+# production keyset, so an incremental stream would keep a revoked role.
+- name: roles_role
+  raw_table: raw__micromasters__app__postgres__roles_role
   sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:

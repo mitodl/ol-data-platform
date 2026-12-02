@@ -850,6 +850,24 @@ sources:
       description: str, JSON string of user's language proficiencies on edx.org
     - name: edx_requires_parental_consent
       description: boolean, user profile requires parental consent on edx.org
+  - name: raw__micromasters__app__postgres__roles_role
+    description: Per-program roles assigned to MicroMasters users (roles.Role). The
+      database keeps user, program and role unique. The app's validation also refuses
+      a second role kind for a user, but bulk writes skip it.
+    columns:
+    - name: id
+      description: int, primary key
+    - name: user_id
+      description: int, foreign key to auth_user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
+    - name: program_id
+      description: int, foreign key to courses_program
+    - name: role
+      description: str, the role on the program, staff or instructor
   - name: raw__micromasters__app__postgres__social_auth_usersocialauth
     columns:
     - name: id
