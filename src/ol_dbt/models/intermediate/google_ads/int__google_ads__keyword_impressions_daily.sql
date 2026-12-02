@@ -24,6 +24,7 @@ with courses as (
         on keyword_daily.account_id = courses.account_id and keyword_daily.campaign_id = courses.campaign_id
     left join current_names
         on keyword_daily.account_id = current_names.account_id and keyword_daily.campaign_id = current_names.campaign_id
+    -- No history_start_date cutoff: LiveKeywords only reads the 90 days before each panel day.
     where
         {{ google_ads_is_search_campaign('keyword_daily.campaign_name', 'keyword_daily.campaign_channel_type') }}
         and keyword_daily.keyword_match_type in ('EXACT', 'PHRASE', 'BROAD')
