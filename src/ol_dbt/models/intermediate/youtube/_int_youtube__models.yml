@@ -5,7 +5,9 @@ models:
 - name: int__youtube__video_transcripts
   description: One row per YouTube video with transcript text, from OCW's transcript
     file when an OCW resource of the video has extracted text, else from a YouTube
-    caption track, with the source each text came from.
+    caption track, with the source each text came from. A caption track the video's
+    owner deleted stays in raw until it is downloaded again, so a YouTube transcript
+    can be the text of a track the video no longer lists.
   columns:
   - name: youtube_id
     description: str, YouTube's video id
@@ -27,7 +29,7 @@ models:
   - name: transcript_language
     description: str, the transcript's language as its source gives it, e.g. en or
       pt-BR. Null for an OCW transcript whose resource names a single file with no
-      language.
+      language, or whose course was loaded before OCW transcript rows existed.
   - name: transcript_is_generated
     description: boolean, for a YouTube transcript, true when it is YouTube's automatic
       speech recognition (ASR) track. Null for an OCW transcript.

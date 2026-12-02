@@ -521,8 +521,9 @@ models:
     description: str, YouTube id of a video resource
   - name: transcript_language
     description: str, for a video, the language its video_transcript_resources entry
-      gives the transcript whose text is in content. Null for a single transcript
-      file, which has no language, and for every other row.
+      gives the chosen transcript, set even when that file's extraction failed and
+      content is null. Null for a single transcript file, which has no language, for
+      a course loaded before transcript rows existed, and for every other row.
   - name: content_tags
     description: str, JSON array of learning resource types
   - name: extraction_status
