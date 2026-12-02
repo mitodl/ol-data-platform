@@ -5,9 +5,10 @@
 -- - micromasters: every MicroMasters exam run (exams_examrun). Pearson-era runs have no
 --   edx_exam_course_key, so no course run; later runs name the MITx Online course run that
 --   hosts the exam.
--- - mitxonline: a MITx Online course run holding an embedded 'proctored exam' unit that no
---   exam run names. dim_course_run gives these runs a semester from the run tag, so they are
---   its current MITx Online runs with a semester and no exam run.
+-- - mitxonline: a MITx Online course run hosting an exam that no exam run names. That is a
+--   run holding an embedded 'proctored exam' unit, which dim_course_run gives a semester from
+--   the run tag, or a dedicated exam run (title ending 'proctored exam', the predicate
+--   int__mitxonline__proctored_exam_grades reads its grades with), which may have no semester.
 -- A table, not SCD2: an offering's term and passing grade are set when it is scheduled, and
 -- the grades that hang off it are keyed by the offering, not by a version of it.
 with examruns as (
@@ -45,11 +46,12 @@ with examruns as (
 -- dim_course_run can hold more than one is_current row per run during an SCD2 gap; take the
 -- newest. Exam run readable ids are MITx Online course run ids, so only that platform is read.
 , mitxonline_courseruns as (
-    select courserun_pk, courserun_readable_id, source_id, course_fk, semester
+    select courserun_pk, courserun_readable_id, courserun_title, source_id, course_fk, semester
     from (
         select
             courserun_pk
             , courserun_readable_id
+            , courserun_title
             , source_id
             , course_fk
             , semester
@@ -99,7 +101,12 @@ with examruns as (
         , cast(null as varchar) as examrun_updated_on
     from mitxonline_courseruns
     left join examruns on mitxonline_courseruns.courserun_readable_id = examruns.examrun_readable_id
-    where mitxonline_courseruns.semester is not null and examruns.examrun_id is null
+    where
+        examruns.examrun_id is null
+        and (
+            mitxonline_courseruns.semester is not null
+            or lower(mitxonline_courseruns.courserun_title) like '%proctored exam'
+        )
 )
 
 , combined as (

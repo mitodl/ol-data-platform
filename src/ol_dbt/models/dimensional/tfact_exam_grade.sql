@@ -22,8 +22,10 @@ with micromasters_grades as (
 -- Both MITx Online exam forms: grades on a dedicated exam course run, and scores on an
 -- embedded 'proctored exam' unit for learners with no dedicated-run grade in that run. The
 -- source has no single grade id across the two, so the run, learner and timestamp stand in.
+-- The intermediate repeats a dedicated-run grade once per MicroMasters exam run naming its
+-- course run, with only the semester and passing grade differing, so distinct keeps one.
 , mitxonline_grades as (
-    select
+    select distinct
         {{ dbt_utils.generate_surrogate_key([
             'courserun_readable_id', 'cast(user_id as varchar)', 'proctoredexamgrade_created_on'
         ]) }} as grade_id

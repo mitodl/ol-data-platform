@@ -7,7 +7,8 @@ unit_tests:
     run's newest current dim_course_run row, even while an SCD2 gap leaves two
     current rows, and never to an edX.org run with the same id. A MITx Online run
     with a semester that no exam run names is an embedded exam and gets its own
-    mitxonline row; one with no semester holds no exam and gets none.
+    mitxonline row, and so does a dedicated exam run that no exam run names,
+    with a null semester. A run with neither holds no exam and gets none.
   model: dim_exam_run
   given:
   - input: ref('stg__micromasters__app__postgres__exams_examrun')
@@ -72,8 +73,18 @@ unit_tests:
       effective_date: "2026-01-01 00:00:00"
     - courserun_pk: "run-no-exam"
       courserun_readable_id: "course-v1:MITxT+14.100x+3T2024"
+      courserun_title: "Microeconomics"
       source_id: 700
       course_fk: "course-mitxonline"
+      platform: "mitxonline"
+      semester:
+      is_current: true
+      effective_date: "2026-01-01 00:00:00"
+    - courserun_pk: "run-dedicated"
+      courserun_readable_id: "course-v1:MITxT+14.100PEx+3T2026"
+      courserun_title: "Microeconomics Proctored Exam"
+      source_id: 800
+      course_fk: "course-exam"
       platform: "mitxonline"
       semester:
       is_current: true
@@ -101,6 +112,13 @@ unit_tests:
       passing_grade:
       course_fk: "course-mitxonline"
       courserun_fk: "run-embedded"
+    - exam_run_source: "mitxonline"
+      source_id: "800"
+      examrun_readable_id: "course-v1:MITxT+14.100PEx+3T2026"
+      semester:
+      passing_grade:
+      course_fk: "course-exam"
+      courserun_fk: "run-dedicated"
 - name: test_tfact_exam_grade_resolves_exam_runs_and_users_per_platform
   description: >
     A MicroMasters grade finds its exam run by exam run id, legacy runs included,
@@ -108,6 +126,8 @@ unit_tests:
     its learner by MicroMasters user id. A MITx Online grade finds its offering by
     course run: the newest MicroMasters exam run naming that run when there are two,
     else the run's own mitxonline offering, and its learner by MITx Online user id.
+    The intermediate repeats a dedicated-run grade once per exam run naming its
+    course run, and the fact keeps one copy.
   model: tfact_exam_grade
   given:
   - input: ref('stg__micromasters__app__postgres__grades_proctoredexamgrade')
@@ -119,6 +139,10 @@ unit_tests:
       proctoredexamgrade_created_on: "2018-06-01T00:00:00"
   - input: ref('int__mitxonline__proctored_exam_grades')
     rows:
+    - courserun_readable_id: "course-v1:MITxT+14.100PEx+2T2022"
+      user_id: 55
+      proctoredexamgrade_grade: 0.8
+      proctoredexamgrade_created_on: "2022-07-01T00:00:00"
     - courserun_readable_id: "course-v1:MITxT+14.100PEx+2T2022"
       user_id: 55
       proctoredexamgrade_grade: 0.8

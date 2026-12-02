@@ -8,10 +8,11 @@ models:
     proctored exam for one course in one term. exam_run_source says where the row
     comes from. micromasters rows are the MicroMasters exam runs (exams_examrun),
     including the Pearson-era runs that have no course run. mitxonline rows are
-    MITx Online course runs that hold an embedded 'proctored exam' unit and that no
-    exam run names; dim_course_run gives exactly these runs a semester without an
-    exam run. Built as a table: a few hundred rows, set when the exam is scheduled,
-    and nothing reads their history.
+    MITx Online course runs that host an exam and that no exam run names: runs
+    holding an embedded 'proctored exam' unit, which dim_course_run gives a semester
+    from the run tag, and dedicated exam runs (title ending 'proctored exam'), whose
+    semester may be null. Built as a table: a few hundred rows, set when the
+    exam is scheduled, and nothing reads their history.
   tests:
   - dbt_utils.unique_combination_of_columns:
       arguments:
@@ -37,7 +38,7 @@ models:
     data_type: varchar
     description: >
       str, where the offering is defined. micromasters for a MicroMasters exam run,
-      mitxonline for a MITx Online course run with an embedded exam unit
+      mitxonline for a MITx Online course run hosting an exam that no exam run names
     tests:
     - not_null
     - accepted_values:
@@ -67,7 +68,8 @@ models:
     description: >
       str, the term the exam ran in, e.g., 2T2022. From the exam run for
       micromasters rows and from the course run tag for mitxonline rows, which can
-      carry a suffix, e.g., 1T2022a.
+      carry a suffix, e.g., 1T2022a. Null for a dedicated MITx Online exam run with
+      no embedded exam unit, which dim_course_run gives no semester.
   - name: passing_grade
     data_type: double
     description: >
