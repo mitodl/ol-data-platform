@@ -7,8 +7,8 @@ from urllib.parse import unquote
 import pytest
 
 from ol_dbt_cli.commands import pii as pii_command
-from ol_dbt_cli.lib.pii_lineage import ColumnTag, Origin, PiiTag
-from ol_dbt_cli.lib.pii_sync import clearing_ops, patch_ops, restore_ops, table_fqn
+from ol_dbt_cli.lib.pii_lineage import ColumnTag, Origin, PiiTag, Resolution
+from ol_dbt_cli.lib.pii_sync import clearing_ops, patch_ops, relation_tags, restore_ops, table_fqn
 from tests.openmetadata_fakes import NOT_FOUND, RecordingOpenMetadata, install
 
 if TYPE_CHECKING:
@@ -104,6 +104,58 @@ def test_labels_the_sync_did_not_set_stay_on_unresolved_columns() -> None:
 def test_classifier_suggestions_on_loader_bookkeeping_columns_are_removed() -> None:
     table = _table(("_airbyte_raw_id", [SUGGESTED]), ("_dlt_load_id", [TIER, SUGGESTED]))
     assert [op["value"] for op in patch_ops(table, {})] == [[], [TIER]]
+
+
+def _node(resource_type: str, name: str, schema: str = "dimensional", database: str | None = "lake") -> dict[str, Any]:
+    return {"resource_type": resource_type, "name": name, "database": database, "schema": schema}
+
+
+def _resolution(tags: dict[str, dict[str, ColumnTag]], incomplete: set[str] | None = None) -> Resolution:
+    return Resolution(tags=tags, conflicts=[], failures={}, incomplete=incomplete or set())
+
+
+GLOSSARY = ColumnTag(PiiTag.SENSITIVE, Origin.GLOSSARY, "open-learning.identifiability.direct-identifier")
+FROM_SOURCE = ColumnTag(PiiTag.NON_SENSITIVE, Origin.DECLARED, "source.p.dimensional.dim_user")
+
+
+def test_a_model_read_back_as_a_source_is_one_relation_carrying_the_models_tags() -> None:
+    nodes = {
+        "model.p.dim_user": _node("model", "dim_user"),
+        "source.p.dimensional.dim_user": _node("source", "dim_user"),
+    }
+    relations = relation_tags(nodes, _resolution({"model.p.dim_user": {"email": GLOSSARY}}), SERVICE)
+    assert relations == {f"{SERVICE}.lake.dimensional.dim_user": ({"email": GLOSSARY}, True)}
+
+
+def test_the_models_tag_wins_where_its_source_resolves_the_same_column() -> None:
+    nodes = {
+        "model.p.dim_user": _node("model", "dim_user"),
+        "source.p.dimensional.dim_user": _node("source", "dim_user"),
+    }
+    tags = {
+        "model.p.dim_user": {"email": GLOSSARY},
+        "source.p.dimensional.dim_user": {"email": FROM_SOURCE, "id": FROM_SOURCE},
+    }
+    [(wanted, _)] = relation_tags(nodes, _resolution(tags), SERVICE).values()
+    assert wanted == {"email": GLOSSARY, "id": FROM_SOURCE}
+
+
+def test_a_relation_is_incomplete_when_any_of_its_nodes_is() -> None:
+    nodes = {
+        "model.p.dim_user": _node("model", "dim_user"),
+        "source.p.dimensional.dim_user": _node("source", "dim_user"),
+    }
+    resolution = _resolution({}, incomplete={"source.p.dimensional.dim_user"})
+    assert relation_tags(nodes, resolution, SERVICE) == {f"{SERVICE}.lake.dimensional.dim_user": ({}, False)}
+
+
+def test_relations_skip_nodes_with_no_table_or_no_database() -> None:
+    nodes = {
+        "model.p.dim_user": _node("model", "dim_user"),
+        "test.p.unique_dim_user": _node("test", "unique_dim_user"),
+        "model.p.ephemeral": _node("model", "ephemeral", database=None),
+    }
+    assert list(relation_tags(nodes, _resolution({}), SERVICE)) == [f"{SERVICE}.lake.dimensional.dim_user"]
 
 
 def test_table_fqn_is_lowercase_and_uses_the_identifier() -> None:
