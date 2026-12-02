@@ -13,6 +13,7 @@ from ol_dlt.sources import (
 from ol_orchestrate.lib.constants import DAGSTER_ENV
 
 from data_loading.defs.ingestion.assets import (
+    OCW_CONTENT_RUN_TAGS,
     TRACKING_LOGS_DEPLOYMENTS,
     google_ads_assets,
     mitxonline_app_assets,
@@ -423,14 +424,6 @@ tracking_logs_ingest_schedules = {
 OCW_CONTENT_SCHEDULE_NAME = "ocw_content_ingest_daily_schedule"
 # Defined in ocw_content_sensor, named here so the schedule can wait for its runs.
 OCW_CONTENT_SENSOR_NAME = "ocw_content_publish_sensor"
-# Carried by the sweep and by every course load. The run coordinator's
-# tag_concurrency_limits in ol-infrastructure (dagster_instance.yaml) caps runs
-# with this key at one, so a load requested while another is starting waits in
-# the queue. Loads no longer lose each other's state, so the cap is now what
-# keeps them from contending to commit to one Iceberg table. The in-flight checks
-# below only keep the sensor and schedule from requesting runs that would sit
-# there.
-OCW_CONTENT_RUN_TAGS = {"ocw/content_load": "true"}
 
 
 def ocw_content_run_in_flight(instance: dg.DagsterInstance) -> bool:

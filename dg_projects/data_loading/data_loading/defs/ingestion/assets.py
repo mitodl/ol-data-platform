@@ -610,12 +610,21 @@ def drain(
         )
 
 
+# Carried by the sweep and by every course load. The run coordinator's
+# tag_concurrency_limits in ol-infrastructure (dagster_instance.yaml) caps runs
+# with this key at one, so a load requested while another is starting waits in
+# the queue. Loads no longer lose each other's state, so the cap is now what
+# keeps them from contending to commit to one Iceberg table. The in-flight checks
+# in schedules only keep the sensor and schedule from requesting runs that would sit
+# there.
+OCW_CONTENT_RUN_TAGS = {"ocw/content_load": "true"}
+
 # A run tag that reads courses again whether or not they changed, e.g. after an
 # extraction setting changed. On ocw_course_content_load it is "true" and forces
 # the run's partitions. On canvas_content_ingest it lists course ids, separated
 # by commas, and the run reads only those. A forced run reads each course once:
 # the source takes it out of the set it was given once it is read. A forced OCW
-# run needs the OCW_CONTENT_RUN_TAGS queue tag too, as any hand-launched one does.
+# run without the OCW_CONTENT_RUN_TAGS queue tag fails.
 FORCE_REREAD_TAG = "ol/force_reread"
 
 
@@ -633,6 +642,26 @@ def forced_canvas_courses(context: AssetExecutionContext) -> set[str] | None:
         raise ValueError(msg)
     context.log.info("Forcing %s Canvas courses: %s", len(courses), sorted(courses))
     return courses
+
+
+def forced_ocw_courses(
+    context: AssetExecutionContext, courses: list[str]
+) -> set[str] | None:
+    """Return the OCW courses a run's tag forces: all of its partitions, or None.
+
+    :raises ValueError: The tag is not "true", or the run lacks the queue tag.
+    """
+    value = context.run.tags.get(FORCE_REREAD_TAG)
+    if value is None:
+        return None
+    if value.lower() != "true":
+        msg = f"{FORCE_REREAD_TAG} on an OCW course load is 'true', not {value!r}"
+        raise ValueError(msg)
+    if not OCW_CONTENT_RUN_TAGS.items() <= context.run.tags.items():
+        # Without it the run skips the queue and commits beside another load.
+        msg = f"A forced OCW course load needs the run tags {OCW_CONTENT_RUN_TAGS}"
+        raise ValueError(msg)
+    return set(courses)
 
 
 def sources_for_run(
@@ -909,11 +938,7 @@ def ocw_course_load_assets(
     whether or not it changed.
     """
     courses = list(context.partition_keys)
-    tag = context.run.tags.get(FORCE_REREAD_TAG)
-    if tag is not None and tag.lower() != "true":
-        msg = f"{FORCE_REREAD_TAG} on an OCW course load is 'true', not {tag!r}"
-        raise ValueError(msg)
-    force = set(courses) if tag is not None else None
+    force = forced_ocw_courses(context, courses)
     context.log.info(
         "Loading %s OCW courses%s: %s",
         len(courses),
