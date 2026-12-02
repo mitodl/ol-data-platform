@@ -26,6 +26,15 @@ table_prefix: raw__mitxonline__app__postgres__
 # and keyset_lakes retired with the cutover.
 history:
   live: true
+  markers:
+  - at: 2026-12-02T21:09Z
+    kind: airbyte_archive
+    note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt cutover.
+  # The archive's time: the Airbyte connection was paused before it and the first
+  # dlt load runs after it, so every version from here on is dlt's.
+  - at: 2026-12-02T21:09Z
+    kind: loader_cutover
+    note: Production loads move from the Airbyte connection to the dlt source.
 dlt:
   source_module: ol_dlt.sources.mitxonline_app
   write_disposition: replace

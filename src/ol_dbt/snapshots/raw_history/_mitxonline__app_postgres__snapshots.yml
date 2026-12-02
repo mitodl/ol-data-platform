@@ -18,6 +18,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: >-
@@ -51,6 +59,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -84,6 +100,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: >-
@@ -117,6 +141,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -150,6 +182,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -183,6 +223,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: >-
@@ -216,6 +264,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -249,6 +305,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: >-
@@ -282,6 +346,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -315,6 +387,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -348,6 +428,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: >-
@@ -381,6 +469,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: >-
@@ -414,6 +510,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -447,6 +551,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -480,6 +592,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -513,6 +633,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -546,6 +674,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -579,6 +715,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -613,6 +757,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -646,6 +798,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -679,6 +839,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -713,6 +881,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -746,6 +922,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -779,6 +963,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -812,6 +1004,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -845,6 +1045,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -878,6 +1086,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -911,6 +1127,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -944,6 +1168,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -978,6 +1210,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1011,6 +1251,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1044,6 +1292,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1077,6 +1333,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1110,6 +1374,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1143,6 +1415,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1176,6 +1456,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1209,6 +1497,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1242,6 +1538,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1275,6 +1579,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1308,6 +1620,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1341,6 +1661,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1374,6 +1702,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1407,6 +1743,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1440,6 +1784,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1473,6 +1825,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1506,6 +1866,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1539,6 +1907,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1573,6 +1949,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1607,6 +1991,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1640,6 +2032,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1674,6 +2074,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1707,6 +2115,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1740,6 +2156,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1773,6 +2197,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1808,6 +2240,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: primary key of the mitxonline/app_postgres users_user record.
@@ -1840,6 +2280,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1873,6 +2321,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1906,6 +2362,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1939,6 +2403,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1972,6 +2444,14 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
