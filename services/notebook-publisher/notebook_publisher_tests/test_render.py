@@ -5,6 +5,7 @@ import pytest
 from notebook_publisher import render
 from notebook_publisher.settings import Settings
 from notebook_publisher.validation import NotebookUpdate
+from pydantic import ValidationError
 
 from notebook_publisher_tests.conftest import (
     APP_ENV,
@@ -133,3 +134,35 @@ def test_route_forwards_only_the_access_token(settings: Settings) -> None:
 def test_route_leaves_the_shared_oidc_config_alone(settings: Settings) -> None:
     render.render_route("q3", "r1", OWNER, settings)
     assert settings.oidc_plugin["config"]["logout_path"] == "/logout/oidc"
+
+
+@pytest.mark.parametrize(
+    ("app_env", "host_aliases", "problem"),
+    [
+        ({"STARROCKS_CATALOG": "ol_data_lake_ci"}, HOST_ALIASES, "no STARROCKS_HOST"),
+        ({**APP_ENV, "STARROCKS_CATALOG": ""}, HOST_ALIASES, "no STARROCKS_CATALOG"),
+        (APP_ENV, {}, "no entry for STARROCKS_HOST"),
+        (APP_ENV, {FE_HOST: "fe.internal"}, "not an IP"),
+    ],
+    ids=["no-host", "empty-catalog", "no-alias", "alias-not-an-ip"],
+)
+def test_settings_refuse_apps_that_cannot_reach_starrocks(
+    settings: Settings,
+    app_env: dict[str, str],
+    host_aliases: dict[str, str],
+    problem: str,
+) -> None:
+    fields = settings.model_dump(include=set(Settings.model_fields) - {"app_env"})
+    fields["app_host_aliases"] = host_aliases
+    with pytest.raises(ValidationError, match=problem):
+        Settings(**fields, app_env=app_env)
+
+
+def test_hostnames_sharing_an_ip_render_as_one_alias(settings: Settings) -> None:
+    # A strategic merge keys hostAliases by ip, so separate entries would collapse.
+    shared = settings.model_copy(
+        update={"app_host_aliases": {**HOST_ALIASES, "fe-2.example": "10.100.12.34"}}
+    )
+    assert render.host_aliases(shared) == [
+        {"ip": "10.100.12.34", "hostnames": ["fe-2.example", FE_HOST]}
+    ]
