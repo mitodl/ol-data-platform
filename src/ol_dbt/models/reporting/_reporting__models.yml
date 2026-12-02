@@ -401,8 +401,8 @@ models:
       some platforms this may differ from the purchaser email, while for others (for
       example MITx Online) it may be the same as user_email.
   - name: b2b_indicator
-    description: boolean, indicates whether the order is associated with an active B2B contract.
-      This field is only populated for xPro and MITx Online.
+    description: boolean, indicates whether the order is associated with an active
+      B2B contract. This field is only populated for xPro and MITx Online.
   - name: receipt_url
     data_type: varchar
     description: string, URL to the receipt for the order on the MITx Online application

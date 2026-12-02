@@ -233,10 +233,10 @@ select
     , program.program_name
     , discount_type.discount_type_name
     , order_emails.redeemed_email
-    , case when order_emails.order_type = 'B2B' then true 
-        when contract.b2b_contract_is_active = true then true 
+    , case when order_emails.order_type = 'B2B' then true
+        when contract.b2b_contract_is_active = true then true
         else null
-        end 
+        end
     as b2b_indicator
     , if(
         enrollment.platform = 'mitxonline'
