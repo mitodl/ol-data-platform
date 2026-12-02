@@ -32,6 +32,21 @@ class Settings(BaseSettings):
     shared_plugin_config_name: str = Field(
         description="ApisixPluginConfig every published route references."
     )
+    app_env: dict[str, str] = Field(
+        description=(
+            "Plain environment variables every app's marimo container gets, as a"
+            " JSON object: STARROCKS_HOST and STARROCKS_CATALOG, which"
+            " ol_notebook.warehouse and the templates read."
+        )
+    )
+    app_host_aliases: dict[str, str] = Field(
+        description=(
+            "Hostname to IP entries for every app pod's /etc/hosts, as a JSON"
+            " object. The StarRocks FE's certificate names its public host, so"
+            " this points that name at the in-cluster FE Service, as JupyterHub"
+            " does for single-user servers."
+        )
+    )
     service_account: str = "marimo-published"
     ingress_class: str = "apache-apisix"
     # Where the hub proxies this service: /services/<service name>/.

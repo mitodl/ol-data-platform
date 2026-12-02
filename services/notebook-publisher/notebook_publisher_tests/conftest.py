@@ -48,6 +48,11 @@ OIDC_PLUGIN = {
 }
 
 
+FE_HOST = "starrocks-ci.ol.mit.edu"
+APP_ENV = {"STARROCKS_HOST": FE_HOST, "STARROCKS_CATALOG": "ol_data_lake_ci"}
+HOST_ALIASES = {FE_HOST: "10.100.12.34"}
+
+
 def operator_pod(notebook: dict[str, Any]) -> dict[str, Any]:
     """Build the pod marimo-operator would create, podOverrides merged by name."""
     spec = notebook["spec"]
@@ -209,6 +214,8 @@ def settings(tmp_path: Path) -> Settings:
         runtime_image="ghcr.io/mitodl/marimo-runtime:2026.11.24.5.1",
         oidc_plugin_file=oidc_file,
         shared_plugin_config_name="marimo-data-ol-shared-plugins",
+        app_env=APP_ENV,
+        app_host_aliases=HOST_ALIASES,
         rollout_timeout_seconds=1,
         rollout_poll_seconds=0.01,
     )

@@ -55,6 +55,14 @@ The `marimo_data` stack in ol-infrastructure deploys it. It needs:
   `NOTEBOOK_PUBLISHER_SHARED_PLUGIN_CONFIG_NAME`, and
   `NOTEBOOK_PUBLISHER_OIDC_PLUGIN_FILE` (a JSON file holding
   `OLApisixOIDCResources.get_full_oidc_plugin_config(unauth_action="auth")`).
+- `NOTEBOOK_PUBLISHER_APP_ENV` and `NOTEBOOK_PUBLISHER_APP_HOST_ALIASES`, JSON
+  objects every app pod gets as plain env on the marimo container and as
+  `hostAliases`. `ol_notebook.warehouse` connects to `STARROCKS_HOST` and
+  verifies TLS against it, and the FE certificate names the public host, not
+  the in-cluster Service, so the env carries `STARROCKS_HOST` (the
+  `fe_tls_server_name` output of `applications/starrocks`) and
+  `STARROCKS_CATALOG`, and the host aliases point that name at the FE
+  Service's ClusterIP, as JupyterHub does for single-user servers.
   Optional settings are in `src/notebook_publisher/settings.py`.
 - `JUPYTERHUB_API_URL` and `JUPYTERHUB_SERVICE_NAME=notebook-publisher`. The
   hub registers the service and proxies `/services/notebook-publisher/` to it.
@@ -70,7 +78,10 @@ The `marimo_data` stack in ol-infrastructure deploys it. It needs:
   Secret not named `<name>-token-*`, and any `env` or `envFrom` that references
   a Secret (in `spec.env` or in `podOverrides`). Without the last two rules a
   compromised publisher could hand an app another Secret in `marimo`, and the
-  app could print its value to the log the publisher can read.
+  app could print its value to the log the publisher can read. The policy has
+  to admit the marimo container's `env` and the pod's `hostAliases` with the
+  values above, and it has to do so before a publisher that renders them is
+  deployed.
 
 Requests are synchronous: a publish or update returns once the app serves, up
 to `NOTEBOOK_PUBLISHER_ROLLOUT_TIMEOUT_SECONDS` (300s) later, so the hub proxy

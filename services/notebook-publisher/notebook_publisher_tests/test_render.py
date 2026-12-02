@@ -1,10 +1,18 @@
 import base64
+import json
 
+import pytest
 from notebook_publisher import render
 from notebook_publisher.settings import Settings
 from notebook_publisher.validation import NotebookUpdate
 
-from notebook_publisher_tests.conftest import NOTEBOOK, OIDC_PLUGIN
+from notebook_publisher_tests.conftest import (
+    APP_ENV,
+    FE_HOST,
+    HOST_ALIASES,
+    NOTEBOOK,
+    OIDC_PLUGIN,
+)
 
 OWNER = {
     "apiVersion": "marimo.io/v1alpha1",
@@ -43,6 +51,42 @@ def test_notebook_runs_as_the_published_service_account(settings: Settings) -> N
     assert render.GIT_REMOTE_ANNOTATION not in metadata["annotations"]
     assert metadata["labels"][render.ACCESS_LABEL] == "keycloak"
     assert all(len(value) <= 63 for value in metadata["labels"].values())
+
+
+def test_notebook_reaches_the_starrocks_fe_by_its_certificate_name(
+    settings: Settings,
+) -> None:
+    notebook = render.render_notebook(
+        "q3",
+        "someone@mit.edu",
+        NotebookUpdate(content=NOTEBOOK),
+        "r1",
+        "2026-11-25T00:00:00+00:00",
+        settings,
+    )
+    overrides = notebook["spec"]["podOverrides"]
+    assert overrides["containers"][0]["env"] == [
+        {"name": "STARROCKS_CATALOG", "value": "ol_data_lake_ci"},
+        {"name": "STARROCKS_HOST", "value": FE_HOST},
+    ]
+    assert overrides["hostAliases"] == [{"ip": "10.100.12.34", "hostnames": [FE_HOST]}]
+
+
+def test_settings_read_the_app_env_and_host_aliases_as_json(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("apps_host", "runtime_image", "shared_plugin_config_name"):
+        monkeypatch.setenv(
+            f"NOTEBOOK_PUBLISHER_{name.upper()}", getattr(settings, name)
+        )
+    monkeypatch.setenv(
+        "NOTEBOOK_PUBLISHER_OIDC_PLUGIN_FILE", str(settings.oidc_plugin_file)
+    )
+    monkeypatch.setenv("NOTEBOOK_PUBLISHER_APP_ENV", json.dumps(APP_ENV))
+    monkeypatch.setenv("NOTEBOOK_PUBLISHER_APP_HOST_ALIASES", json.dumps(HOST_ALIASES))
+    from_env = Settings()
+    assert from_env.app_env == APP_ENV
+    assert from_env.app_host_aliases == HOST_ALIASES
 
 
 def test_secrets_carry_the_token_and_its_basic_header(settings: Settings) -> None:
