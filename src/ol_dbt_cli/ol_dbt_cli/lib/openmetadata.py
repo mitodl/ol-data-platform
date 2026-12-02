@@ -76,7 +76,7 @@ def load_catalog_manifest(dbt_dir: Path, manifest_path: str | None, database: st
         msg = "dbt bindings need a manifest built for the catalogs OpenMetadata ingests (production). Pass --manifest."
         raise ValueError(msg)
     raw = json.loads(path.read_text())
-    default_database([*raw["nodes"].values(), *raw["sources"].values()], database)
+    default_database([*raw.get("nodes", {}).values(), *raw.get("sources", {}).values()], database)
     return registry_from_manifest(raw)
 
 

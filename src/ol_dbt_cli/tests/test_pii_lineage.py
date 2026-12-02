@@ -161,6 +161,34 @@ def test_tags_propagate_across_models() -> None:
     assert (dim.tag, dim.origin, dim.via) == (PiiTag.SENSITIVE, Origin.PROPAGATED, "model.p.stg.user_email")
 
 
+def _starrocks(manifest: dict[str, Any]) -> dict[str, Any]:
+    """Return *manifest* as dbt-starrocks writes a lake build's: no database on any relation."""
+    for node in (*manifest["sources"].values(), *manifest["nodes"].values()):
+        node["database"] = None
+    manifest["metadata"]["adapter_type"] = "starrocks"
+    return manifest
+
+
+@pytest.mark.parametrize("catalog_has_source", [True, False])
+def test_tags_propagate_through_a_starrocks_manifest(catalog_has_source: bool) -> None:
+    manifest = _starrocks(
+        _manifest(
+            {
+                "stg": ("select email as user_email, id from `raw`.`users`", [USERS]),
+                "dim": ("select upper(user_email) as email from `staging`.`stg`", ["model.p.stg"]),
+            }
+        )
+    )
+    catalog = _catalog()
+    catalog["sources"][USERS]["metadata"]["database"] = None
+    if not catalog_has_source:
+        catalog["sources"] = {}
+    resolution = resolve(manifest, catalog)
+    assert resolution.failures == {}
+    dim = resolution.tags["model.p.dim"]["email"]
+    assert (dim.tag, dim.origin, dim.via) == (PiiTag.SENSITIVE, Origin.PROPAGATED, "model.p.stg.user_email")
+
+
 def test_a_declaration_on_a_model_column_overrides_lineage_and_is_reported() -> None:
     manifest = _manifest(
         {"m": ("select email as contact, email as alias_email from lake.raw.users", [USERS])},
