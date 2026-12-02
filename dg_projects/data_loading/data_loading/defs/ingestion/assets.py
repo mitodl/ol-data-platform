@@ -53,6 +53,7 @@ from ol_dlt.sources import (
     podcast_rss,
     posthog_events,
     see,
+    superset_app,
     tracking_logs,
     xpro_app,
     youtube,
@@ -279,6 +280,22 @@ keycloak_assets = build_ingest_assets(
     name="keycloak_ingest",
     source=keycloak.build_source(),
     pipeline=keycloak.keycloak_pipeline,
+)
+# Environments that read their own Superset's metadata database. The source
+# reads SUPERSET_APP_DB_HOST when the code location loads, and a deployed profile
+# raises without it, so ol-infrastructure sets the host (the Dagster stack's
+# data_loading_superset_stack) before an image with this source deploys. `dev` is
+# absent because local-dev runs no Superset.
+SUPERSET_APP_DLT_ENVIRONMENTS = frozenset({"ci", "qa", "production"})
+
+superset_app_assets = (
+    build_ingest_assets(
+        name="superset_app_ingest",
+        source=superset_app.build_source(),
+        pipeline=superset_app.superset_app_pipeline,
+    )
+    if DAGSTER_ENV in SUPERSET_APP_DLT_ENVIRONMENTS
+    else None
 )
 # Environments where dlt owns the MITx Online app-database load: all of them
 # since the production cutover (INGESTION_INVENTORY_SPEC.md "10.5 The per-unit
@@ -959,6 +976,7 @@ defs = Definitions(
             mit_edx_programs_assets,
             podcast_rss_assets,
             keycloak_assets,
+            *([superset_app_assets] if superset_app_assets else []),
             *([mitxonline_app_assets] if mitxonline_app_assets else []),
             *([xpro_app_assets] if xpro_app_assets else []),
             *qa_first_app_database_assets.values(),

@@ -28,11 +28,12 @@ database connection is opened until a resource is extracted.
 
 import ipaddress
 import os
-from collections.abc import Generator, Iterator, Sequence
+from collections.abc import Callable, Generator, Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 import dlt
+import pyarrow as pa
 from dlt.sources.credentials import ConnectionStringCredentials
 from dlt.sources.sql_database import (
     TableLoader,
@@ -112,6 +113,18 @@ class DatabaseTable:
         chunk_size: Rows per batch for a table whose rows are too wide for
             ``DEFAULT_CHUNK_SIZE``. A batch is held in memory whole, so the run
             pod's limit bounds rows times average row width.
+        transform: Rewrites each batch before it is written, for a column that
+            has to land with part of its value removed, e.g. free text inside a
+            JSON document. It must keep the batch's columns and their types.
+        insert_only: The source inserts rows and never updates them, so an
+            incremental load appends instead of merging. An Iceberg merge
+            upserts 1,000 rows per commit, which a large first load cannot
+            afford. Needs ``cursor_column``.
+        max_rows_per_run: Stop a run after about this many rows (the last batch
+            is not trimmed), reading in cursor order so the next run resumes
+            where this one stopped. A load holds all of its rows in memory, so
+            this bounds a large first load; it takes several runs. Needs
+            ``cursor_column``.
     """
 
     name: str
@@ -120,15 +133,31 @@ class DatabaseTable:
     excluded_columns: Sequence[str] = ()
     db_schema: str | None = None
     chunk_size: int = DEFAULT_CHUNK_SIZE
+    transform: Callable[[pa.Table], pa.Table] | None = None
+    insert_only: bool = False
+    max_rows_per_run: int | None = None
 
     def __post_init__(self) -> None:
-        """Reject an incremental table that has no key to merge on."""
+        """Reject incremental options on a table with no cursor or key."""
         if self.cursor_column and not self.primary_key:
             msg = (
                 f"{self.name}: primary_key is required when cursor_column is set "
                 "(incremental loads merge on the primary key)"
             )
             raise ValueError(msg)
+        if (self.insert_only or self.max_rows_per_run) and not self.cursor_column:
+            msg = (
+                f"{self.name}: insert_only and max_rows_per_run need a "
+                "cursor_column (both apply to incremental loads)"
+            )
+            raise ValueError(msg)
+
+    @property
+    def write_disposition(self) -> str:
+        """``append`` or ``merge`` for an incremental table, else ``replace``."""
+        if not self.cursor_column:
+            return "replace"
+        return "append" if self.insert_only else "merge"
 
 
 @dataclass(frozen=True)
@@ -377,7 +406,14 @@ def build_table_resource(
     resolved_profile = profile or config.active_profile()
     raw_name = spec.raw_table_name(table)
     incremental = (
-        dlt.sources.incremental(table.cursor_column) if table.cursor_column else None
+        dlt.sources.incremental(
+            table.cursor_column,
+            # A capped run must read in cursor order, or it would stop with
+            # rows below the cursor it saves still unread.
+            row_order="asc" if table.max_rows_per_run else None,
+        )
+        if table.cursor_column
+        else None
     )
     resource = sql_table(
         credentials=_credentials_for(spec, resolved_profile),
@@ -405,7 +441,7 @@ def build_table_resource(
             mysql_boolean_adapter if spec.drivername == MYSQL_DRIVER else None
         ),
         excluded_columns=list(table.excluded_columns) or None,
-        write_disposition="merge" if table.cursor_column else "replace",
+        write_disposition=table.write_disposition,
         primary_key=table.primary_key,
         engine_adapter_callback=(
             _vault_credential_injector(spec, resolved_profile)
@@ -413,6 +449,10 @@ def build_table_resource(
             else None
         ),
     )
+    if table.max_rows_per_run:
+        resource.add_limit(max_items=table.max_rows_per_run, count_rows=True)
+    if table.transform:
+        resource.add_map(table.transform)
     return resource.with_name(raw_name).apply_hints(
         table_name=raw_name,
         table_format=config.active_table_format(resolved_profile),

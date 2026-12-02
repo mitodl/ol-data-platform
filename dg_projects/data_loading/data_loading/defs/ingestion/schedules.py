@@ -18,6 +18,7 @@ from data_loading.defs.ingestion.assets import (
     google_ads_assets,
     mitxonline_app_assets,
     qa_first_app_database_assets,
+    superset_app_assets,
     tracking_logs_table,
     xpro_app_assets,
 )
@@ -145,6 +146,26 @@ keycloak_ingest_schedule = dg.ScheduleDefinition(
     target=dg.AssetSelection.groups("keycloak"),
     cron_schedule="30 4 * * *",
     execution_timezone="Etc/UTC",
+)
+
+# Superset has no read replica, so this reads its primary. 08:15 UTC is 03:15 or
+# 04:15 in Cambridge, when nobody is using it. RUNNING by default in production,
+# where the usage monitoring reads from. Defined only where the assets are: a
+# schedule whose selection matches no asset fails the tick.
+superset_app_ingest_schedule = (
+    dg.ScheduleDefinition(
+        name="superset_app_ingest_daily_schedule",
+        target=dg.AssetSelection.assets(superset_app_assets),
+        cron_schedule="15 8 * * *",
+        execution_timezone="Etc/UTC",
+        default_status=(
+            dg.DefaultScheduleStatus.RUNNING
+            if DAGSTER_ENV == "production"
+            else dg.DefaultScheduleStatus.STOPPED
+        ),
+    )
+    if superset_app_assets
+    else None
 )
 
 # Defined only where the assets are (see MITXONLINE_APP_DLT_ENVIRONMENTS): a
@@ -520,6 +541,7 @@ defs = dg.Definitions(
         see_ingest_schedule,
         news_events_ingest_schedule,
         keycloak_ingest_schedule,
+        *([superset_app_ingest_schedule] if superset_app_ingest_schedule else []),
         *([mitxonline_app_ingest_schedule] if mitxonline_app_ingest_schedule else []),
         *([xpro_app_ingest_schedule] if xpro_app_ingest_schedule else []),
         *qa_first_app_database_schedules,
