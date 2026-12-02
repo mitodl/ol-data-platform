@@ -763,7 +763,12 @@ models:
         column_list: ["user_username", "user_email"]
         row_condition: "program_id =2 and platform_name ='edX.org'"
 - name: marts__combined__products
-  description: combined course or program products from MITx Online, xPro, or edX.org
+  description: Course runs and programs from MITx Online, xPro and edX.org, one row
+    per product_readable_id, whether or not they were ever for sale. Every MITx Online
+    course run and program is listed, with its ecommerce product where one exists.
+    Every edX.org course run MITx Online does not also list is included, with its
+    paid mode's price where one exists. xPro rows are its course run and program ecommerce
+    products, one per program run for a program product.
   config:
     meta:
       qa_branches:
@@ -791,16 +796,17 @@ models:
   - name: product_name
     description: str, title of the course run or program run
   - name: product_id
-    description: int, primary key from ecommerce_product on MITx Online or xPro
+    description: int, primary key from ecommerce_product on MITx Online or xPro. Null
+      for edX.org, and for a MITx Online course run or program with no ecommerce product.
   - name: product_type
     description: str, either 'course run', 'program' (MITx Online programs), or 'program
       run' (xPro programs)
   - name: product_description
     description: str, product description
   - name: list_price
-    description: numeric, the latest list price for the product. Null for MITx Online
-      programs and courses that have no ecommerce product record with a normalized
-      price.
+    description: numeric, the latest list price for the product. Null for a MITx Online
+      course run or program with no ecommerce product, and for an edX.org course run
+      with no paid mode.
   - name: product_is_active
     description: boolean, indicating whether the product is visible at the checkout
       page on MITx Online or xPro

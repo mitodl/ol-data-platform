@@ -739,7 +739,14 @@ models:
         column_list: ["courserun_readable_id", "user_email", "section_title"]
 
 - name: Enrollment_Activity_Counts_Dataset
-  description: A report that contains enrollment activity metrics
+  description: Enrollment activity per learner (user_email), course run and activity_date.
+    Each count is 0 or 1, whether the learner had that activity on that run and day,
+    so two of a learner's enrollments in the same run on the same day count once.
+    Each activity is dated by its own event. Enrollments, unenrollments and audit
+    enrollments use the day the enrollment was created. Certificates use the day the
+    certificate was created. Verified enrollments use the day the order was paid (receipt_payment_timestamp),
+    then the day the order was created, then the day the enrollment was created, so
+    a learner's verified_count can sit on a different row from their enrollment_count.
   config:
     meta:
       # Tier1 because it carries a data contract
@@ -788,28 +795,32 @@ models:
       for edX.org courses.
   - name: activity_date
     data_type: varchar
-    description: date, date that user engaged in an activity realted to the course
+    description: str, the day (YYYY-MM-DD) of the activity the row counts. Enrollment
+      created on for enrollment_count, unenrolled_count and audit_count, certificate
+      created on for certificate_count, and coalesce(receipt_payment_timestamp, order_created_on,
+      courserunenrollment_created_on) for verified_count.
   - name: certificate_count
     data_type: bigint
-    description: int, count of certificates granted on that particular activity date
-      for a user and courserun
+    description: int, 1 if the user earned a certificate for the course run on that
+      activity date, else 0
   - name: enrollment_count
     data_type: bigint
-    description: int, count of currently active enrollments (courserunenrollment_is_active)
-      created on that particular activity date for a user and courserun
+    description: int, 1 if the user has a currently active enrollment (courserunenrollment_is_active)
+      in the course run created on that activity date, else 0
   - name: unenrolled_count
     data_type: bigint
-    description: int, count of enrollments created on that particular activity date
-      for a user and courserun that are no longer active (courserunenrollment_is_active
-      is false)
+    description: int, 1 if the user has an enrollment in the course run created on
+      that activity date that is no longer active (courserunenrollment_is_active is
+      false), else 0
   - name: audit_count
     data_type: bigint
-    description: int, count of enrollments that have a enrollment mode status of audit
-      on that particular activity date for a user and courserun
+    description: int, 1 if the user has an active audit-mode enrollment in the course
+      run created on that activity date, else 0
   - name: verified_count
     data_type: bigint
-    description: int, count of active enrollments that tfact_enrollment.is_verified
-      marks verified on that particular activity date for a user and courserun
+    description: int, 1 if the user has an active enrollment in the course run that
+      tfact_enrollment.is_verified marks verified, dated as activity_date describes,
+      else 0
   tests:
   - dbt_expectations.expect_compound_columns_to_be_unique:
       arguments:
