@@ -12,11 +12,13 @@ import dlt
 import pypdf
 import pytest
 import requests
+from dlt.pipeline.exceptions import PipelineStepFailed
 
 from ol_dlt import config
 from ol_dlt.extraction import FAILURES_BEFORE_PROBE, PROBE_DOCUMENT, collect
 from ol_dlt.sources import canvas_content
 from ol_dlt.sources.canvas_content import cartridge
+from tests.conftest import resource_state
 
 _BUCKET = "landing-zone-test"
 _NOW = datetime(2026, 6, 1, tzinfo=UTC)
@@ -761,9 +763,23 @@ def test_a_forced_course_that_cannot_be_parsed_is_dropped(bucket: FakeS3) -> Non
     assert force == set()
 
 
+@pytest.mark.usefixtures("test_profile", "fake_tika")
+def test_a_bad_export_left_after_a_forced_load_hit_its_budget(bucket: FakeS3) -> None:
+    """The next load tries only the bad export, which is no reason to fail."""
+    bucket.objects.update(_export("43", "v1", _MEMBERS))
+    bucket.objects[f"{canvas_content.PREFIX}/43/v1.imscc"] = b"not a zip"
+    force = {"42", "43"}
+
+    rows = _load(force=force, budget_bytes=1)
+    _load(force=force, budget_bytes=1)
+
+    assert {row["course_id"] for row in rows} == {"42"}
+    assert force == set()
+
+
 @pytest.mark.usefixtures("test_profile", "fake_tika", "bucket")
 def test_a_forced_load_that_matches_no_export_fails() -> None:
-    with pytest.raises(Exception, match="No Canvas export for any forced course"):
+    with pytest.raises(PipelineStepFailed, match="No Canvas export for any"):
         _load(force={"true"})
 
 
@@ -782,10 +798,9 @@ def test_a_forced_load_does_not_mark_gone_courses(bucket: FakeS3) -> None:
 
 
 def _resource_state() -> dict[str, Any]:
-    pipeline = config.pipeline_for("canvas", pipeline_name="canvas_content")
-    return pipeline.state["sources"]["canvas_content_ingest"]["resources"][
-        canvas_content.RAW_TABLE
-    ]
+    return resource_state(
+        "canvas", "canvas_content", "canvas_content_ingest", canvas_content.RAW_TABLE
+    )
 
 
 @pytest.mark.usefixtures("test_profile", "fake_tika")

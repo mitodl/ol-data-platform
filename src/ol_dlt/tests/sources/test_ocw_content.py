@@ -24,6 +24,7 @@ from ol_dlt.extraction import (
     needs_read,
 )
 from ol_dlt.sources import ocw_content
+from tests.conftest import resource_state
 
 _BUCKET = "ocw-test"
 _EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
@@ -664,10 +665,9 @@ def test_a_forced_course_is_read_once_when_the_load_runs_again(
 
 
 def _resource_state() -> dict[str, Any]:
-    pipeline = config.pipeline_for("ocw", pipeline_name="ocw_content")
-    return pipeline.state["sources"]["ocw_content_ingest"]["resources"][
-        ocw_content.RAW_TABLE
-    ]
+    return resource_state(
+        "ocw", "ocw_content", "ocw_content_ingest", ocw_content.RAW_TABLE
+    )
 
 
 @pytest.mark.integration

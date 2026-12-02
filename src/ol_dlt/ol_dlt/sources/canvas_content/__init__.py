@@ -821,8 +821,10 @@ def canvas_content_source(
             # Not waited for: when Tika is down, the calls in flight would each
             # hold the failure back by a timeout.
             pool.shutdown(wait=False, cancel_futures=True)
-        if pending and unreadable == len(pending):
+        if force is None and unreadable == len(pending):
             # Not one bad export: the landing zone or this code is the problem.
+            # A forced run's later loads see only what earlier ones left, which
+            # can be one bad export, so it logs each failure and goes on.
             msg = f"None of the {unreadable} Canvas exports could be parsed."
             raise RuntimeError(msg)
         if force is None:
