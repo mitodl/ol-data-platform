@@ -2,7 +2,7 @@
 version: 2
 
 models:
-- name: int__google_ads__keyword_daily
+- name: int__google_ads__keyword_clicks_daily
   description: Each course's keyword clicks, cost and conversions per day, as ad_opt_v2's
     keyword-day panel after clean_kw_day_panel (the KwDayPanel schema in ads-optimizer).
     Keeps Search campaigns not named EXCLUDE or Experiment, the three keyword match
@@ -70,7 +70,7 @@ models:
     kw-day-impressions.csv before it drops excluded campaigns and sums campaigns.
     It is the input for ads-optimizer's LiveKeywords, which counts a configured keyword
     as live with impressions in its region and match type in the 90 days before a
-    day. Keeps the same campaigns, match types and networks as int__google_ads__keyword_daily,
+    day. Keeps the same campaigns, match types and networks as int__google_ads__keyword_clicks_daily,
     on every day, and ad group keywords with or without clicks. The caller drops the
     course's excluded_campaign_patterns, then sums impressions by report_date, campaign_region,
     keyword_text and keyword_match_type.
