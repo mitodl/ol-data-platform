@@ -110,10 +110,16 @@ def app_env(settings: Settings) -> list[dict[str, str]]:
 
 
 def host_aliases(settings: Settings) -> list[dict[str, Any]]:
-    """Return the pod's hostAliases, one per hostname, in a stable order."""
+    """Return the pod's hostAliases, one per IP, in a stable order.
+
+    A strategic merge keys hostAliases by ip, so two entries with one IP would
+    collapse into one in the operator's pod.
+    """
+    by_ip: dict[str, list[str]] = {}
+    for hostname, ip in sorted(settings.app_host_aliases.items()):
+        by_ip.setdefault(ip, []).append(hostname)
     return [
-        {"ip": ip, "hostnames": [hostname]}
-        for hostname, ip in sorted(settings.app_host_aliases.items())
+        {"ip": ip, "hostnames": hostnames} for ip, hostnames in sorted(by_ip.items())
     ]
 
 
