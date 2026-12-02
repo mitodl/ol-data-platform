@@ -1402,8 +1402,10 @@ models:
     tests:
     - not_null
   - name: total_video_count
-    description: int, total number of distinct videos in this chapter for this course
-      run
+    description: int, number of distinct titles among the video blocks in this chapter
+      of the course run's latest course structure (dim_course_content), whether or
+      not anyone played them. Counted by title to match distinct_video_titles_played,
+      so two videos with one title count once and untitled videos do not count
     tests:
     - not_null
   - name: platform
