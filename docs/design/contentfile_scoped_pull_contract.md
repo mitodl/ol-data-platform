@@ -186,7 +186,8 @@ other sources and never hard-deletes a `ContentFile` (its tutor problem files, a
 are replaced outright by `load_problem_files`). The sources differ in what reaps those rows:
 - `cleanup_deleted_content_files` deletes unpublished files after `CONTENT_FILE_RETENTION_DAYS`
   for the sources in `RESOURCE_FILE_ETL_SOURCES` (`learning_resources/etl/constants.py`: `ocw`,
-  `mitxonline`, `xpro`).
+  `mitxonline`, `xpro`). `mit_edx` left that list when mit-learn #4193 retired its ingestion
+  (2026-10-30), so nothing reaps an unpublished `mit_edx` file either.
 - Canvas is not in that list, so on mit-learn main nothing reaps an unpublished Canvas file.
   mit-learn #4416 adds Canvas to the cleanup only while the warehouse owns both `canvas`/`course`
   and `canvas`/`content_file` (`cleanup_content_file_etl_sources` in
@@ -200,7 +201,8 @@ when the row goes. `RESOURCE_FILE_ETL_SOURCES` also scopes search reindexing (it
 adds Canvas to the cleanup with its own function and leaves that list alone.
 
 _Corrected 2026-12-02:_ an earlier version of this section said Canvas hard-deletes its files and
-had the prune hard-delete them too. Neither mit-learn main nor #4416 does that.
+had the prune hard-delete them too. Neither mit-learn main nor #4416 does that. It also listed
+`mit_edx` in `RESOURCE_FILE_ETL_SOURCES`, which mit-learn #4193 removed.
 
 This is the full-sync hazard of any pull that prunes what it did not read, at the
 granularity of one course, and it needs a guard.
