@@ -7,14 +7,16 @@ with combined_video_engagements as (
     where is_latest = true
 )
 
--- Counted from the course structure so that videos nobody played still count, and by title
--- because distinct_video_titles_played counts titles.
+-- Counted from the course structure so that videos nobody played still count. total_video_count
+-- counts titles to match distinct_video_titles_played. chapter_video_count counts video blocks by the
+-- last segment of the block id, the video_id the mart's events carry, to match distinct_videos_played.
 , video_counts_by_chapter as (
     select
         {{ platform_display_name('videos.platform') }} as platform
         , videos.courserun_readable_id
         , chapters.block_title as chapter_title
         , count(distinct videos.block_title) as total_video_count
+        , count(distinct {{ element_at_array('split(videos.block_id, \'@\')', -1) }}) as chapter_video_count
     from latest_course_content as videos
     inner join latest_course_content as chapters
         on videos.platform = chapters.platform
@@ -40,6 +42,8 @@ select
     -- Old name, removed once the Superset charts read distinct_video_titles_played.
     , count(distinct combined_video_engagements.video_title) as user_watched_video_count
     , max(combined_video_engagements.video_index) as max_video_index
+    , video_counts_by_chapter.chapter_video_count
+    , count(distinct combined_video_engagements.video_id) as distinct_videos_played
 from combined_video_engagements
 left join video_counts_by_chapter
     on combined_video_engagements.platform = video_counts_by_chapter.platform
@@ -56,3 +60,4 @@ group by
     , combined_video_engagements.platform
     , combined_video_engagements.courserun_is_current
     , combined_video_engagements.course_readable_id
+    , video_counts_by_chapter.chapter_video_count
