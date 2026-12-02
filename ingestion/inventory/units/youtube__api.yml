@@ -57,3 +57,13 @@ tables:
   - - language_code
   - - is_generated
   modeled: true
+  # transcript is a track's full caption text, and Galaxy's partitioned hash
+  # join drops pages of rows that carry large text, so the snapshot doesn't
+  # store it. A re-downloaded track still writes a version through
+  # track_last_updated and fetched_at. Its cues land in the child table
+  # raw__youtube__api__transcripts__segments, which has no snapshot.
+  # listed_tracks stays: it's small, and which tracks a video listed is history
+  # worth keeping.
+  history:
+    exclude_columns:
+    - transcript
