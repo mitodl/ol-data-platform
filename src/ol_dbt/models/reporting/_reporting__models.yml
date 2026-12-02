@@ -2374,7 +2374,8 @@ models:
       is shown in preference to a revoked one.
   - name: certificate_url
     description: str, the learner-facing URL of the certificate, on MITx Online (served
-      by MIT Learn), xPro and Bootcamps. Null on other platforms.
+      by MIT Learn), xPro and Bootcamps. Null on other platforms, and for a revoked
+      certificate.
 
 - name: courserun_enrollment_activity_report
   description: Course enrollment activity per course run, day and enrollment status,

@@ -44,8 +44,8 @@ with enrollment as (
     where certificate_scope = 'course' and is_current
 )
 
--- Every program certificate is current, so a learner can hold several for one program.
--- Keep one the same way is_current does for course runs.
+-- is_current only drops program certificates deleted at the source, so a learner can
+-- still hold several for one program. Keep one the same way is_current does for runs.
 , program_certificate as (
     select *
     from (
@@ -59,7 +59,9 @@ with enrollment as (
                     , certificate_key desc nulls last
             ) as row_num
         from {{ ref('tfact_certificate') }}
-        where certificate_scope = 'program' and user_fk is not null and program_fk is not null
+        where
+            certificate_scope = 'program' and is_current
+            and user_fk is not null and program_fk is not null
     ) as ranked
     where row_num = 1
 )
@@ -111,10 +113,14 @@ select
         as certificate_issued_on
     , coalesce(course_certificate.certificate_is_revoked, program_certificate.certificate_is_revoked)
         as certificate_is_revoked
-    , coalesce(
-        {{ certificate_url('enrollment.platform', 'course_certificate.certificate_uuid') }}
-        , {{ certificate_url('enrollment.platform', 'program_certificate.certificate_uuid', scope='program') }}
-    ) as certificate_url
+    -- No link to a revoked certificate, which the application no longer serves.
+    , case
+        when not coalesce(course_certificate.certificate_is_revoked, program_certificate.certificate_is_revoked)
+            then coalesce(
+                {{ certificate_url('enrollment.platform', 'course_certificate.certificate_uuid') }}
+                , {{ certificate_url('enrollment.platform', 'program_certificate.certificate_uuid', scope='program') }}
+            )
+    end as certificate_url
 from enrollment
 -- A lookup is by email or name, so an enrollment with no resolved user can't be found.
 inner join d_user
