@@ -1331,10 +1331,11 @@ The cutover:
    data_loading. The unit file gets `loader: dlt`, loses its `airbyte:` block (§3.3 rule 7) and
    gains a `loader_cutover` marker. The dbt source drops the columns the dlt source does not
    load (for unit 1, `users_user.password`). A unit with keysets retires them in the same
-   change, in every environment: its keyset assets (for unit 1,
-   `MITXONLINE_APP_KEYSET_ENVIRONMENTS`, which includes dev, ci and qa) and
+   change, in every environment: its keyset assets in data_loading and their automation
+   sensor, its entry in `KEYSET_SPECS` (`ol_dlt/keyset/specs.py`), and
    `history.keyset_lakes`. data_loading reads the unit's keyset tables from
-   `ol_dlt/keyset/tables.json`, so an asset left behind fails the location's import. A
+   `ol_dlt/keyset/tables.json`, so an asset left behind fails the location's import, and
+   ol_dlt's tests require `KEYSET_SPECS` to name the same units that file does. A
    replace load drops a deleted key from raw by itself, so the snapshot records the delete
    without them. Regenerate with `ol-dbt inventory history --write` and
    `ol-dbt inventory keysets --write`. After it deploys, confirm that the production
