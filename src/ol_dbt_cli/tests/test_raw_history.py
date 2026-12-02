@@ -268,6 +268,27 @@ class TestSettings:
         data["history"]["absence"] = "aged_out"
         assert _by_name([_unit(data)])["raw__youtube__api__videos"].delete_filter is None
 
+    def test_table_absence_overrides_the_unit_and_keeps_the_keyset_filter(self) -> None:
+        """A table the source replaces with new keys each load: aged out, still read through its keyset.
+
+        The keyset filter keeps the snapshot's input to the live rows, so ids the
+        source dropped are not read back from raw.
+        """
+        data = copy.deepcopy(DB_UNIT)
+        data["history"] = {"keyset_lakes": ["qa"]}
+        data["tables"][0]["history"] = {"absence": "aged_out"}
+        units = [_unit(data)]
+        selected = _by_name(units)
+        assert (selected["auth_user"].absence, selected["course_overviews"].absence) == ("aged_out", "deleted")
+        spec = selected["auth_user"].delete_filter
+        assert spec is not None
+        assert spec.kind == "keyset"
+        docs = yaml.safe_load(render_history(units)[SNAPSHOT_DIR / "_mitxonline__mysql__snapshots.yml"])
+        meta = {snapshot["name"]: snapshot["config"]["meta"]["raw_history"] for snapshot in docs["snapshots"]}
+        # delete_capture, not keyset_table, is what starts a snapshot from its keyset in lakehouse.
+        assert meta["snapshot_raw__mitxonline__openedx__mysql__auth_user"]["delete_capture"] == "aged_out"
+        assert meta["snapshot_raw__mitxonline__openedx__mysql__course_overviews"]["absence"] == "deleted"
+
     def test_non_database_unit_without_absence_stops_the_render(self) -> None:
         data = copy.deepcopy(FEED_UNIT)
         del data["history"]

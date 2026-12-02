@@ -149,19 +149,20 @@ def history_tables(units: list[Unit]) -> dict[str, list[HistoryTable]]:
         rows = []
         for table in sorted(tables, key=lambda t: str(t["raw_table"])):
             settings = table.get("history") or {}
+            table_absence = str(settings.get("absence", absence))
             markers = tuple(
                 marker
                 for marker in unit_history.get("markers", [])
                 if table["name"] in marker.get("tables", [table["name"]])
             )
-            delete_filter = _delete_filter(unit, table, keyset_names, absence)
+            delete_filter = _delete_filter(unit, table, keyset_names, table_absence)
             rows.append(
                 HistoryTable(
                     unit_key=unit.key,
                     name=str(table["name"]),
                     raw_table=str(table["raw_table"]),
                     keys=tuple(str(path[0]) for path in table["primary_key"]),
-                    absence=absence,
+                    absence=table_absence,
                     live=bool(settings.get("live", unit_history.get("live", False))),
                     exclude_columns=tuple(settings.get("exclude_columns", [])),
                     ignore_columns=tuple(settings.get("ignore_columns", [])),
