@@ -100,5 +100,56 @@ models:
     description: timestamp, when the video was published
   - name: video_duration
     description: str, ISO 8601 duration, e.g. PT1H2M3S
+  - name: video_default_audio_language
+    description: str, language of the video's default audio track, e.g. en-US; null
+      when the uploader didn't set it
+  - name: video_default_language
+    description: str, language of the video's title and description
   - name: video_dlt_load_id
+    description: str, id of the dlt load that last wrote the row
+
+- name: stg__youtube__api__transcripts
+  description: Caption tracks of YouTube videos from the Data API, loaded only for
+    videos OCW has no transcript text for. One row per track downloaded and one status
+    row per video listed. A track stays until it is downloaded again, so a track deleted
+    on YouTube keeps its last text here.
+  tests:
+  - dbt_expectations.expect_compound_columns_to_be_unique:
+      column_list: [video_id, transcript_language_code, transcript_is_generated]
+      ignore_row_if: any_value_is_missing
+  columns:
+  - name: video_id
+    description: str, YouTube's video id
+    tests:
+    - not_null
+  - name: transcript_is_status_row
+    description: boolean, true for a video's status row, which carries how its latest
+      listing went and no text
+    tests:
+    - not_null
+  - name: transcript_language_code
+    description: str, the track's BCP-47 language, e.g. en or pt-BR; null on a status
+      row
+  - name: transcript_is_generated
+    description: boolean, true for YouTube's automatic speech recognition (ASR) track,
+      false for an uploaded one
+  - name: transcript_caption_id
+    description: str, YouTube's id of the caption track
+  - name: transcript_track_name
+    description: str, the track's name as its uploader gave it
+  - name: transcript_track_last_updated
+    description: timestamp, when the track last changed on YouTube
+  - name: transcript_fetch_status
+    description: str, fetched on a track row; on a status row fetched, none, unavailable,
+      forbidden or failed
+    tests:
+    - accepted_values:
+        values: [fetched, none, unavailable, forbidden, failed]
+  - name: transcript_text
+    description: str, the track's cue text, one cue per line; null on a status row
+  - name: transcript_listed_tracks
+    description: str, JSON list of every track captions.list gave, on a status row
+  - name: transcript_fetched_at
+    description: timestamp, when the run that wrote the row started
+  - name: transcript_dlt_load_id
     description: str, id of the dlt load that last wrote the row

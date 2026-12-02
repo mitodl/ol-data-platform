@@ -56,4 +56,4 @@ tables:
   - - video_id
   - - language_code
   - - is_generated
-  modeled: false
+  modeled: true
