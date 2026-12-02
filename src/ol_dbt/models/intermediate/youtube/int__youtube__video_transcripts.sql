@@ -14,8 +14,9 @@
 
   YouTube: a fetched caption track of a video the YouTube ingest still lists.
   The track in the video's language (its default audio language, else its
-  default language) comes first, then an uploaded track before YouTube's ASR
-  track, then English.
+  default language) comes first, matched on the primary subtag, then an
+  uploaded track before YouTube's ASR track, then the exact language (en-US
+  before en for an en-US video), then English.
 
   Each pick is made on keys alone and the text joined back by key, with the
   small key table broadcast. Galaxy's partitioned hash join drops whole pages of
@@ -85,6 +86,10 @@ with ocw_courses as (
                     else 1
                 end asc nulls last
                 , case when tracks.transcript_is_generated then 1 else 0 end asc nulls last
+                , case
+                    when lower(tracks.transcript_language_code) = lower(videos.video_language) then 0
+                    else 1
+                end asc nulls last
                 , case when lower(tracks.transcript_language_code) like 'en%' then 0 else 1 end asc nulls last
                 , tracks.transcript_language_code asc nulls last
         ) as track_rank
