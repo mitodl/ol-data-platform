@@ -1,1 +1,3 @@
 hashed_user_email,platform,scope_type,scope_id,owner,expires_on,reason
+4ff9dc0205e3f54985836ef5d3ec2a1f5611a0f0bec06851c00638225ff74965,micromasters,program,program-v1:MITx+DEADOP,DEDP program lead,,"DEDP staff, migrated from user_course_roles.csv, which listed them on 151 DEDP runs"
+bcdacb4d576676bcbf9a2ff16f6c0c1276cb8eae4f9115aaa339b5bf92a8bdfa,micromasters,program,program-v1:MITx+DEADOP,DEDP program lead,,"DEDP staff, migrated from user_course_roles.csv, which listed them on 151 DEDP runs"
