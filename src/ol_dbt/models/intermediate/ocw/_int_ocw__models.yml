@@ -519,6 +519,10 @@ models:
     description: str, thumbnail of a video resource
   - name: youtube_id
     description: str, YouTube id of a video resource
+  - name: transcript_language
+    description: str, for a video, the language its video_transcript_resources entry
+      gives the transcript whose text is in content. Null for a single transcript
+      file, which has no language, and for every other row.
   - name: content_tags
     description: str, JSON array of learning resource types
   - name: extraction_status
@@ -599,14 +603,18 @@ unit_tests:
       coursecontent_file: /courses/a-course/c.srt, coursecontent_text: caption, coursecontent_text_extraction_status: extracted}
   expect:
     rows:
-    - {content_file_key: courses/a-course/resources/english/, content: hello, extraction_status: extracted,
-      text_file_path: courses/a-course/t_en.srt, transcript_unreadable: false, is_3play_artifact: false}
-    - {content_file_key: courses/a-course/resources/single/, content: null, extraction_status: failed,
-      text_file_path: /courses/a-course/t.srt, transcript_unreadable: false, is_3play_artifact: false}
-    - {content_file_key: courses/a-course/resources/unreadable/, content: null, extraction_status: null,
-      text_file_path: null, transcript_unreadable: true, is_3play_artifact: false}
-    - {content_file_key: courses/a-course/resources/caption/, content: caption, extraction_status: extracted,
-      text_file_path: /courses/a-course/c.srt, transcript_unreadable: false, is_3play_artifact: true}
+    - {content_file_key: courses/a-course/resources/english/, content: hello, transcript_language: en,
+      extraction_status: extracted, text_file_path: courses/a-course/t_en.srt, transcript_unreadable: false,
+      is_3play_artifact: false}
+    - {content_file_key: courses/a-course/resources/single/, content: null, transcript_language: null,
+      extraction_status: failed, text_file_path: /courses/a-course/t.srt, transcript_unreadable: false,
+      is_3play_artifact: false}
+    - {content_file_key: courses/a-course/resources/unreadable/, content: null, transcript_language: null,
+      extraction_status: null, text_file_path: null, transcript_unreadable: true,
+      is_3play_artifact: false}
+    - {content_file_key: courses/a-course/resources/caption/, content: caption, transcript_language: null,
+      extraction_status: extracted, text_file_path: /courses/a-course/c.srt, transcript_unreadable: false,
+      is_3play_artifact: true}
 - name: test_int__ocw__content_files_flags_what_learn_drops
   description: >
     Keys, content types and the resources Learn drops, each case checked against
