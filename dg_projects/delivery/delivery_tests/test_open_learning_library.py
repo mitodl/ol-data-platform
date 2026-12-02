@@ -2,6 +2,7 @@
 
 from typing import Any
 
+import pytest
 from delivery.assets.open_learning_library import build_resources
 
 
@@ -102,3 +103,9 @@ def test_published_follows_the_row() -> None:
     [resource] = build_resources([course_row(published=False)])
     assert resource["published"] is False
     assert resource["runs"][0]["published"] is False
+
+
+def test_course_number_with_a_plus_fails_the_batch() -> None:
+    """MIT Learn reads a department out of a '+' number; the batch is not sent."""
+    with pytest.raises(ValueError, match=r"contains '\+'"):
+        build_resources([course_row(), course_row(course_number="6.0+x")])

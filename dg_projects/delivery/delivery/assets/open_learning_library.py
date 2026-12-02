@@ -65,8 +65,20 @@ def _course_numbers(course_number: str) -> list[dict[str, Any]]:
 
     Its non-OCW department pattern needs a "+" in the number, which OLL course
     numbers never have, so the department is always None and the sort key is the
-    number itself.
+    number itself. A number with a "+" fails the batch rather than send a
+    department MIT Learn would read differently.
+
+    :param course_number: The row's OLL course number.
+    :returns: The course_numbers list MIT Learn stores.
+    :rtype: list[dict[str, Any]]
+    :raises ValueError: If the number contains a "+".
     """
+    if "+" in course_number:
+        msg = (
+            f"OLL course number {course_number!r} contains '+', so MIT Learn "
+            "would derive a department this delivery does not send"
+        )
+        raise ValueError(msg)
     return [
         {
             "value": course_number,

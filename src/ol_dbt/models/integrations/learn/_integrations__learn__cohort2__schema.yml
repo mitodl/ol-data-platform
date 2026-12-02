@@ -224,9 +224,10 @@ models:
     tests: [not_null, unique]
   - name: course_number
     description: >
-      str, the OLL course number, e.g. 0.501x. Never contains '+'. MIT Learn reads
-      a department out of a number that does and this view sends none, so the test
-      fails the view's build on the first such row rather than let the two diverge.
+      str, the OLL course number, e.g. 0.501x. Never contains '+': MIT Learn reads
+      a department out of a number that does, and the OLL delivery sends none. The
+      test flags such a row after the view builds; the delivery asset refuses to
+      send a batch with one.
     tests:
     - not_null
     - dbt_expectations.expect_column_values_to_not_match_like_pattern:

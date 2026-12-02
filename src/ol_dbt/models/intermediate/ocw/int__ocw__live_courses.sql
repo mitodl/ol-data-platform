@@ -106,7 +106,7 @@ select
     , {{ json_extract_scalar('course_data_json', "'$.course_image_metadata.description'") }}
         as course_image_description
     -- OCW publishes a JSON boolean. Learn reads it for its Python truth, so the
-    -- string "false" would hide the download there; here only true does.
+    -- string "false" would hide the download there; here only true or "true" does.
     , coalesce(lower(hide_download_json) in ('true', '"true"'), false) as course_hides_download
     , course_retrieved_on
 from parsed
