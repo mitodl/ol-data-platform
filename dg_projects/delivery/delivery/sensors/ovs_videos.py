@@ -1,14 +1,17 @@
 """Sensors for managing OVS video partitions and triggering webhook runs."""
 
+import json
 import time
 
 from dagster import (
     AddDynamicPartitionsRequest,
     AssetSelection,
+    DagsterInstance,
     DagsterRunStatus,
     DefaultSensorStatus,
     DeleteDynamicPartitionsRequest,
     RunRequest,
+    RunsFilter,
     SensorResult,
     SkipReason,
     define_asset_job,
@@ -18,13 +21,45 @@ from dagster import (
 
 from delivery.assets.ovs_videos import video_api_key
 
+OVS_DELETE_JOB_NAME = "ovs_videos_delete_job"
+STALE_CLEANUP_TAG = "ovs_videos_stale_cleanup"
+
 ovs_videos_delete_job = define_asset_job(
-    name="ovs_videos_delete_job",
+    name=OVS_DELETE_JOB_NAME,
     description="Send stale OVS video deletion webhook for specific partitions",
     selection=AssetSelection.keys(
         ["ovs_videos", "video_delete_webhook"],
     ),
 )
+
+
+def _last_stale_delete_run_id(
+    instance: DagsterInstance, partition_key: str
+) -> str | None:
+    """Return the id of the stale-cleanup delete that last removed this partition.
+
+    :param instance: The Dagster instance to read runs from.
+    :param partition_key: An OVS video partition key.
+    :returns: The newest successful stale-cleanup delete run's id, or None if the
+        partition was never removed that way.
+    :rtype: str | None
+    """
+    runs = instance.get_runs(
+        filters=RunsFilter(
+            job_name=OVS_DELETE_JOB_NAME,
+            statuses=[DagsterRunStatus.SUCCESS],
+            tags={"dagster/partition": partition_key, STALE_CLEANUP_TAG: "true"},
+        ),
+        limit=1,
+    )
+    return runs[0].run_id if runs else None
+
+
+def _webhook_run_key(
+    partition_key: str, content_hash: str, generation: str | None
+) -> str:
+    base = f"ovs_videos_{partition_key}_{content_hash}"
+    return f"{base}_{generation}" if generation else base
 
 
 @sensor(
@@ -72,12 +107,38 @@ def ovs_videos_discovery_sensor(context):
             len(new_partition_keys),
         )
 
+    # Dagster's run_key dedup is permanent per sensor, so a video the stale
+    # cleanup deleted from Learn and that comes back with an unchanged payload
+    # would reuse its old key and never be pushed again. A re-added partition
+    # gets the id of the delete run that removed it as a generation suffix,
+    # kept in the cursor so later ticks emit the same key. Partitions never
+    # deleted have no generation and keep their original keys.
+    generations: dict[str, str] = (
+        json.loads(context.cursor)["generations"] if context.cursor else {}
+    )
+    for partition_key in new_partition_keys:
+        delete_run_id = _last_stale_delete_run_id(context.instance, partition_key)
+        if delete_run_id:
+            generations[partition_key] = delete_run_id
+            context.log.info(
+                "Re-adding OVS video partition %s removed by delete run %s",
+                partition_key,
+                delete_run_id,
+            )
+    generations = {
+        key: generation
+        for key, generation in generations.items()
+        if key in current_partition_keys or key in existing_video_partitions
+    }
+
     # One run request per current partition, keyed by content hash. Dagster's
     # run_key dedup means only new or content-changed videos actually launch.
     run_requests = [
         RunRequest(
             partition_key=partition_key,
-            run_key=f"ovs_videos_{partition_key}_{content_hash}",
+            run_key=_webhook_run_key(
+                partition_key, content_hash, generations.get(partition_key)
+            ),
         )
         for partition_key, content_hash in sorted(video_content_hashes.items())
     ]
@@ -96,6 +157,7 @@ def ovs_videos_discovery_sensor(context):
     return SensorResult(
         dynamic_partitions_requests=dynamic_partitions_requests,
         run_requests=run_requests,
+        cursor=json.dumps({"generations": generations}),
     )
 
 
@@ -154,7 +216,7 @@ def ovs_videos_stale_cleanup_sensor(context):
         RunRequest(
             partition_key=partition_key,
             run_key=f"ovs_videos_delete_{partition_key}_{tick_ts}",
-            tags={"ovs_videos_stale_cleanup": "true"},
+            tags={STALE_CLEANUP_TAG: "true"},
         )
         for partition_key in sorted_stale_partition_keys
     ]
@@ -174,7 +236,7 @@ def ovs_videos_stale_cleanup_sensor(context):
 )
 def ovs_videos_delete_partition_cleanup_sensor(context):
     """Remove dynamic partitions after sensor-triggered OVS deletes succeed."""
-    if not context.dagster_run.tags.get("ovs_videos_stale_cleanup"):
+    if not context.dagster_run.tags.get(STALE_CLEANUP_TAG):
         return SkipReason("Run was not triggered by stale cleanup sensor")
 
     partition_key = context.dagster_run.tags.get("dagster/partition")
