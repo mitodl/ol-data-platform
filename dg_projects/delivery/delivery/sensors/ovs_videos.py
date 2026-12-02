@@ -1,6 +1,5 @@
 """Sensors for managing OVS video partitions and triggering webhook runs."""
 
-import json
 import time
 
 from dagster import (
@@ -33,33 +32,34 @@ ovs_videos_delete_job = define_asset_job(
 )
 
 
-def _last_stale_delete_run_id(
-    instance: DagsterInstance, partition_key: str
-) -> str | None:
-    """Return the id of the stale-cleanup delete that last removed this partition.
+def _last_stale_delete_run_ids(instance: DagsterInstance) -> dict[str, str]:
+    """Map each OVS video partition to its newest successful stale-cleanup delete.
 
     :param instance: The Dagster instance to read runs from.
-    :param partition_key: An OVS video partition key.
-    :returns: The newest successful stale-cleanup delete run's id, or None if the
-        partition was never removed that way.
-    :rtype: str | None
+    :returns: Partition key to the run id of the newest successful
+        ovs_videos_delete_job run the stale cleanup sensor launched for it.
+    :rtype: dict[str, str]
     """
     runs = instance.get_runs(
         filters=RunsFilter(
             job_name=OVS_DELETE_JOB_NAME,
             statuses=[DagsterRunStatus.SUCCESS],
-            tags={"dagster/partition": partition_key, STALE_CLEANUP_TAG: "true"},
+            tags={STALE_CLEANUP_TAG: "true"},
         ),
-        limit=1,
     )
-    return runs[0].run_id if runs else None
+    last_delete: dict[str, str] = {}
+    # get_runs returns the newest run first, so the first run seen per
+    # partition is its latest delete.
+    for run in runs:
+        last_delete.setdefault(run.tags["dagster/partition"], run.run_id)
+    return last_delete
 
 
 def _webhook_run_key(
-    partition_key: str, content_hash: str, generation: str | None
+    partition_key: str, content_hash: str, last_delete_run_id: str | None
 ) -> str:
     base = f"ovs_videos_{partition_key}_{content_hash}"
-    return f"{base}_{generation}" if generation else base
+    return f"{base}_{last_delete_run_id}" if last_delete_run_id else base
 
 
 @sensor(
@@ -107,37 +107,19 @@ def ovs_videos_discovery_sensor(context):
             len(new_partition_keys),
         )
 
-    # Dagster's run_key dedup is permanent per sensor, so a video the stale
-    # cleanup deleted from Learn and that comes back with an unchanged payload
-    # would reuse its old key and never be pushed again. A re-added partition
-    # gets the id of the delete run that removed it as a generation suffix,
-    # kept in the cursor so later ticks emit the same key. Partitions never
-    # deleted have no generation and keep their original keys.
-    generations: dict[str, str] = (
-        json.loads(context.cursor)["generations"] if context.cursor else {}
-    )
-    for partition_key in new_partition_keys:
-        delete_run_id = _last_stale_delete_run_id(context.instance, partition_key)
-        if delete_run_id:
-            generations[partition_key] = delete_run_id
-            context.log.info(
-                "Re-adding OVS video partition %s removed by delete run %s",
-                partition_key,
-                delete_run_id,
-            )
-    generations = {
-        key: generation
-        for key, generation in generations.items()
-        if key in current_partition_keys or key in existing_video_partitions
-    }
-
     # One run request per current partition, keyed by content hash. Dagster's
     # run_key dedup means only new or content-changed videos actually launch.
+    # That dedup is permanent per sensor, so a video the stale cleanup deleted
+    # from Learn and that comes back with an unchanged payload would reuse its
+    # old key and never be pushed again. A video with a stale-cleanup delete
+    # gets that delete's run id in its key, so each delete allows one new push.
+    # Videos never deleted keep their original keys.
+    last_delete_run_ids = _last_stale_delete_run_ids(context.instance)
     run_requests = [
         RunRequest(
             partition_key=partition_key,
             run_key=_webhook_run_key(
-                partition_key, content_hash, generations.get(partition_key)
+                partition_key, content_hash, last_delete_run_ids.get(partition_key)
             ),
         )
         for partition_key, content_hash in sorted(video_content_hashes.items())
@@ -157,7 +139,6 @@ def ovs_videos_discovery_sensor(context):
     return SensorResult(
         dynamic_partitions_requests=dynamic_partitions_requests,
         run_requests=run_requests,
-        cursor=json.dumps({"generations": generations}),
     )
 
 

@@ -1,7 +1,5 @@
 """The OVS discovery sensor's run keys across a stale delete and a re-add."""
 
-import json
-
 import pytest
 from dagster import (
     AssetMaterialization,
@@ -39,111 +37,109 @@ def _report_api(instance: DagsterInstance, hashes: dict[str, str]) -> None:
     )
 
 
-def _tick(instance: DagsterInstance, cursor: str | None) -> SensorResult:
-    """Evaluate the sensor once and apply its partition adds, as the daemon does.
+def _run_keys(instance: DagsterInstance) -> dict[str, str]:
+    """Evaluate the sensor once, apply its partition adds as the daemon does.
 
     :param instance: The Dagster instance the sensor reads.
-    :param cursor: The cursor the previous tick returned.
-    :returns: The sensor's result.
-    :rtype: SensorResult
+    :returns: Run key per partition key.
+    :rtype: dict[str, str]
     """
-    result = ovs_videos_discovery_sensor(
-        build_sensor_context(instance=instance, cursor=cursor)
-    )
+    result = ovs_videos_discovery_sensor(build_sensor_context(instance=instance))
     assert isinstance(result, SensorResult)
     for request in result.dynamic_partitions_requests or []:
         instance.add_dynamic_partitions(PARTITIONS, list(request.partition_keys))
-    return result
+    return {
+        str(request.partition_key): str(request.run_key)
+        for request in result.run_requests or []
+    }
 
 
-def _run_keys(result: SensorResult) -> dict[str, str]:
-    return {request.partition_key: request.run_key for request in result.run_requests}
-
-
-def _stale_delete(instance: DagsterInstance, partition_key: str) -> str:
-    """Record a successful stale-cleanup delete and drop the partition.
+def _stale_delete(
+    instance: DagsterInstance,
+    partition_key: str,
+    *,
+    remove_partition: bool = True,
+    tagged: bool = True,
+) -> str:
+    """Record a successful delete run, and drop the partition as cleanup does.
 
     :param instance: The Dagster instance.
-    :param partition_key: The OVS video partition removed.
+    :param partition_key: The OVS video partition deleted.
+    :param remove_partition: Whether the partition cleanup sensor removed it.
+    :param tagged: Whether the stale cleanup sensor launched the run.
     :returns: The delete run's id.
     :rtype: str
     """
+    tags = {"dagster/partition": partition_key}
+    if tagged:
+        tags[STALE_CLEANUP_TAG] = "true"
     run = create_run_for_test(
         instance,
         job_name=OVS_DELETE_JOB_NAME,
         status=DagsterRunStatus.SUCCESS,
-        tags={"dagster/partition": partition_key, STALE_CLEANUP_TAG: "true"},
+        tags=tags,
     )
-    instance.delete_dynamic_partition(PARTITIONS, partition_key)
+    if remove_partition:
+        instance.delete_dynamic_partition(PARTITIONS, partition_key)
     return run.run_id
 
 
 def test_never_deleted_videos_keep_their_original_run_keys(instance):
     _report_api(instance, {VIDEO: "h1", OTHER_VIDEO: "h2"})
 
-    first = _tick(instance, None)
-    second = _tick(instance, first.cursor)
-
     expected = {
         VIDEO: f"ovs_videos_{VIDEO}_h1",
         OTHER_VIDEO: f"ovs_videos_{OTHER_VIDEO}_h2",
     }
-    assert _run_keys(first) == expected
-    assert _run_keys(second) == expected
+    assert _run_keys(instance) == expected
+    assert _run_keys(instance) == expected
 
 
 def test_video_readded_with_same_payload_gets_a_new_run_key(instance):
     _report_api(instance, {VIDEO: "h1", OTHER_VIDEO: "h2"})
-    before = _tick(instance, None)
+    before = _run_keys(instance)
 
     _report_api(instance, {OTHER_VIDEO: "h2"})
-    gone = _tick(instance, before.cursor)
+    _run_keys(instance)
     delete_run_id = _stale_delete(instance, VIDEO)
 
     _report_api(instance, {VIDEO: "h1", OTHER_VIDEO: "h2"})
-    readded = _tick(instance, gone.cursor)
-    later = _tick(instance, readded.cursor)
+    readded = _run_keys(instance)
+    later = _run_keys(instance)
 
-    readded_key = _run_keys(readded)[VIDEO]
-    assert readded_key == f"ovs_videos_{VIDEO}_h1_{delete_run_id}"
-    assert readded_key != _run_keys(before)[VIDEO]
-    assert _run_keys(later)[VIDEO] == readded_key
-    assert _run_keys(later)[OTHER_VIDEO] == f"ovs_videos_{OTHER_VIDEO}_h2"
+    assert readded[VIDEO] == f"ovs_videos_{VIDEO}_h1_{delete_run_id}"
+    assert readded[VIDEO] != before[VIDEO]
+    assert later[VIDEO] == readded[VIDEO]
+    assert later[OTHER_VIDEO] == f"ovs_videos_{OTHER_VIDEO}_h2"
 
 
 def test_second_delete_and_readd_gets_another_run_key(instance):
     _report_api(instance, {VIDEO: "h1"})
-    cursor = _tick(instance, None).cursor
+    _run_keys(instance)
     first_delete = _stale_delete(instance, VIDEO)
-    first_readd = _tick(instance, cursor)
+    first_readd = _run_keys(instance)
 
     second_delete = _stale_delete(instance, VIDEO)
-    second_readd = _tick(instance, first_readd.cursor)
+    second_readd = _run_keys(instance)
 
-    assert _run_keys(first_readd)[VIDEO].endswith(first_delete)
-    assert _run_keys(second_readd)[VIDEO].endswith(second_delete)
     assert first_delete != second_delete
+    assert first_readd[VIDEO] == f"ovs_videos_{VIDEO}_h1_{first_delete}"
+    assert second_readd[VIDEO] == f"ovs_videos_{VIDEO}_h1_{second_delete}"
 
 
-def test_partition_removed_without_a_stale_delete_keeps_its_key(instance):
+def test_video_deleted_while_its_partition_stayed_gets_a_new_run_key(instance):
+    # Covers a video re-added before this fix deployed (its partition already
+    # exists again) and a delete whose partition cleanup never ran.
     _report_api(instance, {VIDEO: "h1"})
-    cursor = _tick(instance, None).cursor
-    instance.delete_dynamic_partition(PARTITIONS, VIDEO)
+    _run_keys(instance)
+    delete_run_id = _stale_delete(instance, VIDEO, remove_partition=False)
 
-    readded = _tick(instance, cursor)
-
-    assert _run_keys(readded)[VIDEO] == f"ovs_videos_{VIDEO}_h1"
+    assert _run_keys(instance)[VIDEO] == f"ovs_videos_{VIDEO}_h1_{delete_run_id}"
 
 
-def test_cursor_drops_videos_that_are_gone(instance):
-    _report_api(instance, {VIDEO: "h1", OTHER_VIDEO: "h2"})
-    cursor = _tick(instance, None).cursor
-    _stale_delete(instance, VIDEO)
-    cursor = _tick(instance, cursor).cursor
-    assert VIDEO in json.loads(cursor)["generations"]
+def test_delete_not_launched_by_the_stale_cleanup_keeps_the_key(instance):
+    _report_api(instance, {VIDEO: "h1"})
+    _run_keys(instance)
+    _stale_delete(instance, VIDEO, tagged=False)
 
-    _report_api(instance, {OTHER_VIDEO: "h2"})
-    _stale_delete(instance, VIDEO)
-    cursor = _tick(instance, cursor).cursor
-
-    assert json.loads(cursor)["generations"] == {}
+    assert _run_keys(instance)[VIDEO] == f"ovs_videos_{VIDEO}_h1"
