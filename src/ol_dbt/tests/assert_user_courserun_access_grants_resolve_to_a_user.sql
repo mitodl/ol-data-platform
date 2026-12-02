@@ -20,5 +20,5 @@ from {{ ref('user_courserun_access_grants') }} as grants
 left join user_hashes
     on grants.hashed_user_email = user_hashes.hashed_user_email
 where
-    grants.expires_on >= current_date
+    (grants.expires_on is null or grants.expires_on >= current_date)
     and user_hashes.hashed_user_email is null

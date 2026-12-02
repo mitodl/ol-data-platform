@@ -35,7 +35,7 @@ with openedx_course_roles as (
 -- clause checks it as well.
 , declared_grants as (
     select * from {{ ref('user_courserun_access_grants') }}
-    where expires_on >= current_date
+    where expires_on is null or expires_on >= current_date
 )
 
 , course_runs as (
@@ -182,13 +182,15 @@ with openedx_course_roles as (
     where declared_grant_users.scope_type = 'organization'
 )
 
+-- A run reached by several grants lasts as long as the longest of them, and a grant with
+-- no expires_on has no end, so it outlasts every dated one (max alone would skip its null).
 , declared_grant_access as (
     select
         platform
         , courserun_readable_id
         , user_email
         , 'declared_grant' as grant_source
-        , max(expires_on) as expires_on
+        , case when count(expires_on) = count(*) then max(expires_on) end as expires_on
     from declared_grant_runs
     group by platform, courserun_readable_id, user_email
 )
