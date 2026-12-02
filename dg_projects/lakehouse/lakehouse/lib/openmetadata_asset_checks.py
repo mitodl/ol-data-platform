@@ -28,6 +28,7 @@ from urllib.parse import quote
 import httpx2 as httpx
 from dagster import AssetCheckEvaluation, AssetKey
 from dagster_dbt import DagsterDbtTranslator
+from ol_dbt_cli.lib.data_contracts import relation_fqn
 from ol_orchestrate.resources.openmetadata import OpenMetadataApiClient
 from ol_orchestrate.sensors.failure_notification import (
     DBT_PROVENANCE_KEYS,
@@ -101,8 +102,9 @@ def table_fqns_by_asset_key(
             continue
         key = translator.get_asset_key(node)
         if key in asset_keys:
-            relation = (node["database"] or database, node["schema"], node["alias"])
-            fqns[key] = ".".join((service, *(part.lower() for part in relation)))
+            fqns[key] = relation_fqn(
+                service, node["database"] or database, node["schema"], node["alias"]
+            )
     return fqns
 
 
