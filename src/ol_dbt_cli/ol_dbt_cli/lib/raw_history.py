@@ -141,15 +141,15 @@ def history_tables(units: list[Unit]) -> dict[str, list[HistoryTable]]:
         if not tables:
             continue
         absence = history_absence(unit)
-        if absence is None:
-            msg = f"{unit.key} has tables in history scope but states no history.absence"
-            raise RenderError(msg)
         unit_history = unit.data.get("history") or {}
         keyset_names = {row["table"] for row in keysets.get(unit.key, [])}
         rows = []
         for table in sorted(tables, key=lambda t: str(t["raw_table"])):
             settings = table.get("history") or {}
-            table_absence = str(settings.get("absence", absence))
+            table_absence = settings.get("absence", absence)
+            if table_absence is None:
+                msg = f"{unit.key} table {table['name']} is in history scope but states no history.absence"
+                raise RenderError(msg)
             markers = tuple(
                 marker
                 for marker in unit_history.get("markers", [])

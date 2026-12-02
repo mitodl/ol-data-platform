@@ -295,6 +295,14 @@ class TestSettings:
         with pytest.raises(RenderError, match=r"history\.absence"):
             history_tables([_unit(data)])
 
+    def test_table_absence_stands_in_for_a_missing_unit_absence(self) -> None:
+        data = copy.deepcopy(FEED_UNIT)
+        del data["history"]
+        for table in data["tables"]:
+            table["history"] = {"absence": "aged_out"}
+        rows = history_tables([_unit(data)])["youtube/api"]
+        assert {row.absence for row in rows} == {"aged_out"}
+
     def test_markers_reach_only_their_tables(self) -> None:
         data = copy.deepcopy(DB_UNIT)
         marker = {"at": "2026-11-12T14:00Z", "kind": "loader_cutover", "tables": ["auth_user"], "note": "dlt"}
@@ -390,6 +398,13 @@ class TestValidation:
         assert any(
             "states no history.absence" in message for message in _errors(_validate(inventory, ("youtube__api", data)))
         )
+
+    def test_table_absences_satisfy_a_unit_without_one(self, inventory: Path) -> None:
+        data = copy.deepcopy(FEED_UNIT)
+        del data["history"]
+        for table in data["tables"]:
+            table["history"] = {"absence": "aged_out"}
+        assert _errors(_validate(inventory, ("youtube__api", data))) == []
 
     def test_keyset_lakes_need_keyset_tables(self, inventory: Path) -> None:
         data = copy.deepcopy(FEED_UNIT)
