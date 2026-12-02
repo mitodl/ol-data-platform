@@ -1539,7 +1539,10 @@ models:
     - not_null
 
 - name: data_detail_nav
-  description: Report of navigatation events
+  description: Report of navigation events, one row per event in tfact_course_navigation_events
+    whose course run is in dim_course_run. Two events can share every column here
+    (e.g. the top and bottom "next" buttons firing in the same second), so no column
+    combination is unique.
   config:
     meta:
       qa_branches:
@@ -1576,11 +1579,6 @@ models:
     description: string, when the navigation event ends.
   - name: event_timestamp
     description: timestamp, date and time when the navigation event was recorded.
-  tests:
-  - dbt_expectations.expect_compound_columns_to_be_unique:
-      arguments:
-        column_list: ["platform", "course_title", "courserun_readable_id", "user_username",
-          "event_type", "starting_position", "ending_position", "event_timestamp"]
 
 - name: data_detail_problems
   description: Report of problem events enriched with problem metadata and course
@@ -1644,7 +1642,11 @@ models:
           "event_type", "attempt", "event_timestamp"]
 
 - name: data_detail_video
-  description: Report of video events enriched with video metadata and course title
+  description: Report of video events enriched with video metadata and course title,
+    one row per event in tfact_video_events whose video is in dim_video and whose
+    course run is in dim_course_run. Two events can share every column here (e.g.
+    two seeks in the same second, which carry no video_position), so no column combination
+    is unique.
   config:
     meta:
       qa_branches:
@@ -1688,12 +1690,6 @@ models:
       share a name
   - name: video_name
     description: string, display name of the video
-  tests:
-  - dbt_expectations.expect_compound_columns_to_be_unique:
-      arguments:
-        column_list: ["platform", "courserun_readable_id", "user_username", "event_type",
-          "video_block_fk", "video_duration", "video_position", "event_timestamp",
-          "video_name"]
 
 - name: dedp_financial_assistance
   description: Report of users and their financial assistance status for DEDP programs
