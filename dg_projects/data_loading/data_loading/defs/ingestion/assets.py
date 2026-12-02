@@ -66,28 +66,32 @@ from data_loading.defs.ingestion.translators import (
     RawDataDltTranslator,
 )
 
-# A run tagged ol/dlt_refresh=drop_resources drops the tables it loads, with
-# their dlt schema and state, before loading them again. That's how a table
-# changes its primary key: dlt keeps the old key columns' hints in its stored
-# schema, so the next load fails on them. Raw history should have run on the
-# table first, since the drop loses the rows the source no longer returns.
+# A run tagged ol/dlt_refresh=<loader name> (e.g. podcast_rss_ingest) drops the
+# tables that loader loads in the run, with their dlt schema and state, before
+# loading them again. That's how a table changes its primary key: dlt keeps the
+# old key columns' hints in its stored schema, so the next load fails on them.
+# Raw history should have run on the table first, since the drop loses the rows
+# the source no longer returns. The tag names the loader so a run that selects
+# any other loader fails instead of dropping that loader's tables too.
 DLT_REFRESH_TAG = "ol/dlt_refresh"
-DLT_REFRESH_MODES = frozenset({"drop_resources"})
 
 
-def dlt_refresh(context: AssetExecutionContext) -> dict[str, str]:
+def dlt_refresh(context: AssetExecutionContext, loader: str) -> dict[str, str]:
     """Return the ``refresh`` argument a run's tag asks dlt for, if any.
 
-    :raises ValueError: The tag names a mode other than drop_resources.
+    :param loader: The name of the loader running in this step.
+    :raises ValueError: The tag names a different loader.
     """
     value = context.run.tags.get(DLT_REFRESH_TAG)
     if value is None:
         return {}
-    if value not in DLT_REFRESH_MODES:
-        msg = f"{DLT_REFRESH_TAG} is one of {sorted(DLT_REFRESH_MODES)}, not {value!r}"
+    if value != loader:
+        msg = f"{DLT_REFRESH_TAG}={value!r} names another loader, not {loader!r}"
         raise ValueError(msg)
-    context.log.warning("dlt refresh=%s: dropping this run's tables first", value)
-    return {"refresh": value}
+    context.log.warning(
+        "%s=%s: dropping this run's tables first", DLT_REFRESH_TAG, value
+    )
+    return {"refresh": "drop_resources"}
 
 
 def build_ingest_assets(
@@ -109,7 +113,9 @@ def build_ingest_assets(
     def _assets(
         context: AssetExecutionContext, dlt: DagsterDltResource
     ) -> Iterable[Any]:
-        yield from dlt.run(context=context, dlt_source=source, **dlt_refresh(context))
+        yield from dlt.run(
+            context=context, dlt_source=source, **dlt_refresh(context, name)
+        )
 
     return _assets
 

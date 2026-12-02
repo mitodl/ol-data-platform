@@ -156,7 +156,7 @@ def _parse_episode_record(
         since nothing identifies it.
     """
     enclosure = item_elem.find("enclosure")
-    audio_url = enclosure.get("url") if enclosure is not None else None
+    audio_url = (enclosure.get("url") or None) if enclosure is not None else None
     episode_link = _elem_text(item_elem, "link")
     guid = _elem_text(item_elem, "guid")
     # A guid is unique only within its feed, so the key is (channel_rss_url,

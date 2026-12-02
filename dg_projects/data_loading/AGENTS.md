@@ -113,6 +113,18 @@ e.g. `oll`, `mitpe`, `edxorg`, `podcast`), the `dlt` + storage kinds, and the Gl
 `table_name` metadata. Sources with upstream Dagster dependencies (like edxorg_s3)
 get a translator subclass — see `EdxorgDltTranslator`.
 
+### Changing a loaded table's primary key
+
+dlt keeps the old key columns' hints in its stored schema, so the first load after
+a key change fails in normalize. Launch one run of the loader's assets tagged
+`ol/dlt_refresh=<name>_ingest` (e.g. `ol/dlt_refresh=podcast_rss_ingest`): it
+passes `refresh="drop_resources"` to dlt, which drops the selected tables with
+their schema and state and loads them again. Select every asset of the loader
+whose key changed, since only selected tables are dropped. A run that also selects
+another loader fails. The drop loses rows the source no longer returns, so turn on
+the unit's raw history and let it snapshot the old table first, and run the
+tagged load in every environment that ingests the source.
+
 ### Validate
 
 ```bash

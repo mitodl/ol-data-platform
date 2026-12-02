@@ -98,6 +98,17 @@ def test_parse_episode_record_keys_on_the_audio_url_then_skips() -> None:
     assert podcast_rss._parse_episode_record(items[1], "rss", None) is None
 
 
+def test_parse_episode_record_treats_an_empty_enclosure_url_as_no_audio() -> None:
+    """The Learn view drops items whose audio_url is null, so '' must be null."""
+    item = ET.fromstring(  # noqa: S314
+        b'<item><guid>g</guid><enclosure url="" type="audio/mpeg"/></item>'
+    )
+    record = podcast_rss._parse_episode_record(item, "rss", None)
+    assert record is not None
+    assert record["audio_url"] is None
+    assert record["has_enclosure"] is False
+
+
 _TRANSCRIPT_RSS_XML = b"""<?xml version="1.0"?>
 <rss version="2.0" xmlns:podcast="https://podcastindex.org/namespace/1.0">
   <channel>
