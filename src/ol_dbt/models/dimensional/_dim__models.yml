@@ -1879,9 +1879,7 @@ models:
       video_block_fk (the event's video id), so replaying one video the same day
       counts once and playing it on two days counts twice when summed. Day:
       activity_date_key. Learner: user_fk. Platforms: mitxonline, mitxpro,
-      residential, edxorg. organization_administration_report's videos_watched
-      uses the same event and distinct key but buckets by
-      cast(event_timestamp as date) and keys learners on email.
+      residential, edxorg.
   - name: problems_attempted
     description: >
       int, distinct problems the learner checked that day. Events: problem_check
@@ -1889,8 +1887,7 @@ models:
       plus submissions from courseware studentmodule history (mitxonline,
       mitxpro, residential). The studentmodule rows are dated from the database
       timestamp, not a tracking-log offset. showanswer is viewing a solution and
-      does not count, unlike organization_administration_report's
-      problems_count. Distinct key: problem_block_fk, so several checks of one
+      does not count. Distinct key: problem_block_fk, so several checks of one
       problem the same day count once. Day:
       activity_date_key. Learner: user_fk. Platforms: mitxonline, mitxpro,
       residential, edxorg.
@@ -1919,7 +1916,7 @@ models:
       events have other event types (ol_openedx_chat_xblock.OLChat.*), so they
       never count. Distinct key: (session_id, block_id), with a
       missing block_id read as '' so submits with no block count, unlike
-      organization_administration_report's session_id || block_id. Day:
+      instructor_module_report's session_id || block_id. Day:
       activity_date_key. Learner: user_fk. Platform: mitxonline only.
 
 - name: afact_learner_courserun_progress
