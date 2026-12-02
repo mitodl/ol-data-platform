@@ -591,7 +591,7 @@ models:
     videos played, problems attempted, chatbot use and whether they did any course
     work. Learners and course runs come from marts__combined_course_enrollment_detail
     (every platform), keyed on email. A learner with nothing dated in a run (no
-    activity, certificate or active enrollment) has one row with a null activity_date.
+    activity, certificate or active enrollment) has a row with a null activity_date.
     The engagement counts and active_count come from afact_learner_courserun_daily_activity
     and follow its metric definitions.
     export_b2b_organization_data ships each B2B organization its rows, selected by
