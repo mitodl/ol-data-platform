@@ -39,6 +39,7 @@ with enrollments as (
         platform
         , user_fk
         , courserun_fk
+        , certificate_id
         , certificate_uuid
         , certificate_is_revoked
         , certificate_issued_on
@@ -48,6 +49,73 @@ with enrollments as (
         ) as row_num
     from {{ ref('tfact_certificate') }}
     where platform in ('mitxpro', 'mitxonline') and certificate_scope = 'course' and is_current = true
+)
+
+-- The signatories on each xPRO certificate page revision
+, xpro_revisions as (
+    select
+        wagtailcore_revision_id
+        , {{ json_array_field_values(
+            json_query_string('wagtailcore_revision_content', "'$.signatories'"), 'value', 'integer'
+        ) }} as signatory_ids
+    from {{ ref('stg__mitxpro__app__postgres__cms_wagtailcore_revision') }}
+    where wagtailcore_revision_id in (
+        select distinct xpro_certificates.certificate_page_revision_id
+        from {{ ref('stg__mitxpro__app__postgres__courses_courseruncertificate') }} as xpro_certificates
+        where xpro_certificates.certificate_page_revision_id is not null
+    )
+)
+
+-- The MITx Online signatory pages with the same names. The task creates the MITx Online
+-- certificate page with these pages, so the two lists match.
+, xpro_revision_signatories as (
+    select
+        xpro_revisions.wagtailcore_revision_id
+        , {{ array_sort(
+            'array_distinct(' ~ array_agg_filter(
+                'mitxonline_signatories.wagtail_page_id'
+                , 'mitxonline_signatories.wagtail_page_id is not null'
+            ) ~ ')'
+        ) }} as mitxonline_signatory_ids
+    from xpro_revisions
+    cross join
+        {{ unnest_sequence(array_length('xpro_revisions.signatory_ids'), 'signatory_positions', 'position') }}
+    inner join {{ ref('stg__mitxpro__app__postgres__cms_signatorypage') }} as xpro_signatories
+        on {{ element_at_array('xpro_revisions.signatory_ids', 'signatory_positions.position') }} = xpro_signatories.wagtail_page_id
+    left join {{ ref('stg__mitxonline__app__postgres__cms_signatorypage') }} as mitxonline_signatories
+        on xpro_signatories.cms_signatorypage_name = mitxonline_signatories.signatorypage_name
+    -- unnest_sequence needs a length of 1 or more
+    where {{ array_length('xpro_revisions.signatory_ids') }} > 0
+    group by xpro_revisions.wagtailcore_revision_id
+)
+
+-- Every revision of each MITx Online course's certificate page, with its signatories
+, mitxonline_revisions as (
+    select
+        course_pages.course_id
+        , revisions.wagtailcore_revision_id
+        , {{ array_sort(json_array_field_values(
+            json_query_string('revisions.wagtailcore_revision_content', "'$.signatories'"), 'value', 'integer'
+        )) }} as signatory_ids
+    from {{ ref('stg__mitxonline__app__postgres__cms_coursepage') }} as course_pages
+    inner join {{ ref('stg__mitxonline__app__postgres__cms_wagtail_page') }} as course_page
+        on course_pages.wagtail_page_id = course_page.wagtail_page_id
+    inner join {{ ref('stg__mitxonline__app__postgres__cms_wagtail_page') }} as certificate_page
+        on
+            certificate_page.wagtail_page_path like {{ dbt.concat(["course_page.wagtail_page_path", "'%'"]) }}
+            and certificate_page.wagtail_page_path <> course_page.wagtail_page_path
+            and certificate_page.wagtail_page_slug like 'certificate%'
+    inner join {{ ref('stg__mitxonline__app__postgres__cms_wagtailcore_revision') }} as revisions
+        on certificate_page.wagtail_page_id = cast(revisions.wagtail_page_id as bigint)
+)
+
+, mitxonline_certificate_revisions as (
+    select
+        course_id
+        , signatory_ids
+        , max(wagtailcore_revision_id) as certificate_page_revision_id
+    from mitxonline_revisions
+    group by course_id, signatory_ids
 )
 
 , xpro_compared as (
@@ -67,6 +135,7 @@ with enrollments as (
         , xpro_certificate.certificate_uuid
         , xpro_certificate.certificate_is_revoked
         , xpro_certificate.certificate_issued_on
+        , mitxonline_certificate_revisions.certificate_page_revision_id
         , case
             when
                 mitxonline_enrollment.user_fk is null
@@ -143,6 +212,16 @@ with enrollments as (
             and xpro_certificate.row_num = 1
             -- A revoked certificate matters only if MITx Online has one to revoke
             and (xpro_certificate.certificate_is_revoked = false or mitxonline_certificate.user_fk is not null)
+    left join {{ ref('stg__mitxpro__app__postgres__courses_courseruncertificate') }} as xpro_certificate_record
+        on xpro_certificate.certificate_id = cast(xpro_certificate_record.courseruncertificate_id as varchar)
+    left join xpro_revision_signatories
+        on xpro_certificate_record.certificate_page_revision_id = xpro_revision_signatories.wagtailcore_revision_id
+    left join {{ ref('int__mitxonline__course_runs') }} as mitxonline_run_courses
+        on mitxonline_runs.source_id = mitxonline_run_courses.courserun_id
+    left join mitxonline_certificate_revisions
+        on
+            mitxonline_run_courses.course_id = mitxonline_certificate_revisions.course_id
+            and xpro_revision_signatories.mitxonline_signatory_ids = mitxonline_certificate_revisions.signatory_ids
     where
         xpro_enrollment.platform = 'mitxpro'
         and xpro_enrollment.row_num = 1
@@ -169,6 +248,7 @@ with enrollments as (
         , certificate_uuid as courseruncertificate_uuid
         , certificate_is_revoked as courseruncertificate_is_revoked
         , certificate_issued_on as courseruncertificate_created_on
+        , certificate_page_revision_id
     from xpro_compared
     where migration_status is not null
 )
@@ -191,4 +271,5 @@ select
     , courseruncertificate_uuid
     , courseruncertificate_is_revoked
     , courseruncertificate_created_on
+    , certificate_page_revision_id
 from xpro_course_enrollments
