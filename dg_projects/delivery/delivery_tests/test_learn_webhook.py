@@ -7,10 +7,11 @@ import dagster as dg
 import httpx2 as httpx
 import polars as pl
 import pytest
-from delivery.assets import mit_climate, mitpe, open_learning_library
+from delivery.assets import mit_climate, mitpe, open_learning_library, sloan
 from delivery.assets.mit_climate import mit_climate_webhook
 from delivery.assets.mitpe import mitpe_webhook
 from delivery.assets.open_learning_library import oll_webhook
+from delivery.assets.sloan import sloan_webhook
 from delivery.lib.learn_webhook import WEBHOOK_RETRY_POLICY, webhook_failure
 from ol_orchestrate.lib.failures import RETRY_ON_ASSET_OR_OP_FAILURE_TAG
 from ol_orchestrate.lib.http_errors import PermanentHTTPFailure, TransientHTTPFailure
@@ -55,9 +56,7 @@ def _mitpe_tables(monkeypatch: pytest.MonkeyPatch) -> None:
         "integrations__learn__mitpe_runs": pl.DataFrame(_EMPTY_RUNS),
     }
     monkeypatch.setattr(
-        mitpe,
-        "get_dbt_model_as_dataframe",
-        lambda database_name, table_name: tables[table_name].lazy(),  # noqa: ARG005
+        mitpe, "read_integrations_table", lambda _context, table: tables[table]
     )
 
 
@@ -73,7 +72,7 @@ def _materialize_mitpe(
 
 @pytest.mark.parametrize(
     "webhook",
-    [mit_climate_webhook, mitpe_webhook, oll_webhook],
+    [mit_climate_webhook, mitpe_webhook, oll_webhook, sloan_webhook],
 )
 def test_every_delivery_asset_defaults_the_override_off(
     webhook: dg.AssetsDefinition,
@@ -138,6 +137,7 @@ def test_a_refused_batch_fails_once_with_learns_message(
         (mit_climate, mit_climate_webhook),
         (mitpe, mitpe_webhook),
         (open_learning_library, oll_webhook),
+        (sloan, sloan_webhook),
     ],
 )
 def test_a_failed_delivery_is_not_rerun_by_run_retries(
@@ -152,8 +152,8 @@ def test_a_failed_delivery_is_not_rerun_by_run_retries(
     """
     monkeypatch.setattr(
         module,
-        "get_dbt_model_as_dataframe",
-        lambda database_name, table_name: pl.DataFrame({"id": [1]}).lazy(),  # noqa: ARG005
+        "read_integrations_table",
+        lambda _context, _table: pl.DataFrame({"readable_id": ["a"]}),
     )
     monkeypatch.setattr(module, "build_resources", lambda *_: [])
     client, sent = learn_client(httpx.Response(400, json={"resources": ["bad"]}))

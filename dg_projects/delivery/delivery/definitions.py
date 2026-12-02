@@ -68,6 +68,7 @@ from delivery.assets.ovs_videos import (
     video_metadata,
     video_webhook,
 )
+from delivery.assets.sloan import sloan_webhook
 from delivery.lib.scheduled_automation import (
     NON_AIRBYTE_STAGING_CRON,
     automate_where_registered,
@@ -124,6 +125,11 @@ mitpe_webhook, mitpe_delivery_sensor = deliver_after_upstream(
 oll_webhook, oll_delivery_sensor = deliver_after_upstream(
     oll_webhook,
     "oll_delivery_sensor",
+    staging_cron=NON_AIRBYTE_STAGING_CRON,
+)
+sloan_webhook, sloan_delivery_sensor = deliver_after_upstream(
+    sloan_webhook,
+    "sloan_delivery_sensor",
     staging_cron=NON_AIRBYTE_STAGING_CRON,
 )
 
@@ -249,6 +255,7 @@ defs = Definitions(
             mit_climate_webhook,
             mitpe_webhook,
             oll_webhook,
+            sloan_webhook,
             # Warehouse-pull notice to MIT Learn
             warehouse_views_rebuilt,
             # Warehouse data pushed to the access-forge repository
@@ -278,6 +285,7 @@ defs = Definitions(
             mit_climate_delivery_sensor,
             mitpe_delivery_sensor,
             oll_delivery_sensor,
+            sloan_delivery_sensor,
             learn_warehouse_views_rebuilt_sensor,
             b2b_organization_list_sensor,
             canvas_course_export_webhook_sensor,
