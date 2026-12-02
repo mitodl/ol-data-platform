@@ -586,6 +586,23 @@ models:
           glossary:
           - open-learning.identifiability.direct-identifier
           - open-learning.ferpa-classification.directory-information
+  - name: platform_email
+    data_type: varchar
+    description: string, lowercased email from the platform accounts that rows are
+      grouped on, picked by platform precedence (the value email held before it came
+      from Keycloak). Join on this, not email, to match the emails the platforms and
+      the combined marts hold.
+    tests:
+    - not_null
+    - unique:
+        config:
+          error_if: ">0"
+    config:
+      meta:
+        openmetadata:
+          glossary:
+          - open-learning.identifiability.direct-identifier
+          - open-learning.ferpa-classification.directory-information
   - name: full_name
     description: str, user full name. Null when no linked account has one, so it is
       never an empty string, a string of spaces, or a Learn dict string. Some edX.org
@@ -2646,7 +2663,7 @@ unit_tests:
     lowercased. Grouping still runs on the platform emails, so a Keycloak email
     that another row is grouped under is not used, and the row keeps its
     platform email rather than share one. A user with no Keycloak account keeps
-    the platform email.
+    the platform email. platform_email is always the platform email.
   model: dim_user
   given:
   - input: ref('stg__mitlearn__app__postgres__users_user')
@@ -2714,10 +2731,14 @@ unit_tests:
     rows: []
   expect:
     rows:
-    - {email: new@example.com, mitlearn_user_id: 201, mitxpro_application_user_id: null}
-    - {email: kept@example.com, mitlearn_user_id: 202, mitxpro_application_user_id: null}
-    - {email: plain@example.com, mitlearn_user_id: 203, mitxpro_application_user_id: null}
-    - {email: taken@example.com, mitlearn_user_id: null, mitxpro_application_user_id: 42}
+    - {email: new@example.com, platform_email: old@example.com, mitlearn_user_id: 201,
+      mitxpro_application_user_id: null}
+    - {email: kept@example.com, platform_email: kept@example.com, mitlearn_user_id: 202,
+      mitxpro_application_user_id: null}
+    - {email: plain@example.com, platform_email: plain@example.com, mitlearn_user_id: 203,
+      mitxpro_application_user_id: null}
+    - {email: taken@example.com, platform_email: taken@example.com, mitlearn_user_id: null,
+      mitxpro_application_user_id: 42}
 - name: test_afact_learner_courserun_progress_status_and_needs_attention
   description: >
     Pins completion_status and needs_attention_since, one learner per case.

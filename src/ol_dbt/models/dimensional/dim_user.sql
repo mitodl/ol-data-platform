@@ -1023,6 +1023,8 @@ select
     , agg.global_alumni_identity_key
     , agg.micromasters_user_id
     , coalesce(keycloak_email.email, base.email) as email
+    -- The email rows are grouped on, for joining to the emails the platforms hold.
+    , base.email as platform_email
     , coalesce(nullif(trim(base.full_name), ''), agg.agg_full_name) as full_name
     , base.address_country
     , base.highest_education

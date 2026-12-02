@@ -33,8 +33,10 @@ unit_tests:
     rows: []
   - input: ref('dim_user')
     rows:
-    - {user_pk: "U1", email: "one@example.com"}
-    - {user_pk: "U2", email: "two@example.com"}
+    # U1's Keycloak email differs from the email the marts hold, which dim_user keeps as
+    # platform_email.
+    - {user_pk: "U1", email: "one-keycloak@example.com", platform_email: "one@example.com"}
+    - {user_pk: "U2", email: "two@example.com", platform_email: "two@example.com"}
   - input: ref('tfact_enrollment_order')
     rows:
     - {enrollment_key: "DEFERRED", order_id: 9001, deferred_from_courserun_readable_id: "course-v1:MITxT+14.100x+1T2024"}

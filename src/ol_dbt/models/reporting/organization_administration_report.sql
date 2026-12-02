@@ -40,7 +40,7 @@ with enrollment_detail as (
 )
 
 , users as (
-    select * from {{ ref('dim_user') }}
+    select user_pk, platform_email as email from {{ ref('dim_user') }}
 )
 
 , enrollment as (

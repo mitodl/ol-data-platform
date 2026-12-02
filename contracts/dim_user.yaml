@@ -26,6 +26,10 @@ contract:
     dataType: VARCHAR
     constraint: NOT_NULL
     description: User email, from the Keycloak account when the user has one.
+  - name: platform_email
+    dataType: VARCHAR
+    constraint: NOT_NULL
+    description: User email from the platform accounts, the grain of the dedup.
   - name: mitlearn_user_id
     dataType: BIGINT
     description: User id on MIT Learn.

@@ -269,12 +269,12 @@ left join enrollment_upgrades
     and enrollment.platform_display = enrollment_upgrades.platform
     and coalesce(f_order.deferred_from_courserun_readable_id, course_run.courserun_readable_id)
         = enrollment_upgrades.courserun_readable_id
-    and d_user.email = enrollment_upgrades.user_email
+    and d_user.platform_email = enrollment_upgrades.user_email
 left join order_emails
     on f_order.order_id = order_emails.order_id
     and enrollment.platform_display = order_emails.platform
     and coalesce(f_order.deferred_from_courserun_readable_id, course_run.courserun_readable_id)
         = order_emails.courserun_readable_id
-    and d_user.email = order_emails.user_email
+    and d_user.platform_email = order_emails.user_email
 left join course_passed_counts
-    on d_user.email = course_passed_counts.user_email
+    on d_user.platform_email = course_passed_counts.user_email
