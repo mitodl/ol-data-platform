@@ -62,7 +62,9 @@ RETRY_DELAYS_SECONDS = (5, 15, 45)
 # timeout (990 s) in ol-infrastructure applications/tika, so the client gives up
 # first and gets a read timeout, which falls back to no_ocr. If Tika stopped the
 # parse first, its watchdog restart would answer with a 502 that is retried with
-# OCR instead.
+# OCR instead. src/ol_dlt/ol_dlt/tika.py keeps its own copy of this timeout, the
+# keepalive options and the no_ocr fallback (ol_dlt doesn't depend on this
+# package), so change both together.
 PARSE_TIMEOUT_SECONDS = 900
 
 # The AWS NLB in front of APISIX drops a TCP flow after 350 s with no packets.

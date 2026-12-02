@@ -42,7 +42,9 @@ _DEFAULT_BASE_URL = "https://tika-qa.ol.mit.edu"
 # timeout (990 s) in ol-infrastructure applications/tika, so the client gives up
 # first and gets a read timeout, which falls back to no_ocr. If Tika stopped the
 # parse first, its watchdog restart would answer with a 502 that is retried with
-# OCR instead.
+# OCR instead. ol_orchestrate.resources.tika keeps its own copy of this timeout,
+# the keepalive options and the no_ocr fallback (this package doesn't depend on
+# ol-orchestrate-lib), so change both together.
 TIMEOUT_SECONDS = 900
 
 # The AWS NLB in front of APISIX drops a TCP flow after 350 s with no packets.
