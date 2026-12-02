@@ -29,6 +29,14 @@
 ) }}
 {% endsnapshot %}
 
+{% snapshot snapshot_raw__youtube__api__transcripts %}
+{{ raw_history_snapshot(
+    'raw__youtube__api__transcripts',
+    unique_key=['video_id', 'language_code', 'is_generated'],
+    live=false
+) }}
+{% endsnapshot %}
+
 {% snapshot snapshot_raw__youtube__api__videos %}
 {{ raw_history_snapshot(
     'raw__youtube__api__videos',

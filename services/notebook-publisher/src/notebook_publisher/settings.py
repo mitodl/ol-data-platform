@@ -1,14 +1,17 @@
 """Deployment configuration, read from NOTEBOOK_PUBLISHER_* environment variables."""
 
+import ipaddress
 import json
 from functools import cached_property
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ONE_KIBIBYTE = 1024
+# What ol_notebook.warehouse and the app templates read.
+STARROCKS_ENV = ("STARROCKS_HOST", "STARROCKS_CATALOG")
 
 
 class Settings(BaseSettings):
@@ -32,6 +35,21 @@ class Settings(BaseSettings):
     shared_plugin_config_name: str = Field(
         description="ApisixPluginConfig every published route references."
     )
+    app_env: dict[str, str] = Field(
+        description=(
+            "Plain environment variables every app's marimo container gets, as a"
+            " JSON object: STARROCKS_HOST and STARROCKS_CATALOG, which"
+            " ol_notebook.warehouse and the templates read."
+        )
+    )
+    app_host_aliases: dict[str, str] = Field(
+        description=(
+            "Hostname to IP entries for every app pod's /etc/hosts, as a JSON"
+            " object. The StarRocks FE's certificate names its public host, so"
+            " this points that name at the in-cluster FE Service, as JupyterHub"
+            " does for single-user servers."
+        )
+    )
     service_account: str = "marimo-published"
     ingress_class: str = "apache-apisix"
     # Where the hub proxies this service: /services/<service name>/.
@@ -51,6 +69,26 @@ class Settings(BaseSettings):
     # limit covers its key and metadata as well.
     max_content_bytes: int = 900 * ONE_KIBIBYTE
     marimo_check_timeout_seconds: int = 60
+
+    @model_validator(mode="after")
+    def _apps_can_reach_starrocks(self) -> Self:
+        # Without these an app publishes cleanly and then fails on its first
+        # query, and fixing the deployment doesn't repair apps published since.
+        for name in STARROCKS_ENV:
+            if not self.app_env.get(name):
+                msg = f"app_env has no {name}"
+                raise ValueError(msg)
+        host = self.app_env["STARROCKS_HOST"]
+        if host not in self.app_host_aliases:
+            msg = f"app_host_aliases has no entry for STARROCKS_HOST {host}"
+            raise ValueError(msg)
+        for hostname, ip in self.app_host_aliases.items():
+            try:
+                ipaddress.ip_address(ip)
+            except ValueError as error:
+                msg = f"app_host_aliases maps {hostname} to {ip!r}, not an IP"
+                raise ValueError(msg) from error
+        return self
 
     @cached_property
     def oidc_plugin(self) -> dict[str, Any]:

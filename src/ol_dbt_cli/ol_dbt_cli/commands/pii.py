@@ -19,7 +19,7 @@ from ol_dbt_cli.commands._openmetadata_output import DatabaseOption, apply_patch
 from ol_dbt_cli.lib.git_utils import get_repo_root
 from ol_dbt_cli.lib.openmetadata import OpenMetadataClient, OpenMetadataError, default_database, quote_fqn
 from ol_dbt_cli.lib.pii_lineage import Resolution, resolve
-from ol_dbt_cli.lib.pii_sync import TABLE_FIELDS, clearing_ops, patch_ops, restore_ops, table_fqn
+from ol_dbt_cli.lib.pii_sync import TABLE_FIELDS, clearing_ops, patch_ops, relation_tags, restore_ops
 
 err_console = Console(stderr=True)
 
@@ -139,12 +139,13 @@ def sync(  # noqa: PLR0913
     """Write every resolved PII tag to its column in OpenMetadata, and drop tags the sync set that no longer resolve.
 
     Reads OM_SERVER_URL and OM_BOT_JWT_TOKEN. Visits every model, snapshot,
-    seed and source in the manifest, so a column whose tag stopped resolving
-    loses the label the sync gave it, except downstream of a model whose SQL
-    could not be read, where tags are only added. A relation OpenMetadata has
-    not catalogued yet is skipped and tagged by a later sync. Exits non-zero
-    when any table failed to patch or any model's SQL could not be read; the
-    rest still syncs.
+    seed and source in the manifest, once per table: nodes that name the same
+    relation (a dimensional model its own source reads back) are patched
+    together. A column whose tag stopped resolving loses the label the sync
+    gave it, except downstream of a model whose SQL could not be read, where
+    tags are only added. A relation OpenMetadata has not catalogued yet is
+    skipped and tagged by a later sync. Exits non-zero when any table failed
+    to patch or any model's SQL could not be read; the rest still syncs.
     """
     nodes, resolution = _load(dbt_dir, manifest_path, catalog_path)
     default_database(nodes.values(), database)
@@ -154,29 +155,16 @@ def sync(  # noqa: PLR0913
             "[red]Error:[/] no node in the manifest names a database; pass --database (e.g. ol_data_lake_production)."
         )
         sys.exit(1)
-    synced = {
-        unique_id: node
-        for unique_id, node in nodes.items()
-        if node["resource_type"] in {"model", "snapshot", "seed", "source"} and node.get("database")
-    }
-    # A source can name a table this project builds (b2b_analytics reads the
-    # dimensional tables as a source). The model's tags are the table's; the
-    # source declares none, and syncing it would strip them again.
-    built = {table_fqn(node, service) for node in synced.values() if node["resource_type"] != "source"}
     client = OpenMetadataClient.from_env()
     failures = 0
     uncatalogued = 0
-    for unique_id, node in sorted(synced.items()):
-        fqn = table_fqn(node, service)
-        if node["resource_type"] == "source" and fqn in built:
-            continue
+    for fqn, (wanted, complete) in sorted(relation_tags(nodes, resolution, service).items()):
         try:
             table = client.get_or_none(f"/v1/tables/name/{quote_fqn(fqn)}", query={"fields": TABLE_FIELDS})
             if table is None:
                 uncatalogued += 1
                 continue
-            wanted = resolution.tags.get(unique_id, {})
-            ops = patch_ops(table, wanted, remove_unresolved=unique_id not in resolution.incomplete)
+            ops = patch_ops(table, wanted, remove_unresolved=complete)
             if clearing := clearing_ops(table, ops):
                 apply_patch(client, f"{fqn} (clear)", f"/v1/tables/{table['id']}", clearing, dry_run=dry_run)
                 if not dry_run:

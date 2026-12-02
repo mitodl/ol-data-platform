@@ -11,6 +11,8 @@ select
     , snippet__thumbnails__high__url            as video_image_url
     , snippet__published_at                     as video_published_at
     , content_details__duration                 as video_duration
+    , snippet__default_audio_language           as video_default_audio_language
+    , snippet__default_language                 as video_default_language
     , _dlt_load_id                              as video_dlt_load_id
 from source
 where video_id is not null
