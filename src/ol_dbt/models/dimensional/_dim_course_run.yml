@@ -44,7 +44,11 @@ models:
           glossary:
           - open-learning.course-run
   - name: courserun_readable_id
-    description: Business key - unique identifier for course run
+    description: >
+      Business key - unique identifier for course run. An OCW run (one published
+      OCW site) is keyed by the site's legacy_uid, else its site_uid, without
+      dashes, which is MIT Learn's OCW run id and the key courseware extractions
+      carry. A site with neither uid has no run.
     tests:
     - not_null
     config:
