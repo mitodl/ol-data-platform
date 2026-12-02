@@ -717,6 +717,8 @@ def canvas_content_source(
 
         if force is not None:
             pending = sorted(force & set(archives))
+            if missing := sorted(force - set(archives)):
+                logger.warning("Forced courses with no export: %s", missing)
         else:
             gone = sorted(set(versions) - set(archives))
             if gone:
@@ -788,6 +790,10 @@ def canvas_content_source(
                     # A failed extract throws away every course this load read,
                     # so one bad export would stop every load at the same place.
                     logger.exception("Could not parse %s; skipped", key)
+                    if force is not None:
+                        # It would fail again in the next load, which would then
+                        # find every course it tried unparseable.
+                        force.discard(course_id)
                     unreadable += 1
                     continue
                 yield pa.Table.from_pylist(rows, schema=SCHEMA)

@@ -748,6 +748,20 @@ def test_a_forced_course_is_read_once_and_alone(
 
 
 @pytest.mark.usefixtures("test_profile", "fake_tika")
+def test_a_forced_course_that_cannot_be_parsed_is_dropped(bucket: FakeS3) -> None:
+    """Else drain's next load would find every course it tried unparseable."""
+    bucket.objects.update(_export("43", "v1", _MEMBERS))
+    bucket.objects[f"{canvas_content.PREFIX}/43/v1.imscc"] = b"not a zip"
+    force = {"42", "43"}
+
+    rows = _load(force=force)
+    _load(force=force)
+
+    assert {row["course_id"] for row in rows} == {"42"}
+    assert force == set()
+
+
+@pytest.mark.usefixtures("test_profile", "fake_tika")
 def test_a_forced_load_does_not_mark_gone_courses(bucket: FakeS3) -> None:
     other = _export("7", "v1", _MEMBERS)
     bucket.objects.update(other)

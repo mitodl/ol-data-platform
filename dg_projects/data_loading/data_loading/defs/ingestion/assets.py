@@ -614,16 +614,25 @@ def drain(
 # extraction setting changed. On ocw_course_content_load it is "true" and forces
 # the run's partitions. On canvas_content_ingest it lists course ids, separated
 # by commas, and the run reads only those. A forced run reads each course once:
-# the source takes it out of the set it was given once it is read.
+# the source takes it out of the set it was given once it is read. A forced OCW
+# run needs the OCW_CONTENT_RUN_TAGS queue tag too, as any hand-launched one does.
 FORCE_REREAD_TAG = "ol/force_reread"
 
 
 def forced_canvas_courses(context: AssetExecutionContext) -> set[str] | None:
-    """Return the Canvas course ids a run's tag forces, or None."""
+    """Return the Canvas course ids a run's tag forces, or None.
+
+    :raises ValueError: The tag names no course.
+    """
     value = context.run.tags.get(FORCE_REREAD_TAG)
     if value is None:
         return None
-    return {course_id.strip() for course_id in value.split(",") if course_id.strip()}
+    courses = {course_id.strip() for course_id in value.split(",") if course_id.strip()}
+    if not courses:
+        msg = f"{FORCE_REREAD_TAG} names no Canvas course ids: {value!r}"
+        raise ValueError(msg)
+    context.log.info("Forcing %s Canvas courses: %s", len(courses), sorted(courses))
+    return courses
 
 
 def sources_for_run(
@@ -900,7 +909,11 @@ def ocw_course_load_assets(
     whether or not it changed.
     """
     courses = list(context.partition_keys)
-    force = set(courses) if context.run.tags.get(FORCE_REREAD_TAG) == "true" else None
+    tag = context.run.tags.get(FORCE_REREAD_TAG)
+    if tag is not None and tag.lower() != "true":
+        msg = f"{FORCE_REREAD_TAG} on an OCW course load is 'true', not {tag!r}"
+        raise ValueError(msg)
+    force = set(courses) if tag is not None else None
     context.log.info(
         "Loading %s OCW courses%s: %s",
         len(courses),

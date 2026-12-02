@@ -24,8 +24,13 @@ def _forced(tags: dict[str, str]) -> set[str] | None:
         ({}, None),
         ({assets.FORCE_REREAD_TAG: "123"}, {"123"}),
         ({assets.FORCE_REREAD_TAG: " 123, 456 ,"}, {"123", "456"}),
-        ({assets.FORCE_REREAD_TAG: ""}, set()),
     ],
 )
 def test_forced_canvas_courses(tags: dict[str, str], expected: Any) -> None:
     assert _forced(tags) == expected
+
+
+@pytest.mark.parametrize("value", ["", " , "])
+def test_a_tag_naming_no_course_fails_the_run(value: str) -> None:
+    with pytest.raises(ValueError, match="names no Canvas course ids"):
+        _forced({assets.FORCE_REREAD_TAG: value})
