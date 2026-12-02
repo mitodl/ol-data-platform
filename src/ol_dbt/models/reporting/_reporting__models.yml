@@ -2265,6 +2265,122 @@ models:
       arguments:
         column_list: ["source", "conversation_id"]
 
+- name: learner_support_lookup_report
+  description: One row per course run or program enrollment, for support staff looking
+    up a learner or a list of learners by email or name. It has the learner's account
+    on each platform, the enrollment, any deferral, the order reference and the certificate.
+    It has no payment instrument, payer, income, address or demographic columns; those
+    stay in the orders and demographics datasets. Superset grants it to the ol_learner_support
+    role; it has no RLS, since support staff look up any learner.
+  config:
+    meta:
+      qa_branches:
+      - micromasters/app_postgres
+      - mitlearn/app_postgres
+      - mitx/mysql
+      - mitxonline/app_postgres
+      - mitxonline/mysql
+      - xpro/app_postgres
+      - xpro/mysql
+  columns:
+  - name: enrollment_key
+    description: str, the enrollment's key in tfact_enrollment.
+    tests:
+    - unique
+    - not_null
+  - name: enrollment_type
+    description: str, 'course' for a course run enrollment, 'program' for a program
+      enrollment.
+    tests:
+    - not_null
+  - name: platform
+    description: str, the platform's display name, e.g. MITx Online, edX.org, xPro.
+    tests:
+    - not_null
+  - name: user_email
+    description: str, the learner's email in dim_user.
+  - name: user_full_name
+    description: str, the learner's full name in dim_user.
+  - name: user_username
+    description: str, the learner's username on the enrollment's platform. Null for
+      Emeritus and Global Alumni, which have none.
+  - name: user_global_id
+    description: str, the learner's identifier across all platforms (dim_user.user_global_id).
+  - name: mitlearn_user_id
+    description: int, the learner's MIT Learn user ID.
+  - name: mitxonline_application_user_id
+    description: int, the learner's MITx Online user ID.
+  - name: user_mitxonline_username
+    description: str, the learner's MITx Online username.
+  - name: mitxpro_application_user_id
+    description: int, the learner's xPro user ID.
+  - name: user_mitxpro_username
+    description: str, the learner's xPro username.
+  - name: edxorg_openedx_user_id
+    description: int, the learner's edX.org user ID.
+  - name: user_edxorg_username
+    description: str, the learner's edX.org username.
+  - name: user_residential_username
+    description: str, the learner's MITx Residential username.
+  - name: bootcamps_application_user_id
+    description: int, the learner's Bootcamps user ID.
+  - name: user_bootcamps_username
+    description: str, the learner's Bootcamps username.
+  - name: micromasters_user_id
+    description: int, the learner's MicroMasters user ID.
+  - name: course_readable_id
+    description: str, readable ID of the course. Null for a program enrollment.
+  - name: course_title
+    description: str, title of the course. Null for a program enrollment.
+  - name: courserun_readable_id
+    description: str, readable ID of the course run. Null for a program enrollment,
+      and for a course enrollment whose run tfact_enrollment doesn't resolve (about
+      two thirds of Residential enrollments in 2026-12). Those rows are kept so a
+      lookup still shows the enrollment.
+  - name: courserun_title
+    description: str, title of the course run.
+  - name: courserun_start_on
+    description: timestamp, start of the course run.
+  - name: courserun_end_on
+    description: timestamp, end of the course run.
+  - name: program_readable_id
+    description: str, readable ID of the program the enrollment belongs to, when known.
+  - name: program_title
+    description: str, title of that program.
+  - name: organization_name
+    description: str, the B2B organization of the contract the learner enrolled under.
+      Null for a learner who enrolled on their own.
+  - name: enrollment_created_on
+    description: timestamp, when the learner enrolled.
+  - name: enrollment_mode
+    description: str, the enrollment mode, e.g. audit or verified.
+  - name: enrollment_status
+    description: str, the enrollment status the platform records, e.g. deferred, refunded,
+      unenrolled. Null on edX.org and Residential.
+  - name: enrollment_is_active
+    description: boolean, whether the enrollment is active.
+  - name: is_verified
+    description: boolean, tfact_enrollment.is_verified.
+  - name: deferred_from_courserun_readable_id
+    description: str, the course run the learner's order was bought for, when it was
+      deferred to this run. MITx Online only (tfact_enrollment_order resolves deferrals
+      for no other platform). Null otherwise.
+  - name: order_reference_number
+    description: str, the reference number of the order behind the enrollment, for
+      finding it in the orders dashboard.
+  - name: order_state
+    description: str, the state of that order, e.g. fulfilled, refunded.
+  - name: certificate_issued_on
+    description: timestamp, when the course run or program certificate was issued.
+      Null when the learner has none.
+  - name: certificate_is_revoked
+    description: boolean, whether that certificate was revoked. An unrevoked certificate
+      is shown in preference to a revoked one.
+  - name: certificate_url
+    description: str, the learner-facing URL of the certificate, on MITx Online (served
+      by MIT Learn), xPro and Bootcamps. Null on other platforms, and for a revoked
+      certificate.
+
 - name: courserun_enrollment_activity_report
   description: Course enrollment activity per course run, day and enrollment status,
     with no learner columns. Each count is of distinct enrollments whose event (enrolling,
