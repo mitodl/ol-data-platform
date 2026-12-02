@@ -1,14 +1,13 @@
 """Tests for shaping Sloan integration rows into MIT Learn's webhook payload."""
 
 from decimal import Decimal
-from types import SimpleNamespace
 from typing import Any
 
-import polars as pl
 import pytest
-from dagster import build_asset_context
 from delivery.assets import sloan
 from delivery.assets.sloan import build_resources, sloan_webhook
+
+from delivery_tests.webhook_asset import FakeLearnClient, deliver
 
 
 def course_row(**overrides: Any) -> dict[str, Any]:
@@ -112,30 +111,10 @@ def test_missing_image_topics_price_and_instructors() -> None:
     assert resource["runs"][0]["instructors"] == []
 
 
-class _FakeLearnClient:
-    def __init__(self) -> None:
-        self.batches: list[dict[str, Any]] = []
-
-    def notify_learning_resources(self, resources, **kwargs):
-        self.batches.append({"resources": resources, **kwargs})
-        return {"status": "success"}
-
-
 def _deliver(
     monkeypatch: pytest.MonkeyPatch, tables: dict[str, list[dict[str, Any]]]
-) -> _FakeLearnClient:
-    monkeypatch.setattr(
-        sloan,
-        "_read_table",
-        lambda _context, table: pl.DataFrame(tables[table], infer_schema_length=None),
-    )
-    # A directly invoked asset has no run to tag.
-    monkeypatch.setattr(sloan, "skip_run_retries", lambda _context: None)
-    client = _FakeLearnClient()
-    sloan_webhook(
-        context=build_asset_context(), learn_api=SimpleNamespace(client=client)
-    )
-    return client
+) -> FakeLearnClient:
+    return deliver(monkeypatch, sloan, sloan_webhook, tables)
 
 
 def test_every_course_goes_in_one_batch(monkeypatch: pytest.MonkeyPatch) -> None:

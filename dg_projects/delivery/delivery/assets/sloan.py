@@ -18,35 +18,28 @@ Scheduling: once a day, after its integrations models have materialized since
 06:00 UTC. See delivery.lib.scheduled_automation.
 """
 
-from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from typing import Any, cast
 
 import httpx2 as httpx
-import polars as pl
 from dagster import (
     AssetExecutionContext,
     AssetKey,
     MetadataValue,
     asset,
 )
-from ol_orchestrate.lib.constants import DAGSTER_ENV
-from ol_orchestrate.lib.glue_helper import get_dbt_model_as_dataframe
 from ol_orchestrate.resources.api_client_factory import ApiClientFactory
 from ol_orchestrate.resources.learn_api import MITLearnApiClient, webhook_status
 
 from delivery.lib.learn_webhook import (
     WEBHOOK_RETRY_POLICY,
     LearnDeliveryConfig,
+    read_integrations_table,
+    runs_by_readable_id,
     skip_run_retries,
     webhook_failure,
 )
 
-_GLUE_DB = (
-    f"ol_warehouse_{DAGSTER_ENV}_integrations"
-    if DAGSTER_ENV in ("qa", "production")
-    else "ol_warehouse_production_integrations"
-)
 _COURSES_TABLE = "integrations__learn__see_courses"
 _RUNS_TABLE = "integrations__learn__see_runs"
 
@@ -132,19 +125,10 @@ def build_resources(
     courses: Iterable[Mapping[str, Any]], runs: Iterable[Mapping[str, Any]]
 ) -> list[dict[str, Any]]:
     """Build the webhook batch: every course with its runs."""
-    runs_by_course: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
-    for run in runs:
-        runs_by_course[run["readable_id"]].append(run)
+    runs_by_course = runs_by_readable_id(runs)
     return [
         _course_to_resource(row, runs_by_course[row["readable_id"]]) for row in courses
     ]
-
-
-def _read_table(context: AssetExecutionContext, table: str) -> pl.DataFrame:
-    context.log.info("Reading %s from Glue database %s", table, _GLUE_DB)
-    return get_dbt_model_as_dataframe(
-        database_name=_GLUE_DB, table_name=table
-    ).collect()
 
 
 @asset(
@@ -168,8 +152,8 @@ def sloan_webhook(
 ) -> dict[str, Any]:
     """Deliver Sloan Executive Education courses to MIT Learn via signed webhook."""
     skip_run_retries(context)
-    courses_df = _read_table(context, _COURSES_TABLE)
-    runs_df = _read_table(context, _RUNS_TABLE)
+    courses_df = read_integrations_table(context, _COURSES_TABLE)
+    runs_df = read_integrations_table(context, _RUNS_TABLE)
     context.log.info(
         "Loaded %d Sloan courses and %d runs from Iceberg",
         len(courses_df),
