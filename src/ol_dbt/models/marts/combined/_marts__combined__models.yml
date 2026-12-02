@@ -765,10 +765,12 @@ models:
 - name: marts__combined__products
   description: Course runs and programs from MITx Online, xPro and edX.org. MITx Online
     lists every course run and program, with its ecommerce product where one exists,
-    whether or not it was ever for sale. edX.org lists every course run MITx Online
-    does not also list, with its paid mode's price where one exists. xPro lists only
-    its course run and program ecommerce products, one row per program run for a program
-    product.
+    whether or not it was ever for sale. edX.org lists every edX.org course run, with
+    its paid mode's price where one exists, except a run whose id exactly equals a
+    MITx Online product_readable_id. edX.org ids are {org}/{course}/{run} and MITx
+    Online's are course-v1:{org}+{course}+{run}, so a run MITx Online also lists usually
+    appears under both platforms. xPro lists only its course run and program ecommerce
+    products, one row per program run for a program product.
   config:
     meta:
       qa_branches:
