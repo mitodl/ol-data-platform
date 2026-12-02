@@ -249,7 +249,8 @@ _DELETE_TEXT = {
     ),
     "aged_out": (
         "A record that stops appearing in the source is not marked deleted (absence: aged_out), because the source "
-        "only returns its recent records; the table has no dbt_is_deleted column."
+        "only returns its recent records or replaces its records under new keys, so its last version stays open; "
+        "dbt_is_deleted is not set."
     ),
 }
 
