@@ -60,13 +60,15 @@ def _stale_delete(
     *,
     remove_partition: bool = True,
     tagged: bool = True,
+    status: DagsterRunStatus = DagsterRunStatus.SUCCESS,
 ) -> str:
-    """Record a successful delete run, and drop the partition as cleanup does.
+    """Record a delete run, and drop the partition as cleanup does.
 
     :param instance: The Dagster instance.
     :param partition_key: The OVS video partition deleted.
     :param remove_partition: Whether the partition cleanup sensor removed it.
     :param tagged: Whether the stale cleanup sensor launched the run.
+    :param status: How the delete run ended.
     :returns: The delete run's id.
     :rtype: str
     """
@@ -76,7 +78,7 @@ def _stale_delete(
     run = create_run_for_test(
         instance,
         job_name=OVS_DELETE_JOB_NAME,
-        status=DagsterRunStatus.SUCCESS,
+        status=status,
         tags=tags,
     )
     if remove_partition:
@@ -154,5 +156,16 @@ def test_delete_not_launched_by_the_stale_cleanup_keeps_the_key(instance):
     _report_api(instance, {VIDEO: "h1"})
     _run_keys(instance)
     _stale_delete(instance, VIDEO, tagged=False)
+
+    assert _run_keys(instance)[VIDEO] == f"ovs_videos_{VIDEO}_h1"
+
+
+def test_failed_stale_delete_keeps_the_key(instance):
+    # A failed delete leaves the video in Learn, so no re-push is owed.
+    _report_api(instance, {VIDEO: "h1"})
+    _run_keys(instance)
+    _stale_delete(
+        instance, VIDEO, remove_partition=False, status=DagsterRunStatus.FAILURE
+    )
 
     assert _run_keys(instance)[VIDEO] == f"ovs_videos_{VIDEO}_h1"
