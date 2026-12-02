@@ -295,12 +295,12 @@ pull filters and prunes on; see
 | `edx_module_id` | string | Same value as `key` |
 | `title` | string | Display name, video name for a transcript, or a title made from the file name |
 | `url` | string | Jump URL in the LMS, or the asset URL; null where Learn has none |
-| `content` | string | Extracted text; null when extraction failed |
+| `content` | string | Extracted text; null when extraction failed. Tika OCRs each PDF page with no text layer (scans, image-only slides) and Learn sends `no_ocr`, so a PDF's text can differ from Learn's `ContentFile` |
 | `content_title` | string | Always `''`, as in Learn's production content files (Learn's lookup of Tika's metadata title finds none) |
 | `content_type` | string | Always `file` |
 | `source_path` | string | Path within the course export, e.g. `course/static/handout.pdf` |
 | `file_extension` | string | File extension with its dot, e.g. `.pdf` |
-| `checksum` | string | MD5 of `content` |
+| `checksum` | string | MD5 of `content`, so it differs from Learn's for a PDF whose text differs |
 | `extraction_status` | string | `extracted`, or `failed` for a file whose text could not be read |
 | `published` | boolean | Always true |
 | `last_modified` | string | ISO 8601 time the file's text was extracted |
@@ -344,11 +344,11 @@ from the `data.json` files of the OCW live bucket as Learn's OCW ETL reads them:
 | `description` | string | A page's description, or a resource's HTML body. Not sanitized: Learn passes it through `clean_data` |
 | `url` | string | `https://ocw.mit.edu/` followed by `key` |
 | `file_type` | string | MIME type of a resource's file; null for a page |
-| `content` | string | A page's HTML, or the text Tika extracts from a resource's file |
+| `content` | string | A page's HTML, or the text Tika extracts from a resource's file. Tika OCRs each PDF page with no text layer and Learn sends `no_ocr`, so a PDF's text can differ from Learn's `ContentFile` |
 | `content_type` | string | `page`, `video`, `pdf` or `file` |
 | `image_src` | string | Thumbnail of a video resource |
 | `file_extension` | string | Extension of a resource's file with its dot |
-| `checksum` | string | MD5 of `content`, null when it is null or empty; equals `ContentFile.checksum` |
+| `checksum` | string | MD5 of `content`, null when it is null or empty; equals `ContentFile.checksum` except for a PDF whose OCR text differs |
 | `extraction_status` | string | `extracted`, `empty` or `failed`; null for a page and for a file Learn reads no text from |
 | `published` | boolean | Always true |
 | `last_modified` | string | ISO 8601 time the course was last read from the bucket |

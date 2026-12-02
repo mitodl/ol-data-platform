@@ -248,13 +248,18 @@ def static_references(html_bytes: bytes) -> list[str]:
     return sorted(f"static/{name}" for name in names)
 
 
+# auto OCRs each page with almost no text layer: a scan, or an image-only page
+# (a photo, a diagram slide) in an otherwise born-digital PDF. A PDF whose pages
+# all have text parses as fast as with no_ocr. MIT Learn sends no_ocr (its
+# TIKA_OCR_STRATEGY default), so OCR text here is a known difference from
+# Learn's ContentFile. The same strategy as ol_dlt.tika. A PDF whose OCR runs
+# past the timeout is read again without it (TikaResource.extract_text), so a
+# long scan comes back empty, as before, rather than failing the course.
+TIKA_PDF_OCR_STRATEGY = "auto"
+
 # Statuses that mean the caller is not allowed to use Tika at all, rather than
 # that this particular document is unparseable. An empty access token -- what a
 # Vault read failure leaves behind -- produces exactly this.
-# MIT Learn sends this on every extraction (its TIKA_OCR_STRATEGY default), so a
-# scanned PDF has no text there. Without the header Tika applies its own default.
-TIKA_PDF_OCR_STRATEGY = "no_ocr"
-
 _TIKA_AUTH_STATUSES = frozenset({401, 403})
 _SERVER_ERROR_FLOOR = 500
 # The APISIX gateway in front of Tika answers 504 when Tika is slower than its
@@ -504,8 +509,8 @@ def build_document_rows(
         if text:
             counters[f"{tally}extracted"] += 1
         else:
-            # Tika answered but produced nothing. Common for scanned PDFs with
-            # no OCR; recorded as a row so the absence is visible downstream
+            # Tika answered but produced nothing, e.g. a handwritten scan OCR
+            # can't read; recorded as a row so the absence is visible downstream
             # rather than looking like the file was never seen.
             counters[f"{tally}empty"] += 1
 
