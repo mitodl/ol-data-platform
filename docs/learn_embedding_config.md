@@ -179,7 +179,9 @@ The platform writes content-file points to `<base>.platform_content_files` (the 
 
 The comparison needs no Learn deploy: the content-file search endpoint takes `collection_name` and queries `<base>.<collection_name>` (`vector_search/views.py:842-846`, `bc4870b28`), and learn-ai's client already passes it through.
 
-Cutover is a settings change in mit-learn, which the data platform team makes: Learn reads the content-file collection's connection (host, API key and collection name) from settings that default to today's values. Switching, and rolling back, is then configuration, after which Learn's content-file embedding tasks stop. Today one constant names the collection for both reads and writes (`vector_search/constants.py:5`) and one cached client serves every collection (`vector_search/utils.py:98-125`).
+Cutover is a settings change in mit-learn, which the data platform team makes: Learn reads the content-file collection's connection (host, API key and collection name) from settings that default to today's values. Switching, and rolling back, is then configuration. Today one constant names the collection for both reads and writes (`vector_search/constants.py:5`) and one cached client serves every collection (`vector_search/utils.py:98-125`).
+
+Learn searches one content-file collection, so the switch moves every category at once, and it waits until the platform's collection covers everything in the live one. Today the platform builds MITx Online, xPRO and OCW files only. The live collection also holds OLL, Canvas and marketing-page files and every resource's course-metadata chunks, and the parity check (`dg_projects/ml/ml/assets/learn_embedding_checks.py`) compares one run's points at a time, so it never sees a category the platform does not build. Before the switch, a coverage check compares point counts per `platform.code` and `file_type` in the two collections, read from scrolled payloads, since strict mode refuses a filter on `file_type`, which has no index. Each uncovered category is then built by the platform, written into the platform's collection by Learn, or retired on purpose; which one is open per category. Learn's content-file embedding tasks keep its original collection current through a rollback window after the switch, so reverting the settings restores search, and stop when that window closes.
 
 The platform's collection copies the live `content_files` settings (table above), not the create code's.
 
@@ -201,7 +203,7 @@ A second copy at replication 2 needs about 380 GiB of disk per node (twice the m
 | Same cluster, replication 2 | about +125 GiB disk per node | about $168 |
 | Separate HA cluster | 3 x `mx3` (16 GiB) with about 191 GiB disk | about $578 |
 
-The increase lasts while both collections exist. After cutover Learn's `content_files` is dropped. The plan is replication 1 while the collections are compared, since Learn does not serve from the platform's collection until cutover, and replication 2 before cutover. The disk change goes through ol-infrastructure's `qdrant_cloud` stack (`desired_disk_gib`).
+The increase lasts while both collections exist, through the rollback window after cutover; then Learn's `content_files` is dropped. The platform's collection runs at replication 1 during the comparison, since Learn does not serve from it yet, and is raised to replication 2 when the comparison ends, before the settings switch. The disk change goes through ol-infrastructure's `qdrant_cloud` stack (`desired_disk_gib`).
 
 ### The platform generates summaries and flashcards, and Learn pulls them
 
@@ -209,7 +211,7 @@ Today Learn summarizes inside the content-file embedding pass (`vector_search/ut
 
 Both fields go into the payload of every chunk of a file (`QDRANT_CONTENT_FILE_PARAM_MAP`, and the serialized file is each chunk's metadata), but they are not embedded or indexed. Their reader is the AI drawer on video blocks in the MITx Online LMS, which fetches Learn's `/learn/api/v1/contentfiles/?edx_module_id=<transcript>` (ol-infrastructure `edxapp/k8s_configmaps.py:208`) and renders the flashcards with smoot-design's `FlashcardsScreen`, so it reads Learn's database. No reader of the Qdrant copy was found in learn-ai, mit-learn's frontends or open-edx-plugins.
 
-The platform takes over generating them, and Learn pulls them from the warehouse with the rest of the content-file contract. The platform asset has to backfill the existing summaries from raw rather than regenerate them, summarize again only when a file's checksum changes, produce the flashcards JSON `FlashcardsScreen` reads, and reproduce the eligibility rule above or replace it on purpose. At cutover Learn turns its summarizer off for the files the platform owns. The platform payload can carry both fields so search API responses do not change.
+The platform takes over generating them, and Learn pulls them from the warehouse with the rest of the content-file contract. `integrations__learn__content_files` has no `summary` or `flashcards` columns today (`docs/learn_marts_contract.md`), so this extends that model and its contract, which Learn's pull reads. The platform asset has to backfill the existing summaries from raw rather than regenerate them, summarize again only when a file's checksum changes, produce the flashcards JSON `FlashcardsScreen` reads, and reproduce the eligibility rule above or replace it on purpose. At cutover Learn turns its summarizer off for the files the platform owns. The platform payload can carry both fields so search API responses do not change.
 
 ### Vectors are stored in Iceberg
 
