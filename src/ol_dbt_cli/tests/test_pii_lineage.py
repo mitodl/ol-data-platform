@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 import yaml
 
-from ol_dbt_cli.lib.pii_lineage import SEVERITY, Origin, PiiTag, resolve
+from ol_dbt_cli.lib.pii_lineage import SEVERITY, Origin, PiiTag, Upstream, resolve, upstream
 
 DB = "lake"
 RAW = "raw"
@@ -198,7 +198,140 @@ def test_a_declaration_on_a_model_column_overrides_lineage_and_is_reported() -> 
     assert resolution.tags["model.p.m"]["contact"].tag == PiiTag.NON_SENSITIVE
     assert resolution.tags["model.p.m"]["contact"].origin == Origin.DECLARED
     [conflict] = resolution.conflicts
-    assert (conflict.column, conflict.propagated.tag) == ("contact", PiiTag.SENSITIVE)
+    assert (conflict.column, conflict.overridden.tag) == ("contact", PiiTag.SENSITIVE)
+
+
+READ_BACK = "source.p.dimensional.dim"
+
+
+def _read_back(dim_sql: str, reader_sql: str, source_columns: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """Build a manifest where model ``dim`` is declared again as a source that model ``a_reader`` reads.
+
+    The reader's name sorts before ``dim``, so nothing but the alias orders it after ``dim``.
+    """
+    manifest = _manifest(
+        {
+            "stg": ("select email as user_email, city, id from lake.raw.users", [USERS]),
+            "dim": (dim_sql, ["model.p.stg"]),
+            "a_reader": (reader_sql, [READ_BACK]),
+        }
+    )
+    manifest["sources"][READ_BACK] = {
+        "unique_id": READ_BACK,
+        "name": "dim",
+        "resource_type": "source",
+        "database": DB,
+        "schema": STG,
+        "identifier": "dim",
+        "columns": {c["name"]: c for c in source_columns or []},
+    }
+    return manifest
+
+
+def test_a_model_reading_a_model_back_through_a_source_gets_its_tags() -> None:
+    manifest = _read_back(
+        "select user_email as email, id from lake.staging.stg",
+        "select email as learner_email, id from lake.staging.dim",
+    )
+    resolution = resolve(manifest, _catalog())
+    assert resolution.failures == {}
+    tag = resolution.tags["model.p.a_reader"]["learner_email"]
+    assert (tag.tag, tag.origin, tag.via) == (PiiTag.SENSITIVE, Origin.PROPAGATED, "model.p.dim.email")
+    assert READ_BACK not in resolution.tags
+
+
+def test_a_starrocks_lake_model_read_back_through_a_source_naming_its_catalog_gets_its_tags() -> None:
+    # A lake model has no database; the sources still name the catalog the models build in.
+    manifest = _starrocks(
+        _read_back(
+            "select user_email as email, id from `staging`.`stg`",
+            "select email as learner_email, id from `lake`.`staging`.`dim`",
+        )
+    )
+    for source in manifest["sources"].values():
+        source["database"] = DB
+    resolution = resolve(manifest, {"nodes": {}, "sources": {}})
+    assert resolution.failures == {}
+    tag = resolution.tags["model.p.a_reader"]["learner_email"]
+    assert (tag.tag, tag.via) == (PiiTag.SENSITIVE, "model.p.dim.email")
+
+
+def _views_build(reader_sql: str) -> dict[str, Any]:
+    """Build the manifest of a StarRocks default_catalog build that reads ``dim`` back but does not build it.
+
+    There ``dim`` renders as ``dimensional.dim``, a relation nothing builds,
+    while the source names the lake table the upstream build makes.
+    """
+    manifest = _starrocks(_read_back("", reader_sql))
+    manifest["nodes"]["model.p.dim"]["schema"] = "dimensional"
+    manifest["sources"][READ_BACK]["database"] = DB
+    return manifest
+
+
+def _built_elsewhere(dim_sql: str = "select user_email as email, id from lake.staging.stg") -> Upstream:
+    manifest = _read_back(dim_sql, "select 1 as x")
+    catalog = _catalog()
+    catalog["nodes"]["model.p.dim"] = {
+        "metadata": {"database": DB, "schema": STG, "name": "dim"},
+        "columns": {"email": {"type": "varchar"}, "id": {"type": "varchar"}},
+    }
+    return upstream(manifest, catalog, resolve(manifest, catalog))
+
+
+@pytest.mark.parametrize("projection", ["email as learner_email", "*"])
+def test_a_source_takes_the_tags_of_the_model_another_build_makes(projection: str) -> None:
+    manifest = _views_build(f"select {projection} from `lake`.`staging`.`dim`")  # noqa: S608
+    alone = resolve(manifest, {"nodes": {}, "sources": {}})
+    assert "model.p.a_reader" not in alone.tags
+    resolution = resolve(manifest, {"nodes": {}, "sources": {}}, _built_elsewhere())
+    assert resolution.failures == {}
+    assert resolution.tags[READ_BACK]["email"].via == "model.p.stg.user_email"
+    column = "learner_email" if projection != "*" else "email"
+    tag = resolution.tags["model.p.a_reader"][column]
+    assert (tag.tag, tag.via) == (PiiTag.SENSITIVE, f"{READ_BACK}.email")
+
+
+def test_a_source_reading_an_incomplete_model_from_another_build_makes_its_readers_incomplete() -> None:
+    manifest = _views_build("select email from `lake`.`staging`.`dim`")
+    built = _built_elsewhere("select user_email as email from lake.staging.stg where (")
+    assert resolve(manifest, {"nodes": {}, "sources": {}}, built).incomplete == {READ_BACK, "model.p.a_reader"}
+
+
+def test_a_source_that_breaks_a_cycle_is_not_aliased() -> None:
+    # dim reads a_reader, which reads the previous build of dim through the source.
+    # Aliasing the source would make the build order a cycle, which TopologicalSorter refuses.
+    manifest = _read_back(
+        "select s.user_email as email, r.id from lake.staging.stg s join lake.staging.a_reader r on s.id = r.id",
+        "select email as learner_email, id from lake.staging.dim",
+    )
+    manifest["nodes"]["model.p.dim"]["depends_on"]["nodes"].append("model.p.a_reader")
+    resolution = resolve(manifest, _catalog())
+    assert resolution.failures == {}
+    assert resolution.tags["model.p.dim"]["email"].tag == PiiTag.SENSITIVE
+
+
+def test_a_model_reading_an_incomplete_model_back_is_incomplete() -> None:
+    manifest = _read_back(
+        "select user_email as email from lake.staging.stg where (", "select email from lake.staging.dim"
+    )
+    assert resolve(manifest, _catalog()).incomplete == {"model.p.dim", "model.p.a_reader"}
+
+
+def test_a_read_back_source_declaration_fills_gaps_and_a_different_one_is_reported() -> None:
+    manifest = _read_back(
+        "select user_email as email, city as nickname, id from lake.staging.stg",
+        "select id as learner_id, email from lake.staging.dim",
+        [_column("email", tags=["PII.NonSensitive"]), _column("id", tags=["PII.Sensitive"])],
+    )
+    resolution = resolve(manifest, _catalog())
+    dim = resolution.tags["model.p.dim"]
+    assert (dim["email"].tag, dim["email"].origin) == (PiiTag.SENSITIVE, Origin.PROPAGATED)
+    assert (dim["id"].tag, dim["id"].origin, dim["id"].via) == (PiiTag.SENSITIVE, Origin.DECLARED, READ_BACK)
+    assert resolution.tags["model.p.a_reader"]["learner_id"].tag == PiiTag.SENSITIVE
+    [conflict] = resolution.conflicts
+    assert (conflict.unique_id, conflict.column) == (READ_BACK, "email")
+    assert (conflict.kept.tag, conflict.overridden.tag) == (PiiTag.SENSITIVE, PiiTag.NON_SENSITIVE)
+    assert conflict.overridden.origin == Origin.DECLARED
 
 
 def test_pii_none_on_a_model_column_stops_lineage() -> None:
