@@ -418,7 +418,7 @@ models:
           - open-learning.identifiability.direct-identifier
   - name: mitxonline_openedx_user_id
     data_type: bigint
-    description: string, openedx user id. This is deprecated in favor of mitlearn_openedx_user_id.
+    description: bigint, openedx user id. This is deprecated in favor of mitlearn_openedx_user_id.
     config:
       meta:
         openmetadata:
