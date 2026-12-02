@@ -33,6 +33,7 @@
 {{ raw_history_snapshot(
     'raw__youtube__api__transcripts',
     unique_key=['video_id', 'language_code', 'is_generated'],
+    exclude_columns=['transcript'],
     live=false
 ) }}
 {% endsnapshot %}
