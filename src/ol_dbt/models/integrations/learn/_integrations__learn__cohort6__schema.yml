@@ -27,7 +27,8 @@ models:
     description: str, ISO 8601 time Sloan last modified the course.
     tests: [not_null]
   - name: description
-    description: str, course description (sanitized at delivery).
+    description: str, course description as Sloan gives it. MIT Learn's webhook receiver
+      sanitizes it.
   - name: url
     description: str, absolute URL of the course page on executive.mit.edu.
     tests: [not_null]
