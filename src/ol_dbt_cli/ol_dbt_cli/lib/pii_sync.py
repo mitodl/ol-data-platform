@@ -58,7 +58,10 @@ def relation_tags(
     declared as a source so that downstream models can read it. Syncing each
     node on its own would let the source, which resolves nothing, remove the
     labels the model's patch had just set. The nodes are merged instead, the
-    built node's tag winning over the source's for a column both resolve.
+    built node's tag winning over the source's for a column both resolve, as
+    in :func:`~ol_dbt_cli.lib.pii_lineage.resolve`. So a tag declared on a
+    read-back source column does not override what the model resolves:
+    declare it upstream of the model.
 
     :param nodes: manifest sources and nodes by unique id.
     """

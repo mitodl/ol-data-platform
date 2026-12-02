@@ -140,12 +140,13 @@ def test_the_models_tag_wins_where_its_source_resolves_the_same_column() -> None
     assert wanted == {"email": GLOSSARY, "id": FROM_SOURCE}
 
 
-def test_a_relation_is_incomplete_when_any_of_its_nodes_is() -> None:
+@pytest.mark.parametrize("incomplete", ["model.p.dim_user", "source.p.dimensional.dim_user"])
+def test_a_relation_is_incomplete_when_any_of_its_nodes_is(incomplete: str) -> None:
     nodes = {
         "model.p.dim_user": _node("model", "dim_user"),
         "source.p.dimensional.dim_user": _node("source", "dim_user"),
     }
-    resolution = _resolution({}, incomplete={"source.p.dimensional.dim_user"})
+    resolution = _resolution({}, incomplete={incomplete})
     assert relation_tags(nodes, resolution, SERVICE) == {f"{SERVICE}.lake.dimensional.dim_user": ({}, False)}
 
 
@@ -246,6 +247,20 @@ def test_a_manifest_with_no_databases_is_refused(server: FakeOpenMetadata, tmp_p
         node["database"] = None
     path.write_text(json.dumps(manifest))
     assert _sync() is True
+    assert server.writes() == []
+
+
+def test_a_read_back_source_does_not_remove_the_labels_its_model_resolves(
+    server: FakeOpenMetadata, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "dbt" / "target" / "manifest.json"
+    manifest = json.loads(path.read_text())
+    model = {**manifest["sources"]["source.p.raw.users"], "unique_id": "model.p.users", "resource_type": "model"}
+    manifest["nodes"] = {model["unique_id"]: model}
+    path.write_text(json.dumps(manifest))
+    server.tables[f"{SERVICE}.lake.raw.users"] = _table(("email", [_label("PII.Sensitive", "Automated")]), ("id", []))
+    monkeypatch.setattr(pii_command, "resolve", lambda *_: _resolution({"model.p.users": {"email": GLOSSARY}}))
+    assert _sync() is False
     assert server.writes() == []
 
 

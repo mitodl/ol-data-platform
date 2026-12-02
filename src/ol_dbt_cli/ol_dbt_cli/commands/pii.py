@@ -140,12 +140,11 @@ def sync(  # noqa: PLR0913
     Reads OM_SERVER_URL and OM_BOT_JWT_TOKEN. Visits every model, snapshot,
     seed and source in the manifest, once per table: nodes that name the same
     relation (a dimensional model its own source reads back) are patched
-    together. A column whose tag stopped resolving
-    loses the label the sync gave it, except downstream of a model whose SQL
-    could not be read, where tags are only added. A relation OpenMetadata has
-    not catalogued yet is skipped and tagged by a later sync. Exits non-zero
-    when any table failed to patch or any model's SQL could not be read; the
-    rest still syncs.
+    together. A column whose tag stopped resolving loses the label the sync
+    gave it, except downstream of a model whose SQL could not be read, where
+    tags are only added. A relation OpenMetadata has not catalogued yet is
+    skipped and tagged by a later sync. Exits non-zero when any table failed
+    to patch or any model's SQL could not be read; the rest still syncs.
     """
     nodes, resolution = _load(dbt_dir, manifest_path, catalog_path)
     if not any(node.get("database") for node in nodes.values()):
