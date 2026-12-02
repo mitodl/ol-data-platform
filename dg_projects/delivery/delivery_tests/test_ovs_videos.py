@@ -40,13 +40,15 @@ def test_videos_with_no_hls_source_get_no_partition(
             video("a"),
             video("b", status="Uploading", sources=[]),
             video("c", status="Transcode failed video error", sources=[]),
+            video("d"),
+            video("e"),
         ],
     )
 
-    assert output.value["partition_keys"] == ["a"]
-    assert list(output.value["videos_by_key"]) == ["a"]
+    assert output.value["partition_keys"] == ["a", "d", "e"]
+    assert list(output.value["videos_by_key"]) == ["a", "d", "e"]
     # The stale-cleanup sensor deletes from Learn whatever this list lacks.
-    assert output.metadata["api_partition_keys"].value == ["a"]
+    assert output.metadata["api_partition_keys"].value == ["a", "d", "e"]
     assert output.metadata["skipped_video_keys"].value == ["b", "c"]
 
 
@@ -86,3 +88,14 @@ def test_skipped_videos_do_not_move_the_data_version(
 def test_an_empty_api_response_still_aborts(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(RuntimeError, match="zero videos"):
         run_video_api(monkeypatch, [])
+
+
+def test_most_videos_losing_their_hls_source_aborts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # An OVS regression that empties sources must not delete them from Learn.
+    with pytest.raises(RuntimeError, match="no HLS source"):
+        run_video_api(
+            monkeypatch,
+            [video("a"), video("b", sources=[]), video("c", sources=[])],
+        )

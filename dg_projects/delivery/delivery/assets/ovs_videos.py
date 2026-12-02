@@ -41,6 +41,11 @@ def _partition_key_for(video: dict[str, Any]) -> str:
     return video["key"]
 
 
+# A larger share of listed videos with no HLS source is an OVS regression, not
+# fresh uploads, and the stale-cleanup sensor would delete them all from Learn.
+MAX_SKIPPED_SHARE = 0.5
+
+
 def _is_watchable(video: dict[str, Any]) -> bool:
     # OVS lists a video's finished HLS encodes as its sources, so a video
     # whose first encode hasn't finished has none, and Learn's transform_video
@@ -89,6 +94,12 @@ def video_api(
 
     videos = [v for v in all_videos if _is_watchable(v)]
     skipped = sorted(_partition_key_for(v) for v in all_videos if not _is_watchable(v))
+    if len(skipped) > MAX_SKIPPED_SHARE * len(all_videos):
+        msg = (
+            f"{len(skipped)} of {len(all_videos)} OVS videos have no HLS source; "
+            "aborting to protect stale-cleanup deletions."
+        )
+        raise RuntimeError(msg)
     if skipped:
         context.log.info(
             "Skipping %d OVS videos with no HLS source yet: %s",
