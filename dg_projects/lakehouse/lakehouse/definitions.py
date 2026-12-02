@@ -117,7 +117,8 @@ from lakehouse.lib.non_airbyte_staging import (
     staging_models_reading,
 )
 from lakehouse.lib.openmetadata_asset_checks import (
-    TRINO_SERVICE,
+    DEFAULT_LAKE_DATABASE,
+    DEFAULT_LAKE_SERVICE,
     table_fqns_by_asset_key,
 )
 from lakehouse.lib.scheduled_automation import schedules_for_environment
@@ -895,16 +896,18 @@ resources_dict = {
 if not SKIP_AIRBYTE:
     resources_dict["airbyte"] = airbyte_workspace
 
-# OpenMetadata catalogs production's Trino relations. The sensors and schedule
+# OpenMetadata catalogs production's lake relations. The sensors and schedule
 # these feed are registered in production only, and other environments' manifests
-# name other relations (QA's StarRocks nodes have no database, which fails the
-# mapping). Gated on the environment, not DBT_TARGET, so moving production off
-# Trino fails here at load instead of leaving the sensors with no tables.
+# name other relations (QA's schemas are ol_warehouse_qa_*, which OpenMetadata
+# does not catalog). The service and database are set per deployment so the
+# mapping can follow the lake to its new OpenMetadata service; the database fills
+# in for a StarRocks manifest, whose lake nodes name none.
 openmetadata_table_fqns = (
     table_fqns_by_asset_key(
         *get_manifest_and_translator_from_dbt_assets([full_dbt_project])[:2],
         asset_keys=set(full_dbt_project.keys),
-        service=TRINO_SERVICE,
+        service=os.environ.get("OPENMETADATA_LAKE_SERVICE", DEFAULT_LAKE_SERVICE),
+        database=os.environ.get("OPENMETADATA_LAKE_DATABASE", DEFAULT_LAKE_DATABASE),
     )
     if DAGSTER_ENV == "production"
     else {}

@@ -130,7 +130,12 @@ class Resolution:
     """The failed models and everything downstream of them, whose propagated tags may be missing some."""
 
 
-def _relation_key(catalog: str, schema: str, name: str) -> str:
+def _relation_key(catalog: str | None, schema: str, name: str) -> str:
+    """Key a relation the way compiled SQL names it.
+
+    A dbt-starrocks lake relation has no database and compiles to
+    ``schema.table``, so its key has two parts where a Trino one has three.
+    """
     return ".".join(part.lower() for part in (catalog, schema, name) if part)
 
 
@@ -280,7 +285,7 @@ def _schemas(catalog: dict[str, Any], manifest: dict[str, Any]) -> dict[str, dic
     """Relation key -> column -> type, from the catalog where it has the relation, else the manifest."""
     schemas: dict[str, dict[str, str]] = {}
     for node in (*manifest["nodes"].values(), *manifest["sources"].values()):
-        if node.get("database") and node.get("columns"):
+        if node.get("schema") and node.get("columns"):
             schemas[_node_relation_key(node)] = {
                 name.lower(): column.get("data_type") or "varchar" for name, column in node["columns"].items()
             }
@@ -297,8 +302,11 @@ def _nested_schema(keys: list[str], schemas: dict[str, dict[str, str]]) -> dict[
     for key in keys:
         if key not in schemas:
             continue
-        catalog_name, schema_name, table = key.split(".")
-        nested.setdefault(catalog_name, {}).setdefault(schema_name, {})[table] = schemas[key]
+        *containers, table = key.split(".")
+        level = nested
+        for container in containers:
+            level = level.setdefault(container, {})
+        level[table] = schemas[key]
     return nested
 
 
@@ -339,7 +347,7 @@ def resolve(manifest: dict[str, Any], catalog: dict[str, Any]) -> Resolution:
     """
     dialect = manifest["metadata"]["adapter_type"]
     nodes: dict[str, dict[str, Any]] = {**manifest["sources"], **manifest["nodes"]}
-    relations = {_node_relation_key(n): uid for uid, n in nodes.items() if n.get("database")}
+    relations = {_node_relation_key(n): uid for uid, n in nodes.items() if n.get("schema")}
     schemas = _schemas(catalog, manifest)
 
     explicit: dict[str, dict[str, ColumnTag]] = {}

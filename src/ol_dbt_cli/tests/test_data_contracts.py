@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -412,13 +413,65 @@ def test_unresolved_contract_does_not_stop_later_ones(
     monkeypatch.setattr(client, "entity_id", entity_id)
     monkeypatch.setattr(openmetadata.OpenMetadataClient, "from_env", classmethod(lambda cls: client))
     monkeypatch.setattr(contracts_command, "get_repo_root", lambda: tmp_path)
-    monkeypatch.setattr(openmetadata, "load_manifest", lambda path: _registry(_node("dropped_model", {})))
+    manifest = _write_manifest(tmp_path, "ol_data_lake_production", "dropped_model")
 
     with pytest.raises(SystemExit):
-        contracts_command.sync(service="svc", contracts_dir_path=str(tmp_path), manifest_path="manifest.json")
+        contracts_command.sync(service="svc", contracts_dir_path=str(tmp_path), manifest_path=manifest)
     assert client.calls == [("POST", "/v1/dataContracts/validate"), ("PUT", "/v1/dataContracts")]
 
     client.calls.clear()
     with pytest.raises(SystemExit):
-        contracts_command.validate(service="svc", contracts_dir_path=str(tmp_path), manifest_path="manifest.json")
+        contracts_command.validate(service="svc", contracts_dir_path=str(tmp_path), manifest_path=manifest)
     assert client.calls == [("POST", "/v1/dataContracts/entity/validate")]
+
+
+def _write_manifest(tmp_path: Path, database: str | None, name: str = "dim_user") -> str:
+    """Write a manifest.json with one model; dbt-starrocks writes ``database`` null on a lake relation."""
+    node = {
+        "unique_id": f"model.pkg.{name}",
+        "name": name,
+        "resource_type": "model",
+        "database": database,
+        "schema": "ol_warehouse_production_dimensional",
+        "alias": name,
+    }
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps({"nodes": {node["unique_id"]: node}, "sources": {}}))
+    return str(path)
+
+
+@pytest.mark.parametrize("manifest_database", ["ol_data_lake_production", None], ids=["trino", "starrocks"])
+def test_contracts_resolve_the_lake_service_from_either_engines_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, manifest_database: str | None
+) -> None:
+    from ol_dbt_cli.commands import contracts as contracts_command
+
+    _write(tmp_path, "c", _contract(DIM_USER))
+    client = _FakeClient({"valid": True, "schemaValidation": {"failed": 0}})
+    resolved: list[str] = []
+
+    def entity_id(entity_type: str, fqn: str) -> str:
+        resolved.append(fqn)
+        return "entity-id"
+
+    monkeypatch.setattr(client, "entity_id", entity_id)
+    monkeypatch.setattr(openmetadata.OpenMetadataClient, "from_env", classmethod(lambda cls: client))
+    monkeypatch.setattr(contracts_command, "get_repo_root", lambda: tmp_path)
+    manifest = _write_manifest(tmp_path, manifest_database)
+    for command in (contracts_command.sync, contracts_command.validate):
+        command(
+            service="Data Lake",
+            database="ol_data_lake_production",
+            contracts_dir_path=str(tmp_path),
+            manifest_path=manifest,
+        )
+    assert resolved == ["Data Lake.ol_data_lake_production.ol_warehouse_production_dimensional.dim_user"] * 2
+
+
+def test_a_relation_with_no_database_needs_one(tmp_path: Path) -> None:
+    _write(tmp_path, "c", _contract(DIM_USER))
+    [contract] = load_contracts(tmp_path)
+    node = _node("dim_user", {})
+    node.database = None
+    with pytest.raises(ValueError, match="pass --database"):
+        om_fqn(contract.entity, _registry(node), "Data Lake")

@@ -33,7 +33,8 @@ class ManifestModel:
     resource_type: str  # "model", "seed", "source", "snapshot", etc.
     original_file_path: str
     schema: str
-    database: str
+    database: str | None
+    """None on a dbt-starrocks relation in an external catalog."""
     materialized: str = ""
     """``config.materialized`` — "table"/"view"/"incremental"/"ephemeral"/""."""
     columns: dict[str, ManifestColumn] = field(default_factory=dict)

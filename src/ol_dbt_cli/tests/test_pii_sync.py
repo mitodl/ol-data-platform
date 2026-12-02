@@ -7,6 +7,7 @@ from urllib.parse import unquote
 import pytest
 
 from ol_dbt_cli.commands import pii as pii_command
+from ol_dbt_cli.lib.openmetadata import default_database
 from ol_dbt_cli.lib.pii_lineage import ColumnTag, Origin, PiiTag, Resolution
 from ol_dbt_cli.lib.pii_sync import clearing_ops, patch_ops, relation_tags, restore_ops, table_fqn
 from tests.openmetadata_fakes import NOT_FOUND, RecordingOpenMetadata, install
@@ -267,3 +268,57 @@ def test_a_read_back_source_does_not_remove_the_labels_its_model_resolves(
 def test_a_dry_run_writes_nothing(server: FakeOpenMetadata) -> None:
     assert _sync(dry_run=True) is False
     assert server.writes() == []
+
+
+def test_a_source_reading_a_built_table_leaves_the_models_tags(server: FakeOpenMetadata, tmp_path: Path) -> None:
+    # b2b_analytics declares the dimensional tables as a source with no tags; the model's tags must survive it.
+    path = tmp_path / "dbt" / "target" / "manifest.json"
+    manifest = json.loads(path.read_text())
+    stg = {
+        "unique_id": "model.p.stg_users",
+        "name": "stg_users",
+        "resource_type": "model",
+        "database": "lake",
+        "schema": "staging",
+        "alias": "stg_users",
+        "compiled_code": "select email from lake.raw.users",
+        "depends_on": {"nodes": ["source.p.raw.users"]},
+        "columns": {},
+    }
+    reread = {
+        "unique_id": "source.b2b.dimensional.stg_users",
+        "name": "stg_users",
+        "resource_type": "source",
+        "database": "lake",
+        "schema": "staging",
+        "identifier": "stg_users",
+        "columns": {},
+    }
+    manifest["nodes"] = {stg["unique_id"]: stg}
+    manifest["sources"][reread["unique_id"]] = reread
+    path.write_text(json.dumps(manifest))
+    # As an earlier sync left it: the model's tag is already in place, so nothing should touch the table.
+    labelled = _table(("email", [_label("PII.Sensitive", "Propagated")]))
+    server.tables[f"{SERVICE}.lake.staging.stg_users"] = {**labelled, "id": "t-stg"}
+    assert _sync() is False
+    assert [ops for _, table, ops in server.writes() if table == "/v1/tables/t-stg"] == []
+
+
+def test_a_starrocks_manifest_syncs_under_the_database_given(server: FakeOpenMetadata, tmp_path: Path) -> None:
+    # dbt-starrocks leaves database null on the lake's relations; --database names the Glue database.
+    path = tmp_path / "dbt" / "target" / "manifest.json"
+    manifest = json.loads(path.read_text())
+    for node in manifest["sources"].values():
+        node["database"] = None
+    path.write_text(json.dumps(manifest))
+    assert _sync(database="lake") is False
+    assert [(method, table) for method, table, _ in server.writes()] == [("PATCH", "/v1/tables/t-1")] * 2
+
+
+@pytest.mark.parametrize("database", ["ol_data_lake_production", None], ids=["trino", "starrocks"])
+def test_table_fqn_names_the_lake_service_from_either_engines_manifest(database: str | None) -> None:
+    node = {"name": "dim_user", "database": database, "schema": "ol_warehouse_production_dimensional"}
+    default_database([node], "ol_data_lake_production")
+    assert (
+        table_fqn(node, "Data Lake") == "Data Lake.ol_data_lake_production.ol_warehouse_production_dimensional.dim_user"
+    )
