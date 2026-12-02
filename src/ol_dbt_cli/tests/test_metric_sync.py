@@ -1383,3 +1383,20 @@ def test_client_sends_json_patch_maps_404_to_none_and_reads_an_empty_body(monkey
     assert sent[-1].get_header("Authorization") == "Bearer token"
     assert json.loads(sent[-1].data) == ops
     assert client.request("PUT", "/v1/lineage", {"edge": {}}) is None
+
+
+@pytest.mark.parametrize("manifest_database", ["ol_data_lake_production", None], ids=["trino", "starrocks"])
+def test_the_lake_service_resolves_from_either_engines_manifest(
+    monkeypatch: pytest.MonkeyPatch, metrics_dir: Path, manifest_database: str | None
+) -> None:
+    # dbt-starrocks leaves database null on the lake's relations; --database names the Glue database.
+    def manifest() -> ManifestRegistry:
+        registry = _manifest()
+        registry.by_name[PROGRESS].database = manifest_database
+        return registry
+
+    fake = FakeOpenMetadata()
+    fake.tables = {f"Data Lake.ol_data_lake_production.ol_warehouse_production_dimensional.{PROGRESS}": "table-1"}
+    install(monkeypatch, metrics_command, fake, metrics_dir.parent, manifest)
+    metrics_command.sync(service="Data Lake", database="ol_data_lake_production", metrics_dir_path=str(metrics_dir))
+    assert [e["edge"]["fromEntity"] for e in fake.lineage] == [{"id": "table-1", "type": "table"}] * 2

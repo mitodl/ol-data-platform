@@ -1,9 +1,10 @@
-"""Output and JSON Patch writes shared by the `ol-dbt ... sync` commands that patch OpenMetadata entities."""
+"""Options, output and JSON Patch writes shared by the `ol-dbt ... sync` commands that write OpenMetadata entities."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
+from cyclopts import Parameter
 from rich.console import Console
 from rich.markup import escape
 
@@ -16,6 +17,17 @@ console = Console()
 
 # Sync output labels are padded to this many columns.
 LABEL_WIDTH = 10
+
+DatabaseOption = Annotated[
+    str | None,
+    Parameter(
+        name=["--database"],
+        help=(
+            "OpenMetadata database for the relations the manifest names none for. A StarRocks lake manifest "
+            'names none, e.g. pass ol_data_lake_production with --service "Data Lake".'
+        ),
+    ),
+]
 
 
 def say(style: str, label: str, subject: str, message: str) -> None:

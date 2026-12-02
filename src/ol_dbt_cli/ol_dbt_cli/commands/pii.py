@@ -15,9 +15,9 @@ from cyclopts import App, Parameter
 from rich.console import Console
 from rich.markup import escape
 
-from ol_dbt_cli.commands._openmetadata_output import apply_patch, console, say
+from ol_dbt_cli.commands._openmetadata_output import DatabaseOption, apply_patch, console, say
 from ol_dbt_cli.lib.git_utils import get_repo_root
-from ol_dbt_cli.lib.openmetadata import OpenMetadataClient, OpenMetadataError, quote_fqn
+from ol_dbt_cli.lib.openmetadata import OpenMetadataClient, OpenMetadataError, default_database, quote_fqn
 from ol_dbt_cli.lib.pii_lineage import Resolution, resolve
 from ol_dbt_cli.lib.pii_sync import TABLE_FIELDS, clearing_ops, patch_ops, restore_ops, table_fqn
 
@@ -127,6 +127,7 @@ def sync(  # noqa: PLR0913
             help='OpenMetadata database service that dbt relations live under, e.g. "Starburst Galaxy".',
         ),
     ],
+    database: DatabaseOption = None,
     manifest_path: ManifestOption = None,
     catalog_path: CatalogOption = None,
     dbt_dir: DbtDirOption = "src/ol_dbt",
@@ -146,10 +147,11 @@ def sync(  # noqa: PLR0913
     rest still syncs.
     """
     nodes, resolution = _load(dbt_dir, manifest_path, catalog_path)
+    default_database(nodes.values(), database)
     if not any(node.get("database") for node in nodes.values()):
         # A StarRocks manifest leaves `database` null, so no relation would resolve.
         err_console.print(
-            "[red]Error:[/] no node in the manifest names a database; pass the production Trino manifest."
+            "[red]Error:[/] no node in the manifest names a database; pass --database (e.g. ol_data_lake_production)."
         )
         sys.exit(1)
     client = OpenMetadataClient.from_env()

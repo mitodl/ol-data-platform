@@ -71,8 +71,17 @@ def install(
     """Point *command* at *fake* and at *repo_root* as its checkout.
 
     :param manifest: builds the production manifest the command loads, when it loads one.
+        The command's ``--database`` fills in where a node names no database, as
+        ``load_catalog_manifest`` does.
     """
     monkeypatch.setattr(OpenMetadataClient, "from_env", classmethod(lambda cls: fake))
     monkeypatch.setattr(command, "get_repo_root", lambda: repo_root)
     if manifest is not None:
-        monkeypatch.setattr(command, "load_catalog_manifest", lambda dbt_dir, path: manifest())
+
+        def load(dbt_dir: Path, path: str | None, database: str | None = None) -> ManifestRegistry:
+            registry = manifest()
+            for node in (*registry.nodes.values(), *registry.by_name.values(), *registry.sources.values()):
+                node.database = node.database or database
+            return registry
+
+        monkeypatch.setattr(command, "load_catalog_manifest", load)
