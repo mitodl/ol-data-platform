@@ -455,6 +455,37 @@ def test_a_table_transform_rewrites_rows_before_they_land(
     assert [row["name"] for row in rows] == ["FIRST", "SECOND"]
 
 
+@pytest.mark.integration
+def test_a_json_column_lands_as_the_source_text(
+    test_profile: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each row keeps its own keys, not every key any row in the chunk has."""
+    db_path = tmp_path / "json.db"
+    stored = ['{"amount": 0}', '{"req_amount": "10.00", "decision": "ACCEPT"}']
+    with sqlite3.connect(db_path) as connection:
+        connection.execute("CREATE TABLE payment (id INTEGER PRIMARY KEY, data JSON)")
+        connection.executemany(
+            "INSERT INTO payment VALUES (?, ?)", list(enumerate(stored, start=1))
+        )
+    monkeypatch.setattr(
+        database,
+        "_connection_url",
+        lambda *_a, **_k: URL.create("sqlite", database=str(db_path)),
+    )
+    spec = _sqlite_spec(DatabaseTable(name="payment", primary_key="id"))
+    pipeline = config.pipeline_for("example")
+    assert not pipeline.run(
+        database.build_database_source(spec, profile="test")
+    ).has_failed_jobs
+
+    table = "raw__example__app__postgres__payment"
+    rows = pipeline.dataset()[table].arrow().sort_by("id").to_pylist()
+    assert [row["data"] for row in rows] == stored
+    assert pipeline.default_schema.tables[table]["columns"]["data"]["data_type"] == (
+        "json"
+    )
+
+
 def _widget_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     db_path = tmp_path / "widget.db"
     with sqlite3.connect(db_path) as connection:

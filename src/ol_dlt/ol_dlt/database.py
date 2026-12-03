@@ -41,7 +41,7 @@ from dlt.sources.sql_database import (
     sql_table,
 )
 from dlt.sources.sql_database.arrow_helpers import row_tuples_to_arrow
-from sqlalchemy import Boolean, Numeric, Table, event
+from sqlalchemy import JSON, Boolean, Numeric, Select, Table, Text, cast, event
 from sqlalchemy.dialects import mysql
 from sqlalchemy.engine import URL, Engine
 from sqlalchemy.types import TypeEngine
@@ -400,6 +400,49 @@ def mysql_table_adapter(table: Table) -> Table:
     return remove_nullability_adapter(table)
 
 
+def json_as_text_query_adapter(query: Select[Any], table: Table) -> Select[Any]:
+    """Select JSON columns as their stored text.
+
+    The drivers hand a JSON value to dlt parsed (psycopg2 decodes ``jsonb``,
+    SQLAlchemy's MySQL and SQLite JSON types ``json.loads`` theirs), and
+    dlt 1.32's pyarrow backend reads a chunk of dicts as one Arrow struct. Every
+    row then carries every key any row of the chunk has, with null for its own
+    missing ones, e.g. a zero-payment MITx Online ``ecommerce_transaction``
+    gained ``"req_amount": null``. Trino's ``json_query(... omit quotes)``
+    reads that as the string ``'null'`` where a missing key gave SQL NULL, so
+    the staging models' casts and coalesces change meaning. The text is what
+    Airbyte landed, and the column keeps dlt's ``json`` type, which the
+    reflected table supplies.
+
+    :param query: dlt's select over ``table``.
+    :param table: The reflected table.
+
+    :returns: The select, with each JSON column cast to text under its own name.
+    :rtype: Select
+    """
+    return query.with_only_columns(
+        *(
+            cast(column, Text).label(column.name)
+            if isinstance(column.type, JSON)
+            else column
+            for column in query.selected_columns
+        )
+    )
+
+
+def _query_adapter_for(
+    table: DatabaseTable,
+) -> Callable[[Select[Any], Table], Select[Any]]:
+    """Return the table's own query adapter, if any, followed by the JSON cast."""
+
+    def adapt(query: Select[Any], reflected: Table) -> Select[Any]:
+        if table.query_adapter:
+            query = table.query_adapter(query, reflected)
+        return json_as_text_query_adapter(query, reflected)
+
+    return adapt
+
+
 def build_table_resource(
     spec: DatabaseSourceSpec,
     table: DatabaseTable,
@@ -445,7 +488,7 @@ def build_table_resource(
             mysql_boolean_adapter if spec.drivername == MYSQL_DRIVER else None
         ),
         excluded_columns=list(table.excluded_columns) or None,
-        query_adapter_callback=table.query_adapter,
+        query_adapter_callback=_query_adapter_for(table),
         write_disposition=table.write_disposition,
         primary_key=table.primary_key,
         engine_adapter_callback=(
