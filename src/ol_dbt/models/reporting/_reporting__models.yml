@@ -1394,8 +1394,9 @@ models:
   - name: user_email
     description: string, user email address. May be null for some xPRO Emeritus learners.
   - name: chapter_title
-    description: string, title of the chapter/section within the course. May be null
-      for Residential MITx data.
+    description: string, title of the chapter/section within the course, from the
+      course run's latest course structure. Plays of videos that are not under a chapter
+      in that structure are left out of the report
   - name: courserun_readable_id
     description: string, unique identifier for the course run formatted as course-v1:{org}+{course
       code}+{run_tag}
