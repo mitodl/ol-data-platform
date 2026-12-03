@@ -616,8 +616,9 @@ def _compare_relations_sql(
     comparison then goes through ``audit_helper.compare_queries`` with an
     explicit, quoted select list of *columns* on each side: the columns both
     relations have in the warehouse, minus the excluded ones (see
-    :func:`live_compared_columns`), which is the set compare_relations itself
-    would select.
+    :func:`live_compared_columns`). compare_relations selects the old
+    relation's columns minus the excluded ones, which is the same set whenever
+    neither side has a column the other lacks.
     """
     pk_arg = f", primary_key={_pk_string(primary_key)}" if primary_key else ""
     exclude_arg = f", exclude_columns={_jinja_list(exclude_columns)}" if exclude_columns else ""
@@ -1315,6 +1316,11 @@ def diff(
             old_utc, new_utc = utc_normalized_columns(recon.type_differences)
         else:
             notes.append("Column types came back empty for one side, so type differences were not checked.")
+    if recon.type_differences:
+        notes.append(
+            f"{len(recon.type_differences)} compared column(s) have different types on the two sides "
+            "(see type_differences); a type change is visible to consumers even where values match."
+        )
     if old_utc or new_utc:
         notes.append(
             "Compared as UTC timestamps (timestamp with time zone on one side, without on the other): "

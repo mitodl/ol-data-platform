@@ -1349,6 +1349,7 @@ class TestDiffCommandColumnTypes:
             {"column": "amount", "old_type": "double", "new_type": "decimal(38,5)"},
         ]
         assert any("Compared as UTC timestamps" in n and "ts" in n for n in result["notes"])
+        assert any(n.startswith("2 compared column(s) have different types") for n in result["notes"])
         # The row-level and the per-column queries both convert the zoned (old) side.
         assert queries
         assert all("diff_timestamptz_as_utc(" in q for q in queries)
