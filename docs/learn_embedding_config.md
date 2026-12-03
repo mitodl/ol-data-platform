@@ -59,7 +59,7 @@ Read on 2026-12-02 from the production cluster (`mitlearn-production`) with `get
 
 All three use binary quantization held in RAM. Two things differ from the code: `topics` has no IDF modifier, and `resources` is 2 x 3 where the create code above makes 6 x 2. A platform collection should copy the live settings, not the code's.
 
-The cluster is 3 nodes with 255 GiB of disk each (ol-infrastructure `Pulumi.mitlearn.Production.yaml`). Each node holds 4 of the 12 `content_files` shard replicas: 10,339,173 points, 122.9 GiB of vectors and 34.3 GiB of payload, before the HNSW graph and payload indexes. Each node has 15.7 to 16.5 GiB resident, so the nodes are 32 GiB packages, not the 8 GiB `mx2` the stack config names (the package id is in `ignore_changes`).
+The cluster is 3 `core1` nodes (4 vCPU, 32 GiB RAM) on the performance storage tier, each with 351 GiB of disk: the package's 128 GiB plus 223 GiB extra (Qdrant Cloud cluster API, `configuration.packageId` and `state.resources.disk`, read 2026-12-03). Each node holds 4 of the 12 `content_files` shard replicas: 10,339,173 points, 122.9 GiB of vectors and 34.3 GiB of payload, before the HNSW graph and payload indexes. Each node has 15.7 to 16.5 GiB resident.
 
 ## Point ids
 
@@ -193,14 +193,14 @@ The cost model below makes the same cluster the cheaper choice by a wide margin.
 
 ### The cost of a second content-file collection
 
-Rates are the Qdrant Cloud booking catalogue for AWS us-east-1, read through the management API on 2026-12-02. The catalogue's `unitIntPricePerHour` gives no unit. At 1e-5 USD it reproduces November 2026's Marketplace charge for all three clusters ($2,109.91, "Qdrant Vector Database" in Vantage) within $11, with production as 3 `core2` nodes (8 vCPU, 32 GiB) on the balanced storage tier at about $1,666 a month; which 32 GiB package production uses is inferred, since the cluster record does not name it. Extra disk is 61 units per GiB-hour, $0.445 per GiB-month per node.
+Rates are the Qdrant Cloud booking catalogue for AWS us-east-1, read through the management API on 2026-12-02 and 2026-12-03. The catalogue's `unitIntPricePerHour` gives no unit; 1e-5 USD is assumed. At that rate the live clusters (production 3 x `core1` on the performance tier with 223 GiB extra disk, QA 3 x `mx2`, CI 1 x `gpx2`) come to $1,881.96 for November's 720 hours, $228 under November 2026's Marketplace charge ($2,109.91, "Qdrant Vector Database" in Vantage). What the other $228 is (Marketplace fees, backups, inference) is not known. Production alone is about $1,626 a month. Extra disk is 61 units per GiB-hour, $0.445 per GiB-month per node.
 
-A second copy at replication 2 needs about 380 GiB of disk per node (twice the measured 157 GiB, plus indexes and 20% headroom), against 255 GiB today, and about 22 GiB of RAM per node (16.5 GiB today plus about 3.7 GiB of binary-quantized vectors and 1.5 GiB of HNSW graph), which is 69% of 32 GiB and under Qdrant's 80% guideline. So no node change is needed, only disk.
+A second copy at replication 2 needs about 380 GiB of disk per node (twice the measured 157 GiB, plus indexes and 20% headroom), against 351 GiB today, and about 22 GiB of RAM per node (16.5 GiB today plus about 3.7 GiB of binary-quantized vectors and 1.5 GiB of HNSW graph), which is 69% of 32 GiB and under Qdrant's 80% guideline. So no node change is needed, only disk.
 
 | Option | Change | Added per month |
 |---|---|---|
-| Same cluster, replication 1 while comparing | about +31 GiB disk per node | about $42 |
-| Same cluster, replication 2 | about +125 GiB disk per node | about $168 |
+| Same cluster, replication 1 while comparing | none: about 286 GiB per node fits in 351 | $0 |
+| Same cluster, replication 2 | about +29 GiB disk per node | about $39 |
 | Separate HA cluster | 3 x `mx3` (16 GiB) with about 191 GiB disk | about $578 |
 
 The increase lasts while both collections exist, through the rollback window after cutover; then Learn's `content_files` is dropped. The platform's collection runs at replication 1 during the comparison, since Learn does not serve from it yet, and is raised to replication 2 when the comparison ends, before the settings switch. The disk change goes through ol-infrastructure's `qdrant_cloud` stack (`desired_disk_gib`).
