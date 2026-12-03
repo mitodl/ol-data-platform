@@ -411,10 +411,20 @@ models:
     description: timestamp, specifying when the discount is activated
   - name: discount_expires_on
     description: timestamp, specifying when the discount is deactivated
+  - name: discount_amount_text
+    description: str, discount amount in readable format. It can be percent-off which
+      is <dollar amount>% off, dollars-off which is $<dollar amount> off, fixed-price
+      which is Fixed Price followed by the price, or "Paid Amount Off" for paid-amount-off
+  - name: discount_is_deleted_at_source
+    description: boolean, true for a discount MITx Online has deleted. Its columns
+      are the last version the raw history recorded before the delete.
+    tests:
+    - not_null
   tests:
   - dbt_expectations.expect_table_row_count_to_equal_other_table:
       arguments:
         compare_model: ref('stg__mitxonline__app__postgres__ecommerce_discount')
+        row_condition: "not discount_is_deleted_at_source"
 - name: int__mitxonline__ecommerce_discountredemption
   columns:
   - name: discountredemption_id
@@ -427,10 +437,17 @@ models:
     description: int, foreign key for ecommerce_discount
   - name: order_id
     description: int, foreign key for ecommerce_orders
+  - name: discountredemption_is_deleted_at_source
+    description: boolean, true for a redemption MITx Online has deleted, as it does
+      when it deletes the redeemed discount. Its columns are the last version the
+      raw history recorded before the delete.
+    tests:
+    - not_null
   tests:
   - dbt_expectations.expect_table_row_count_to_equal_other_table:
       arguments:
         compare_model: ref('stg__mitxonline__app__postgres__ecommerce_discountredemption')
+        row_condition: "not discountredemption_is_deleted_at_source"
 - name: int__mitxonline__ecommerce_transaction
   columns:
   - name: transaction_id
@@ -3153,14 +3170,16 @@ unit_tests:
   - input: ref('int__mitxonline__ecommerce_product')
     rows:
     - {product_id: 50, product_price: 2000.00}
-  - input: ref('stg__mitxonline__app__postgres__ecommerce_discount')
+  - input: ref('int__mitxonline__ecommerce_discount')
     rows:
     - {discount_id: 11, discount_type: percent-off, discount_amount: 50.00}
     - {discount_id: 12, discount_type: fixed-price, discount_amount: 200.00}
-  - input: ref('stg__mitxonline__app__postgres__ecommerce_discountredemption')
+  - input: ref('int__mitxonline__ecommerce_discountredemption')
     rows:
-    - {order_id: 2, discount_id: 11, discountredemption_timestamp: '2026-01-01T00:00:00'}
-    - {order_id: 3, discount_id: 12, discountredemption_timestamp: '2026-01-01T00:00:00'}
+    - {order_id: 2, discount_id: 11, discountredemption_timestamp: '2026-01-01T00:00:00',
+      discountredemption_is_deleted_at_source: false}
+    - {order_id: 3, discount_id: 12, discountredemption_timestamp: '2026-01-01T00:00:00',
+      discountredemption_is_deleted_at_source: false}
   - input: ref('int__mitxonline__ecommerce_transaction')
     rows: []
   expect:
@@ -3169,3 +3188,69 @@ unit_tests:
     - {line_id: 2, product_price: 2000.00, line_price: 1000.00, discount_amount: 250.00}
     - {line_id: 3, product_price: 2000.00, line_price: 900.00, discount_amount: 600.00}
     - {line_id: 4, product_price: 2000.00, line_price: 300.00, discount_amount: null}
+
+- name: test_int_mitxonline__ecommerce_discount_keeps_discounts_deleted_at_source
+  description: >
+    Discount 2 was deleted in MITx Online and is back from the raw history,
+    flagged. Discount 3 was deleted and then restored, so its deleted version
+    is closed. Discount 1's deleted version is newer than the live row staging
+    read, so staging wins.
+  model: int__mitxonline__ecommerce_discount
+  given:
+  - input: ref('stg__mitxonline__app__postgres__ecommerce_discount')
+    rows:
+    - {discount_id: 1, discount_code: LIVE, discount_type: percent-off, discount_amount: 10.00}
+    - {discount_id: 3, discount_code: RESTORED, discount_type: percent-off, discount_amount: 30.00}
+  - input: ref('snapshot_raw__mitxonline__app__postgres__ecommerce_discount')
+    format: sql
+    rows: |
+      select
+          cast(id as bigint) as id
+          , cast(20 as double) as amount
+          , code as discount_code
+          , 'dollars-off' as discount_type
+          , cast(null as bigint) as max_redemptions
+          , 'one-time' as redemption_type
+          , 'sales' as payment_type
+          , cast(timestamp '2025-08-01 00:00:00' as timestamp with time zone) as created_on
+          , cast(timestamp '2025-08-01 00:00:00' as timestamp with time zone) as updated_on
+          , cast(null as timestamp with time zone) as activation_date
+          , cast(null as timestamp with time zone) as expiration_date
+          , is_deleted as dbt_is_deleted
+          , cast(valid_to as timestamp with time zone) as dbt_valid_to
+      from (
+          values
+          (1, 'LIVE', 'True', null)
+          , (2, 'GONE', 'True', null)
+          , (3, 'RESTORED', 'True', timestamp '2026-12-02 00:00:00')
+      ) as history (id, code, is_deleted, valid_to)
+  expect:
+    rows:
+    - {discount_id: 1, discount_code: LIVE, discount_amount_text: null, discount_is_deleted_at_source: false}
+    - {discount_id: 2, discount_code: GONE, discount_amount_text: '$20.00', discount_is_deleted_at_source: true}
+    - {discount_id: 3, discount_code: RESTORED, discount_amount_text: null, discount_is_deleted_at_source: false}
+
+- name: test_int_mitxonline__ecommerce_discountredemption_keeps_redemptions_deleted_at_source
+  description: >
+    Redemption 2 was deleted in MITx Online with its discount and is back from
+    the raw history, flagged, still pointing at its order and discount.
+  model: int__mitxonline__ecommerce_discountredemption
+  given:
+  - input: ref('stg__mitxonline__app__postgres__ecommerce_discountredemption')
+    rows:
+    - {discountredemption_id: 1, order_id: 10, discount_id: 100}
+  - input: ref('snapshot_raw__mitxonline__app__postgres__ecommerce_discountredemption')
+    format: sql
+    rows: |
+      select
+          cast(2 as bigint) as id
+          , cast(7 as bigint) as redeemed_by_id
+          , cast(20 as bigint) as redeemed_order_id
+          , cast(200 as bigint) as redeemed_discount_id
+          , cast(timestamp '2025-08-01 00:00:00' as timestamp with time zone) as redemption_date
+          , 'True' as dbt_is_deleted
+          , cast(null as timestamp with time zone) as dbt_valid_to
+  expect:
+    rows:
+    - {discountredemption_id: 1, order_id: 10, discount_id: 100, discountredemption_is_deleted_at_source: false}
+    - {discountredemption_id: 2, order_id: 20, discount_id: 200, discountredemption_is_deleted_at_source: true}

@@ -3792,7 +3792,7 @@ unit_tests:
     fixed-price amounts as stored.
   model: dim_discount
   given:
-  - input: ref('stg__mitxonline__app__postgres__ecommerce_discount')
+  - input: ref('int__mitxonline__ecommerce_discount')
     rows:
     - {discount_id: 1, discount_code: ONLINE25, discount_type: percent-off, discount_amount: 25.00}
   - input: ref('int__mitxpro__ecommerce_allcoupons')
@@ -3830,7 +3830,7 @@ unit_tests:
     on dim_discount_type's codes, and leaves paid-amount-off unmapped.
   model: dim_discount
   given:
-  - input: ref('stg__mitxonline__app__postgres__ecommerce_discount')
+  - input: ref('int__mitxonline__ecommerce_discount')
     rows:
     - {discount_id: 1, discount_code: A, discount_type: percent-off}
     - {discount_id: 2, discount_code: B, discount_type: dollars-off}

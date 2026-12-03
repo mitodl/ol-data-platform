@@ -1,6 +1,6 @@
 with mitxonline_discounts as (
     select *
-    from {{ ref('stg__mitxonline__app__postgres__ecommerce_discount') }}
+    from {{ ref('int__mitxonline__ecommerce_discount') }}
 )
 , mitxpro_coupons as (
     select *
