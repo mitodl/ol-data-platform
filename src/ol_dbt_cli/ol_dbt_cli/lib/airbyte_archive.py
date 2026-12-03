@@ -176,16 +176,20 @@ def unregister_tables(unit: Unit) -> list[str]:
     :returns: The raw table names, sorted.
     :rtype: list[str]
     :raises RenderError: When the unit is not a database unit, whose source is
-        not held to its modeled tables, or its dlt source appends, which keeps
-        the Airbyte tables as the record.
+        not held to its modeled tables, has no ``dlt:`` block, so nothing would
+        recreate the tables, or its dlt source appends, which keeps the Airbyte
+        tables as the record.
     """
     if unit.data.get("layer") not in DATABASE_LAYERS:
         msg = f"{unit.key} is not a database unit, so its dlt source need not load its modeled tables"
         raise RenderError(msg)
+    if not unit.data.get("dlt"):
+        msg = f"{unit.key} has no dlt source, so nothing would recreate its raw tables"
+        raise RenderError(msg)
     if _dlt_appends(unit):
         msg = f"{unit.key}'s dlt source appends to its Airbyte tables, which stay the record"
         raise RenderError(msg)
-    return sorted(str(table["raw_table"]) for table in unit.tables if table["modeled"])
+    return sorted(str(table["raw_table"]) for table in unit.tables if table.get("modeled", False))
 
 
 def plan_unregister(tables: list[str], entries: dict[str, CatalogEntry], bucket: str) -> UnregisterPlan:

@@ -184,9 +184,13 @@ def _entry(location: str) -> CatalogEntry:
     return CatalogEntry(location=location, metadata_location=f"{location}/metadata/00001-a.metadata.json")
 
 
+DLT_REPLACE = {"source_module": "ol_dlt.sources.app", "write_disposition": "replace"}
+
+
 def test_unregister_covers_the_modeled_tables_before_and_after_the_flip() -> None:
-    tables = [_table("c", modeled=True), _table("a", modeled=True), _table("b", modeled=False)]
-    before = _unit([_connection("production", ["a", "b", "c"])], tables)
+    # `modeled` defaults to false in the unit schema, so a table may leave it out.
+    tables = [_table("c", modeled=True), _table("a", modeled=True), _table("b", modeled=False), _table("d")]
+    before = _unit([_connection("production", ["a", "b", "c", "d"])], tables, dlt=DLT_REPLACE)
     after = Unit(path=before.path, data={**before.data, "loader": "dlt", "airbyte": None})
     assert unregister_tables(before) == unregister_tables(after) == ["raw__app__a", "raw__app__c"]
 
@@ -197,8 +201,14 @@ def test_an_appending_dlt_source_keeps_its_airbyte_tables() -> None:
         unregister_tables(unit)
 
 
+def test_a_unit_with_no_dlt_source_is_refused() -> None:
+    unit = _unit([_connection("production", ["a"])], [_table("a", modeled=True)])
+    with pytest.raises(RenderError, match="no dlt source"):
+        unregister_tables(unit)
+
+
 def test_a_non_database_unit_is_refused() -> None:
-    unit = _unit([_connection("production", ["a"])], [_table("a", modeled=True)], layer="api")
+    unit = _unit([_connection("production", ["a"])], [_table("a", modeled=True)], layer="api", dlt=DLT_REPLACE)
     with pytest.raises(RenderError, match="not a database unit"):
         unregister_tables(unit)
 
@@ -229,7 +239,9 @@ def test_raw_lake_names_follow_the_environment() -> None:
 
 def _inventory(tmp_path: Path, status: str) -> Path:
     unit = _unit(
-        [_connection("production", ["a", "b"], status=status)], [_table("a", modeled=True), _table("b", modeled=True)]
+        [_connection("production", ["a", "b"], status=status)],
+        [_table("a", modeled=True), _table("b", modeled=True)],
+        dlt=DLT_REPLACE,
     )
     (tmp_path / "units").mkdir()
     (tmp_path / "units" / unit.path.name).write_text(yaml.safe_dump(unit.data))

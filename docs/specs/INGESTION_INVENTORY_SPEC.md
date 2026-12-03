@@ -1346,7 +1346,8 @@ The cutover:
    no entry holds the name. Only the modeled tables go, because a database dlt source loads
    exactly those (ol_dlt's `test_spec_matches_the_modeled_tables_of_the_inventory_unit`;
    unit 1's source, which also loads its unmodeled tables, is the exception and was cut over
-   by hand). The command refuses any other layer, whose sources nothing holds to that. An
+   by hand). The command refuses any other layer, whose sources nothing holds to that, and a
+   unit with no `dlt:` block, whose tables nothing would recreate. An
    unmodeled Airbyte table keeps its entry and stays readable as the archive left it. Nothing
    reads the unit's raw tables between here and step 6, since step 2 stopped automation.
    Delete the Airbyte files once a week of dlt loads has run cleanly.
