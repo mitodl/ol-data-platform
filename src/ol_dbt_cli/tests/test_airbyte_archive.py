@@ -2,12 +2,24 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
-from ol_dbt_cli.lib.airbyte_archive import ArchiveTable, active_connections, archive_tables, diff_tables
+from ol_dbt_cli.commands import inventory as inventory_command
+from ol_dbt_cli.lib.airbyte_archive import (
+    ArchiveTable,
+    active_connections,
+    archive_tables,
+    diff_tables,
+    plan_unregister,
+    raw_lake,
+    unregister_tables,
+)
+from ol_dbt_cli.lib.glue_schema import CatalogEntry
 from ol_dbt_cli.lib.inventory import RenderError, Unit, load_units
 
 REAL_INVENTORY = Path(__file__).resolve().parents[3] / "ingestion" / "inventory"
@@ -163,3 +175,127 @@ def test_next_cutover_unit_archives_every_production_stream() -> None:
     assert all(table.raw_table.startswith("raw__xpro__app__postgres__") for table in archived)
     # Every table the diff compares needs its key, or it falls back to row counts.
     assert [table.raw_table for table in archived if not table.primary_key] == []
+
+
+BUCKET = "ol-data-lake-raw-production"
+
+
+def _entry(location: str) -> CatalogEntry:
+    return CatalogEntry(location=location, metadata_location=f"{location}/metadata/00001-a.metadata.json")
+
+
+def test_unregister_covers_the_modeled_tables_before_and_after_the_flip() -> None:
+    tables = [_table("c", modeled=True), _table("a", modeled=True), _table("b", modeled=False)]
+    before = _unit([_connection("production", ["a", "b", "c"])], tables)
+    after = Unit(path=before.path, data={**before.data, "loader": "dlt", "airbyte": None})
+    assert unregister_tables(before) == unregister_tables(after) == ["raw__app__a", "raw__app__c"]
+
+
+def test_an_appending_dlt_source_keeps_its_airbyte_tables() -> None:
+    unit = _unit([_connection("production", ["a"])], [_table("a", modeled=True)], dlt={"write_disposition": "append"})
+    with pytest.raises(RenderError, match="appends"):
+        unregister_tables(unit)
+
+
+def test_a_non_database_unit_is_refused() -> None:
+    unit = _unit([_connection("production", ["a"])], [_table("a", modeled=True)], layer="api")
+    with pytest.raises(RenderError, match="not a database unit"):
+        unregister_tables(unit)
+
+
+def test_only_entries_at_airbyte_locations_are_removed() -> None:
+    airbyte = _entry(f"s3://{BUCKET}/raw__app__a")
+    trailing_slash = _entry(f"s3://{BUCKET}/raw__app__b/")
+    dlt = _entry(f"s3://{BUCKET}/app/ol_warehouse_production_raw/raw__app__c")
+    plan = plan_unregister(
+        ["raw__app__a", "raw__app__b", "raw__app__c", "raw__app__d"],
+        {"raw__app__a": airbyte, "raw__app__b": trailing_slash, "raw__app__c": dlt},
+        BUCKET,
+    )
+    assert plan.airbyte == {"raw__app__a": airbyte, "raw__app__b": trailing_slash}
+    assert plan.elsewhere == {"raw__app__c": dlt}
+    assert plan.absent == ["raw__app__d"]
+
+
+def test_another_bucket_is_not_airbytes_location() -> None:
+    entry = _entry("s3://ol-data-lake-raw-qa/raw__app__a")
+    assert plan_unregister(["raw__app__a"], {"raw__app__a": entry}, BUCKET).elsewhere == {"raw__app__a": entry}
+
+
+def test_raw_lake_names_follow_the_environment() -> None:
+    assert raw_lake("production") == ("ol_warehouse_production_raw", BUCKET)
+    assert raw_lake("qa") == ("ol_warehouse_qa_raw", "ol-data-lake-raw-qa")
+
+
+def _inventory(tmp_path: Path, status: str) -> Path:
+    unit = _unit(
+        [_connection("production", ["a", "b"], status=status)], [_table("a", modeled=True), _table("b", modeled=True)]
+    )
+    (tmp_path / "units").mkdir()
+    (tmp_path / "units" / unit.path.name).write_text(yaml.safe_dump(unit.data))
+    return tmp_path
+
+
+def _fake_glue(monkeypatch: pytest.MonkeyPatch, entries: dict[str, CatalogEntry]) -> list[str]:
+    deleted: list[str] = []
+    monkeypatch.setattr(inventory_command, "catalog_entries", lambda _database, _tables: dict(entries))
+    monkeypatch.setattr(inventory_command, "delete_catalog_entries", lambda _database, tables: deleted.extend(tables))
+    return deleted
+
+
+def test_unregister_saves_each_entry_before_removing_and_keeps_earlier_backups(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    inventory_dir = _inventory(tmp_path, status="inactive")
+    backup = tmp_path / "entries.json"
+    earlier = {"location": "x", "metadata_location": "y"}
+    backup.write_text(
+        json.dumps(
+            {
+                "ol_warehouse_production_raw": {"raw__app__earlier": earlier},
+                "ol_warehouse_qa_raw": {"raw__app__a": earlier},
+            }
+        )
+    )
+    entries = {"raw__app__a": _entry(f"s3://{BUCKET}/raw__app__a")}
+    deleted = _fake_glue(monkeypatch, entries)
+    inventory_command.unregister_airbyte(
+        "app/app_postgres", environment="production", backup=backup, execute=True, inventory_dir=inventory_dir
+    )
+    assert deleted == ["raw__app__a"]
+    assert json.loads(backup.read_text()) == {
+        "ol_warehouse_production_raw": {
+            "raw__app__a": {
+                "location": f"s3://{BUCKET}/raw__app__a",
+                "metadata_location": f"s3://{BUCKET}/raw__app__a/metadata/00001-a.metadata.json",
+            },
+            "raw__app__earlier": earlier,
+        },
+        "ol_warehouse_qa_raw": {"raw__app__a": earlier},
+    }
+    assert not backup.with_name("entries.json.tmp").exists()
+
+
+def test_unregister_dry_run_changes_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    inventory_dir = _inventory(tmp_path, status="active")
+    backup = tmp_path / "entries.json"
+    deleted = _fake_glue(monkeypatch, {"raw__app__a": _entry(f"s3://{BUCKET}/raw__app__a")})
+    inventory_command.unregister_airbyte(
+        "app/app_postgres", environment="production", backup=backup, inventory_dir=inventory_dir
+    )
+    assert deleted == []
+    assert not backup.exists()
+
+
+def test_unregister_refuses_while_a_connection_is_active(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    inventory_dir = _inventory(tmp_path, status="active")
+    deleted = _fake_glue(monkeypatch, {"raw__app__a": _entry(f"s3://{BUCKET}/raw__app__a")})
+    with pytest.raises(SystemExit):
+        inventory_command.unregister_airbyte(
+            "app/app_postgres",
+            environment="production",
+            backup=tmp_path / "entries.json",
+            execute=True,
+            inventory_dir=inventory_dir,
+        )
+    assert deleted == []

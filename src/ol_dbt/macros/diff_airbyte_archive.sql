@@ -13,8 +13,9 @@
     those keep the same `updated_on` (a loader difference, or a bulk update
     Django's auto_now did not stamp), how many loaded values do not cast to
     the archive's type, and whether raw
-    holds the column with no value at all (dlt writes into the Airbyte table's
-    schema, so a column dlt does not load stays there, null).
+    holds the column with no value at all. dlt writes a table of its own (the
+    cutover takes the Airbyte table out of the catalog first), so a column
+    dlt does not load is listed as in the archive only.
 
     Loader columns (`_airbyte_*`, `_ab_*`, `_dlt_*`) are left out, and so are
     the columns the archive itself leaves out (raw_history_secret_patterns()
