@@ -12,7 +12,10 @@ loader: dlt
 table_prefix: raw__podcast__rss__
 # An RSS feed may carry only a show's recent episodes, so an episode that drops
 # out of the feed was not necessarily deleted.
+# Live because the snapshots are the only lasting record of episodes that leave
+# their feed, which includes every row raw loses when its tables are rebuilt.
 history:
+  live: true
   absence: aged_out
 dlt:
   source_module: ol_dlt.sources.podcast_rss
