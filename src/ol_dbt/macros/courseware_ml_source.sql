@@ -50,8 +50,9 @@
 
 {#
     The columns ml.assets.courseware_release writes to each table, as
-    _courseware__sources.yml describes them. A column added to a table's source
-    block goes here too: a model that selects a column missing here fails to build
+    _courseware__sources.yml describes them. A column added to the ml asset's
+    schemas or to the int__courseware__release_* candidate model it copies goes
+    here too: a model that selects a column missing here fails to build
     wherever the table does not exist yet, and no unit test reaches this branch.
 #}
 {% macro courseware_ml_source_columns() %}
