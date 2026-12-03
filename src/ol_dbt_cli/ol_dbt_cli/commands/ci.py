@@ -1,11 +1,12 @@
 """`ol-dbt ci` — build a pull request's changed dbt subgraph on the CI lake.
 
-The credentialed half of dbt PR CI (the GitHub Actions half only parses). A
-Concourse job runs ``ol-dbt ci build`` on each pull request. It materializes
-the change on StarRocks rather than compiling it, because some engine errors
-only fire when a table is written (an Iceberg v2 table cannot hold a JSON
-column, for one). What it selects, and why parents are built from fixtures
-rather than deferred to QA, is in ``ol_dbt_cli.lib.ci_plan``.
+The credentialed half of dbt PR CI (the GitHub Actions half parses, and runs
+unit tests on DuckDB). A Concourse job runs ``ol-dbt ci build`` on each pull
+request. It materializes the change on StarRocks rather than compiling it,
+because some engine errors only fire when a table is written ("Invalid schema
+for v2: variant is not supported until v3", for one). What it selects, and
+why parents are built from fixtures rather than deferred to QA, is in
+``ol_dbt_cli.lib.ci_plan``.
 
 Each build replaces the CI raw schema's tables with the committed fixtures, so
 two builds must not run at once. Outside Concourse, log in to Vault with OIDC

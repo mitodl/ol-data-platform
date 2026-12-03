@@ -354,8 +354,9 @@ StarRocks, and two decisions changed its mechanics:
    on (owner decision 2026-12-03). Fixtures cover 41 raw tables, which reach 86 of 864 models.
 3. `ol-dbt fixtures load --env ci`, then `dbt build` of the rest into
    `ol_data_lake_ci.ol_warehouse_ci_pr_<n>_<layer>`. It materializes the tables rather than
-   compiling them: two of the three failed attempts at PR #2493 failed only when the table was
-   written (Iceberg v2 has no JSON column type), so a compile-only check would not catch them.
+   compiling them, because some engine errors fire only when the table is written (e.g.
+   "Invalid schema for v2: variant is not supported until v3"), and a compile-only check would
+   not catch them.
 4. The `pr_<n>` schemas are dropped whether or not the build passed (`ol-dbt ci teardown` does
    the same for a build that was killed). The exit code is dbt's.
 
