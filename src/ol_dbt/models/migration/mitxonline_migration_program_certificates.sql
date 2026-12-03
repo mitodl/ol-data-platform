@@ -54,6 +54,8 @@ with certificates as (
     -- unnest_sequence needs a length of 1 or more
     where {{ array_length('xpro_revisions.signatory_ids') }} > 0
     group by xpro_revisions.wagtailcore_revision_id
+    -- A revision with a signatory that is not in MITx Online matches no revision
+    having count(*) = count(mitxonline_signatories.wagtail_page_id)
 )
 
 -- Every revision of each MITx Online program's certificate page, with its signatories

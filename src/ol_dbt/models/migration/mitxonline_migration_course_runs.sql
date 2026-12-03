@@ -30,21 +30,31 @@ with xpro_migration_runs as (
     where runs.platform = 'mitxpro' and runs.is_current = true
 )
 
+-- xpro_runs holds only the runs to migrate, so this finds the other runs of their courses
+, xpro_courses as (
+    select distinct
+        xpro_runs.course_readable_id
+        , runs.course_id
+    from xpro_runs
+    inner join {{ ref('stg__mitxpro__app__postgres__courses_courserun') }} as runs
+        on xpro_runs.courserun_readable_id = runs.courserun_readable_id
+)
+
 -- The task creates one MITx Online certificate page per course, with the signatories on the
--- page revision of the course's newest certificate
+-- page revision of the course's newest certificate on any xPRO run
 , xpro_course_revisions as (
     select
-        xpro_runs.course_readable_id
+        xpro_courses.course_readable_id
         , certificates.certificate_page_revision_id
         , row_number() over (
-            partition by xpro_runs.course_readable_id
+            partition by xpro_courses.course_readable_id
             order by certificates.courseruncertificate_created_on desc nulls last, certificates.courseruncertificate_id desc
         ) as row_num
     from {{ ref('stg__mitxpro__app__postgres__courses_courseruncertificate') }} as certificates
     inner join {{ ref('stg__mitxpro__app__postgres__courses_courserun') }} as runs
         on certificates.courserun_id = runs.courserun_id
-    inner join xpro_runs
-        on runs.courserun_readable_id = xpro_runs.courserun_readable_id
+    inner join xpro_courses
+        on runs.course_id = xpro_courses.course_id
     where certificates.certificate_page_revision_id is not null
 )
 
@@ -64,13 +74,12 @@ with xpro_migration_runs as (
 , xpro_signatories as (
     select
         xpro_course_signatory_ids.course_readable_id
-        , array_distinct(
-            {{ array_agg_filter(
-                'signatories.cms_signatorypage_name'
-                , "signatories.cms_signatorypage_name <> ''"
-                , order_by='signatories.cms_signatorypage_name nulls last'
-            ) }}
-        ) as signatory_names
+        , {{ array_agg_filter(
+            'signatories.cms_signatorypage_name'
+            , "signatories.cms_signatorypage_name <> ''"
+            , order_by='signatories.cms_signatorypage_name nulls last'
+            , distinct=true
+        ) }} as signatory_names
     from xpro_course_signatory_ids
     cross join
         {{ unnest_sequence(array_length('xpro_course_signatory_ids.signatory_ids'), 'signatory_positions', 'position') }}
