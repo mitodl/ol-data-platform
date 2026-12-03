@@ -423,6 +423,28 @@ def _refuse_ambiguous_login_suffix(
         sys.exit(1)
 
 
+def _lake_connection(lake: _LakeTarget, host: str, port: int) -> Any:  # noqa: ANN401
+    """Open an autocommit connection with the login *lake*'s profile uses.
+
+    A ``login`` target connects as the developer with the ID token file
+    ``bin/starrocks-auth`` maintains; the others with the Vault credential in
+    ``DBT_STARROCKS_USERNAME`` / ``DBT_STARROCKS_PASSWORD``.
+    """
+    import mysql.connector  # noqa: PLC0415
+
+    login: dict[str, Any] = (
+        {
+            "user": os.environ["STARROCKS_USER"],
+            "auth_plugin": "authentication_openid_connect_client",
+            "openid_token_file": os.environ[_id_token_env_var(lake.env)],
+            "use_pure": True,
+        }
+        if lake.oidc
+        else {"user": os.environ["DBT_STARROCKS_USERNAME"], "password": os.environ["DBT_STARROCKS_PASSWORD"]}
+    )
+    return mysql.connector.connect(host=host, port=port, autocommit=True, **login)
+
+
 def _ensure_profile_schema(  # noqa: PLR0913
     lake: _LakeTarget, schema: str, host: str, port: int, dbt_dir: Path, cli_vars: dict[str, Any]
 ) -> None:
@@ -434,7 +456,6 @@ def _ensure_profile_schema(  # noqa: PLR0913
     from the same place the macro reads it.
     ``IF NOT EXISTS`` leaves an existing database as it is, location or not.
     """
-    import mysql.connector  # noqa: PLC0415
     from mysql.connector import errors  # noqa: PLC0415
 
     roots = (
@@ -448,20 +469,10 @@ def _ensure_profile_schema(  # noqa: PLR0913
         )
         sys.exit(1)
     location = f"{roots[lake.catalog]}/{schema}"
-    # The same login the profile uses, so the database is made by whoever the
-    # build runs as.
-    login: dict[str, Any] = (
-        {
-            "user": os.environ["STARROCKS_USER"],
-            "auth_plugin": "authentication_openid_connect_client",
-            "openid_token_file": os.environ[_id_token_env_var(lake.env)],
-            "use_pure": True,
-        }
-        if lake.oidc
-        else {"user": os.environ["DBT_STARROCKS_USERNAME"], "password": os.environ["DBT_STARROCKS_PASSWORD"]}
-    )
     try:
-        connection = mysql.connector.connect(host=host, port=port, autocommit=True, **login)
+        # The same login the profile uses, so the database is made by whoever
+        # the build runs as.
+        connection = _lake_connection(lake, host, port)
         try:
             connection.cursor().execute(
                 f"CREATE DATABASE IF NOT EXISTS {qualified_name(lake.catalog, schema)} "
@@ -936,3 +947,190 @@ def run(  # noqa: PLR0913
                 # would replace dbt's exit code with a traceback's.
                 err_console.print(f"[yellow]Branch report skipped:[/] {exc!r}")
         raise
+
+
+# The developer lake target of each environment, the one whose copies cleanup drops.
+_DEV_LAKE_TARGETS: dict[str, tuple[str, _LakeTarget]] = {
+    lake.env: (name, lake) for name, lake in _LAKE_TARGETS.items() if lake.oidc
+}
+
+
+def _developer_schemas(
+    schemas: list[str], lake: _LakeTarget, prefix: str, layers: set[str]
+) -> tuple[list[str], list[str]]:
+    """Split the *schemas* under ``<base>_<prefix>`` into the copy and the rest.
+
+    The copy is the profile schema ``<base>_<prefix>`` and its
+    ``<base>_<prefix>_<layer>`` schemas, and nothing else, so the name typed to
+    confirm a drop covers every schema dropped. Any other ``<base>_<prefix>_*``
+    schema (a labelled copy, or another suffix that starts with *prefix*) comes
+    back second, to be named in its own run.
+
+    :returns: the copy's schemas, then the other schemas sharing its prefix.
+    :rtype: tuple[list[str], list[str]]
+    """
+    copy = f"{lake.schema}_{prefix}"
+    canonical = {lake.schema} | {f"{lake.schema}_{layer}" for layer in layers | {"raw"}}
+    members = ({copy} | {f"{copy}_{layer}" for layer in layers}) - canonical
+    under = sorted(schema for schema in schemas if schema.startswith(f"{copy}_"))
+    return sorted(schema for schema in schemas if schema in members), [s for s in under if s not in members]
+
+
+def _refuse_cleanup_prefix(lake: _LakeTarget, prefix: str, layers: set[str]) -> None:
+    """Exit when *prefix* could match schemas that are not a developer copy.
+
+    :raises SystemExit: when *prefix* is shorter than two characters, is not a
+        name Glue accepts, is or starts with a layer name
+        (``ol_warehouse_qa_staging`` is the canonical staging schema), or ends
+        with one (``alice_staging``, the prefix ``--label staging`` makes, is
+        the staging schema of Alice's unlabelled copy).
+    """
+    valid = _GLUE_DATABASE_NAME.fullmatch(f"{lake.schema}_{prefix}") and not prefix.startswith("_")
+    if len(prefix) < 2 or prefix.endswith("_") or not valid:  # noqa: PLR2004
+        err_console.print(f"[red]{prefix!r} is not a schema suffix:[/] 2+ lowercase letters, digits and underscores.")
+        sys.exit(1)
+    protected = layers | {"raw"}
+    if any(prefix == layer or prefix.startswith(f"{layer}_") for layer in protected):
+        err_console.print(f"[red]{prefix!r} starts with a layer name,[/] so it would match canonical schemas.")
+        sys.exit(1)
+    if layer := next((layer for layer in protected if prefix.endswith(f"_{layer}")), None):
+        owner = f"{lake.schema}_{prefix.removesuffix(f'_{layer}')}"
+        err_console.print(
+            f"[red]{lake.schema}_{prefix} is the {layer} schema of the copy {owner},[/] not a copy of its own. "
+            "Pick a --label or --suffix that does not end with a layer name."
+        )
+        sys.exit(1)
+
+
+@starrocks_app.command
+def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
+    *,
+    env: Annotated[
+        Literal["qa", "production"],
+        Parameter(name=["--env", "-e"], help="Environment whose lake holds the copy."),
+    ] = "qa",
+    label: Annotated[
+        str | None,
+        Parameter(
+            help="Drop the copy built with this schema_label (default: the unlabelled copy).",
+            show_default=False,
+        ),
+    ] = None,
+    suffix: Annotated[
+        str | None,
+        Parameter(
+            help="Drop the schemas of this suffix instead of your login's, e.g. a legacy dev_qa/dev_production "
+            "schema_suffix that differs from your StarRocks login.",
+            show_default=False,
+        ),
+    ] = None,
+    port_forward: Annotated[
+        bool,
+        Parameter(name="--port-forward", help="Tunnel the FE's MySQL port with kubectl port-forward."),
+    ] = True,
+    local_port: Annotated[
+        int | None,
+        Parameter(
+            name="--local-port",
+            help="Local end of the port-forward (see `ol-dbt starrocks --help`).",
+            show_default=False,
+        ),
+    ] = None,
+    execute: Annotated[bool, Parameter(help="Drop the tables and schemas (default: list them only).")] = False,
+    yes: Annotated[bool, Parameter(help="Skip the typed confirmation (not with --suffix).")] = False,
+) -> None:
+    """Drop your developer copy of a lake: the ``starrocks_dev_<env>`` schemas named after your login.
+
+    Lists ``ol_data_lake_<env>.ol_warehouse_<env>_<login>`` and its
+    ``..._<login>_<layer>`` schemas, with their tables, and names the other
+    ``..._<login>_*`` schemas (labelled copies) it leaves alone. With
+    ``--execute`` it drops each table with FORCE, which deletes its data files
+    as well as its Glue entry, then the emptied schemas. The schemas the legacy
+    Trino ``dev_qa`` / ``dev_production`` targets made live in the same Glue
+    databases, so ``--suffix <schema_suffix>`` clears those too. StarRocks
+    lists only the Iceberg tables of a Glue database, so a schema that also
+    holds a Trino view fails to drop; it is reported and left in place.
+
+    Runs as you, under ``bin/starrocks-auth``::
+
+        bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa
+        bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa --execute
+    """
+    from mysql.connector import errors  # noqa: PLC0415
+
+    target, lake = _DEV_LAKE_TARGETS[env]
+    _require_live_id_token(target, env)
+    # No --project-dir: the layer names are what keeps the canonical schemas out
+    # of the match, so they come from this repo's project and nowhere else.
+    layers = _layer_schemas(_find_dbt_dir(None))
+    if suffix is not None and label is not None:
+        err_console.print("[red]--suffix names the whole suffix;[/] --label only applies to your login's copies.")
+        sys.exit(1)
+    if suffix is not None and yes:
+        err_console.print("[red]--suffix needs the typed confirmation;[/] drop --yes.")
+        sys.exit(1)
+    if label == "":
+        err_console.print("[red]--label is empty.[/]")
+        sys.exit(1)
+    prefix = suffix if suffix is not None else os.environ["STARROCKS_USER"] + (f"_{label}" if label else "")
+    _refuse_cleanup_prefix(lake, prefix, layers)
+
+    env_cfg = _ENVS[env]
+    host = "127.0.0.1" if port_forward else env_cfg["host"]
+    port = _start_port_forward(env_cfg, local_port) if port_forward else _STARROCKS_PORT
+    console.print(
+        f"[bold]ol-dbt starrocks cleanup[/] — {lake.catalog}.{lake.schema}_{prefix}[_*] as "
+        f"[cyan]{os.environ['STARROCKS_USER']}[/], mode: [cyan]{'EXECUTE' if execute else 'LIST'}[/]"
+    )
+    connection = _lake_connection(lake, host, port)
+    try:
+        cursor = connection.cursor()
+        cursor.execute(f"SHOW DATABASES FROM `{lake.catalog}`")
+        schemas, others = _developer_schemas([str(name) for (name,) in cursor.fetchall()], lake, prefix, layers)
+        if others:
+            console.print(
+                f"Left alone (other copies; name one with --label or --suffix): {', '.join(others)}",
+                markup=False,
+                highlight=False,
+            )
+        if not schemas:
+            console.print(f"No schemas match {lake.schema}_{prefix} in {lake.catalog}.")
+            return
+        tables: dict[str, list[str]] = {}
+        for schema in schemas:
+            cursor.execute(f"SHOW TABLES FROM {qualified_name(lake.catalog, schema)}")
+            tables[schema] = sorted(str(name) for (name,) in cursor.fetchall())
+            console.print(f"  {schema}: {len(tables[schema])} table(s)")
+        total = sum(len(names) for names in tables.values())
+        console.print(f"{len(schemas)} schema(s), {total} Iceberg table(s).")
+        if not execute:
+            console.print("Nothing dropped. Pass --execute to drop them.")
+            return
+        if not yes:
+            answer = input(f"Type {lake.schema}_{prefix} to drop these schemas and their data: ")
+            if answer.strip() != f"{lake.schema}_{prefix}":
+                console.print("Aborted; nothing dropped.")
+                sys.exit(1)
+        failed: list[str] = []
+        for schema in schemas:
+            left = False
+            for table in tables[schema]:
+                try:
+                    cursor.execute(f"DROP TABLE IF EXISTS {qualified_name(lake.catalog, schema, table)} FORCE")
+                except errors.Error as exc:
+                    left = True
+                    failed.append(f"{schema}.{table}: {exc}")
+            if left:
+                continue
+            try:
+                cursor.execute(f"DROP DATABASE IF EXISTS {qualified_name(lake.catalog, schema)}")
+                console.print(f"  dropped {schema}")
+            except errors.Error as exc:
+                failed.append(f"{schema}: {exc}")
+        if failed:
+            err_console.print(f"[red]{len(failed)} object(s) not dropped:[/]")
+            for line in failed:
+                err_console.print(f"  {line}", markup=False, highlight=False)
+            sys.exit(1)
+    finally:
+        connection.close()

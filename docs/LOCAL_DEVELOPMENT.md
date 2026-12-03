@@ -115,6 +115,18 @@ uv run dbt run --target dev_local
 - **Pros**: Fast, zero cloud costs, minimal storage
 - **Cons**: S3 read latency (acceptable for dev)
 
+### `starrocks_dev_qa` / `starrocks_dev_production` (StarRocks, your own copy)
+```bash
+# Your copy of the QA warehouse: ol_data_lake_qa.ol_warehouse_qa_<login>_<layer>
+bin/starrocks-auth --env qa --output exec -- \
+    ol-dbt starrocks build --env qa --target starrocks_dev_qa --select my_model
+```
+- **Storage**: Iceberg in Glue, `ol_warehouse_<env>_<login>_<layer>` schemas named after your StarRocks login (add `--vars '{schema_label: <label>}'` for a second copy)
+- **Auth**: you, through Keycloak (`bin/starrocks-auth` keeps the ID token fresh for the whole build); no Vault
+- **Sources**: the environment's lake, with unselected parents deferred to the saved state
+- **Cleanup**: `ol-dbt starrocks cleanup` (see [Cleaning Up StarRocks Development Schemas](#cleaning-up-starrocks-development-schemas))
+- **Use**: checking a model on StarRocks and real data before a PR; the replacement for `dev_qa` / `dev_production`
+
 ### `dev_qa` / `dev_production` (Trino with Suffixed Schema)
 ```yaml
 # Legacy approach, available until Galaxy access is revoked (M4 in ADR 0012)
@@ -283,6 +295,27 @@ duckdb ~/.ol-dbt/local.duckdb "DROP TABLE IF EXISTS my_model_name"
 du -sh ~/.ol-dbt/local.duckdb
 du -sh ~/.ol-dbt/temp/
 ```
+
+### Cleaning Up StarRocks Development Schemas
+
+`ol-dbt starrocks cleanup` drops one `starrocks_dev_<env>` copy: `ol_warehouse_<env>_<login>` and its `ol_warehouse_<env>_<login>_<layer>` schemas in `ol_data_lake_<env>`. A labelled copy (`ol_warehouse_<env>_<login>_<label>_*`) is listed as left alone; drop it with `--label`. It runs as you, so it can drop only what your StarRocks roles can.
+
+```bash
+# List the schemas and table counts (drops nothing)
+bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa
+
+# Drop them (asks you to type the copy's name first; --yes skips that)
+bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa --execute
+
+# Only the copy built with --vars '{schema_label: zendesk}'
+bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa --label zendesk --execute
+
+# Schemas a legacy dev_qa / dev_production build made under a schema_suffix other than your login
+# (always asks for the typed name)
+bin/starrocks-auth --env production --output exec -- ol-dbt starrocks cleanup --env production --suffix myname --execute
+```
+
+Each table is dropped with `FORCE`, which deletes its data files as well as its Glue entry, then the emptied schema is dropped. The Trino targets wrote to the same Glue databases, so this also clears what `dev_qa` / `dev_production` built, and keeps working after Galaxy access is revoked. StarRocks lists only the Iceberg tables of a Glue database, so the table counts leave out Trino-made views, and a schema still holding one fails to drop. It is reported and left in place (drop it with `ol-dbt local cleanup` while Galaxy is still reachable). A suffix that is or starts with a layer name (`staging`, `raw`, `b2b_analytics`, ...) is refused.
 
 ### Cleaning Up Trino Development Schemas
 
