@@ -180,14 +180,14 @@ models:
       mode.
     tests: [not_null]
   - name: certification_type
-    description: str, 'MicroMasters Credential' when the course's first live program
-      with a live page is a MicroMasters program, otherwise 'Certificate of Completion'.
-      MIT Learn uses it only when certification is true.
+    description: str, always 'Certificate of Completion'. A course in a MicroMasters
+      program awards a certificate of completion; only the program awards the MicroMasters
+      credential (mitxonline#4213). MIT Learn uses it only when certification is true.
     tests:
     - not_null
     - accepted_values:
         arguments:
-          values: ['MicroMasters Credential', 'Certificate of Completion']
+          values: ['Certificate of Completion']
   - name: availability
     description: str, 'dated' when any run of the course is enrollable and not self-paced,
       otherwise 'anytime'. Evaluated when the model builds.
@@ -995,17 +995,10 @@ unit_tests:
   - input: ref('stg__mitxonline__app__postgres__courses_department')
     rows:
     - {coursedepartment_id: 1, coursedepartment_name: Mathematics}
-  - input: ref('stg__mitxonline__app__postgres__courses_programrequirement')
-    rows:
-    - {program_id: 7, course_id: 1, programrequirement_node_type: course}
-  - input: ref('stg__mitxonline__app__postgres__courses_program')
-    rows:
-    - {program_id: 7, program_is_live: true, program_certification_type: MicroMasters
-        Credential}
   expect:
     rows:
     - {readable_id: course-1, has_page: true, published: true, certification: true,
-      certification_type: MicroMasters Credential, availability: anytime, course_numbers: [
+      certification_type: Certificate of Completion, availability: anytime, course_numbers: [
         "1.01x", "1.02x"], topics: ["Algebra", "Mathematics"], departments: ["Mathematics"],
       has_catalog_page: true, about: <p>About 1</p>, what_you_learn: <p>Skills</p>,
       prerequisites: null, faqs: '[{"question":"Why?","answer":"<p>Because</p>"}]'}

@@ -317,6 +317,28 @@
 
 
 {#
+    trim_characters: strip any of `characters` (a SQL string literal) from both
+    ends of string_expr. StarRocks rejects the standard `trim(both x from y)`
+    form, and Trino documents no `trim(y, x)` form.
+#}
+{% macro trim_characters(string_expr, characters) -%}
+    {{ adapter.dispatch('trim_characters', 'open_learning')(string_expr, characters) }}
+{%- endmacro %}
+
+{% macro default__trim_characters(string_expr, characters) -%}
+    trim(both {{ characters }} from {{ string_expr }})
+{%- endmacro %}
+
+{% macro duckdb__trim_characters(string_expr, characters) -%}
+    trim({{ string_expr }}, {{ characters }})
+{%- endmacro %}
+
+{% macro starrocks__trim_characters(string_expr, characters) -%}
+    trim({{ string_expr }}, {{ characters }})
+{%- endmacro %}
+
+
+{#
     mongo_objectid_timestamp: the creation time a Mongo ObjectId encodes in its first
     8 hex characters (Unix seconds), as a timestamp.
 #}

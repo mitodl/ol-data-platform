@@ -8,7 +8,7 @@ select
     id
     , user_id
     , course_id
-    , key
+    , {{ adapter.quote('key') }}
     , name
     , distinction
     , verify_uuid

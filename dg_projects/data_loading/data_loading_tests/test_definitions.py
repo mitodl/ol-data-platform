@@ -135,7 +135,6 @@ def test_code_location_builds() -> None:
     for expected in (
         "ol_warehouse_raw_data/raw__oll__google_sheets__courses",
         "ol_warehouse_raw_data/raw__edxorg__s3__tables__auth_user",
-        "ol_warehouse_raw_data/raw__edxorg__discovery__api__programs",
         "ol_warehouse_raw_data/raw__edxorg__discovery__api__program",
         "ol_warehouse_raw_data/raw__edxorg__discovery__api__program_course",
         "ol_warehouse_raw_data/raw__edxorg__discovery__api__mitx_course",

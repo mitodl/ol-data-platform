@@ -99,7 +99,7 @@ def test_edxorg_programs_grouped_with_edxorg() -> None:
     # edxorg programs (discovery API) shares the edxorg source-system group with
     # the edxorg S3 tables.
     spec = _specs_by_key(assets.mit_edx_programs_assets)[
-        "ol_warehouse_raw_data/raw__edxorg__discovery__api__programs"
+        "ol_warehouse_raw_data/raw__edxorg__discovery__api__program"
     ]
     assert spec.group_name == "edxorg"
 
