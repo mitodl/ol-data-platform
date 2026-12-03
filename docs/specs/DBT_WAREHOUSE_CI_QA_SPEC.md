@@ -329,29 +329,51 @@ document the regeneration command).
 
 ---
 
-## 6. Phase 2 — Slim data CI (Concourse, credentialed) — DESIGN
+## 6. Phase 2 — Slim data CI (Concourse, credentialed)
 
-**Depends on:** Phase 0 (`diff`), Phase 1 (green fast CI). Concourse (in-cluster) is required
-because this needs Trino OAuth/LDAP + Vault + `kubectl port-forward` that GitHub Actions
-cannot hold.
+**Depends on:** Phase 0 (`diff`), Phase 1 (green fast CI), and CI StarRocks' own lake
+(`ol_data_lake_ci`, ol-infrastructure#6533). Concourse is required because the build needs
+Vault credentials and a route to the CI StarRocks FE, which GitHub Actions does not have.
 
-Pipeline outline:
-1. Download the prod manifest from S3 (`DbtS3ArtifactsResource`, prefix
-   `openmetadata/dbt-artifacts`) → use as `--state` baseline.
-2. `ol-dbt run` builds `--select state:modified+ result:error+ result:fail+ --defer` into a
-   **per-PR namespaced schema** `ol_warehouse_qa_ci_pr_<n>` (via `schema_suffix` var =
-   `ci_pr_<n>`).
-3. `dbt test` on the built + deferred selection.
-4. Auto-run `ol-dbt diff` for each changed mart/reporting model vs the base ref (reusing the
-   Phase 0 command, `--format json`, gating on exit 1).
-5. Teardown: existing `ol-dbt local cleanup` + `PROTECTED_SCHEMAS` guard drops
-   `ol_warehouse_qa_ci_pr_<n>`.
-6. StarRocks `b2b_analytics` changes build against a namespaced StarRocks schema — **requires
-   Phase 2a**.
+The original design built `state:modified+ --defer` into QA Trino. ADR 0012 moved it to CI
+StarRocks, and two decisions changed its mechanics:
+
+- **No deferral.** dbt-starrocks records a lake relation without its catalog, so a deferred
+  parent resolves inside `ol_data_lake_ci` under QA's schema names. A CI build makes every
+  parent from the fixture tables `ol-dbt fixtures load --env ci` writes to
+  `ol_warehouse_ci_raw` (owner decision 2026-10-29).
+- **Changed set from git, not the production manifest.** The production manifest is built for
+  another adapter and target, so `state:modified` against it flags config differences that are
+  not changes. `ol-dbt ci` diffs from the PR's merge-base, as `validate` and `impact` do.
+
+`ol-dbt ci build --pr <n> --base-ref <sha>` is the whole job:
+1. `dbt parse --target ci`, then the plan (`ol_dbt_cli.lib.ci_plan`): the changed nodes (their
+   SQL, their properties YAML, their sources file, or a macro they call), everything downstream
+   of them, and every parent of those (dbt's `@`).
+2. Nodes whose lineage reads a source with no CI fixture are left out and reported, not failed
+   on (owner decision 2026-12-03). Fixtures cover 41 raw tables, which reach 86 of 864 models.
+3. `ol-dbt fixtures load --env ci`, then `dbt build` of the rest into
+   `ol_data_lake_ci.ol_warehouse_ci_pr_<n>_<layer>`. It materializes the tables rather than
+   compiling them: two of the three failed attempts at PR #2493 failed only when the table was
+   written (Iceberg v2 has no JSON column type), so a compile-only check would not catch them.
+4. The `pr_<n>` schemas are dropped whether or not the build passed (`ol-dbt ci teardown` does
+   the same for a build that was killed). The exit code is dbt's.
+
+With `VAULT_AWS_AUTH_ROLE` set, ol-dbt logs in to vault-ci with AWS IAM auth instead of a
+browser, and `ci build` revokes that token at the end, which revokes the StarRocks users issued
+under it. The Concourse job (in ol-infrastructure) is to use a role that can read only
+`database-starrocks/creds/admin`, post an advisory commit status (not a required check) until
+it has run clean on real PRs, never build a PR from a fork (it runs the PR's code with those
+credentials), and run one build at a time, since each build replaces the CI raw tables.
+
+Not yet built: the Concourse job itself, running `ol-dbt diff` on changed mart and reporting
+models (it needs the base ref's version built beside the PR's), and a b2b_analytics build on
+the CI cluster's `default_catalog`.
 
 ### Acceptance criteria (high level)
-- [ ] Per-PR schema build+test+diff+teardown, no collisions between concurrent PRs.
-- [ ] Deferral against prod manifest so only modified+ is built.
+- [x] Per-PR schema build+test+teardown, no collisions between concurrent PRs (builds are serial;
+  schemas are per PR).
+- [ ] Auto-diff of changed mart/reporting models against the base ref.
 
 ---
 

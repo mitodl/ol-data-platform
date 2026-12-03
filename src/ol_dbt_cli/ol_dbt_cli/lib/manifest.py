@@ -52,6 +52,8 @@ class ManifestModel:
     """For a model, the relation name dbt builds (``alias``), which defaults to ``name``."""
     custom_schema: str = ""
     """``config.schema``, the ``+schema`` before the target's ``generate_schema_name`` resolves it into ``schema``."""
+    patch_path: str = ""
+    """The properties YAML that documents the node, relative to the project root; "" when none does."""
 
     @property
     def column_names(self) -> set[str]:
@@ -248,6 +250,8 @@ def _parse_node(node_data: dict[str, Any]) -> ManifestModel:
         tags=node_data.get("tags") or [],
         alias=node_data.get("alias") or "",
         custom_schema=(node_data.get("config") or {}).get("schema") or "",
+        # dbt writes it as `<package>://<path>`.
+        patch_path=(node_data.get("patch_path") or "").partition("://")[2],
     )
 
 
