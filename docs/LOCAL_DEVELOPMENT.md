@@ -117,11 +117,11 @@ uv run dbt run --target dev_local
 
 ### `starrocks_dev_qa` / `starrocks_dev_production` (StarRocks, your own copy)
 ```bash
-# Your copy of the QA warehouse: ol_data_lake_qa.ol_warehouse_qa_<login>_<layer>
+# Your copy of the QA warehouse: ol_data_lake_qa.ol_warehouse_qa_<name>_<layer>
 bin/starrocks-auth --env qa --output exec -- \
     ol-dbt starrocks build --env qa --target starrocks_dev_qa --select my_model
 ```
-- **Storage**: Iceberg in Glue, `ol_warehouse_<env>_<login>_<layer>` schemas named after your StarRocks login (add `--vars '{schema_label: <label>}'` for a second copy)
+- **Storage**: Iceberg in Glue, `ol_warehouse_<env>_<name>_<layer>` schemas, where `<name>` (`STARROCKS_DEV_NAME`) comes from your Keycloak username: your MIT username for a plain `@mit.edu` address, otherwise the whole address with other characters as `_` and the start of your Keycloak user id appended. Your StarRocks login need not be a name Glue accepts, so it isn't used (add `--vars '{schema_label: <label>}'` for a second copy)
 - **Auth**: you, through Keycloak (`bin/starrocks-auth` keeps the ID token fresh for the whole build); no Vault
 - **Sources**: the environment's lake, with unselected parents deferred to the saved state
 - **Cleanup**: `ol-dbt starrocks cleanup` (see [Cleaning Up StarRocks Development Schemas](#cleaning-up-starrocks-development-schemas))
@@ -298,7 +298,7 @@ du -sh ~/.ol-dbt/temp/
 
 ### Cleaning Up StarRocks Development Schemas
 
-`ol-dbt starrocks cleanup` drops one `starrocks_dev_<env>` copy: `ol_warehouse_<env>_<login>` and its `ol_warehouse_<env>_<login>_<layer>` schemas in `ol_data_lake_<env>`. A labelled copy (`ol_warehouse_<env>_<login>_<label>_*`) is listed as left alone; drop it with `--label`. It runs as you, so it can drop only what your StarRocks roles can.
+`ol-dbt starrocks cleanup` drops one `starrocks_dev_<env>` copy: `ol_warehouse_<env>_<name>` and its `ol_warehouse_<env>_<name>_<layer>` schemas in `ol_data_lake_<env>`. A labelled copy (`ol_warehouse_<env>_<name>_<label>_*`) is listed as left alone; drop it with `--label`. It runs as you, so it can drop only what your StarRocks roles can.
 
 ```bash
 # List the schemas and table counts (drops nothing)
@@ -310,7 +310,7 @@ bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa -
 # Only the copy built with --vars '{schema_label: zendesk}'
 bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa --label zendesk --execute
 
-# Schemas a legacy dev_qa / dev_production build made under a schema_suffix other than your login
+# Schemas a legacy dev_qa / dev_production build made under a schema_suffix other than your name
 # (always asks for the typed name)
 bin/starrocks-auth --env production --output exec -- ol-dbt starrocks cleanup --env production --suffix myname --execute
 ```
