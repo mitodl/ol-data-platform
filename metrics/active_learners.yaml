@@ -38,6 +38,8 @@ status: Draft
 implemented_by:
 - dbt_model: afact_learner_courserun_daily_activity
   columns: [user_fk, activity_date_key]
+- dbt_model: organization_administration_report
+  columns: [user_email, activity_date, active_count]
 - dbt_model: mv_b2b_monthly_engagement_trend
   columns: [monthly_active_learners]
 - dbt_model: mv_b2b_contract_monthly_engagement_trend
