@@ -465,8 +465,10 @@ models:
     description: str, description of the course image
   - name: course_hides_download
     description: boolean, whether OCW hides the course's download link
-  - name: course_retrieved_on
-    description: timestamp, when the course was last read from the bucket
+  - name: course_published_on
+    description: str, ISO 8601 time ocw-studio last published the site live (its publish_date),
+      from Studio or the mass_publish command. Of two sites with the course's url_path,
+      the later.
 
 - name: int__ocw__content_files
   description: One row per page and resource of a live OCW course, from the OCW live
@@ -808,16 +810,18 @@ unit_tests:
     a renamed site left behind is not a course, and neither is a site with any
     unpublish_status. ocw-studio sets it on the unpublish request and clears it
     when a live publish is requested (publish_version in websites/views.py), so
-    a republished site has none.
+    a republished site has none. The publish time is the site's publish_date,
+    the later one when two sites hold the path.
   model: int__ocw__live_courses
   given:
   - input: ref('stg__ocw__studio__postgres__websites_website')
     rows:
     # a-course was unpublished and published again.
-    - {website_url_path: courses/a-course, website_unpublish_status: null}
-    - {website_url_path: courses/b-course, website_unpublish_status: null}
-    # Two sites holding one url_path do not double the course.
-    - {website_url_path: courses/b-course, website_unpublish_status: null}
+    - {website_url_path: courses/a-course, website_unpublish_status: null, website_publish_date_updated_on: "2026-11-02T15:04:05.123"}
+    - {website_url_path: courses/b-course, website_unpublish_status: null, website_publish_date_updated_on: "2026-09-14T06:21:02.688"}
+    # Two sites holding one url_path do not double the course, which takes the
+    # later publish.
+    - {website_url_path: courses/b-course, website_unpublish_status: null, website_publish_date_updated_on: "2026-10-12T09:30:00.000"}
     # Requested, with the bucket not yet emptied, and removed.
     - {website_url_path: courses/c-course, website_unpublish_status: not-started}
     - {website_url_path: courses/d-course, website_unpublish_status: succeeded}
@@ -864,12 +868,13 @@ unit_tests:
       course_year: "2007", course_levels: [Graduate], course_department_numbers: [
         "1", "11"], course_topics: [Civil Engineering, Engineering], course_learn_topics: [
         Engineering], course_image_src: /courses/a-course/a.jpg, course_image_alt: Bridge,
-      course_instructors_json: '[]', course_image_description: A bridge., course_hides_download: true}
+      course_instructors_json: '[]', course_image_description: A bridge., course_hides_download: true,
+      course_published_on: "2026-11-02T15:04:05.123"}
     - {course_slug: b-course, courserun_readable_id: a062e4e8db044bcdbb1d4d6f80c18083,
       course_extra_course_numbers: [], course_term: null, course_year: null, course_levels: [],
       course_department_numbers: [], course_topics: [], course_learn_topics: [], course_image_src: null,
       course_image_alt: null, course_instructors_json: '[]', course_image_description: null,
-      course_hides_download: false}
+      course_hides_download: false, course_published_on: "2026-10-12T09:30:00.000"}
 - name: test_int__ocw__learning_resource_types_splits_types
   description: A resource with multiple types exposes one option row for each type.
   model: int__ocw__learning_resource_types
