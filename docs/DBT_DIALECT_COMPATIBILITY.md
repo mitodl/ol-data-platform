@@ -34,7 +34,7 @@ goes through a macro. DuckDB, which PR CI compiles and unit tests on, accepts
 `is [not] distinct from`, so the `distinct_from` check of `ol-dbt validate` (run in dbt
 PR CI) fails on it instead.
 
-`trim(both '"' from col)` does not parse on StarRocks; use `trim_characters(col, "'\"'")`.
+`trim(both '"' from col)` does not parse on StarRocks; use `{{ trim_characters('col', "'\"'") }}`.
 
 ## Reserved words as column names
 
