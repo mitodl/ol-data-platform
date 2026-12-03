@@ -29,8 +29,8 @@ params:
       hasCustomLabel: true
       label: Viewed At Least One Video
       optionName: metric_ilmj7tjqf9l_3gzz1vtb7cf
-      sqlExpression: count(distinct(case when distinct_video_titles_played > 0 then user_email
-        else null end))
+      sqlExpression: count(distinct(case when distinct_video_titles_played > 0 then
+        user_email else null end))
     - aggregate: null
       column: null
       datasourceWarning: false
@@ -86,8 +86,8 @@ params:
     hasCustomLabel: true
     label: Viewed At Least One Video
     optionName: metric_ilmj7tjqf9l_3gzz1vtb7cf
-    sqlExpression: count(distinct(case when distinct_video_titles_played > 0 then user_email
-      else null end))
+    sqlExpression: count(distinct(case when distinct_video_titles_played > 0 then
+      user_email else null end))
   - aggregate: null
     column: null
     datasourceWarning: false
@@ -117,8 +117,8 @@ params:
       hasCustomLabel: true
       label: Viewed At Least One Video
       optionName: metric_ilmj7tjqf9l_3gzz1vtb7cf
-      sqlExpression: count(distinct(case when distinct_video_titles_played > 0 then user_email
-        else null end))
+      sqlExpression: count(distinct(case when distinct_video_titles_played > 0 then
+        user_email else null end))
     - aggregate: null
       column: null
       datasourceWarning: false
