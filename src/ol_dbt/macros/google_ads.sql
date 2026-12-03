@@ -81,7 +81,13 @@
 {%- endmacro %}
 
 
-{% macro google_ads_match_type(match_type_expr) -%}
+{% macro google_ads_match_types() -%}
+    {#- Google's keyword match types; the API also returns UNKNOWN and UNSPECIFIED. -#}
+    ('EXACT', 'PHRASE', 'BROAD')
+{%- endmacro %}
+
+
+{% macro google_ads_match_type_title(match_type_expr) -%}
     {#- Google's enum in the title case ads-optimizer uses: EXACT as Exact. -#}
     concat(upper(substr({{ match_type_expr }}, 1, 1)), lower(substr({{ match_type_expr }}, 2)))
 {%- endmacro %}

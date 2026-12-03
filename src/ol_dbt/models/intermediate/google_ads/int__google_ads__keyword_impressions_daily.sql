@@ -27,7 +27,7 @@ with courses as (
     -- No history_start_date cutoff: LiveKeywords only reads the 90 days before each panel day.
     where
         {{ google_ads_is_search_campaign('keyword_daily.campaign_name', 'keyword_daily.campaign_channel_type') }}
-        and keyword_daily.keyword_match_type in ('EXACT', 'PHRASE', 'BROAD')
+        and keyword_daily.keyword_match_type in {{ google_ads_match_types() }}
         and {{ google_ads_search_network_only('courses.course', 'keyword_daily.ad_network_type') }}
 )
 
@@ -38,7 +38,7 @@ select
     , campaign_name
     , {{ google_ads_campaign_region('campaign_name') }} as campaign_region
     , keyword_text
-    , {{ google_ads_match_type('keyword_match_type') }} as keyword_match_type
+    , {{ google_ads_match_type_title('keyword_match_type') }} as keyword_match_type
     , sum(impressions) as impressions
 from keyword_rows
 group by account_id, course, report_date, campaign_name, keyword_text, keyword_match_type
