@@ -417,11 +417,6 @@ def archive(
     except RenderError as error:
         err_console.print(f"[bold red]{escape(str(error))}")
         sys.exit(1)
-    if not tables:
-        console.print(
-            f"{escape(unit)}'s dlt source appends to its Airbyte tables, which stay the record. Nothing to archive."
-        )
-        return
     # A canonical target writes the lake its environment's connections load, so
     # those connections must be paused. Only production gets a marker: the
     # unit's markers describe the production history.
@@ -478,9 +473,6 @@ def archive_diff(
     except RenderError as error:
         err_console.print(f"[bold red]{escape(str(error))}")
         sys.exit(1)
-    if not tables:
-        console.print(f"{escape(unit)}'s dlt source appends to its Airbyte tables, so there is no archive to compare.")
-        return
     _run_archive_operation(
         "diff_airbyte_archive", {"tables": [table.as_arg() for table in tables]}, target, schema_suffix, inventory_dir
     )

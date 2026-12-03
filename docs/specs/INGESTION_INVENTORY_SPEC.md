@@ -1191,8 +1191,10 @@ Two kinds of data that Airbyte has accrued would go with them:
   snapshot keeps one version per key, and append tables are outside the snapshot scope until
   their cutover makes them replaced tables, so only a copy of the raw table keeps these. The
   `mysql` units (the two studentmodule history tables each), tracking logs, the S3 and API
-  units and Zendesk append too. Where their dlt source goes on appending to the same table,
-  that table is already the record and needs no copy.
+  units and Zendesk append too. A dlt source that appends still cannot write into a table
+  Airbyte created (§10.5 step 4), so it loads tables of its own. Where those keep the Airbyte
+  table's name, the copy is what keeps the rows Airbyte appended. Where they take a new name,
+  the Airbyte table stays registered as the archive (below).
 
 Neither is backfill in the sense the history design ruled out (rebuilding history from expired
 Iceberg snapshots). Both are rows that exist today, and the cutover is what would delete them.
@@ -1219,8 +1221,9 @@ Each unit therefore takes these steps, in this order:
    became an archive, since with the connections paused the source cannot change. A table archived by an earlier
    run is checked against its source's columns and row count and otherwise left alone, so
    a run that failed part way is repeated as is. Archive tables are never rebuilt or
-   dropped. A unit whose dlt source appends (`dlt.write_disposition: append`)
-   copies nothing, because its tables stay the record. Without `--execute` the command
+   dropped. A unit whose dlt source appends (`dlt.write_disposition: append`) is copied
+   the same way when its dlt tables keep the Airbyte names. The command does not know about a
+   rename, so a unit whose dlt tables take new names does not run it. Without `--execute` the command
    lists what it would copy. A `dev_production` target with `--schema-suffix` rehearses it
    into `ol_warehouse_production_<suffix>_history` (done for `learn_ai/app_postgres` on
    2026-11-19: 28 tables, `ai_chatbots_djangocheckpoint` 3,346,864 rows over 2,978,642
@@ -1255,7 +1258,8 @@ them as part of each unit's cutover, and unit 1 is the first that has to pass it
 
 This is the production cutover of one database unit (`ol_dlt.database`, `write_disposition:
 replace`), in order. It folds in §10.4's history steps. Unit 1, `mitxonline/app_postgres`, is
-the first to run it.
+the first to run it. A unit whose dlt source appends runs it too when its dlt tables keep the
+Airbyte names; step 4 says what differs.
 
 There is no shadow load. Nothing loads the dlt source into production before the cutover.
 The archive (§10.4 step 3) already holds every Airbyte table as it was when the connections
@@ -1352,11 +1356,32 @@ The cutover:
    reads the unit's raw tables between here and step 6, since step 2 stopped automation.
    Delete the Airbyte files once a week of dlt loads has run cleanly.
 
-   A unit whose dlt source appends (`dlt.write_disposition: append`) is refused too, because
-   its Airbyte tables stay the record. It is not solved: pyiceberg's append runs the same
-   required-column check as its overwrite (`_check_pyarrow_schema_compatible` in
-   `Transaction.append`), so such a unit's first dlt load fails the same way until its tables'
-   `_airbyte_*` columns are made optional or it gets tables of its own.
+   An appending dlt source gets tables of its own too (decided 2026-12-03). pyiceberg's
+   append runs the same required-column check as its overwrite
+   (`_check_pyarrow_schema_compatible` in `Transaction.append`, pyiceberg 0.12), so a unit
+   with `dlt.write_disposition: append` cannot append to its Airbyte tables either. Making the
+   four `_airbyte_*` columns optional would let dlt append, but the table would then hold rows
+   from two loaders that record their metadata in different columns (Airbyte's tracking-log
+   table has `_ab_source_file_url` and `_ab_source_file_last_modified`, dlt's has
+   `_source_file`, `_file_modified_at` and `_dlt_load_id`), so staging would have to order
+   each row by whichever loader wrote it, and Airbyte's files could never be deleted. Every
+   append unit already on dlt works this way: on 2026-12-03 none of the 25 production tables
+   the 13 append units load had an `_airbyte_*` column, and each was at dlt's location. Two
+   cases follow from what the source can re-read:
+
+   - A source that can re-read everything it ever served (the S3 tracking logs) loads its
+     full history under a new table name. Once a per-file comparison shows the dlt table
+     holds the same files and events, the Airbyte table is retired in `retired.yml` and stays
+     registered, read-only, as the archive (#3172 for xPRO). Nothing is copied or
+     unregistered, since the names differ.
+   - A source that returns only current or recent records (e.g. Zendesk, Mailgun) keeps the
+     table name and runs this recipe: archive, unregister, comparison. The archive is the only
+     record of what Airbyte appended. The comparison reads both sides at their latest row per
+     key (`_airbyte_extracted_at` in the archive, `_dlt_load_id` in raw). For a source that
+     returns recent records only, most keys found only in the archive are records it no longer
+     serves, not deletes. `unregister-airbyte` refuses a layer other than a database's, so for
+     such a unit the Glue entries are removed by hand, after saving each one's location and
+     metadata location to a backup file as the command does.
 5. Merge the cutover change: `production` added to the unit's `<NAME>_DLT_ENVIRONMENTS` in
    data_loading. The unit file gets `loader: dlt`, loses its `airbyte:` block (§3.3 rule 7) and
    gains a `loader_cutover` marker. The dbt source drops the columns the dlt source does not

@@ -43,11 +43,16 @@ def active_connections(unit: Unit, environment: str) -> list[str]:
 
 @dataclass(frozen=True)
 class ArchiveTable:
-    """One raw table to copy, the columns the copy leaves out, and its key."""
+    """One raw table to copy, the columns the copy leaves out, and its key.
+
+    ``dlt_appends`` marks a raw table whose dlt source appends, so it can hold
+    more than one row per key and the comparison reads its latest load.
+    """
 
     raw_table: str
     exclude_columns: tuple[str, ...] = ()
     primary_key: tuple[str, ...] = ()
+    dlt_appends: bool = False
 
     @property
     def archive_table(self) -> str:
@@ -59,6 +64,7 @@ class ArchiveTable:
             "raw_table": self.raw_table,
             "exclude_columns": list(self.exclude_columns),
             "primary_key": list(self.primary_key),
+            "dlt_appends": self.dlt_appends,
         }
 
 
@@ -67,8 +73,9 @@ def archive_tables(unit: Unit) -> list[ArchiveTable]:
 
     Every stream of every production connection counts, active or not and
     modeled or not: snapshots cover modeled tables only, so for the rest the
-    copy is the only record. A unit whose dlt source appends to the same tables
-    gets none, because those tables go on holding every row Airbyte wrote.
+    copy is the only record. A unit whose dlt source appends counts too: dlt
+    cannot write into a table Airbyte created, so the source loads tables of its
+    own and the archive is what keeps the rows Airbyte appended.
 
     :param unit: The inventory unit being cut over.
     :returns: The tables to copy, ordered by raw table name.
@@ -76,8 +83,6 @@ def archive_tables(unit: Unit) -> list[ArchiveTable]:
     :raises RenderError: When the unit has no production connection, or a
         stream has no table entry.
     """
-    if _dlt_appends(unit):
-        return []
     streams = {
         stream
         for connection in unit.connections
@@ -105,14 +110,11 @@ def diff_tables(unit: Unit) -> list[ArchiveTable]:
     comparison rather than being skipped.
 
     :param unit: The inventory unit cut over.
-    :returns: The tables to compare, ordered by raw table name, or none for a
-        unit whose dlt source appends, which has no archive.
+    :returns: The tables to compare, ordered by raw table name.
     :rtype: list[ArchiveTable]
     :raises RenderError: When a table's key is a nested path, which the
         comparison cannot join on.
     """
-    if _dlt_appends(unit):
-        return []
     nested = sorted(
         str(table["raw_table"])
         for table in unit.tables
@@ -123,16 +125,18 @@ def diff_tables(unit: Unit) -> list[ArchiveTable]:
             f"{unit.key}: the archive comparison joins on columns, and these keys are nested paths: {', '.join(nested)}"
         )
         raise RenderError(msg)
-    return sorted((_archive_table(table) for table in unit.tables), key=lambda table: table.raw_table)
+    appends = (unit.data.get("dlt") or {}).get("write_disposition") == "append"
+    return sorted((_archive_table(table, appends) for table in unit.tables), key=lambda table: table.raw_table)
 
 
-def _archive_table(table: dict[str, Any]) -> ArchiveTable:
+def _archive_table(table: dict[str, Any], dlt_appends: bool = False) -> ArchiveTable:
     return ArchiveTable(
         raw_table=str(table["raw_table"]),
         exclude_columns=tuple((table.get("history") or {}).get("exclude_columns", [])),
         # Only the comparison reads the key, and diff_tables refuses a nested
         # path, so the first segment is the whole key column there.
         primary_key=tuple(path[0] for path in table.get("primary_key") or []),
+        dlt_appends=dlt_appends,
     )
 
 
@@ -176,18 +180,14 @@ def unregister_tables(unit: Unit) -> list[str]:
     :returns: The raw table names, sorted.
     :rtype: list[str]
     :raises RenderError: When the unit is not a database unit, whose source is
-        not held to its modeled tables, has no ``dlt:`` block, so nothing would
-        recreate the tables, or its dlt source appends, which keeps the Airbyte
-        tables as the record.
+        not held to its modeled tables, or has no ``dlt:`` block, so nothing
+        would recreate the tables.
     """
     if unit.data.get("layer") not in DATABASE_LAYERS:
         msg = f"{unit.key} is not a database unit, so its dlt source need not load its modeled tables"
         raise RenderError(msg)
     if not unit.data.get("dlt"):
         msg = f"{unit.key} has no dlt source, so nothing would recreate its raw tables"
-        raise RenderError(msg)
-    if _dlt_appends(unit):
-        msg = f"{unit.key}'s dlt source appends to its Airbyte tables, which stay the record"
         raise RenderError(msg)
     return sorted(str(table["raw_table"]) for table in unit.tables if table.get("modeled", False))
 
@@ -217,7 +217,3 @@ def plan_unregister(tables: list[str], entries: dict[str, CatalogEntry], bucket:
     return UnregisterPlan(
         airbyte=airbyte, absent=[table for table in tables if table not in entries], elsewhere=elsewhere
     )
-
-
-def _dlt_appends(unit: Unit) -> bool:
-    return (unit.data.get("dlt") or {}).get("write_disposition") == "append"
