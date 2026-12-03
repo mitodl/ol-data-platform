@@ -220,6 +220,70 @@ def test_other_timeouts_are_not_read_again(
     assert mock_http.put.call_count == 1
 
 
+def _parse_error_response(message: str) -> MagicMock:
+    resp = _mock_response()
+    resp.json.return_value = [
+        {
+            "Content-Type": "application/pdf",
+            "X-TIKA:EXCEPTION:container_exception": f"{message}\n\tat pdfbox",
+        }
+    ]
+    return resp
+
+
+def test_a_pdf_that_cannot_be_rendered_for_ocr_is_read_without_it(
+    tika: TikaResource,
+) -> None:
+    """PDFBox can fail rendering a page for OCR on a PDF no_ocr reads fine."""
+    mock_http = _make_mock_http_client(_text_response("unused"))
+    mock_http.put.side_effect = [
+        _parse_error_response("java.io.IOException: Unable to end a page"),
+        _text_response("text layer"),
+    ]
+    with patch("ol_orchestrate.resources.tika.httpx.Client", return_value=mock_http):
+        text = tika.extract_text(
+            b"%PDF-1.5 diagram", "application/pdf", ocr_strategy="auto"
+        )
+
+    assert text == "text layer"
+    strategies = [
+        call.kwargs["headers"]["X-Tika-PDFOcrStrategy"]
+        for call in mock_http.put.call_args_list
+    ]
+    assert strategies == ["auto", "no_ocr"]
+
+
+def test_a_pdf_that_no_ocr_cannot_parse_either_still_fails(tika: TikaResource) -> None:
+    mock_http = _make_mock_http_client(_text_response("unused"))
+    mock_http.put.side_effect = [
+        _parse_error_response("java.io.IOException: Unable to end a page"),
+        _parse_error_response("java.io.IOException: Missing root object"),
+    ]
+    with (
+        patch("ol_orchestrate.resources.tika.httpx.Client", return_value=mock_http),
+        pytest.raises(TikaParseError, match="Missing root object"),
+    ):
+        tika.extract_text(b"%PDF-1.5 broken", "application/pdf", ocr_strategy="auto")
+    assert mock_http.put.call_count == 2
+
+
+@pytest.mark.parametrize(
+    ("body", "ocr_strategy"),
+    [(b"<html>bad</html>", "auto"), (b"%PDF-1.7 bad", "no_ocr"), (b"%PDF-1.7", None)],
+    ids=["not a pdf", "already no_ocr", "no strategy"],
+)
+def test_other_parse_errors_are_not_read_again(
+    tika: TikaResource, body: bytes, ocr_strategy: str | None
+) -> None:
+    mock_http = _make_mock_http_client(_parse_error_response("java.io.IOException"))
+    with (
+        patch("ol_orchestrate.resources.tika.httpx.Client", return_value=mock_http),
+        pytest.raises(TikaParseError),
+    ):
+        tika.extract_text(body, None, ocr_strategy=ocr_strategy)
+    assert mock_http.put.call_count == 1
+
+
 def test_a_connect_timeout_on_a_pdf_is_not_read_again(tika: TikaResource) -> None:
     """No_ocr doesn't help the network; the file should fail, not read as empty."""
     mock_http = _make_mock_http_client(_text_response("unused"))
