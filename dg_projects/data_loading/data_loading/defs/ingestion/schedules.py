@@ -18,6 +18,7 @@ from data_loading.defs.ingestion.assets import (
     google_ads_assets,
     mitxonline_app_assets,
     qa_first_app_database_assets,
+    superset_app_assets,
     tracking_logs_table,
     xpro_app_assets,
 )
@@ -247,6 +248,31 @@ def no_run_in_flight(
 # A backlog (the first run, or catching up after the schedule was off) can
 # outlast an hour.
 no_posthog_run_in_flight = no_run_in_flight(POSTHOG_SCHEDULE_NAME)
+
+
+# Superset has no read replica, so this reads its primary. 08:15 UTC is 03:15 or
+# 04:15 in Cambridge, when nobody is using it. RUNNING by default in production,
+# where the usage monitoring reads from. Defined only where the assets are: a
+# schedule whose selection matches no asset fails the tick.
+SUPERSET_APP_SCHEDULE_NAME = "superset_app_ingest_daily_schedule"
+superset_app_ingest_schedule = (
+    dg.ScheduleDefinition(
+        name=SUPERSET_APP_SCHEDULE_NAME,
+        target=dg.AssetSelection.assets(superset_app_assets),
+        cron_schedule="15 8 * * *",
+        execution_timezone="Etc/UTC",
+        # The backfill appends from the saved cursor, so a second run started
+        # while one is still loading would append the same rows again.
+        should_execute=no_run_in_flight(SUPERSET_APP_SCHEDULE_NAME),
+        default_status=(
+            dg.DefaultScheduleStatus.RUNNING
+            if DAGSTER_ENV == "production"
+            else dg.DefaultScheduleStatus.STOPPED
+        ),
+    )
+    if superset_app_assets
+    else None
+)
 
 
 posthog_events_ingest_schedule = dg.ScheduleDefinition(
@@ -520,6 +546,7 @@ defs = dg.Definitions(
         see_ingest_schedule,
         news_events_ingest_schedule,
         keycloak_ingest_schedule,
+        *([superset_app_ingest_schedule] if superset_app_ingest_schedule else []),
         *([mitxonline_app_ingest_schedule] if mitxonline_app_ingest_schedule else []),
         *([xpro_app_ingest_schedule] if xpro_app_ingest_schedule else []),
         *qa_first_app_database_schedules,
