@@ -7,7 +7,32 @@
   "gitIgnoredAuthors": [
     "114827586+autofix-ci[bot]@users.noreply.github.com"
   ],
+  "customManagers": [
+    {
+      "description": "dbt Hub packages in src/ol_dbt/packages.yml. The `# renovate:` comment above each entry names its GitHub repo; Hub names differ from repo names (dbt-labs/codegen is dbt-labs/dbt-codegen).",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/(^|/)src/ol_dbt/packages\\.yml$/"
+      ],
+      "matchStrings": [
+        "# renovate: packageName=(?<packageName>\\S+)\\n- package: (?<depName>\\S+)\\n\\s+version: (?<currentValue>\\S+)"
+      ],
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "semver",
+      "extractVersionTemplate": "^(?<version>\\d+\\.\\d+\\.\\d+)$"
+    }
+  ],
   "packageRules": [
+    {
+      "description": "dbt PR CI only parses the project and runs unit tests on DuckDB, and macros/equal_rowcount.sql copies the signature of a dbt_utils test for Trino, so a person checks a package bump against Trino and StarRocks before merging.",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchFileNames": [
+        "src/ol_dbt/packages.yml"
+      ],
+      "automerge": false
+    },
     {
       "groupName": "dagster-plugins",
       "matchPackageNames": [
