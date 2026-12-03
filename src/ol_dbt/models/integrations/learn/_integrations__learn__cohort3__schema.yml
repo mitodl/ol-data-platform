@@ -23,8 +23,10 @@ models:
     NOTE: RSS exposes only <lastBuildDate> (RFC 2822, not Trino-parseable
     without a per-feed format string), so last_modified is current_timestamp.
     NOTE: the raw table is merge-loaded, so a podcast removed from the config
-    is never deleted. Rows are filtered to those seen in the last N dlt loads
-    (var podcast_absence_grace_loads, default 3) so removals eventually reach
+    is never deleted. Rows are kept while the load that last saw them is less
+    than N hours older than the newest podcast load (var
+    podcast_absence_grace_hours, default 60, between the second and third
+    missed daily load), so removals eventually reach
     MIT Learn, while a transient RSS fetch failure -- which makes the dlt
     source skip that feed for one run -- does not unpublish a live podcast.
   columns:
@@ -98,8 +100,8 @@ models:
     from staging. Joining grace-filtered episodes to the UNFILTERED staging
     channels would let an episode still inside its window attach to a channel
     that had already aged out, producing rows no podcast in the other model
-    claims. The two tables also rank recency over independent _dlt_load_id
-    universes, so "3 loads ago" need not mean the same instant in each.
+    claims. Both windows are measured from the newest load of either table,
+    so a channel and its episodes age out together.
   columns:
   - name: readable_id
     description: >
@@ -414,6 +416,8 @@ unit_tests:
     rows:
     - {podcast_rss_url: "https://example.com/feed.xml", podcast_title: A podcast,
       podcast_dlt_load_id: "1"}
+  - input: ref('stg__podcast__rss__episodes')
+    rows: []
   expect:
     rows:
     - {readable_id: example.com/feed.xml, last_modified: "2026-10-19T12:00:00.000000Z"}
@@ -438,6 +442,8 @@ unit_tests:
       episode_dlt_load_id: '1'}
     - {podcast_rss_url: "https://example.com/feed.xml", episode_key: g4, episode_guid: g4,
       episode_link: "https://example.com/ep4", episode_audio_url: null, episode_dlt_load_id: '1'}
+  - input: ref('stg__podcast__rss__channels')
+    rows: []
   - input: ref('integrations__learn__podcasts')
     rows:
     - {readable_id: example.com/feed.xml}
@@ -446,6 +452,50 @@ unit_tests:
     - {readable_id: g1, podcast_readable_id: example.com/feed.xml}
     - {readable_id: example.com/ep2, podcast_readable_id: example.com/feed.xml}
     - {readable_id: cdn.example.com/3.mp3, podcast_readable_id: example.com/feed.xml}
+
+- name: test_integrations__learn__podcasts_ages_out_by_time_from_the_newest_load
+  description: >
+    A podcast is kept while the load that last saw it is less than 60 hours
+    older than the newest podcast load: one 59 hours back is kept, one exactly
+    60 hours back is not. The newest load here is an episodes load, so the
+    window is measured over both tables.
+  model: integrations__learn__podcasts
+  given:
+  - input: ref('stg__podcast__rss__channels')
+    rows:
+    - {podcast_rss_url: "https://example.com/a.xml", podcast_title: A, podcast_dlt_load_id: '1796180400.25'}
+    - {podcast_rss_url: "https://example.com/b.xml", podcast_title: B, podcast_dlt_load_id: '1795971600.5'}
+    - {podcast_rss_url: "https://example.com/c.xml", podcast_title: C, podcast_dlt_load_id: '1795968000.25'}
+  - input: ref('stg__podcast__rss__episodes')
+    rows:
+    - {episode_dlt_load_id: '1796184000.25'}
+  expect:
+    rows:
+    - {readable_id: example.com/a.xml}
+    - {readable_id: example.com/b.xml}
+
+- name: test_integrations__learn__podcast_episodes_drops_an_episode_left_behind_months_ago
+  description: >
+    The table holds only the load ids its rows still carry. An episode last
+    seen in September sits beside today's load as the second distinct id, and
+    still ages out, because the window is time from the newest load and not a
+    count of the load ids in the table.
+  model: integrations__learn__podcast_episodes
+  given:
+  - input: ref('stg__podcast__rss__episodes')
+    rows:
+    - {podcast_rss_url: "https://example.com/feed.xml", episode_key: today, episode_guid: today,
+      episode_audio_url: "https://cdn.example.com/t.mp3", episode_dlt_load_id: '1796184020.0924287'}
+    - {podcast_rss_url: "https://example.com/feed.xml", episode_key: september, episode_guid: september,
+      episode_audio_url: "https://cdn.example.com/s.mp3", episode_dlt_load_id: '1788926539.6764243'}
+  - input: ref('stg__podcast__rss__channels')
+    rows: []
+  - input: ref('integrations__learn__podcasts')
+    rows:
+    - {readable_id: example.com/feed.xml}
+  expect:
+    rows:
+    - {readable_id: today}
 
 - name: test_integrations__learn__podcast_episodes_one_row_per_shared_guid
   description: >
@@ -460,6 +510,8 @@ unit_tests:
       episode_title: from b, episode_audio_url: "https://cdn.example.com/b.mp3", episode_dlt_load_id: '1'}
     - {podcast_rss_url: "https://a.example.com/feed.xml", episode_key: shared, episode_guid: shared,
       episode_title: from a, episode_audio_url: "https://cdn.example.com/a.mp3", episode_dlt_load_id: '1'}
+  - input: ref('stg__podcast__rss__channels')
+    rows: []
   - input: ref('integrations__learn__podcasts')
     rows:
     - {readable_id: a.example.com/feed.xml}
