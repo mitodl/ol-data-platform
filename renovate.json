@@ -34,6 +34,18 @@
       "automerge": false
     },
     {
+      "description": "Puts the equal_rowcount check in front of whoever reviews a dbt_utils bump.",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchDepNames": [
+        "dbt-labs/dbt_utils"
+      ],
+      "prBodyNotes": [
+        "`src/ol_dbt/macros/equal_rowcount.sql` copies the signature of dbt_utils' `test_equal_rowcount` for Trino. Compare it with this version's `test_equal_rowcount` before merging."
+      ]
+    },
+    {
       "groupName": "dagster-plugins",
       "matchPackageNames": [
         "dagster{/,}**"
