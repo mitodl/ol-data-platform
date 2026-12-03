@@ -1,3 +1,4 @@
+{#- The aliases mitxonline_discountredemption_columns() writes: a column added there has to be added here too. -#}
 {%- set columns = [
     'discountredemption_id'
     , 'user_id'
