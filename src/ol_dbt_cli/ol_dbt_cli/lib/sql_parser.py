@@ -54,6 +54,17 @@ class _SqlSafeUndefined(jinja2.Undefined):
         return False
 
 
+class _UndefinedAdapter(_SqlSafeUndefined):
+    """Stand-in for dbt's ``adapter``: undefined, except that ``quote()`` quotes.
+
+    A column named by ``adapter.quote('key')`` (a reserved word on StarRocks) then
+    keeps its name in the parsed SQL instead of becoming a placeholder.
+    """
+
+    def quote(self, identifier: str) -> str:
+        return f'"{identifier}"'
+
+
 def _make_jinja_env(
     ref_names: list[str],
     source_names: list[str],
@@ -127,7 +138,7 @@ def _make_jinja_env(
             # Common dbt utils / adapter namespaces — render as safe undefined
             "dbt_utils": _SqlSafeUndefined(name="dbt_utils"),
             "dbt": _SqlSafeUndefined(name="dbt"),
-            "adapter": _SqlSafeUndefined(name="adapter"),
+            "adapter": _UndefinedAdapter(name="adapter"),
             "modules": _SqlSafeUndefined(name="modules"),
             "this": _SqlSafeUndefined(name="this"),
             "model": _SqlSafeUndefined(name="model"),
@@ -153,7 +164,7 @@ def read_macro_sources(dbt_dir: Path) -> dict[str, str]:
     return {path.relative_to(dbt_dir).as_posix(): path.read_text() for path in sorted(macros_dir.rglob("*.sql"))}
 
 
-class _DispatchingAdapter:
+class _DispatchingAdapter(_UndefinedAdapter):
     """Stand-in for dbt's ``adapter`` whose ``dispatch()`` result can be called.
 
     A dispatching macro calls ``adapter.dispatch(name, package)(*args)``. The
@@ -179,7 +190,7 @@ def _register_project_macros(env: jinja2.Environment, macro_sources: MacroSource
     collect lineage.
     """
     reserved = set(env.globals)
-    env.globals["adapter"] = _DispatchingAdapter()
+    env.globals["adapter"] = _DispatchingAdapter(name="adapter")
     env.globals["return"] = _return
     for source in macro_sources.values():
         try:
