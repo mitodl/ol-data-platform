@@ -120,6 +120,7 @@ XPRO_APP_SPEC = DatabaseSourceSpec(
         ),
         # --- Wagtail core ------------------------------------------------------
         DatabaseTable(name="wagtailcore_page", primary_key="id"),
+        DatabaseTable(name="wagtailcore_revision", primary_key="id"),
         DatabaseTable(name="wagtailimages_image", primary_key="id"),
     ),
 )

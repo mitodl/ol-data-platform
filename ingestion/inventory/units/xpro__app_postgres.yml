@@ -1372,7 +1372,7 @@ tables:
   namespace: public
   primary_key:
   - - id
-  modeled: false
+  modeled: true
 - name: wagtailcore_site
   raw_table: raw__xpro__app__postgres__wagtailcore_site
   sync_mode: incremental_deduped_history
