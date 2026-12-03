@@ -16,8 +16,8 @@
   episodes to the UNFILTERED staging table would let an episode still inside
   its grace window attach to a channel that had already aged out of the
   podcasts model -- producing rows whose podcast_readable_id matches no
-  podcast in that model. The two tables also rank recency over independent _dlt_load_id universes, so
-  "3 loads ago" does not necessarily mean the same instant in each. Reading the
+  podcast in that model. Each table's window is measured from its own newest
+  load. Reading the
   parent from the podcasts model makes referential integrity structural instead
   of coincidental -- an episode can only exist here if its podcast ships.
 #}
@@ -30,13 +30,11 @@ with episodes as (
     select * from {{ ref('integrations__learn__podcasts') }}
 )
 
--- rank 1 = most recent load; see integrations__learn__podcasts for why a
--- grace window is used instead of "most recent load only".
-, loads as (
-    select
-        episode_dlt_load_id
-        , row_number() over (order by episode_dlt_load_id desc) as loads_ago
-    from (select distinct episode_dlt_load_id from episodes) as episode_loads
+-- See integrations__learn__podcasts for why the window is a grace period
+-- measured in time from the newest load.
+, newest_load as (
+    select max({{ dlt_load_id_timestamp('episode_dlt_load_id') }}) as loaded_at
+    from episodes
 )
 
 -- MIT Learn's PodcastEpisode needs an audio file, so items without one, which
@@ -44,9 +42,10 @@ with episodes as (
 , current_episodes as (
     select episodes.*
     from episodes
-    inner join loads on episodes.episode_dlt_load_id = loads.episode_dlt_load_id
+    cross join newest_load
     where
-        loads.loads_ago <= {{ var('podcast_absence_grace_loads', 3) }}
+        {{ dlt_load_id_timestamp('episodes.episode_dlt_load_id') }}
+        > {{ dbt.dateadd('day', -var('podcast_absence_grace_days', 3), 'newest_load.loaded_at') }}
         and episodes.episode_audio_url is not null
 )
 

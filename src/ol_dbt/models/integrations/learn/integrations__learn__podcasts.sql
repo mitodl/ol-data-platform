@@ -11,33 +11,38 @@
   podcasts forever, and MIT Learn (which unpublishes only what is ABSENT from
   the rows it pulls) could never retire one.
 
-  Rows are filtered to those seen in the last {{ var('podcast_absence_grace_loads', 3) }}
-  loads rather than only the most recent one. The grace period exists because
+  Rows are kept while the load that last saw them is less than
+  {{ var('podcast_absence_grace_days', 3) }} days older than the newest load in
+  the table, rather than only the newest load. The grace period exists because
   the dlt source SKIPS a feed it cannot fetch or parse: with a strict
   most-recent-load filter, one transient RSS outage would drop that podcast
-  from the model and unpublish a live podcast and all its episodes. At a daily
-  ingest cadence a podcast must be missing three consecutive days before it is
-  treated as removed.
+  from the model and unpublish a live podcast and all its episodes. At the
+  daily 04:00 UTC load, a podcast must be missing three loads in a row before
+  it is treated as removed. If the loader itself stops, nothing ages out,
+  because the window is measured from the newest load, not from now.
+
+  The window is time, not a count of distinct load ids: the table holds only
+  the load ids its rows still carry, so a row left behind would stay "two
+  loads ago" until two more loads also left rows behind.
 #}
 
 with channels as (
     select * from {{ ref('stg__podcast__rss__channels') }}
 )
 
--- Rank the distinct load ids so recency can be expressed in "loads ago"
--- rather than by comparing opaque load-id strings. rank 1 = most recent load.
-, loads as (
-    select
-        podcast_dlt_load_id
-        , row_number() over (order by podcast_dlt_load_id desc) as loads_ago
-    from (select distinct podcast_dlt_load_id from channels) as channel_loads
+-- A dlt load id is the load's start time in epoch seconds.
+, newest_load as (
+    select max({{ dlt_load_id_timestamp('podcast_dlt_load_id') }}) as loaded_at
+    from channels
 )
 
 , current_channels as (
     select channels.*
     from channels
-    inner join loads on channels.podcast_dlt_load_id = loads.podcast_dlt_load_id
-    where loads.loads_ago <= {{ var('podcast_absence_grace_loads', 3) }}
+    cross join newest_load
+    where
+        {{ dlt_load_id_timestamp('channels.podcast_dlt_load_id') }}
+        > {{ dbt.dateadd('day', -var('podcast_absence_grace_days', 3), 'newest_load.loaded_at') }}
 )
 
 select
