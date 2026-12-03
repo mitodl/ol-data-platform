@@ -38,7 +38,7 @@ with courses as (
         on keyword_daily.account_id = current_names.account_id and keyword_daily.campaign_id = current_names.campaign_id
     where
         {{ google_ads_is_search_campaign('keyword_daily.campaign_name', 'keyword_daily.campaign_channel_type') }}
-        and keyword_daily.keyword_match_type in ('EXACT', 'PHRASE', 'BROAD')
+        and keyword_daily.keyword_match_type in {{ google_ads_match_types() }}
         and {{ google_ads_search_network_only('courses.course', 'keyword_daily.ad_network_type') }}
         and (history_starts.history_start_date is null or keyword_daily.report_date >= history_starts.history_start_date)
     group by
@@ -88,7 +88,7 @@ with courses as (
         on conversions.account_id = current_names.account_id and conversions.campaign_id = current_names.campaign_id
     where
         {{ google_ads_is_search_campaign('conversions.campaign_name', 'conversions.campaign_channel_type') }}
-        and conversions.keyword_match_type in ('EXACT', 'PHRASE', 'BROAD')
+        and conversions.keyword_match_type in {{ google_ads_match_types() }}
         and conversions.all_conversions > 0
         and conversions.conversion_action_name in {{ google_ads_conversion_actions() }}
         and {{ google_ads_search_network_only('courses.course', 'conversions.ad_network_type') }}
@@ -110,11 +110,8 @@ select
     , {{ google_ads_campaign_region('coalesce(keyword_totals.campaign_name, conversion_totals.campaign_name)') }}
     as campaign_region
     , coalesce(keyword_totals.keyword_text, conversion_totals.keyword_text) as keyword_text
-    -- The pull writes Google's enum in title case, e.g. EXACT as Exact.
-    , concat(
-        upper(substr(coalesce(keyword_totals.keyword_match_type, conversion_totals.keyword_match_type), 1, 1))
-        , lower(substr(coalesce(keyword_totals.keyword_match_type, conversion_totals.keyword_match_type), 2))
-    ) as keyword_match_type
+    , {{ google_ads_match_type_title('coalesce(keyword_totals.keyword_match_type, conversion_totals.keyword_match_type)') }}
+    as keyword_match_type
     , coalesce(keyword_totals.clicks, 0) as clicks
     , round(coalesce(keyword_totals.cost, 0), 2) as cost
     , round(coalesce(conversion_totals.all_conversions, 0), 2) as all_conversions
