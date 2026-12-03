@@ -51,7 +51,7 @@ dbt ``profiles.yml`` must reference the env vars this command injects::
         dev:
           type: starrocks
           host: "{{ env_var('DBT_STARROCKS_HOST') }}"
-          port: 9030
+          port: "{{ env_var('DBT_STARROCKS_PORT', '9030') | int }}"
           username: "{{ env_var('DBT_STARROCKS_USERNAME') }}"
           password: "{{ env_var('DBT_STARROCKS_PASSWORD') }}"
 """
@@ -66,7 +66,9 @@ import re
 import socket
 import subprocess
 import sys
+import threading
 import time
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
@@ -95,7 +97,12 @@ from ol_dbt_cli.lib.raw_fixtures import fixture_path, qualified_name
 console = Console()
 err_console = Console(stderr=True)
 
+# The FE's MySQL port, and the local end of a port-forward unless that is taken.
 _STARROCKS_PORT = 9030
+_LOCAL_PORT_ENV_VAR = "STARROCKS_LOCAL_PORT"
+# Tried before an OS-picked port. dbt re-parses the whole project when the
+# profile's port changes, so a port that stays the same run to run is cheaper.
+_FALLBACK_LOCAL_PORT = 19030
 _LOCAL_DBT_TARGET = "starrocks_local"
 # The second local profile writes StarRocks' own tables (the b2b materialized
 # views) into default_catalog on the same cluster. Dagster's `dev` builds on it.
@@ -416,7 +423,9 @@ def _refuse_ambiguous_login_suffix(
         sys.exit(1)
 
 
-def _ensure_profile_schema(lake: _LakeTarget, schema: str, host: str, dbt_dir: Path, cli_vars: dict[str, Any]) -> None:
+def _ensure_profile_schema(  # noqa: PLR0913
+    lake: _LakeTarget, schema: str, host: str, port: int, dbt_dir: Path, cli_vars: dict[str, Any]
+) -> None:
     """Create the profile's schema in *lake*'s catalog, with a location, if it is missing.
 
     The location follows starrocks__create_schema: ``<root>/<schema>``, with the
@@ -452,7 +461,7 @@ def _ensure_profile_schema(lake: _LakeTarget, schema: str, host: str, dbt_dir: P
         else {"user": os.environ["DBT_STARROCKS_USERNAME"], "password": os.environ["DBT_STARROCKS_PASSWORD"]}
     )
     try:
-        connection = mysql.connector.connect(host=host, port=_STARROCKS_PORT, autocommit=True, **login)
+        connection = mysql.connector.connect(host=host, port=port, autocommit=True, **login)
         try:
             connection.cursor().execute(
                 f"CREATE DATABASE IF NOT EXISTS {qualified_name(lake.catalog, schema)} "
@@ -477,19 +486,70 @@ def _port_is_free(port: int) -> bool:
         return True
 
 
-def _start_port_forward(env_cfg: dict[str, Any]) -> None:
-    # Check before spawning kubectl, not after: the readiness poll below only
-    # tests "can I connect", which a stale/unrelated listener from a prior
-    # crashed run would satisfy instantly, before this run's kubectl even
-    # attempts to bind -- silently tunneling dbt to the wrong process/environment.
-    if not _port_is_free(_STARROCKS_PORT):
-        err_console.print(
-            f"[red]Port {_STARROCKS_PORT} is already in use locally[/] -- refusing "
-            "to start a new port-forward. Check for a leftover `kubectl port-forward` "
-            "from a previous run (e.g. `lsof -i :9030`) and stop it first."
-        )
-        sys.exit(1)
+def _local_port(requested: int | None) -> int:
+    """Return the local port for a port-forward to the FE.
 
+    A port asked for with --local-port or STARROCKS_LOCAL_PORT is used as given,
+    and refused when something already listens on it. Otherwise 9030 if it is
+    free, else 19030, else a port the OS picks, so a local StarRocks holding 9030
+    (the local lake) doesn't stop a build against a remote cluster.
+
+    Checking first is only for a clear error and for moving on to the next
+    candidate. What makes the port ours is kubectl binding it, which
+    _start_port_forward waits for.
+    """
+    if requested is None and _LOCAL_PORT_ENV_VAR in os.environ:
+        requested = int(os.environ[_LOCAL_PORT_ENV_VAR])
+    if requested is not None:
+        if not _port_is_free(requested):
+            err_console.print(
+                f"[red]Port {requested} is already in use locally[/] -- refusing to start a "
+                f"port-forward on it. Stop what holds it (e.g. `lsof -i :{requested}`), or leave "
+                f"--local-port and {_LOCAL_PORT_ENV_VAR} unset to have a free port picked."
+            )
+            sys.exit(1)
+        return requested
+    for port in (_STARROCKS_PORT, _FALLBACK_LOCAL_PORT):
+        if _port_is_free(port):
+            if port != _STARROCKS_PORT:
+                err_console.print(f"[dim]Port {_STARROCKS_PORT} is in use locally; forwarding from {port}.[/]")
+            return port
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = int(probe.getsockname()[1])
+    err_console.print(f"[dim]Port {_STARROCKS_PORT} is in use locally; forwarding from {port} instead.[/]")
+    return port
+
+
+def _watch_port_forward(proc: subprocess.Popen[bytes], port: int) -> tuple[threading.Event, deque[str]]:
+    """Drain kubectl's output for the tunnel's lifetime, flagging when it has bound ``port``.
+
+    "Forwarding from 127.0.0.1:<port>" is the only proof that this kubectl holds
+    the port. Something answering on it is not: two runs that pick the same port
+    both see it free, the loser's kubectl fails to bind, and a connect test would
+    pass against the winner's tunnel, which may lead to another cluster. kubectl
+    also prints a line per connection, so the pipe is read until it closes, or a
+    long build would fill it and stall the tunnel.
+    """
+    bound = threading.Event()
+    recent: deque[str] = deque(maxlen=20)
+    expected = f"Forwarding from 127.0.0.1:{port} "
+
+    def drain() -> None:
+        assert proc.stdout is not None  # noqa: S101
+        for raw in proc.stdout:
+            line = raw.decode(errors="replace").rstrip()
+            recent.append(line)
+            if line.startswith(expected):
+                bound.set()
+
+    threading.Thread(target=drain, daemon=True).start()
+    return bound, recent
+
+
+def _start_port_forward(env_cfg: dict[str, Any], local_port: int | None = None) -> int:
+    """Forward a local port to the FE's MySQL port and return the local port."""
+    port = _local_port(local_port)
     proc = subprocess.Popen(
         [
             "kubectl",
@@ -498,35 +558,31 @@ def _start_port_forward(env_cfg: dict[str, Any]) -> None:
             "-n",
             env_cfg["k8s_namespace"],
             "port-forward",
+            "--address",
+            "127.0.0.1",
             f"svc/{env_cfg['fe_service']}",
-            f"{_STARROCKS_PORT}:{_STARROCKS_PORT}",
+            f"{port}:{_STARROCKS_PORT}",
         ],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
     )
+    bound, output = _watch_port_forward(proc, port)
     deadline = time.monotonic() + _PORT_FORWARD_TIMEOUT
-    while time.monotonic() < deadline:
+    while not bound.wait(0.2):
         if proc.poll() is not None:
-            err = proc.stderr.read().decode().strip() if proc.stderr else ""
-            err_console.print(f"[red]kubectl port-forward exited early:[/] {err}")
+            err_console.print(f"[red]kubectl port-forward exited early:[/] {' '.join(output)}")
             sys.exit(1)
-        try:
-            with socket.create_connection(("127.0.0.1", _STARROCKS_PORT), timeout=0.5):
-                break
-        except OSError:
-            time.sleep(0.2)
-    else:
-        proc.terminate()
-        err_console.print(
-            f"[red]Port-forward to {env_cfg['fe_service']}:{_STARROCKS_PORT} "
-            f"did not become ready within {_PORT_FORWARD_TIMEOUT}s[/]"
-        )
-        sys.exit(1)
+        if time.monotonic() > deadline:
+            proc.terminate()
+            err_console.print(
+                f"[red]Port-forward to {env_cfg['fe_service']}:{_STARROCKS_PORT} "
+                f"did not become ready within {_PORT_FORWARD_TIMEOUT}s[/]"
+            )
+            sys.exit(1)
 
-    err_console.print(
-        f"[dim]Port-forward active: localhost:{_STARROCKS_PORT} -> {env_cfg['fe_service']}:{_STARROCKS_PORT}[/]"
-    )
+    err_console.print(f"[dim]Port-forward active: localhost:{port} -> {env_cfg['fe_service']}:{_STARROCKS_PORT}[/]")
     atexit.register(proc.terminate)
+    return port
 
 
 starrocks_app = cyclopts.App(
@@ -631,6 +687,16 @@ def run(  # noqa: PLR0913
             "and for dev, where Tilt already forwards it).",
         ),
     ] = None,
+    local_port: Annotated[
+        int | None,
+        Parameter(
+            name="--local-port",
+            help=f"Local end of the port-forward (default: ${_LOCAL_PORT_ENV_VAR}, else 9030 when "
+            "free, else 19030 when free, else a free port). dbt is pointed at it through "
+            "DBT_STARROCKS_PORT.",
+            show_default=False,
+        ),
+    ] = None,
     target: Annotated[
         str | None,
         Parameter(name=["--target", "-t"], help="dbt target profile to use."),
@@ -696,7 +762,7 @@ def run(  # noqa: PLR0913
     fetches a short-lived native-password credential from Vault's dynamic
     database secrets engine, optionally starts a kubectl port-forward to the
     StarRocks FE service, injects DBT_STARROCKS_USERNAME / DBT_STARROCKS_PASSWORD /
-    DBT_STARROCKS_HOST into the environment, then delegates to ``ol-dbt run``
+    DBT_STARROCKS_HOST / DBT_STARROCKS_PORT into the environment, then delegates to ``ol-dbt run``
     with full state-based incremental selection.
 
     The ``starrocks_dev_*`` lake targets skip Vault too: they log in as the
@@ -710,6 +776,9 @@ def run(  # noqa: PLR0913
     env_cfg = _ENVS[env]
     if port_forward is None:
         port_forward = env_cfg.get("port_forward", True)
+    if local_port is not None and not port_forward:
+        err_console.print("[red]--local-port needs --port-forward[/]: without a tunnel dbt connects to the FE's 9030.")
+        sys.exit(1)
     # Print the lake alongside the cluster. Which data you are reading is not
     # inferable from the env name (`ci` is the CI cluster on the QA lake),
     # and "you cannot tell which mode you are in" is the specific failure this
@@ -829,10 +898,10 @@ def run(  # noqa: PLR0913
         os.environ["DBT_STARROCKS_PASSWORD"] = password
 
     host = "127.0.0.1" if port_forward else env_cfg["host"]
-    if port_forward:
-        _start_port_forward(env_cfg)
+    port = _start_port_forward(env_cfg, local_port) if port_forward else _STARROCKS_PORT
 
     os.environ["DBT_STARROCKS_HOST"] = host
+    os.environ["DBT_STARROCKS_PORT"] = str(port)
     # Read by _b2b_analytics__sources.yml's env_var() to pick the external
     # catalog. Set from --env even when --target overrides the cluster, so
     # "which lake" stays the environment's answer rather than something
@@ -840,7 +909,7 @@ def run(  # noqa: PLR0913
     os.environ["DBT_DATA_LAKE_ENV"] = env_cfg["data_lake_env"]
 
     if lake is not None and lake_schema is not None:
-        _ensure_profile_schema(lake, lake_schema, host, _find_dbt_dir(project_dir), cli_vars)
+        _ensure_profile_schema(lake, lake_schema, host, port, _find_dbt_dir(project_dir), cli_vars)
 
     started = time.time()
     try:
