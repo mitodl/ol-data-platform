@@ -125,9 +125,9 @@ sources:
       description: str, YouTube's video id
     - name: etl_source
       description: >-
-        str, youtube on rows written before the source stopped writing it
-        (2026-12); null after. Learn's etl_source is set in the
-        integrations__learn__youtube_* views.
+        str, youtube on rows last written before the source stopped writing it
+        (2026-12); null on every row written since. Learn's etl_source is set in
+        the integrations__learn__youtube_* views.
     - name: language_code
       description: str, the track's BCP-47 language, e.g. en or pt-BR; empty on a
         status row

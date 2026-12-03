@@ -558,7 +558,7 @@ def process_course_xml_blocks(  # noqa: C901, PLR0912, PLR0915
     Structural directories are handled by intent rather than uniformly:
 
     - ``drafts/`` is skipped entirely. It is the Studio draft workspace, so its
-      contents are unpublished and must not reach the catalogue.
+      contents are unpublished (see the comment where it is skipped).
     - ``assets/`` and ``static/`` are never parsed as blocks, but their non-XML
       contents ARE collected. Per the OLX reference, ``static/`` "contains the
       files used in a course, such as images or PDFs"
@@ -639,8 +639,10 @@ def process_course_xml_blocks(  # noqa: C901, PLR0912, PLR0915
                 # files: no platform consumer reads draft content, extracting it
                 # costs as much as published content, and keeping it risks
                 # unreviewed material leaking into anything built on this. If
-                # authoring analytics ever needs drafts, add them with an is_draft
-                # flag instead of mixing them in.
+                # authoring analytics ever needs drafts, mark them the way the
+                # content-file path does (LearnerVisibility.DRAFT in
+                # dg_projects/openedx/openedx/assets/content_file_exclusions.py)
+                # instead of mixing them in.
                 if block_type == "drafts":
                     continue
 
