@@ -955,32 +955,39 @@ _DEV_LAKE_TARGETS: dict[str, tuple[str, _LakeTarget]] = {
 }
 
 
-def _developer_schemas(schemas: list[str], lake: _LakeTarget, prefix: str, layers: set[str]) -> list[str]:
-    """Return the *schemas* that belong to the copy named *prefix*, canonical ones excepted.
+def _developer_schemas(
+    schemas: list[str], lake: _LakeTarget, prefix: str, layers: set[str]
+) -> tuple[list[str], list[str]]:
+    """Split the *schemas* under ``<base>_<prefix>`` into the copy and the rest.
 
-    A copy is the profile schema ``<base>_<prefix>`` and its
-    ``<base>_<prefix>_<layer>`` schemas. Matching on ``<base>_<prefix>_`` also
-    takes in copies labelled under it (``<prefix>_<label>``), which are the same
-    developer's.
+    The copy is the profile schema ``<base>_<prefix>`` and its
+    ``<base>_<prefix>_<layer>`` schemas, and nothing else, so the name typed to
+    confirm a drop covers every schema dropped. Any other ``<base>_<prefix>_*``
+    schema (a labelled copy, or another suffix that starts with *prefix*) comes
+    back second, to be named in its own run.
+
+    :returns: the copy's schemas, then the other schemas sharing its prefix.
+    :rtype: tuple[list[str], list[str]]
     """
-    canonical = {lake.schema} | {f"{lake.schema}_{layer}" for layer in layers | {"raw"}}
     copy = f"{lake.schema}_{prefix}"
-    return sorted(
-        schema for schema in schemas if (schema == copy or schema.startswith(f"{copy}_")) and schema not in canonical
-    )
+    canonical = {lake.schema} | {f"{lake.schema}_{layer}" for layer in layers | {"raw"}}
+    members = ({copy} | {f"{copy}_{layer}" for layer in layers}) - canonical
+    under = sorted(schema for schema in schemas if schema.startswith(f"{copy}_"))
+    return sorted(schema for schema in schemas if schema in members), [s for s in under if s not in members]
 
 
 def _refuse_cleanup_prefix(lake: _LakeTarget, prefix: str, layers: set[str]) -> None:
     """Exit when *prefix* could match schemas that are not a developer copy.
 
     :raises SystemExit: when *prefix* is shorter than two characters, is not a
-        name Glue accepts, or is a layer name (``ol_warehouse_qa_staging_*`` would
-        take in the canonical staging schema's neighbours).
+        name Glue accepts, or is or starts with a layer name
+        (``ol_warehouse_qa_staging`` is the canonical staging schema).
     """
-    if len(prefix) < 2 or not _GLUE_DATABASE_NAME.fullmatch(f"{lake.schema}_{prefix}"):  # noqa: PLR2004
+    valid = _GLUE_DATABASE_NAME.fullmatch(f"{lake.schema}_{prefix}") and not prefix.startswith("_")
+    if len(prefix) < 2 or prefix.endswith("_") or not valid:  # noqa: PLR2004
         err_console.print(f"[red]{prefix!r} is not a schema suffix:[/] 2+ lowercase letters, digits and underscores.")
         sys.exit(1)
-    if prefix.split("_", 1)[0] in layers | {"raw"}:
+    if any(prefix == layer or prefix.startswith(f"{layer}_") for layer in layers | {"raw"}):
         err_console.print(f"[red]{prefix!r} starts with a layer name,[/] so it would match canonical schemas.")
         sys.exit(1)
 
@@ -995,7 +1002,7 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
     label: Annotated[
         str | None,
         Parameter(
-            help="Drop only the copy built with this schema_label (default: every copy named after your login).",
+            help="Drop the copy built with this schema_label (default: the unlabelled copy).",
             show_default=False,
         ),
     ] = None,
@@ -1020,7 +1027,7 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
         ),
     ] = None,
     execute: Annotated[bool, Parameter(help="Drop the tables and schemas (default: list them only).")] = False,
-    yes: Annotated[bool, Parameter(help="Skip the typed confirmation.")] = False,
+    yes: Annotated[bool, Parameter(help="Skip the typed confirmation (not with --suffix).")] = False,
     project_dir: Annotated[
         str | None, Parameter(name="--project-dir", help="Path to the dbt project root.", show_default=False)
     ] = None,
@@ -1028,13 +1035,14 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
     """Drop your developer copy of a lake: the ``starrocks_dev_<env>`` schemas named after your login.
 
     Lists ``ol_data_lake_<env>.ol_warehouse_<env>_<login>`` and its
-    ``..._<login>_*`` schemas (labelled copies and layers), with their tables.
-    With ``--execute`` it drops each table with FORCE, which deletes its data
-    files as well as its Glue entry, then the emptied schemas. The schemas the
-    legacy Trino ``dev_qa`` / ``dev_production`` targets made live in the same
-    Glue databases, so ``--suffix <schema_suffix>`` clears those too. Views
-    can't be dropped through a Glue catalog on StarRocks; a schema still
-    holding one is reported and left in place.
+    ``..._<login>_<layer>`` schemas, with their tables, and names the other
+    ``..._<login>_*`` schemas (labelled copies) it leaves alone. With
+    ``--execute`` it drops each table with FORCE, which deletes its data files
+    as well as its Glue entry, then the emptied schemas. The schemas the legacy
+    Trino ``dev_qa`` / ``dev_production`` targets made live in the same Glue
+    databases, so ``--suffix <schema_suffix>`` clears those too. StarRocks
+    lists only the Iceberg tables of a Glue database, so a schema that also
+    holds a Trino view fails to drop; it is reported and left in place.
 
     Runs as you, under ``bin/starrocks-auth``::
 
@@ -1050,7 +1058,13 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
     if suffix is not None and label is not None:
         err_console.print("[red]--suffix names the whole suffix;[/] --label only applies to your login's copies.")
         sys.exit(1)
-    prefix = suffix or os.environ["STARROCKS_USER"] + (f"_{label}" if label else "")
+    if suffix is not None and yes:
+        err_console.print("[red]--suffix needs the typed confirmation;[/] drop --yes.")
+        sys.exit(1)
+    if label == "":
+        err_console.print("[red]--label is empty.[/]")
+        sys.exit(1)
+    prefix = suffix if suffix is not None else os.environ["STARROCKS_USER"] + (f"_{label}" if label else "")
     _refuse_cleanup_prefix(lake, prefix, layers)
 
     env_cfg = _ENVS[env]
@@ -1064,7 +1078,13 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
     try:
         cursor = connection.cursor()
         cursor.execute(f"SHOW DATABASES FROM `{lake.catalog}`")
-        schemas = _developer_schemas([str(name) for (name,) in cursor.fetchall()], lake, prefix, layers)
+        schemas, others = _developer_schemas([str(name) for (name,) in cursor.fetchall()], lake, prefix, layers)
+        if others:
+            console.print(
+                f"Left alone (other copies; name one with --label or --suffix): {', '.join(others)}",
+                markup=False,
+                highlight=False,
+            )
         if not schemas:
             console.print(f"No schemas match {lake.schema}_{prefix} in {lake.catalog}.")
             return
@@ -1074,7 +1094,7 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
             tables[schema] = sorted(str(name) for (name,) in cursor.fetchall())
             console.print(f"  {schema}: {len(tables[schema])} table(s)")
         total = sum(len(names) for names in tables.values())
-        console.print(f"{len(schemas)} schema(s), {total} table(s).")
+        console.print(f"{len(schemas)} schema(s), {total} Iceberg table(s).")
         if not execute:
             console.print("Nothing dropped. Pass --execute to drop them.")
             return

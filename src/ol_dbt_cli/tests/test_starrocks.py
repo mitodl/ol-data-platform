@@ -1342,7 +1342,7 @@ _QA_DATABASES = [
 
 
 def _fake_lake(mock_connect: MagicMock, failing: frozenset[str] = frozenset()) -> list[str]:
-    """Answer SHOW DATABASES / SHOW TABLES from _QA_DATABASES and record every statement."""
+    """Answer SHOW DATABASES / SHOW TABLES from _QA_DATABASES, fail the *failing* statements, record every one."""
     calls: list[str] = []
     cursor = mock_connect.return_value.cursor.return_value
     result: list[list[tuple[str]]] = [[]]
@@ -1356,8 +1356,8 @@ def _fake_lake(mock_connect: MagicMock, failing: frozenset[str] = frozenset()) -
         elif sql.startswith("SHOW TABLES"):
             schema = sql.split("`.`")[1].rstrip("`")
             result[0] = [(f"{schema}_t1",), (f"{schema}_t2",)]
-        elif any(name in sql for name in failing):
-            raise errors.ProgrammingError(msg="This catalog doesn't support dropping views")
+        elif sql in failing:
+            raise errors.ProgrammingError(msg="Database still contains non-Iceberg tables")
 
     cursor.execute.side_effect = execute
     cursor.fetchall.side_effect = lambda: result[0]
@@ -1367,16 +1367,7 @@ def _fake_lake(mock_connect: MagicMock, failing: frozenset[str] = frozenset()) -
 @pytest.mark.parametrize(
     ("kwargs", "expected"),
     [
-        pytest.param(
-            {},
-            [
-                "ol_warehouse_qa_alice",
-                "ol_warehouse_qa_alice_staging",
-                "ol_warehouse_qa_alice_zendesk",
-                "ol_warehouse_qa_alice_zendesk_staging",
-            ],
-            id="every-copy-of-the-login",
-        ),
+        pytest.param({}, ["ol_warehouse_qa_alice", "ol_warehouse_qa_alice_staging"], id="the-unlabelled-copy"),
         pytest.param(
             {"label": "zendesk"},
             ["ol_warehouse_qa_alice_zendesk", "ol_warehouse_qa_alice_zendesk_staging"],
@@ -1390,7 +1381,10 @@ def _fake_lake(mock_connect: MagicMock, failing: frozenset[str] = frozenset()) -
 def test_cleanup_lists_only_the_copy(
     mock_port_forward, mock_connect, alice: Path, kwargs: dict[str, str], expected: list[str]
 ) -> None:
-    """Without --execute it lists the copy's schemas and drops nothing; alicia is not alice."""
+    """Without --execute it lists the copy's schemas and drops nothing.
+
+    alicia is not alice, and alice's labelled copy is not her unlabelled one.
+    """
     calls = _fake_lake(mock_connect)
 
     cleanup(env="qa", **kwargs)
@@ -1428,16 +1422,16 @@ def test_cleanup_drops_tables_with_force_then_schemas(mock_port_forward, mock_co
 
 @patch("mysql.connector.connect")
 @patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
-def test_cleanup_keeps_a_schema_it_could_not_empty(mock_port_forward, mock_connect, alice: Path) -> None:
-    """A table that won't drop (e.g. a Trino view) keeps its schema and fails the command."""
-    calls = _fake_lake(mock_connect, failing=frozenset({"ol_warehouse_qa_alice_zendesk_t1"}))
+def test_cleanup_reports_a_schema_it_could_not_drop(mock_port_forward, mock_connect, alice: Path) -> None:
+    """A schema still holding something StarRocks doesn't list (a Trino view) fails; the rest still go."""
+    stuck = "DROP DATABASE IF EXISTS `ol_data_lake_qa`.`ol_warehouse_qa_alice_zendesk`"
+    calls = _fake_lake(mock_connect, failing=frozenset({stuck}))
 
     with pytest.raises(SystemExit) as exc:
         cleanup(env="qa", label="zendesk", execute=True, yes=True)
 
     assert exc.value.code == 1
-    dropped = [sql.split("`.`")[1].rstrip("`") for sql in calls if sql.startswith("DROP DATABASE")]
-    assert dropped == ["ol_warehouse_qa_alice_zendesk_staging"]
+    assert calls[-1] == "DROP DATABASE IF EXISTS `ol_data_lake_qa`.`ol_warehouse_qa_alice_zendesk_staging`"
 
 
 @patch("builtins.input", return_value="ol_warehouse_qa_alicex")
@@ -1457,6 +1451,11 @@ def test_cleanup_drops_nothing_without_the_typed_name(mock_port_forward, mock_co
     [
         pytest.param({"suffix": "staging"}, id="layer-name"),
         pytest.param({"suffix": "raw_old"}, id="starts-with-raw"),
+        pytest.param({"suffix": "b2b_analytics"}, id="two-word-layer-name"),
+        pytest.param({"suffix": ""}, id="empty-suffix"),
+        pytest.param({"suffix": "bob_"}, id="trailing-underscore"),
+        pytest.param({"label": ""}, id="empty-label"),
+        pytest.param({"suffix": "bob", "execute": True, "yes": True}, id="suffix-without-typing-the-name"),
         pytest.param({"suffix": "a"}, id="too-short"),
         pytest.param({"suffix": "Bob"}, id="not-a-glue-name"),
         pytest.param({"suffix": "bob", "label": "x"}, id="suffix-and-label"),
@@ -1465,7 +1464,7 @@ def test_cleanup_drops_nothing_without_the_typed_name(mock_port_forward, mock_co
 @patch("mysql.connector.connect")
 @patch("ol_dbt_cli.commands.starrocks._start_port_forward")
 def test_cleanup_refuses_a_prefix_that_is_not_a_copy(
-    mock_port_forward, mock_connect, alice: Path, kwargs: dict[str, str]
+    mock_port_forward, mock_connect, alice: Path, kwargs: dict[str, Any]
 ) -> None:
     with pytest.raises(SystemExit):
         cleanup(env="qa", **kwargs)

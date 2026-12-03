@@ -298,23 +298,24 @@ du -sh ~/.ol-dbt/temp/
 
 ### Cleaning Up StarRocks Development Schemas
 
-`ol-dbt starrocks cleanup` drops your `starrocks_dev_<env>` copy: `ol_warehouse_<env>_<login>` and every `ol_warehouse_<env>_<login>_*` schema (layers and labelled copies) in `ol_data_lake_<env>`. It runs as you, so it can drop only what your StarRocks roles can.
+`ol-dbt starrocks cleanup` drops one `starrocks_dev_<env>` copy: `ol_warehouse_<env>_<login>` and its `ol_warehouse_<env>_<login>_<layer>` schemas in `ol_data_lake_<env>`. A labelled copy (`ol_warehouse_<env>_<login>_<label>_*`) is listed as left alone; drop it with `--label`. It runs as you, so it can drop only what your StarRocks roles can.
 
 ```bash
 # List the schemas and table counts (drops nothing)
 bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa
 
-# Drop them (asks you to type the copy's name first)
+# Drop them (asks you to type the copy's name first; --yes skips that)
 bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa --execute
 
 # Only the copy built with --vars '{schema_label: zendesk}'
 bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa --label zendesk --execute
 
 # Schemas a legacy dev_qa / dev_production build made under a schema_suffix other than your login
+# (always asks for the typed name)
 bin/starrocks-auth --env production --output exec -- ol-dbt starrocks cleanup --env production --suffix myname --execute
 ```
 
-Each table is dropped with `FORCE`, which deletes its data files as well as its Glue entry, then the emptied schema is dropped. The Trino targets wrote to the same Glue databases, so this also clears what `dev_qa` / `dev_production` built, and keeps working after Galaxy access is revoked. StarRocks can't drop a view in a Glue catalog: a schema still holding a Trino-made view is reported and left in place (drop it with `ol-dbt local cleanup` while Galaxy is still reachable). A schema name that starts with a layer name (`staging`, `raw`, ...) is refused.
+Each table is dropped with `FORCE`, which deletes its data files as well as its Glue entry, then the emptied schema is dropped. The Trino targets wrote to the same Glue databases, so this also clears what `dev_qa` / `dev_production` built, and keeps working after Galaxy access is revoked. StarRocks lists only the Iceberg tables of a Glue database, so the table counts leave out Trino-made views, and a schema still holding one fails to drop. It is reported and left in place (drop it with `ol-dbt local cleanup` while Galaxy is still reachable). A suffix that is or starts with a layer name (`staging`, `raw`, `b2b_analytics`, ...) is refused.
 
 ### Cleaning Up Trino Development Schemas
 

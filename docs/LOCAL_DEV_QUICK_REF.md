@@ -88,8 +88,9 @@ ol-dbt local setup --layers all
 
 ## Cleanup StarRocks Dev Schemas
 
-Your `starrocks_dev_<env>` copy, `ol_warehouse_<env>_<login>[_*]`, also clears
-schemas the Trino `dev_*` targets made under the same name:
+Your `starrocks_dev_<env>` copy, `ol_warehouse_<env>_<login>[_<layer>]`, which
+also clears schemas the Trino `dev_*` targets made under the same name (a
+labelled copy needs `--label <label>`):
 
 ```bash
 # List
