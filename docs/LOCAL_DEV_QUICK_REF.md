@@ -86,6 +86,19 @@ rm -rf ~/.ol-dbt/
 ol-dbt local setup --layers all
 ```
 
+## Cleanup StarRocks Dev Schemas
+
+Your `starrocks_dev_<env>` copy, `ol_warehouse_<env>_<login>[_*]`, also clears
+schemas the Trino `dev_*` targets made under the same name:
+
+```bash
+# List
+bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa
+
+# Drop (requires typing the copy's name)
+bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa --execute
+```
+
 ## Cleanup Trino Dev Schemas
 
 These run through Galaxy and stop working once Galaxy access is revoked (M4 in

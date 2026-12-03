@@ -150,10 +150,14 @@ slim-CI mechanism used in Phase 2.
 ### 4. Teardown
 ```bash
 ol-dbt local cleanup-local          # drop locally-registered DuckDB views/tables
-ol-dbt local cleanup --dry-run      # preview cleanup of remote dev schemas (namespaced by schema_suffix)
+ol-dbt local cleanup --target dev_qa # preview cleanup of Trino dev schemas (namespaced by schema_suffix; Galaxy only)
+bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa  # list your StarRocks dev copy
 ```
-Cleanup honors a `PROTECTED_SCHEMAS` guard — it will not drop production or
-shared schemas. Always `--dry-run` first when cleaning remote schemas.
+`ol-dbt local cleanup` honors a `PROTECTED_SCHEMAS` guard and lists by default;
+`--execute` deletes. `ol-dbt starrocks cleanup` lists your
+`ol_warehouse_<env>_<login>[_*]` schemas by default, refuses a suffix starting
+with a layer name, and drops tables with FORCE (data files included) only with
+`--execute`. Always list first.
 
 ## Typical use: materialize both sides for a diff
 ```bash

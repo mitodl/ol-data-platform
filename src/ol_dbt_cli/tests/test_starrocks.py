@@ -26,6 +26,7 @@ from ol_dbt_cli.commands.starrocks import (
     _profile_schema,
     _report_local_branches,
     _start_port_forward,
+    cleanup,
     run,
 )
 
@@ -1321,3 +1322,162 @@ def test_report_counts_a_snapshot_the_run_built(local_build: Path, capsys: pytes
 
     assert "built on parents this run did not rebuild" in report(models)
     assert "built on parents this run did not rebuild" not in report([*models, "snapshot.pkg.snapshot_xpro"])
+
+
+# ---------------------------------------------------------------------------
+# cleanup(): dropping a developer's copy of a lake
+# ---------------------------------------------------------------------------
+
+_QA_DATABASES = [
+    "ol_warehouse_qa",
+    "ol_warehouse_qa_raw",
+    "ol_warehouse_qa_staging",
+    "ol_warehouse_qa_alice",
+    "ol_warehouse_qa_alice_staging",
+    "ol_warehouse_qa_alice_zendesk",
+    "ol_warehouse_qa_alice_zendesk_staging",
+    "ol_warehouse_qa_alicia_staging",
+    "ol_warehouse_qa_bob_staging",
+]
+
+
+def _fake_lake(mock_connect: MagicMock, failing: frozenset[str] = frozenset()) -> list[str]:
+    """Answer SHOW DATABASES / SHOW TABLES from _QA_DATABASES and record every statement."""
+    calls: list[str] = []
+    cursor = mock_connect.return_value.cursor.return_value
+    result: list[list[tuple[str]]] = [[]]
+
+    def execute(sql: str) -> None:
+        from mysql.connector import errors  # noqa: PLC0415
+
+        calls.append(sql)
+        if sql.startswith("SHOW DATABASES"):
+            result[0] = [(name,) for name in _QA_DATABASES]
+        elif sql.startswith("SHOW TABLES"):
+            schema = sql.split("`.`")[1].rstrip("`")
+            result[0] = [(f"{schema}_t1",), (f"{schema}_t2",)]
+        elif any(name in sql for name in failing):
+            raise errors.ProgrammingError(msg="This catalog doesn't support dropping views")
+
+    cursor.execute.side_effect = execute
+    cursor.fetchall.side_effect = lambda: result[0]
+    return calls
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected"),
+    [
+        pytest.param(
+            {},
+            [
+                "ol_warehouse_qa_alice",
+                "ol_warehouse_qa_alice_staging",
+                "ol_warehouse_qa_alice_zendesk",
+                "ol_warehouse_qa_alice_zendesk_staging",
+            ],
+            id="every-copy-of-the-login",
+        ),
+        pytest.param(
+            {"label": "zendesk"},
+            ["ol_warehouse_qa_alice_zendesk", "ol_warehouse_qa_alice_zendesk_staging"],
+            id="one-labelled-copy",
+        ),
+        pytest.param({"suffix": "bob"}, ["ol_warehouse_qa_bob_staging"], id="legacy-suffix"),
+    ],
+)
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=19030)
+def test_cleanup_lists_only_the_copy(
+    mock_port_forward, mock_connect, alice: Path, kwargs: dict[str, str], expected: list[str]
+) -> None:
+    """Without --execute it lists the copy's schemas and drops nothing; alicia is not alice."""
+    calls = _fake_lake(mock_connect)
+
+    cleanup(env="qa", **kwargs)
+
+    _, connect_kwargs = mock_connect.call_args
+    assert connect_kwargs["user"] == "alice"
+    assert connect_kwargs["port"] == 19030
+    assert connect_kwargs["openid_token_file"] == str(alice)
+    listed = [sql.split("`.`")[1].rstrip("`") for sql in calls if sql.startswith("SHOW TABLES")]
+    assert listed == expected
+    assert not [sql for sql in calls if sql.startswith("DROP")]
+
+
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
+def test_cleanup_drops_tables_with_force_then_schemas(mock_port_forward, mock_connect, alice: Path) -> None:
+    calls = _fake_lake(mock_connect)
+
+    cleanup(env="qa", label="zendesk", execute=True, yes=True)
+
+    drops = [sql for sql in calls if sql.startswith("DROP")]
+    assert drops == [
+        "DROP TABLE IF EXISTS `ol_data_lake_qa`.`ol_warehouse_qa_alice_zendesk`."
+        "`ol_warehouse_qa_alice_zendesk_t1` FORCE",
+        "DROP TABLE IF EXISTS `ol_data_lake_qa`.`ol_warehouse_qa_alice_zendesk`."
+        "`ol_warehouse_qa_alice_zendesk_t2` FORCE",
+        "DROP DATABASE IF EXISTS `ol_data_lake_qa`.`ol_warehouse_qa_alice_zendesk`",
+        "DROP TABLE IF EXISTS `ol_data_lake_qa`.`ol_warehouse_qa_alice_zendesk_staging`."
+        "`ol_warehouse_qa_alice_zendesk_staging_t1` FORCE",
+        "DROP TABLE IF EXISTS `ol_data_lake_qa`.`ol_warehouse_qa_alice_zendesk_staging`."
+        "`ol_warehouse_qa_alice_zendesk_staging_t2` FORCE",
+        "DROP DATABASE IF EXISTS `ol_data_lake_qa`.`ol_warehouse_qa_alice_zendesk_staging`",
+    ]
+
+
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
+def test_cleanup_keeps_a_schema_it_could_not_empty(mock_port_forward, mock_connect, alice: Path) -> None:
+    """A table that won't drop (e.g. a Trino view) keeps its schema and fails the command."""
+    calls = _fake_lake(mock_connect, failing=frozenset({"ol_warehouse_qa_alice_zendesk_t1"}))
+
+    with pytest.raises(SystemExit) as exc:
+        cleanup(env="qa", label="zendesk", execute=True, yes=True)
+
+    assert exc.value.code == 1
+    dropped = [sql.split("`.`")[1].rstrip("`") for sql in calls if sql.startswith("DROP DATABASE")]
+    assert dropped == ["ol_warehouse_qa_alice_zendesk_staging"]
+
+
+@patch("builtins.input", return_value="ol_warehouse_qa_alicex")
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
+def test_cleanup_drops_nothing_without_the_typed_name(mock_port_forward, mock_connect, mock_input, alice) -> None:
+    calls = _fake_lake(mock_connect)
+
+    with pytest.raises(SystemExit):
+        cleanup(env="qa", execute=True)
+
+    assert not [sql for sql in calls if sql.startswith("DROP")]
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        pytest.param({"suffix": "staging"}, id="layer-name"),
+        pytest.param({"suffix": "raw_old"}, id="starts-with-raw"),
+        pytest.param({"suffix": "a"}, id="too-short"),
+        pytest.param({"suffix": "Bob"}, id="not-a-glue-name"),
+        pytest.param({"suffix": "bob", "label": "x"}, id="suffix-and-label"),
+    ],
+)
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward")
+def test_cleanup_refuses_a_prefix_that_is_not_a_copy(
+    mock_port_forward, mock_connect, alice: Path, kwargs: dict[str, str]
+) -> None:
+    with pytest.raises(SystemExit):
+        cleanup(env="qa", **kwargs)
+
+    mock_connect.assert_not_called()
+    mock_port_forward.assert_not_called()
+
+
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward")
+def test_cleanup_needs_a_live_token(mock_port_forward, mock_connect) -> None:
+    with pytest.raises(SystemExit):
+        cleanup(env="production")
+
+    mock_connect.assert_not_called()
