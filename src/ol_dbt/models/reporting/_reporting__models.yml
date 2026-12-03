@@ -2270,9 +2270,13 @@ models:
     up a learner or a list of learners by email or name. It has the learner's account
     on each platform, the enrollment, any deferral, the order reference and the certificate.
     It has no payment instrument, payer, income, address or demographic columns; those
-    stay in the orders and demographics datasets. Superset grants it to the ol_learner_support
-    role; it has no RLS, since support staff look up any learner.
+    stay in the orders and demographics datasets. The ol_learner_support role reads
+    it. The grants config below grants the StarRocks table to that role (Trino drops
+    the name), and Superset grants the role the dataset. It has no RLS, since support
+    staff look up any learner.
   config:
+    grants:
+      +select: ["ol_learner_support"]
     meta:
       qa_branches:
       - micromasters/app_postgres
