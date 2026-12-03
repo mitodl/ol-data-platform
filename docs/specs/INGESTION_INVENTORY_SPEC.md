@@ -1374,8 +1374,9 @@ The cutover:
      holds the same files and events, the Airbyte table is retired in `retired.yml` and stays
      registered, read-only, as the archive (#3172 for xPRO). Nothing is copied or
      unregistered, since the names differ.
-   - A source that returns only current or recent records (e.g. Zendesk, Mailgun) keeps the
-     table name and runs this recipe: archive, unregister, comparison. The archive is the only
+   - A source that cannot re-read what Airbyte appended (an API that returns each record's
+     current state only, or keeps records for a limited time) keeps the table name and runs
+     this recipe: archive, unregister, comparison. The archive is the only
      record of what Airbyte appended. The comparison reads both sides at their latest row per
      key (`_airbyte_extracted_at` in the archive, `_dlt_load_id` in raw). For a source that
      returns recent records only, most keys found only in the archive are records it no longer
