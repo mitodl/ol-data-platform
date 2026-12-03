@@ -77,6 +77,7 @@ def _load(  # noqa: PLR0913
             upstream_resolution = resolve(upstream_manifest, upstream_catalog)
             for unique_id, reason in sorted(upstream_resolution.failures.items()):
                 say("yellow", "unread", f"{unique_id} (upstream)", f"its SQL could not be read: {reason}")
+            _say_conflicts(upstream_resolution, " (upstream)")
             built_elsewhere = upstream(upstream_manifest, upstream_catalog, upstream_resolution)
         resolution = resolve(manifest, catalog, built_elsewhere)
     except ValueError as exc:
@@ -84,15 +85,19 @@ def _load(  # noqa: PLR0913
         sys.exit(1)
     for unique_id, reason in sorted(resolution.failures.items()):
         say("yellow", "unread", unique_id, f"its SQL could not be read, so nothing propagates through it: {reason}")
+    _say_conflicts(resolution)
+    return {**manifest["sources"], **manifest["nodes"]}, resolution
+
+
+def _say_conflicts(resolution: Resolution, suffix: str = "") -> None:
     for conflict in resolution.conflicts:
         say(
             "yellow",
             "conflict",
-            f"{conflict.unique_id}.{conflict.column}",
+            f"{conflict.unique_id}.{conflict.column}{suffix}",
             f"keeps {conflict.kept.tag} from {conflict.kept.via}; overrides {conflict.overridden.tag} "
             f"({conflict.overridden.origin}) from {conflict.overridden.via}",
         )
-    return {**manifest["sources"], **manifest["nodes"]}, resolution
 
 
 @pii_app.command
