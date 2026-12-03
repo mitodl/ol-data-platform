@@ -60,7 +60,13 @@ def test_env_config_has_required_keys(env_name: str) -> None:
 @pytest.mark.parametrize("env_name", list(_ENVS))
 def test_data_lake_env_is_a_real_catalog(env_name: str) -> None:
     """Interpolated into `ol_data_lake_<env>`, so a typo fails only at query time."""
-    assert _ENVS[env_name]["data_lake_env"] in {"local", "qa", "production"}
+    assert _ENVS[env_name]["data_lake_env"] in {"local", "ci", "qa", "production"}
+
+
+def test_ci_reads_its_own_lake() -> None:
+    """vault-ci has no QA logins, and a CI build must not read QA's changing data."""
+    assert _ENVS["ci"]["data_lake_env"] == "ci"
+    assert _ENVS["ci"]["vault_addr"] == "https://vault-ci.odl.mit.edu"
 
 
 def test_dev_is_the_local_lake() -> None:
