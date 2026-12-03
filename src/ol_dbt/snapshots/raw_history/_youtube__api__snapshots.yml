@@ -106,6 +106,45 @@ snapshots:
     description: >-
       'True' on the row written when the record left the source, 'False' otherwise.
       The deleted row also has a null dbt_valid_to.
+- name: snapshot_raw__youtube__api__transcripts
+  description: >-
+    History of raw__youtube__api__transcripts (youtube/api, table raw__youtube__api__transcripts):
+    one row per version of each record, with every source column except the loader's,
+    secret-pattern columns and any the inventory excludes. Resolution is one snapshot
+    run, and history starts at the first run. Deletes are not recorded: the load is
+    incremental, so raw keeps every record it has seen and nothing tells this table
+    which ones the source has deleted.
+  config:
+    meta:
+      raw_history:
+        unit: youtube/api
+        absence: deleted
+        delete_capture: none
+  columns:
+  - name: video_id
+    description: >-
+      primary key of the youtube/api raw__youtube__api__transcripts record.
+  - name: language_code
+    description: >-
+      primary key of the youtube/api raw__youtube__api__transcripts record.
+  - name: is_generated
+    description: >-
+      primary key of the youtube/api raw__youtube__api__transcripts record.
+  - name: dbt_scd_id
+    description: >-
+      key of this version (hash of the primary key and dbt_updated_at).
+  - name: dbt_updated_at
+    description: time of the snapshot run that recorded this version.
+  - name: dbt_valid_from
+    description: time of the snapshot run that first saw this version.
+  - name: dbt_valid_to
+    description: >-
+      time of the snapshot run that saw it replaced or deleted; null for the current
+      version.
+  - name: dbt_is_deleted
+    description: >-
+      'True' on the row written when the record left the source, 'False' otherwise.
+      The deleted row also has a null dbt_valid_to.
 - name: snapshot_raw__youtube__api__videos
   description: >-
     History of raw__youtube__api__videos (youtube/api, table raw__youtube__api__videos):

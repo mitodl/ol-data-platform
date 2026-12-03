@@ -27,7 +27,8 @@ models:
     description: str, ISO 8601 time Sloan last modified the course.
     tests: [not_null]
   - name: description
-    description: str, course description (sanitized at delivery).
+    description: str, course description as Sloan gives it. MIT Learn's webhook receiver
+      sanitizes it.
   - name: url
     description: str, absolute URL of the course page on executive.mit.edu.
     tests: [not_null]
@@ -148,6 +149,15 @@ models:
       # Every feed it reads is qa: omit in the inventory; QA raw holds none.
       qa_buildable: false
   columns:
+  - name: feed_name
+    description: str, the feed the item came from, as Learn's news_events pipelines
+      name it in their ETLSourceOwnership key (feed name, "news"). A warehouse sync
+      reads one feed's rows by it.
+    tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values: [medium_mit_news, mitpe_news]
   - name: feed_source_title
     description: str, the feed source's title. Learn matches a FeedSource on (feed_type,
       feed_source_url) and updates the title.
@@ -206,6 +216,15 @@ models:
       # Every feed it reads is qa: omit in the inventory; QA raw holds none.
       qa_buildable: false
   columns:
+  - name: feed_name
+    description: str, the feed the event came from, as Learn's news_events pipelines
+      name it in their ETLSourceOwnership key (feed name, "events"). A warehouse sync
+      reads one feed's rows by it.
+    tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values: [ol_events, mitpe_events]
   - name: feed_source_title
     description: str, the feed source's title. Learn matches a FeedSource on (feed_type,
       feed_source_url) and updates the title.

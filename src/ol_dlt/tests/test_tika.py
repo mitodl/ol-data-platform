@@ -92,10 +92,87 @@ def test_hung_tika_is_tried_once() -> None:
     server = _Server(hang=True)
     try:
         with pytest.raises(requests.ReadTimeout):
-            tika.TikaClient(server.url, "token").extract_text(b"%PDF", timeout=0.5)
+            tika.TikaClient(server.url, "token").extract_text(b"notes", timeout=0.5)
         assert server.connections == 1
     finally:
         server.close()
+
+
+def test_a_hung_pdf_is_tried_once_more_without_ocr() -> None:
+    server = _Server(hang=True)
+    try:
+        with pytest.raises(requests.ReadTimeout):
+            tika.TikaClient(server.url, "token").extract_text(
+                b"%PDF-1.7 scan", timeout=0.5
+            )
+        assert server.connections == 2  # noqa: PLR2004
+    finally:
+        server.close()
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        requests.ReadTimeout("slow OCR"),
+        requests.HTTPError(response=FakeResponse(status_code=504)),
+    ],
+)
+def test_a_pdf_that_times_out_with_ocr_is_read_without_it(
+    monkeypatch: pytest.MonkeyPatch, failure: Exception
+) -> None:
+    client = tika.TikaClient("https://tika.example", "token")
+    sent: list[dict[str, str]] = []
+
+    def put(_url: str, **kwargs: Any) -> FakeResponse:
+        sent.append(kwargs["headers"])
+        if len(sent) == 1:
+            raise failure
+        return FakeResponse(json_data=[{"X-TIKA:content": "text layer"}])
+
+    monkeypatch.setattr(client._session, "put", put)  # noqa: SLF001
+
+    assert client.extract_text(b"%PDF-1.7 scan", content_type="application/pdf") == (
+        "text layer"
+    )
+    assert sent == [
+        {"Content-Type": "application/pdf"},
+        {"Content-Type": "application/pdf", "X-Tika-PDFOcrStrategy": "no_ocr"},
+    ]
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        requests.HTTPError(response=FakeResponse(status_code=500)),
+        requests.ConnectTimeout("no route"),
+    ],
+)
+def test_other_failures_are_not_read_again(
+    monkeypatch: pytest.MonkeyPatch, failure: Exception
+) -> None:
+    client = tika.TikaClient("https://tika.example", "token")
+    calls: list[str] = []
+
+    def put(url: str, **_kwargs: Any) -> FakeResponse:
+        calls.append(url)
+        raise failure
+
+    monkeypatch.setattr(client._session, "put", put)  # noqa: SLF001
+
+    with pytest.raises(type(failure)):
+        client.extract_text(b"%PDF-1.7 scan")
+    assert len(calls) == 1
+
+
+def test_connections_send_tcp_keepalives() -> None:
+    """The NLB in front of Tika closes a flow after 350 s with no packets."""
+    adapter = tika.TikaClient("https://tika.example", "token")._session.get_adapter(  # noqa: SLF001
+        "https://tika.example"
+    )
+    options = adapter.poolmanager.connection_pool_kw["socket_options"]
+
+    assert (socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1) in options
+    assert (socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 60) in options
 
 
 def test_dropped_connection_is_tried_again() -> None:
@@ -119,3 +196,9 @@ def test_each_thread_gets_its_own_session() -> None:
     assert client._session is client._session  # noqa: SLF001
     assert sessions[0] is not client._session  # noqa: SLF001
     assert sessions[0].headers["X-Access-Token"] == "token"
+
+
+def test_scanned_pdf_pages_are_ocred() -> None:
+    client = tika.TikaClient("https://tika.example", "token")
+
+    assert client._session.headers["X-Tika-PDFOcrStrategy"] == "auto"  # noqa: SLF001

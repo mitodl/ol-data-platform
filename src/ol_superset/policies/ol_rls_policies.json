@@ -23,7 +23,8 @@
         "discussion_detail_report",
         "engagement_problem_completion_raw",
         "page_engagement_views_report",
-        "course_staff_report"
+        "course_staff_report",
+        "course_feedback_report"
       ],
       "roles": ["ol_instructor"]
     },
@@ -82,6 +83,7 @@
         "engagement_problem_completion_raw",
         "page_engagement_views_report",
         "course_staff_report",
+        "course_feedback_report",
         "marts__combined_course_enrollment_detail",
         "enrollment_detail_report",
         "marts__combined_course_engagements",

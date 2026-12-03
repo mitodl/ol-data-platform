@@ -419,9 +419,13 @@ models:
       dashes. Equals LearningResourceRun.run_id in MIT Learn. Null for a course with
       neither.
     tests:
-    # A warning: as an error it would skip int__ocw__content_files too.
+    # Warnings: as errors they would skip int__ocw__content_files too.
     # integrations__learn__ocw_courses fails on a duplicate run_id.
     - unique:
+        config:
+          severity: warn
+    # A course with neither uid gets no run in dim_course_run or in Learn.
+    - not_null:
         config:
           severity: warn
   - name: course_site_uid
@@ -515,6 +519,11 @@ models:
     description: str, thumbnail of a video resource
   - name: youtube_id
     description: str, YouTube id of a video resource
+  - name: transcript_language
+    description: str, for a video, the language its video_transcript_resources entry
+      gives the chosen transcript, set even when that file's extraction failed and
+      content is null. Null for a single transcript file, which has no language, for
+      a course loaded before transcript rows existed, and for every other row.
   - name: content_tags
     description: str, JSON array of learning resource types
   - name: extraction_status
@@ -595,14 +604,18 @@ unit_tests:
       coursecontent_file: /courses/a-course/c.srt, coursecontent_text: caption, coursecontent_text_extraction_status: extracted}
   expect:
     rows:
-    - {content_file_key: courses/a-course/resources/english/, content: hello, extraction_status: extracted,
-      text_file_path: courses/a-course/t_en.srt, transcript_unreadable: false, is_3play_artifact: false}
-    - {content_file_key: courses/a-course/resources/single/, content: null, extraction_status: failed,
-      text_file_path: /courses/a-course/t.srt, transcript_unreadable: false, is_3play_artifact: false}
-    - {content_file_key: courses/a-course/resources/unreadable/, content: null, extraction_status: null,
-      text_file_path: null, transcript_unreadable: true, is_3play_artifact: false}
-    - {content_file_key: courses/a-course/resources/caption/, content: caption, extraction_status: extracted,
-      text_file_path: /courses/a-course/c.srt, transcript_unreadable: false, is_3play_artifact: true}
+    - {content_file_key: courses/a-course/resources/english/, content: hello, transcript_language: en,
+      extraction_status: extracted, text_file_path: courses/a-course/t_en.srt, transcript_unreadable: false,
+      is_3play_artifact: false}
+    - {content_file_key: courses/a-course/resources/single/, content: null, transcript_language: null,
+      extraction_status: failed, text_file_path: /courses/a-course/t.srt, transcript_unreadable: false,
+      is_3play_artifact: false}
+    - {content_file_key: courses/a-course/resources/unreadable/, content: null, transcript_language: null,
+      extraction_status: null, text_file_path: null, transcript_unreadable: true,
+      is_3play_artifact: false}
+    - {content_file_key: courses/a-course/resources/caption/, content: caption, transcript_language: null,
+      extraction_status: extracted, text_file_path: /courses/a-course/c.srt, transcript_unreadable: false,
+      is_3play_artifact: true}
 - name: test_int__ocw__content_files_flags_what_learn_drops
   description: >
     Keys, content types and the resources Learn drops, each case checked against
@@ -875,14 +888,15 @@ unit_tests:
     - {course_uuid: course-1, resource_uuid: resource-1, learning_resource_type: Readings}
     - {course_uuid: course-1, resource_uuid: resource-2, learning_resource_type: Lecture
         Notes}
-- name: test_int__ocw__live_courses_reads_other_shapes_as_learn_does
+- name: test_int__ocw__live_courses_reads_other_shapes
   description: >
     A level, department_numbers or learning_resource_types object gives its
     keys, as Learn iterates it. A list field of another shape is empty rather
     than failing the build.
-    hide_download is read for its Python truth, so the string "false" hides
-    the download. Any non-empty extra_course_numbers is split on commas and
-    each number stripped of Unicode whitespace, as str.strip() does.
+    hide_download is true only for true or the string "true", so the string
+    "false" and 0 don't hide the download. extra_course_numbers is split on
+    commas, each number stripped of Unicode whitespace as str.strip() does,
+    and empty numbers dropped.
   model: int__ocw__live_courses
   given:
   - input: ref('stg__ocw__studio__postgres__websites_website')
@@ -911,14 +925,14 @@ unit_tests:
       coursecontent_kind: course
       course_site_uid: 8e4a6d13-2f9b-4c7e-a5d0-6b1c3e9f2a74
       course_data_json: '{"course_title": "G Course", "level": null, "hide_download":
-        1}'
+        "true"}'
   expect:
     rows:
-    - {course_slug: e-course, course_extra_course_numbers: ["2.002", "2.003", ""],
-      course_levels: [], course_department_numbers: ["2"], course_learning_resource_types: [],
-      course_topics: [], course_learn_topics: [], course_hides_download: true}
-    - {course_slug: f-course, course_extra_course_numbers: [""], course_levels: [
-        Graduate, Undergraduate], course_department_numbers: [], course_learning_resource_types: [
+    - {course_slug: e-course, course_extra_course_numbers: ["2.002", "2.003"], course_levels: [],
+      course_department_numbers: ["2"], course_learning_resource_types: [], course_topics: [],
+      course_learn_topics: [], course_hides_download: false}
+    - {course_slug: f-course, course_extra_course_numbers: [], course_levels: [Graduate,
+        Undergraduate], course_department_numbers: [], course_learning_resource_types: [
         Lecture Notes], course_topics: [], course_learn_topics: [], course_hides_download: false}
     - {course_slug: g-course, course_extra_course_numbers: [], course_levels: [],
       course_department_numbers: [], course_learning_resource_types: [], course_topics: [],

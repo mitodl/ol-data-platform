@@ -163,7 +163,7 @@ def feedback_sentiment(
             "embedding_model_version": embedding_model.model_version,
             "embedding_dim": embedding_model.dim,
         },
-    )
+    ).filter(pl.col("embedding_vector").is_not_null())  # recorded rejections
     labeled_df = labeled_df.join(
         embeddings_df, on="feedback_conversation_pk", how="inner"
     )

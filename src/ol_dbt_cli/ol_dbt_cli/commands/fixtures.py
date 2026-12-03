@@ -159,18 +159,18 @@ def connect_ci_lake(vault_oidc_role: str) -> MySQLConnectionAbstract:
 
     # starrocks imports this module, so its helpers are imported here.
     from ol_dbt_cli.commands._vault_auth import fetch_vault_db_credentials  # noqa: PLC0415
-    from ol_dbt_cli.commands.starrocks import _ENVS, _STARROCKS_PORT, _start_port_forward  # noqa: PLC0415
+    from ol_dbt_cli.commands.starrocks import _ENVS, _start_port_forward  # noqa: PLC0415
 
     env_cfg = _ENVS["ci"]
     username, password = fetch_vault_db_credentials(
         env_cfg["vault_addr"], env_cfg["vault_mount"], "ci", CI_VAULT_ROLE, vault_oidc_role
     )
-    _start_port_forward(env_cfg)
+    port = _start_port_forward(env_cfg)
     return cast(
         "MySQLConnectionAbstract",
         mysql.connector.connect(
             host="127.0.0.1",
-            port=_STARROCKS_PORT,
+            port=port,
             user=username,
             password=password,
             ssl_disabled=True,

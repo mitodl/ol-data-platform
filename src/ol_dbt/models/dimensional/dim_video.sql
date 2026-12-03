@@ -12,7 +12,6 @@ with video_content as (
         , nullif({{ json_query_string('block_metadata', "'$.edx_video_id'") }}, 'null') as edx_video_id
         , nullif({{ json_query_string('block_metadata', "'$.html5_sources'") }}, 'null') as html5_sources
         , nullif({{ json_query_string('block_metadata', "'$.transcripts'") }}, 'null') as transcripts
-        , nullif({{ json_query_string('block_metadata', "'$.edx_video_id'") }}, 'null') as video_edx_uuid
         , row_number() over (
             partition by platform, block_id
             order by is_latest desc, retrieved_at desc
@@ -73,7 +72,8 @@ with video_content as (
         , video_content.video_id
         , video_content.content_block_pk as content_block_fk
         , video_content.courserun_readable_id
-        , video_content.video_edx_uuid
+        -- edx-val's staging models name edx_video_id video_edx_uuid; both columns hold it
+        , video_content.edx_video_id as video_edx_uuid
         , video_duration.video_duration
         , video_content.video_name
         , video_content.start_date
@@ -84,7 +84,7 @@ with video_content as (
     from video_content
     left join video_duration
         on
-            video_content.video_edx_uuid = video_duration.video_edx_uuid
+            video_content.edx_video_id = video_duration.video_edx_uuid
             and video_duration.row_num = 1
     where video_content.row_num = 1
 )

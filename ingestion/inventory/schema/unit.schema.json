@@ -184,6 +184,10 @@
         },
         "write_disposition": {
           "enum": ["merge", "replace", "append"]
+        },
+        "staging": {
+          "const": "after_load",
+          "description": "Build the unit's staging models on the tick after each load (lakehouse dlt_staging_automation_sensor) rather than once a day in non_airbyte_staging_daily. Takes effect once `loader: dlt`; for a unit loaded more often than daily, as an Airbyte unit's sync_and_stage job does after each sync. The sensor is seeded stopped, so the first unit to take effect does so through the cutover recipe (INGESTION_INVENTORY_SPEC.md section 10.5), which starts it; setting this on a unit already `loader: dlt` before any cutover has registered the sensor leaves that unit's staging unbuilt until someone starts it."
         }
       }
     },
@@ -270,6 +274,10 @@
               "live": {
                 "type": "boolean",
                 "description": "Overrides the unit's `history.live` for this table."
+              },
+              "absence": {
+                "enum": ["deleted", "aged_out"],
+                "description": "Overrides the unit's `history.absence` for this table, e.g. `aged_out` for a table whose rows the source replaces wholesale with new keys, where a vanished key is superseded rather than deleted."
               },
               "exclude_columns": {
                 "type": "array",

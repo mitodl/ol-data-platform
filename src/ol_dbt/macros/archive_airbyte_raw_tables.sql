@@ -20,17 +20,17 @@
     copy. A copy this run made is dropped first, since it was never accepted.
 
     Args:
-        tables: list of {raw_table, exclude_columns}.
+        tables: list of {raw_table, exclude_columns, primary_key,
+            dlt_appends}. The key and dlt_appends are for
+            diff_airbyte_archive, which takes the same list; this macro does
+            not read them.
         execute_archive: false (the default) logs what would be copied and
             writes nothing.
 -#}
 {% macro archive_airbyte_raw_tables(tables, execute_archive=false) %}
-    {#- Only a trailing `_<suffix>` is removed: suffix `qa` on dev_qa must
-        leave ol_warehouse_qa intact. -#}
-    {%- set suffix = '_' ~ var('schema_suffix', '') -%}
-    {%- set raw_base = target.schema[:-(suffix | length)] if target.schema.endswith(suffix) else target.schema -%}
-    {%- set raw_schema = raw_base ~ '_raw' -%}
-    {%- set history_schema = generate_schema_name('history', none) | trim -%}
+    {%- set schemas = airbyte_archive_schemas() -%}
+    {%- set raw_schema = schemas[0] -%}
+    {%- set history_schema = schemas[1] -%}
     {%- set patterns = raw_history_secret_patterns() -%}
     {%- set ns = namespace(created=0, verified=0) -%}
     {{ log("Archiving " ~ tables | length ~ " table(s) from " ~ raw_schema ~ " into " ~ history_schema
@@ -122,6 +122,18 @@
     {%- if execute_archive -%}
         {{ log("Archived " ~ ns.created ~ " table(s); " ~ ns.verified ~ " already archived and matched.", info=True) }}
     {%- endif -%}
+{% endmacro %}
+
+
+{#- [raw schema, history schema] the archive reads from and writes to. A dev
+    target with a schema_suffix writes its own history schema and reads the
+    canonical raw schema, since raw has no per-developer copy. -#}
+{% macro airbyte_archive_schemas() %}
+    {#- Only a trailing `_<suffix>` is removed: suffix `qa` on dev_qa must
+        leave ol_warehouse_qa intact. -#}
+    {%- set suffix = '_' ~ var('schema_suffix', '') -%}
+    {%- set raw_base = target.schema[:-(suffix | length)] if target.schema.endswith(suffix) else target.schema -%}
+    {{ return([raw_base ~ '_raw', generate_schema_name('history', none) | trim]) }}
 {% endmacro %}
 
 

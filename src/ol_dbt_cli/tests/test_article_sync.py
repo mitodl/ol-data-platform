@@ -303,3 +303,22 @@ def test_sources_resolve_against_the_repository_of_the_articles_dir(server: Fake
     _write(other, "contract", related=[{"type": "table", "dbt_model": "integrations__learn__*"}])
     assert _sync(articles_dir_path=str(other / DEFAULT_ARTICLES_DIR)) is False
     assert "From the other checkout" in server.pages["contract"]["description"]
+
+
+@pytest.mark.parametrize("manifest_database", ["ol_data_lake_production", None], ids=["trino", "starrocks"])
+def test_the_lake_service_resolves_from_either_engines_manifest(
+    monkeypatch: pytest.MonkeyPatch, repo: Path, manifest_database: str | None
+) -> None:
+    # dbt-starrocks leaves database null on the lake's relations; --database names the Glue database.
+    def manifest() -> ManifestRegistry:
+        registry = _manifest()
+        for node in registry.by_name.values():
+            node.database = manifest_database
+        return registry
+
+    fqns = [f"Data Lake.ol_data_lake_production.ol_warehouse_production_integrations.{name}" for name in LAKE_MODELS]
+    fake = FakeOpenMetadata(fqns)
+    install(monkeypatch, articles_command, fake, repo, manifest)
+    articles_command.sync(service="Data Lake", database="ol_data_lake_production")
+    [(_, _, body)] = fake.writes()
+    assert body["relatedEntities"] == [{"id": fake.tables[fqn], "type": "table"} for fqn in fqns[:2]]

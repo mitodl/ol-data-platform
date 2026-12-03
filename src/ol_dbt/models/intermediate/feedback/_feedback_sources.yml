@@ -195,13 +195,27 @@ sources:
     columns:
     - name: feedback_conversation_pk
       description: str, surrogate key matching int__feedback__conversation.feedback_conversation_pk.
+    - name: embedding_vector
+      description: array(float), the conversation's embedding. Null on a row recording
+        a rejection (embedding_failure) of a conversation that had no vector of this
+        model and dimension.
     - name: embedded_at
-      description: timestamp, when this row's embedding was generated.
+      description: timestamp, when this row's embedding was generated, or, on a row
+        recording a rejection with no vector, when the rejected attempt was made.
     - name: idempotency_key
       description: str, a hash of the text embedded (the summary or the concatenated
         turns, per embedding_input), the ol-llm model id, and the dimension. The asset
-        re-embeds a conversation when its current key differs. Null for a row embedded
-        before the column existed.
+        re-embeds a conversation when its current key differs. On a row recording
+        a rejection (embedding_failure), the key of the rejected text, which may differ
+        from the text behind a kept earlier vector. Null for a row embedded before
+        the column existed.
+    - name: embedding_failure
+      description: str, the ol-llm error class (e.g. LLMRejected) when the provider
+        rejected the conversation's current text, which is not sent again until the
+        text, the arm, the model, or the dimension changes. A conversation embedded
+        before the rejection keeps its earlier vector alongside it. Null when the
+        latest attempt succeeded, and for a row written before the column existed.
+        A failure the asset retries next run is not recorded.
   - name: feedback_sentiment_assignments
     config:
       meta:

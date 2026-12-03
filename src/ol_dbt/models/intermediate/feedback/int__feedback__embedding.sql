@@ -29,6 +29,8 @@ with ranked as (
             order by embedded_at desc
         ) as recency_rank
     from {{ embedding.relation_ref }}
+    -- A recorded rejection of a conversation never embedded has no vector.
+    where embedding_vector is not null
 )
 select
     feedback_conversation_pk

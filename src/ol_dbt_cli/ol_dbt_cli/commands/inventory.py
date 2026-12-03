@@ -16,20 +16,33 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, Any, cast
+from typing import Annotated, Any, Literal, cast
 
 import yaml
 from cyclopts import App, Parameter
 from rich.console import Console
 from rich.markup import escape
 
-from ol_dbt_cli.lib.airbyte_archive import active_connections, archive_tables
+from ol_dbt_cli.lib.airbyte_archive import (
+    active_connections,
+    archive_tables,
+    diff_tables,
+    plan_unregister,
+    raw_lake,
+    unregister_tables,
+)
 from ol_dbt_cli.lib.cursor_audit import Verdict, audit, select_units
 from ol_dbt_cli.lib.dbt_executable import dbt_executable
 from ol_dbt_cli.lib.git_utils import get_repo_root, resolve_merge_base
-from ol_dbt_cli.lib.glue_schema import DEFAULT_GLUE_DATABASE, columns_by_table
+from ol_dbt_cli.lib.glue_schema import (
+    DEFAULT_GLUE_DATABASE,
+    catalog_entries,
+    columns_by_table,
+    delete_catalog_entries,
+)
 from ol_dbt_cli.lib.inventory import (
     DEFAULT_INVENTORY_DIR,
     KEYSET_TABLES_PATH,
@@ -398,35 +411,19 @@ def archive(
     against the source. A table already archived is only checked, so a failed
     run can be repeated.
     """
-    units = {loaded.key: loaded for loaded in load_units(inventory_dir)}
-    if unit not in units:
-        err_console.print(f"[bold red]No unit {escape(unit)} under {escape(str(inventory_dir))}.")
-        sys.exit(1)
-    canonical = "dev" not in target
-    if canonical and schema_suffix:
-        err_console.print(f"[bold red]--schema-suffix is ignored by target {escape(target)}; use a dev_ target.")
-        sys.exit(1)
-    if not canonical and not schema_suffix:
-        err_console.print(
-            f"[bold red]{escape(target)} needs --schema-suffix, or it writes the shared `dev` history schema."
-        )
-        sys.exit(1)
+    loaded_unit = _archive_unit(unit, target, schema_suffix, inventory_dir)
     try:
-        tables = archive_tables(units[unit])
+        tables = archive_tables(loaded_unit)
     except RenderError as error:
         err_console.print(f"[bold red]{escape(str(error))}")
         sys.exit(1)
-    if not tables:
-        console.print(
-            f"{escape(unit)}'s dlt source appends to its Airbyte tables, which stay the record. Nothing to archive."
-        )
-        return
     # A canonical target writes the lake its environment's connections load, so
     # those connections must be paused. Only production gets a marker: the
     # unit's markers describe the production history.
+    canonical = "dev" not in target
     production = canonical and "production" in target
     environment = "production" if production else "qa" if canonical and "qa" in target else None
-    active = active_connections(units[unit], environment) if environment else []
+    active = active_connections(loaded_unit, environment) if environment else []
     if execute and active:
         err_console.print(
             f"[bold red]{escape(unit)} still has active {environment} connections: {escape(', '.join(active))}. "
@@ -434,12 +431,160 @@ def archive(
         )
         sys.exit(1)
 
-    dbt_dir = get_repo_root(inventory_dir if inventory_dir.exists() else Path.cwd()) / "src" / "ol_dbt"
     args = {"tables": [table.as_arg() for table in tables], "execute_archive": execute}
+    _run_archive_operation("archive_airbyte_raw_tables", args, target, schema_suffix, inventory_dir)
+    if execute and production:
+        archived_at = datetime.now(tz=UTC).strftime("%Y-%m-%dT%H:%MZ")
+        console.print(
+            "Record the archive in the unit's history.markers:\n"
+            f"  - at: {archived_at}\n"
+            "    kind: airbyte_archive\n"
+            f"    note: {len(tables)} Airbyte raw tables copied to airbyte_archive__* before the dlt cutover."
+        )
+
+
+@inventory_app.command(name="archive-diff")
+def archive_diff(
+    unit: Annotated[str, Parameter(help="The unit to compare, as deployment/layer, e.g. mitxonline/app_postgres.")],
+    *,
+    target: Annotated[
+        str,
+        Parameter(help="dbt target: `production` for a cutover, `dev_production` or `dev_qa` to rehearse."),
+    ],
+    schema_suffix: Annotated[
+        str | None,
+        Parameter(help="schema_suffix var for a dev target, which then reads <schema>_<suffix>_history."),
+    ] = None,
+    inventory_dir: Annotated[
+        Path,
+        Parameter(name=["--inventory-dir", "-i"], help="Directory holding units/."),
+    ] = DEFAULT_INVENTORY_DIR,
+) -> None:
+    """Compare a unit's archived Airbyte tables with the raw tables its first dlt load wrote.
+
+    The check between the first production dlt load and the first dbt build on
+    it (INGESTION_INVENTORY_SPEC.md, "The per-unit cutover recipe"). Reads
+    only. For each table it reports row counts, keys found on one side only,
+    columns found on one side only, and per column how many keys differ. Keys
+    deleted at the source are expected in the archive only.
+    """
+    try:
+        tables = diff_tables(_archive_unit(unit, target, schema_suffix, inventory_dir))
+    except RenderError as error:
+        err_console.print(f"[bold red]{escape(str(error))}")
+        sys.exit(1)
+    _run_archive_operation(
+        "diff_airbyte_archive", {"tables": [table.as_arg() for table in tables]}, target, schema_suffix, inventory_dir
+    )
+
+
+@inventory_app.command(name="unregister-airbyte")
+def unregister_airbyte(
+    unit: Annotated[str, Parameter(help="The unit being cut over, as deployment/layer, e.g. xpro/app_postgres.")],
+    *,
+    environment: Annotated[Literal["production", "qa"], Parameter(help="The raw lake to change.")],
+    backup: Annotated[
+        Path,
+        Parameter(help="JSON file the removed entries are added to before anything is removed. Keep it."),
+    ],
+    execute: Annotated[
+        bool,
+        Parameter(help="Remove the catalog entries. Without it, list what would be removed and change nothing."),
+    ] = False,
+    inventory_dir: Annotated[
+        Path,
+        Parameter(name=["--inventory-dir", "-i"], help="Directory holding units/."),
+    ] = DEFAULT_INVENTORY_DIR,
+) -> None:
+    """Remove a unit's Airbyte raw tables from the Glue catalog before its first dlt load.
+
+    Step 4 of the per-unit cutover recipe (INGESTION_INVENTORY_SPEC.md "10.5
+    The per-unit cutover recipe"), after the archive. dlt cannot load into a
+    table Airbyte created, because Airbyte declared its `_airbyte_*` columns
+    required. Only the catalog entry goes: the Iceberg metadata and data stay
+    at `s3://ol-data-lake-raw-<environment>/<raw table>/`, and the backup file
+    records each table's metadata location under its Glue database, from which pyiceberg's
+    `GlueCatalog.register_table` puts it back. Only modeled tables go, since
+    those are what a database dlt source loads. A table whose entry is not at Airbyte's location,
+    e.g. one dlt already created, is left alone, so the command can be repeated.
+    """
+    loaded_unit = _load_unit(unit, inventory_dir)
+    try:
+        tables = unregister_tables(loaded_unit)
+    except RenderError as error:
+        err_console.print(f"[bold red]{escape(str(error))}")
+        sys.exit(1)
+    active = active_connections(loaded_unit, environment)
+    if execute and active:
+        err_console.print(
+            f"[bold red]{escape(unit)} still has active {environment} connections: {escape(', '.join(active))}. "
+            "Pause them and take the archive first."
+        )
+        sys.exit(1)
+
+    database, bucket = raw_lake(environment)
+    plan = plan_unregister(tables, catalog_entries(database, tables), bucket)
+    for table, entry in plan.elsewhere.items():
+        console.print(f"left alone, not at Airbyte's location: {escape(table)} ({escape(entry.location)})")
+    if plan.absent:
+        console.print(f"{len(plan.absent)} table(s) have no entry in {database}.")
+    console.print(f"{len(plan.airbyte)} table(s) at Airbyte's location in {database}:")
+    for table in plan.airbyte:
+        console.print(f"  {escape(table)}")
+    if not execute or not plan.airbyte:
+        if plan.airbyte:
+            console.print("Dry run. Pass --execute to remove these catalog entries.")
+        return
+
+    # Keyed by database, so one file can serve both environments, and written
+    # whole to a temporary file first, so a failed write keeps the earlier entries.
+    saved = json.loads(backup.read_text()) if backup.exists() else {}
+    saved.setdefault(database, {}).update({table: asdict(entry) for table, entry in plan.airbyte.items()})
+    staged = backup.with_name(f"{backup.name}.tmp")
+    staged.write_text(json.dumps(saved, indent=2, sort_keys=True) + "\n")
+    staged.replace(backup)
+    console.print(f"Saved {len(plan.airbyte)} entries to {escape(str(backup))}.")
+    delete_catalog_entries(database, plan.airbyte)
+    console.print(f"Removed {len(plan.airbyte)} catalog entries; their files stay in s3://{bucket}/.")
+
+
+def _archive_unit(unit: str, target: str, schema_suffix: str | None, inventory_dir: Path) -> Unit:
+    """Return the named unit, exiting on an unknown unit or a target/suffix mismatch.
+
+    A canonical target reads and writes the shared history schema, so it takes
+    no suffix. A dev target needs one, or it would use the shared `dev` schema.
+    """
+    loaded = _load_unit(unit, inventory_dir)
+    canonical = "dev" not in target
+    if canonical and schema_suffix:
+        err_console.print(f"[bold red]--schema-suffix is ignored by target {escape(target)}; use a dev_ target.")
+        sys.exit(1)
+    if not canonical and not schema_suffix:
+        err_console.print(
+            f"[bold red]{escape(target)} needs --schema-suffix, or it uses the shared `dev` history schema."
+        )
+        sys.exit(1)
+    return loaded
+
+
+def _load_unit(unit: str, inventory_dir: Path) -> Unit:
+    """Return the named unit, exiting when the inventory has none."""
+    units = {loaded.key: loaded for loaded in load_units(inventory_dir)}
+    if unit not in units:
+        err_console.print(f"[bold red]No unit {escape(unit)} under {escape(str(inventory_dir))}.")
+        sys.exit(1)
+    return units[unit]
+
+
+def _run_archive_operation(
+    macro: str, args: dict[str, Any], target: str, schema_suffix: str | None, inventory_dir: Path
+) -> None:
+    """Run one of the archive macros with `dbt run-operation`, exiting on its failure."""
+    dbt_dir = get_repo_root(inventory_dir if inventory_dir.exists() else Path.cwd()) / "src" / "ol_dbt"
     command = [
         dbt_executable(),
         "run-operation",
-        "archive_airbyte_raw_tables",
+        macro,
         "--args",
         json.dumps(args),
         "--target",
@@ -454,14 +599,6 @@ def archive(
     result = subprocess.run(command, cwd=dbt_dir, check=False)  # noqa: S603
     if result.returncode:
         sys.exit(result.returncode)
-    if execute and production:
-        archived_at = datetime.now(tz=UTC).strftime("%Y-%m-%dT%H:%MZ")
-        console.print(
-            "Record the archive in the unit's history.markers:\n"
-            f"  - at: {archived_at}\n"
-            "    kind: airbyte_archive\n"
-            f"    note: {len(tables)} Airbyte raw tables copied to airbyte_archive__* before the dlt cutover."
-        )
 
 
 RAW_SOURCE_NAME = "ol_warehouse_raw_data"

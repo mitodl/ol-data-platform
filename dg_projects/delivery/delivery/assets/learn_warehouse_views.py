@@ -1,9 +1,9 @@
 """Tell MIT Learn when a warehouse view it pulls has been rebuilt.
 
 MIT Learn reads its warehouse-pull sources (OCW, xPRO and MITx Online courses and
-programs, and Canvas courses with their content files) with Celery Sync tasks on
-a daily beat. A view the lakehouse rebuilds
-after a publish would otherwise wait for the next beat tick. This asset POSTs the
+programs, the news and events feeds, and Canvas courses with their content files)
+with Celery Sync tasks on a daily beat. A view the lakehouse rebuilds after a
+publish would otherwise wait for the next beat tick. This asset POSTs the
 names of the rebuilt views to Learn's ``warehouse_views_rebuilt`` webhook, which
 queues the Sync tasks that read them. The daily beat stays as reconciliation, so
 a failed POST costs latency, not data.
@@ -49,6 +49,8 @@ LEARN_WAREHOUSE_VIEWS = (
     "integrations__learn__mitxonline_runs",
     "integrations__learn__mitxonline_programs",
     "integrations__learn__mitxonline_program_children",
+    "integrations__learn__news_feed_items",
+    "integrations__learn__event_feed_items",
     "integrations__learn__canvas_courses",
     "integrations__learn__canvas_content_files",
 )

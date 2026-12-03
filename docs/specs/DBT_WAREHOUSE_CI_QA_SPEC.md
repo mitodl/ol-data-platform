@@ -209,7 +209,9 @@ loudly instead of silently falling to text.
 {
   "old": "dim_user_old", "new": "dim_user", "target": "dev_local",
   "primary_key": ["user_pk"], "excluded_columns": ["_loaded_at"],
-  "column_reconciliation": {"only_in_old": [], "only_in_new": ["new_col"], "compared": ["..."]},
+  "column_reconciliation": {"only_in_old": [], "only_in_new": ["new_col"], "compared": ["..."],
+                            "type_differences": [{"column": "event_timestamp",
+                              "old_type": "timestamp", "new_type": "timestamp with time zone"}]},
   "row_counts": {"old": 12345, "new": 12345, "delta": 0},
   "unmatched_rows": 0,
   "column_mismatches": [
@@ -221,6 +223,11 @@ loudly instead of silently falling to text.
 }
 ```
 **Text** — rich table of the above + a trailing `Summary:` line.
+
+`type_differences` lists compared columns whose types differ; it does not change the verdict.
+A column that is `timestamp with time zone` on one side and `timestamp` on the other (Trino vs
+StarRocks writers) is compared as a UTC timestamp, since DuckDB would otherwise cast the plain side
+in the machine's local zone and mismatch every row.
 
 ### 3.6 Exit codes
 - `0`: relations match within the compared column set (and no schema divergence, or

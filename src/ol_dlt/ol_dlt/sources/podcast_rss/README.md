@@ -26,8 +26,10 @@ GitHub repo (mitodl/open-podcast-data/podcasts/*.yaml)
 | `ol_warehouse_raw_data/raw__podcast__rss__channels` | One row per configured podcast |
 | `ol_warehouse_raw_data/raw__podcast__rss__episodes` | One row per episode across all podcasts |
 
-**Write disposition:** `merge` on `readable_id` — updates existing records and
-adds new episodes without dropping the full table on each run.
+**Write disposition:** `merge`, channels on `rss_url` and episodes on
+(`channel_rss_url`, `episode_key`), because an RSS guid is unique only within
+its feed. MIT Learn's readable ids are built in the `integrations__learn__podcast*`
+views, not here.
 
 ## Podcast YAML Schema
 
@@ -49,8 +51,7 @@ google_podcasts_url: https://podcasts.google.com/… # optional
 
 | Column | Source |
 |--------|--------|
-| `readable_id` | Derived from `rss_url` path (stable ID matching Learn's convention) |
-| `rss_url` | YAML `rss_url` |
+| `rss_url` | YAML `rss_url` (primary key) |
 | `website` | YAML `website` |
 | `title` | YAML `podcast_title` or RSS `<title>` |
 | `description` | RSS `<description>` |
@@ -61,24 +62,24 @@ google_podcasts_url: https://podcasts.google.com/… # optional
 | `topics` | YAML `topics` |
 | `apple_podcasts_url` | YAML `apple_podcasts_url` |
 | `google_podcasts_url` | YAML `google_podcasts_url` |
-| `etl_source` | `"podcast"` (static) |
 
 ### `raw__podcast__rss__episodes`
 
 | Column | Source |
 |--------|--------|
-| `readable_id` | RSS `<guid>` or fallback to URL path |
-| `channel_readable_id` | FK to `raw__podcast__rss__channels.readable_id` |
-| `channel_rss_url` | Parent channel RSS URL |
+| `channel_rss_url` | Parent channel RSS URL (primary key, with `episode_key`) |
+| `episode_key` | RSS `<guid>`, else `<link>`, else `<enclosure url>`, unchanged |
+| `guid` | RSS `<guid>`, null when absent |
+| `has_enclosure` | Whether the item has an audio file; items without one are kept |
 | `title` | RSS `<title>` |
 | `description` | RSS `<description>` |
 | `url` | RSS `<link>` or `<enclosure url>` |
-| `audio_url` | RSS `<enclosure url>` |
+| `audio_url` | RSS `<enclosure url>`, null when absent |
 | `episode_link` | RSS `<link>` |
 | `duration` | RSS `<itunes:duration>` |
 | `pub_date` | RSS `<pubDate>` |
 | `image_url` | RSS `<itunes:image href>` or inherited from channel |
-| `etl_source` | `"podcast"` (static) |
+| `rss` | The `<item>` element as XML |
 
 ## Configuration
 
@@ -135,15 +136,15 @@ uv run python -m data_loading.defs.podcast_rss_ingest.loads
 
 ```bash
 duckdb -c "
-SELECT readable_id, title, offered_by, topics
+SELECT rss_url, title, offered_by, topics
 FROM read_parquet('/tmp/.dlt/data/podcast/raw__podcast__rss__channels/**/*.parquet');
 "
 
 duckdb -c "
-SELECT c.title as podcast, COUNT(e.readable_id) as episode_count
+SELECT c.title as podcast, COUNT(*) as episode_count
 FROM read_parquet('/tmp/.dlt/data/podcast/raw__podcast__rss__channels/**/*.parquet') c
 JOIN read_parquet('/tmp/.dlt/data/podcast/raw__podcast__rss__episodes/**/*.parquet') e
-  ON e.channel_readable_id = c.readable_id
+  ON e.channel_rss_url = c.rss_url
 GROUP BY c.title
 ORDER BY episode_count DESC;
 "
@@ -169,7 +170,7 @@ SELECT COUNT(*) FROM raw__podcast__rss__episodes;
 
 -- Spot-check a known podcast
 SELECT * FROM raw__podcast__rss__channels
-WHERE readable_id LIKE '%chalk-radio%';
+WHERE title LIKE '%Chalk Radio%';
 ```
 
 ## Migration Context
