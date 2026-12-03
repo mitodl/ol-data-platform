@@ -510,6 +510,8 @@ unit_tests:
       episode_title: from b, episode_audio_url: "https://cdn.example.com/b.mp3", episode_dlt_load_id: '1'}
     - {podcast_rss_url: "https://a.example.com/feed.xml", episode_key: shared, episode_guid: shared,
       episode_title: from a, episode_audio_url: "https://cdn.example.com/a.mp3", episode_dlt_load_id: '1'}
+  - input: ref('stg__podcast__rss__channels')
+    rows: []
   - input: ref('integrations__learn__podcasts')
     rows:
     - {readable_id: a.example.com/feed.xml}
