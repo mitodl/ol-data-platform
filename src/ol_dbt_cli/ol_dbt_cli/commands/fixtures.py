@@ -149,28 +149,27 @@ def connect_local_lake(host: str = LOCAL_HOST, port: int = LOCAL_PORT) -> MySQLC
     )
 
 
-def connect_ci_lake(vault_oidc_role: str) -> MySQLConnectionAbstract:
-    """Open the CI StarRocks with Vault-issued credentials over a port-forward.
+def connect_ci_lake(vault_oidc_role: str, *, port_forward: bool) -> MySQLConnectionAbstract:
+    """Open the CI StarRocks with Vault-issued credentials.
 
-    The CI FE serves no TLS, and is reachable from a laptop only through
-    kubectl port-forward.
+    The CI FE serves no TLS. Concourse reaches it directly, a laptop only
+    through kubectl port-forward.
     """
     import mysql.connector  # noqa: PLC0415
 
     # starrocks imports this module, so its helpers are imported here.
     from ol_dbt_cli.commands._vault_auth import fetch_vault_db_credentials  # noqa: PLC0415
-    from ol_dbt_cli.commands.starrocks import _ENVS, _start_port_forward  # noqa: PLC0415
+    from ol_dbt_cli.commands.starrocks import _ENVS, _STARROCKS_PORT, _start_port_forward  # noqa: PLC0415
 
     env_cfg = _ENVS["ci"]
     username, password = fetch_vault_db_credentials(
         env_cfg["vault_addr"], env_cfg["vault_mount"], "ci", CI_VAULT_ROLE, vault_oidc_role
     )
-    port = _start_port_forward(env_cfg)
     return cast(
         "MySQLConnectionAbstract",
         mysql.connector.connect(
-            host="127.0.0.1",
-            port=port,
+            host="127.0.0.1" if port_forward else env_cfg["host"],
+            port=_start_port_forward(env_cfg) if port_forward else _STARROCKS_PORT,
             user=username,
             password=password,
             ssl_disabled=True,
@@ -245,7 +244,7 @@ def load(
         Parameter(
             help=(
                 "Lake to load: dev is the local-dev cluster's ol_data_lake_local, ci is CI StarRocks' "
-                "ol_data_lake_ci (Vault credentials from vault-ci, kubectl port-forward to data-ci)."
+                "ol_data_lake_ci (Vault credentials from vault-ci; see --port-forward)."
             )
         ),
     ] = "dev",
@@ -258,6 +257,13 @@ def load(
     vault_oidc_role: Annotated[
         str, Parameter(help="Vault OIDC auth role for --env ci, as for ol-dbt starrocks.")
     ] = "developer",
+    port_forward: Annotated[
+        bool,
+        Parameter(
+            name="--port-forward",
+            help="Reach the CI FE through kubectl port-forward (--env ci; needed from a laptop, not in Concourse).",
+        ),
+    ] = False,
     generate: Annotated[
         bool, Parameter(help="Add each factory package's generated rows. --no-generate loads the files' rows only.")
     ] = True,
@@ -286,7 +292,7 @@ def load(
 
     if env == "ci":
         catalog, schema = CI_CATALOG, schema or CI_RAW_SCHEMA
-        connection = connect_ci_lake(vault_oidc_role)
+        connection = connect_ci_lake(vault_oidc_role, port_forward=port_forward)
     else:
         catalog, schema = LOCAL_CATALOG, schema or LOCAL_RAW_SCHEMA
         connection = connect_local_lake(host, port)

@@ -1071,8 +1071,6 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
         bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa
         bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa --execute
     """
-    from mysql.connector import errors  # noqa: PLC0415
-
     target, lake = _DEV_LAKE_TARGETS[env]
     _require_live_id_token(target, env)
     # No --project-dir: the layer names are what keeps the canonical schemas out
@@ -1100,24 +1098,9 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
     connection = _lake_connection(lake, host, port)
     try:
         cursor = connection.cursor()
-        cursor.execute(f"SHOW DATABASES FROM `{lake.catalog}`")
-        schemas, others = _developer_schemas([str(name) for (name,) in cursor.fetchall()], lake, prefix, layers)
-        if others:
-            console.print(
-                f"Left alone (other copies; name one with --label or --suffix): {', '.join(others)}",
-                markup=False,
-                highlight=False,
-            )
-        if not schemas:
-            console.print(f"No schemas match {lake.schema}_{prefix} in {lake.catalog}.")
+        tables = list_copy(cursor, lake, prefix, layers)
+        if not tables:
             return
-        tables: dict[str, list[str]] = {}
-        for schema in schemas:
-            cursor.execute(f"SHOW TABLES FROM {qualified_name(lake.catalog, schema)}")
-            tables[schema] = sorted(str(name) for (name,) in cursor.fetchall())
-            console.print(f"  {schema}: {len(tables[schema])} table(s)")
-        total = sum(len(names) for names in tables.values())
-        console.print(f"{len(schemas)} schema(s), {total} Iceberg table(s).")
         if not execute:
             console.print("Nothing dropped. Pass --execute to drop them.")
             return
@@ -1126,26 +1109,70 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
             if answer.strip() != f"{lake.schema}_{prefix}":
                 console.print("Aborted; nothing dropped.")
                 sys.exit(1)
-        failed: list[str] = []
-        for schema in schemas:
-            left = False
-            for table in tables[schema]:
-                try:
-                    cursor.execute(f"DROP TABLE IF EXISTS {qualified_name(lake.catalog, schema, table)} FORCE")
-                except errors.Error as exc:
-                    left = True
-                    failed.append(f"{schema}.{table}: {exc}")
-            if left:
-                continue
-            try:
-                cursor.execute(f"DROP DATABASE IF EXISTS {qualified_name(lake.catalog, schema)}")
-                console.print(f"  dropped {schema}")
-            except errors.Error as exc:
-                failed.append(f"{schema}: {exc}")
-        if failed:
-            err_console.print(f"[red]{len(failed)} object(s) not dropped:[/]")
-            for line in failed:
-                err_console.print(f"  {line}", markup=False, highlight=False)
+        if not drop_copy(cursor, lake, tables):
             sys.exit(1)
     finally:
         connection.close()
+
+
+def list_copy(cursor: Any, lake: _LakeTarget, prefix: str, layers: set[str]) -> dict[str, list[str]]:  # noqa: ANN401
+    """Print and return the schemas of the copy ``<base>_<prefix>`` in *lake*, with their tables.
+
+    The other ``<base>_<prefix>_*`` schemas are named as left alone (see
+    :func:`_developer_schemas`).
+
+    :returns: each of the copy's schemas, to the Iceberg tables in it; empty
+        when no schema matches.
+    :rtype: dict[str, list[str]]
+    """
+    cursor.execute(f"SHOW DATABASES FROM `{lake.catalog}`")
+    schemas, others = _developer_schemas([str(name) for (name,) in cursor.fetchall()], lake, prefix, layers)
+    if others:
+        console.print(
+            f"Left alone (other copies; name one with --label or --suffix): {', '.join(others)}",
+            markup=False,
+            highlight=False,
+        )
+    if not schemas:
+        console.print(f"No schemas match {lake.schema}_{prefix} in {lake.catalog}.")
+        return {}
+    tables: dict[str, list[str]] = {}
+    for schema in schemas:
+        cursor.execute(f"SHOW TABLES FROM {qualified_name(lake.catalog, schema)}")
+        tables[schema] = sorted(str(name) for (name,) in cursor.fetchall())
+        console.print(f"  {schema}: {len(tables[schema])} table(s)")
+    total = sum(len(names) for names in tables.values())
+    console.print(f"{len(schemas)} schema(s), {total} Iceberg table(s).")
+    return tables
+
+
+def drop_copy(cursor: Any, lake: _LakeTarget, tables: dict[str, list[str]]) -> bool:  # noqa: ANN401
+    """Drop each table in *tables* with FORCE, then each schema left empty, and print what failed.
+
+    :param tables: what :func:`list_copy` returned
+    :returns: whether everything was dropped
+    :rtype: bool
+    """
+    from mysql.connector import errors  # noqa: PLC0415
+
+    failed: list[str] = []
+    for schema, names in tables.items():
+        left = False
+        for table in names:
+            try:
+                cursor.execute(f"DROP TABLE IF EXISTS {qualified_name(lake.catalog, schema, table)} FORCE")
+            except errors.Error as exc:
+                left = True
+                failed.append(f"{schema}.{table}: {exc}")
+        if left:
+            continue
+        try:
+            cursor.execute(f"DROP DATABASE IF EXISTS {qualified_name(lake.catalog, schema)}")
+            console.print(f"  dropped {schema}")
+        except errors.Error as exc:
+            failed.append(f"{schema}: {exc}")
+    if failed:
+        err_console.print(f"[red]{len(failed)} object(s) not dropped:[/]")
+        for line in failed:
+            err_console.print(f"  {line}", markup=False, highlight=False)
+    return not failed
