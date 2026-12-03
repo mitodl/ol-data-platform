@@ -1,5 +1,5 @@
 with source as (
-    select * from {{ source('ol_warehouse_raw_data', 'raw__xpro__app__postgres__wagtailcore_revision') }}
+    {{ live_raw_rows('raw__xpro__app__postgres__wagtailcore_revision') }}
 )
 
 {{ deduplicate_raw_table(raw_table='raw__xpro__app__postgres__wagtailcore_revision', partition_columns='id') }}

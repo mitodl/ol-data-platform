@@ -9,9 +9,7 @@ models:
     yet. A run leaves the table once it is in MITx Online.
   config:
     meta:
-      qa_branches:
-      - xpro/app_postgres
-      - mitxonline/app_postgres
+      qa_buildable: false
   columns:
   - name: source
     description: str, the system the data comes from, for example xpro
@@ -72,9 +70,7 @@ models:
     who has no MITx Online account in dim_user. Profile fields come from xPRO.
   config:
     meta:
-      qa_branches:
-      - xpro/app_postgres
-      - mitxonline/app_postgres
+      qa_buildable: false
   columns:
   - name: source
     description: str, the system the data comes from, for example xpro
@@ -130,9 +126,7 @@ models:
     already in MITx Online.
   config:
     meta:
-      qa_branches:
-      - xpro/app_postgres
-      - mitxonline/app_postgres
+      qa_buildable: false
   columns:
   - name: source
     description: str, the system the data comes from, for example xpro
@@ -218,9 +212,7 @@ models:
     MITx Online.
   config:
     meta:
-      qa_branches:
-      - xpro/app_postgres
-      - mitxonline/app_postgres
+      qa_buildable: false
   columns:
   - name: source
     description: str, the system the data comes from, for example xpro
