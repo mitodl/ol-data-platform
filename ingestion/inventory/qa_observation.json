@@ -6,7 +6,6 @@
     "raw__edxorg__discovery__api__mitx_course_run": {"iceberg": true, "present": true, "rows": 739924, "snapshot_at": "2026-11-01T06:06:37.504000+00:00"},
     "raw__edxorg__discovery__api__program": {"iceberg": true, "present": true, "rows": 617752, "snapshot_at": "2026-11-01T06:06:22.439000+00:00"},
     "raw__edxorg__discovery__api__program_course": {"iceberg": true, "present": true, "rows": 565993, "snapshot_at": "2026-11-01T06:06:28.598000+00:00"},
-    "raw__edxorg__discovery__api__programs": {"iceberg": false, "present": false, "rows": null, "snapshot_at": null},
     "raw__edxorg__program_entitlement": {"iceberg": true, "present": true, "rows": 18926, "snapshot_at": "2026-11-01T06:06:46.889000+00:00"},
     "raw__edxorg__s3__course_structure__course_certificate_signatory": {"iceberg": true, "present": true, "rows": 48716, "snapshot_at": "2026-11-01T06:06:25.511000+00:00"},
     "raw__edxorg__s3__course_structure__course_metadata": {"iceberg": true, "present": true, "rows": 9245, "snapshot_at": "2026-11-01T06:06:31.330000+00:00"},
