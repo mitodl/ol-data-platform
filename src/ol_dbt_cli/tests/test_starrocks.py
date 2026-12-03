@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import base64
 import datetime
+import importlib.machinery
 import json
 import os
 import socket
 import time
+import types
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -18,6 +20,7 @@ import yaml
 from ol_dbt_cli.commands.run import IndirectSelection
 from ol_dbt_cli.commands.starrocks import (
     _ENVS,
+    _GLUE_DATABASE_NAME,
     _LAKE_TARGETS,
     _id_token_env_var,
     _local_port,
@@ -116,18 +119,26 @@ def test_lake_target_matches_its_profile(target: str) -> None:
     assert lake.catalog in _LOCATION_ROOTS
 
 
+ALICE_LOGIN = "3f2a8b1c-0d4e-4f5a-9b6c-7d8e9f0a1b2c"
+
+
 @pytest.fixture
 def alice(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    """Log in as alice to QA and production, as `bin/starrocks-auth --output exec` would."""
+    """Log in as alice to QA and production, as `bin/starrocks-auth --output exec` would.
+
+    Her StarRocks login is her Keycloak user id, which is not a Glue name, so a
+    copy named after the login rather than STARROCKS_DEV_NAME would fail.
+    """
     token_file = _id_token_file(tmp_path, expires_in=3600)
-    monkeypatch.setenv("STARROCKS_USER", "alice")
+    monkeypatch.setenv("STARROCKS_USER", ALICE_LOGIN)
+    monkeypatch.setenv("STARROCKS_DEV_NAME", "alice")
     for env in ("qa", "production"):
         monkeypatch.setenv(_id_token_env_var(env), str(token_file))
     return token_file
 
 
 # (target, --vars given, schema_suffix the CLI passes dbt, schema). A login target
-# gets the suffix from STARROCKS_USER (alice) and schema_label.
+# gets the suffix from STARROCKS_DEV_NAME (alice) and schema_label.
 _RENDER_CASES = [
     ("ci", {}, None, "ol_warehouse_ci"),
     ("ci", {"schema_suffix": ""}, None, "ol_warehouse_ci"),
@@ -153,7 +164,7 @@ def test_profile_schema_is_what_dbt_renders(
         {
             "DBT_STARROCKS_USERNAME": "u",
             "DBT_STARROCKS_PASSWORD": "p",
-            "STARROCKS_USER": "alice",
+            "STARROCKS_USER": ALICE_LOGIN,
             _id_token_env_var(_LAKE_TARGETS[target].env): str(alice),
         }
     )
@@ -183,7 +194,7 @@ def test_lake_target_refuses_another_env_s_cluster(mock_fetch, mock_port_forward
 @pytest.mark.parametrize(
     ("env", "target", "cli_vars"),
     [
-        # A developer copy is named after the login; a hand-picked name is refused.
+        # A developer copy is named after STARROCKS_DEV_NAME; a hand-picked name is refused.
         ("qa", "starrocks_dev_qa", "{schema_suffix: bob}"),
         ("production", "starrocks_dev_production", "{schema_suffix: ''}"),
         # schema_label means nothing to the other lake targets, so it isn't ignored silently.
@@ -207,7 +218,7 @@ def test_lake_target_refuses_a_var_it_would_not_use(  # noqa: PLR0913
 
 
 @pytest.mark.parametrize(
-    ("login", "cli_vars"),
+    ("dev_name", "cli_vars"),
     [
         # Names Glue can't load.
         ("alice", "{schema_label: my-branch}"),
@@ -218,6 +229,8 @@ def test_lake_target_refuses_a_var_it_would_not_use(  # noqa: PLR0913
         ("stag", None),
         # Would build into alice's own unlabelled staging schema.
         ("alice", "{schema_label: staging}"),
+        # Starts with a layer name, so cleanup could never drop the copy.
+        ("raw_example_com_3f2a8b1c", None),
     ],
 )
 @patch("mysql.connector.connect")
@@ -231,10 +244,10 @@ def test_developer_lake_target_refuses_a_schema_name_it_cannot_use(  # noqa: PLR
     mock_connect,
     alice: Path,
     monkeypatch: pytest.MonkeyPatch,
-    login: str,
+    dev_name: str,
     cli_vars: str | None,
 ) -> None:
-    monkeypatch.setenv("STARROCKS_USER", login)
+    monkeypatch.setenv("STARROCKS_DEV_NAME", dev_name)
     with pytest.raises(SystemExit):
         run(env="qa", target="starrocks_dev_qa", vars=cli_vars)
 
@@ -267,7 +280,7 @@ def test_developer_lake_target_keeps_the_other_vars(
 
 
 @pytest.mark.parametrize(
-    ("env", "target", "login", "cli_vars"),
+    ("env", "target", "dev_name", "cli_vars"),
     [
         # Seeds would land in the canonical dimensional schema.
         ("production", "starrocks_dev_production", "dimensional", None),
@@ -288,10 +301,10 @@ def test_suffixed_lake_target_refuses_a_canonical_schema(  # noqa: PLR0913
     monkeypatch: pytest.MonkeyPatch,
     env: str,
     target: str,
-    login: str,
+    dev_name: str,
     cli_vars: str | None,
 ) -> None:
-    monkeypatch.setenv("STARROCKS_USER", login)
+    monkeypatch.setenv("STARROCKS_DEV_NAME", dev_name)
     with pytest.raises(SystemExit) as exc_info:
         run(env=env, target=target, vars=cli_vars)
 
@@ -482,9 +495,10 @@ def test_oidc_lake_target_builds_as_the_developer(  # noqa: PLR0913
     cli_vars: str | None,
     schema: str,
 ) -> None:
-    """The copy is named after the login and made with its token; Vault is never asked."""
+    """The copy is named after STARROCKS_DEV_NAME, logs in as the login with its token; Vault is never asked."""
     token_file = _id_token_file(tmp_path, expires_in=3600)
-    monkeypatch.setenv("STARROCKS_USER", "alice")
+    monkeypatch.setenv("STARROCKS_USER", ALICE_LOGIN)
+    monkeypatch.setenv("STARROCKS_DEV_NAME", "alice")
     monkeypatch.setenv(token_var, str(token_file))
     calls: list[str] = []
     mock_connect.return_value.cursor.return_value.execute.side_effect = lambda sql: calls.append(sql)
@@ -494,7 +508,7 @@ def test_oidc_lake_target_builds_as_the_developer(  # noqa: PLR0913
     mock_fetch.assert_not_called()
     assert "DBT_STARROCKS_PASSWORD" not in os.environ
     _, kwargs = mock_connect.call_args
-    assert kwargs["user"] == "alice"
+    assert kwargs["user"] == ALICE_LOGIN
     assert kwargs["auth_plugin"] == "authentication_openid_connect_client"
     assert kwargs["openid_token_file"] == str(token_file)
     assert "password" not in kwargs
@@ -509,26 +523,56 @@ def test_oidc_lake_target_builds_as_the_developer(  # noqa: PLR0913
     assert f"{_LAKE_TARGETS[target].schema}_{yaml.safe_load(run_kwargs['vars'])['schema_suffix']}" == schema
 
 
+def _jwt(claims: dict[str, Any]) -> str:
+    payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+    return f"header.{payload}.signature"
+
+
 def _id_token_file(directory: Path, expires_in: int) -> Path:
     """Write a JWT-shaped token whose ``exp`` is *expires_in* seconds from now."""
-    payload = base64.urlsafe_b64encode(json.dumps({"exp": time.time() + expires_in}).encode()).rstrip(b"=")
     path = directory / "alice.id_token"
-    path.write_text(f"header.{payload.decode()}.signature")
+    path.write_text(_jwt({"exp": time.time() + expires_in}))
     return path
 
 
 @pytest.mark.parametrize(
     ("setup", "vault_role"),
     [
-        pytest.param({"STARROCKS_QA_ID_TOKEN_FILE": "live"}, None, id="no-user"),
-        pytest.param({"STARROCKS_USER": "alice"}, None, id="no-token-file"),
+        pytest.param({"STARROCKS_DEV_NAME": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "live"}, None, id="no-user"),
+        # A token file left by --mode ci or an older starrocks-auth, which name no copy.
+        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "live"}, None, id="no-dev-name"),
+        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_DEV_NAME": "alice"}, None, id="no-token-file"),
         # --mode vault, or --output env for production, leaves no QA token file.
-        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_PRODUCTION_ID_TOKEN_FILE": "live"}, None, id="other-env"),
-        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "missing"}, None, id="file-gone"),
-        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "expired"}, None, id="expired"),
-        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "expiring"}, None, id="expiring"),
-        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "garbage"}, None, id="not-a-jwt"),
-        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "live"}, "readonly", id="vault-role"),
+        pytest.param(
+            {"STARROCKS_USER": "alice", "STARROCKS_DEV_NAME": "alice", "STARROCKS_PRODUCTION_ID_TOKEN_FILE": "live"},
+            None,
+            id="other-env",
+        ),
+        pytest.param(
+            {"STARROCKS_USER": "alice", "STARROCKS_DEV_NAME": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "missing"},
+            None,
+            id="file-gone",
+        ),
+        pytest.param(
+            {"STARROCKS_USER": "alice", "STARROCKS_DEV_NAME": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "expired"},
+            None,
+            id="expired",
+        ),
+        pytest.param(
+            {"STARROCKS_USER": "alice", "STARROCKS_DEV_NAME": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "expiring"},
+            None,
+            id="expiring",
+        ),
+        pytest.param(
+            {"STARROCKS_USER": "alice", "STARROCKS_DEV_NAME": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "garbage"},
+            None,
+            id="not-a-jwt",
+        ),
+        pytest.param(
+            {"STARROCKS_USER": "alice", "STARROCKS_DEV_NAME": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "live"},
+            "readonly",
+            id="vault-role",
+        ),
     ],
 )
 @patch("mysql.connector.connect")
@@ -574,6 +618,55 @@ def test_cli_names_the_token_variable_starrocks_auth_sets() -> None:
     script = (Path(__file__).parents[3] / "bin" / "starrocks-auth").read_text()
     assert 'return f"STARROCKS_{env_name.upper()}_ID_TOKEN_FILE"' in script
     assert _id_token_env_var("qa") == "STARROCKS_QA_ID_TOKEN_FILE"
+
+
+def _starrocks_auth() -> Any:
+    path = Path(__file__).parents[3] / "bin" / "starrocks-auth"
+    module = types.ModuleType("starrocks_auth")
+    importlib.machinery.SourceFileLoader(module.__name__, str(path)).exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize(
+    ("preferred_username", "dev_name"),
+    [
+        ("alice@mit.edu", "alice"),
+        ("Alice@MIT.edu", "alice"),
+        # Another domain keeps it, so jsmith@example.com can't share jsmith@mit.edu's copy.
+        ("jsmith@example.com", "jsmith_example_com_3f2a8b1c"),
+        ("Alice.Smith@example.org", "alice_smith_example_org_3f2a8b1c"),
+        # An MIT alias with punctuation can't collide with a plain MIT username either.
+        ("first.last@mit.edu", "first_last_mit_edu_3f2a8b1c"),
+        ("-x--y.@mit.edu", "x_y_mit_edu_3f2a8b1c"),
+        ("josé@mit.edu", "jos_mit_edu_3f2a8b1c"),
+    ],
+)
+def test_starrocks_auth_names_copies_from_the_keycloak_username(preferred_username: str, dev_name: str) -> None:
+    """The login may be a Keycloak user id; the copy's name has to be one Glue accepts."""
+    token = _jwt({"sub": ALICE_LOGIN, "starrocks_username": ALICE_LOGIN, "preferred_username": preferred_username})
+    assert _starrocks_auth()._dev_name(token) == dev_name
+    assert _GLUE_DATABASE_NAME.fullmatch(f"ol_warehouse_qa_{dev_name}")
+
+
+def test_starrocks_auth_tells_apart_addresses_that_normalize_alike() -> None:
+    """alice.smith@ and alice-smith@ are different accounts, so they get different copies."""
+    auth = _starrocks_auth()
+    names = {
+        auth._dev_name(_jwt({"sub": sub, "preferred_username": username}))
+        for sub, username in [
+            (ALICE_LOGIN, "alice.smith@example.org"),
+            ("9c0d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f", "alice-smith@example.org"),
+        ]
+    }
+    assert len(names) == 2  # noqa: PLR2004
+
+
+@pytest.mark.parametrize("preferred_username", ["", "@", "z@", "..@"])
+def test_starrocks_auth_refuses_a_name_too_short_for_a_copy(preferred_username: str) -> None:
+    """Cleanup refuses a prefix under two characters, so a build must not make one."""
+    token = _jwt({"starrocks_username": ALICE_LOGIN, "preferred_username": preferred_username})
+    with pytest.raises(SystemExit, match="fewer than two"):
+        _starrocks_auth()._dev_name(token)
 
 
 def test_oidc_profiles_read_the_token_file_starrocks_auth_names() -> None:
@@ -1390,7 +1483,7 @@ def test_cleanup_lists_only_the_copy(
     cleanup(env="qa", **kwargs)
 
     _, connect_kwargs = mock_connect.call_args
-    assert connect_kwargs["user"] == "alice"
+    assert connect_kwargs["user"] == ALICE_LOGIN
     assert connect_kwargs["port"] == 19030
     assert connect_kwargs["openid_token_file"] == str(alice)
     listed = [sql.split("`.`")[1].rstrip("`") for sql in calls if sql.startswith("SHOW TABLES")]

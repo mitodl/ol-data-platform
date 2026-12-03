@@ -155,7 +155,7 @@ bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa  
 ```
 `ol-dbt local cleanup` honors a `PROTECTED_SCHEMAS` guard and lists by default;
 `--execute` deletes. `ol-dbt starrocks cleanup` lists your
-`ol_warehouse_<env>_<login>[_<layer>]` schemas by default (`--label` for a
+`ol_warehouse_<env>_<name>[_<layer>]` schemas (`<name>` is `STARROCKS_DEV_NAME`, derived from the Keycloak username) by default (`--label` for a
 labelled copy), refuses a suffix starting with a layer name, and drops tables
 with FORCE (data files included) only with `--execute`. Always list first.
 
