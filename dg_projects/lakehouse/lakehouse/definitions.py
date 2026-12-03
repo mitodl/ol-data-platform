@@ -718,14 +718,6 @@ posthog_staging_schedule = ScheduleDefinition(
 # hand dbt an empty selector, which selects the whole project. The image copies
 # the inventory in, and airbyte_inventory_drift already fails naming the path
 # when it is missing.
-#
-# Left out until its raw table exists: raw__edxorg__discovery__api__programs has
-# never been created, because edX.org lists no active non-MicroMasters MIT
-# program (checked 2026-09-22: 23 retired, 2 unpublished) and dlt creates no
-# table from an empty load. Building it would fail the whole job every day.
-AWAITING_RAW_TABLE = {
-    "stg__edxorg__discovery__api__programs",
-}
 
 dbt_manifest = json.loads(dbt_project.manifest_path.read_text())
 # The staging of a dlt unit that sets `dlt.staging: after_load`, which
@@ -737,7 +729,7 @@ staged_after_load_models = sorted(
     staging_models_reading(
         dbt_manifest,
         staged_after_load_raw_tables(inventory_units),
-        excluded={POSTHOG_STAGING_MODEL, *AWAITING_RAW_TABLE, *OCW_LEARN_MODELS},
+        excluded={POSTHOG_STAGING_MODEL, *OCW_LEARN_MODELS},
     )
 )
 non_airbyte_tables = non_airbyte_raw_tables(inventory_units)
@@ -747,7 +739,6 @@ non_airbyte_staging_models = sorted(
         non_airbyte_tables,
         excluded={
             POSTHOG_STAGING_MODEL,
-            *AWAITING_RAW_TABLE,
             # Where ocw_learn_automation_sensor or dlt_staging_automation_sensor
             # builds one, a daily build here would rebuild it a second time for
             # the same load.

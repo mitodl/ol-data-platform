@@ -21,7 +21,6 @@
         'raw__edxorg__discovery__api__mitx_course_run': '_dlt_load_id',
         'raw__edxorg__discovery__api__program': '_dlt_load_id',
         'raw__edxorg__discovery__api__program_course': '_dlt_load_id',
-        'raw__edxorg__discovery__api__programs': '_dlt_load_id',
         'raw__edxorg__program_entitlement': '_airbyte_extracted_at',
         'raw__edxorg__s3__course_structure__course_certificate_signatory': ['_ab_source_file_last_modified', '_airbyte_extracted_at'],
         'raw__edxorg__s3__course_structure__course_metadata': '_airbyte_extracted_at',
