@@ -41,14 +41,23 @@ class CiPlan:
     """Names of the other nodes in the ``@`` selection that cannot build."""
 
 
+PROJECT_FILES = frozenset({"dbt_project.yml", "packages.yml", "package-lock.yml", "dependencies.yml", "profiles.yml"})
+"""Files whose change can alter any node, so a change to one builds everything."""
+
+
 def changed_nodes(manifest: ManifestRegistry, changed_files: Iterable[str]) -> set[str]:
     """Return the unique_ids of the buildable nodes a change touches.
 
-    A node is touched when its own file changed or the properties YAML that
-    documents it did (tests and config live there). A changed sources file
-    touches the nodes that read its sources directly. A changed macro file
-    touches every model that calls one of its macros, directly or through
-    other macros.
+    A node is touched when its own file changed, the properties YAML that
+    documents it did (tests and config live there), or a macro it calls,
+    directly or through other macros. A touched source stands for the nodes
+    that read it, and a touched test for the nodes it tests.
+
+    Everything is touched when a project file (:data:`PROJECT_FILES`) changed,
+    or a macro file whose macros no node calls: dbt calls some macros itself
+    (``generate_schema_name``, materializations) without recording the
+    dependency, and a macro nothing calls changes nothing, so it costs only a
+    longer build.
 
     :param changed_files: changed paths relative to the dbt project root, in the
         manifest's ``original_file_path`` form
@@ -56,19 +65,30 @@ def changed_nodes(manifest: ManifestRegistry, changed_files: Iterable[str]) -> s
     :rtype: set[str]
     """
     files = set(changed_files)
+    every_built = {uid for uid, node in manifest.nodes.items() if node.resource_type in CI_BUILT_RESOURCE_TYPES}
+    if files & PROJECT_FILES:
+        return every_built
+    called = {macro for node in manifest.nodes.values() for macro in node.depends_on_macros}
+    macro_files = {macro.original_file_path for macro in manifest.macros.values()} & files
+    if any(called.isdisjoint(manifest.affected_macros({path})) for path in macro_files):
+        return every_built
+    macros = manifest.affected_macros(macro_files)
+
     found: set[str] = set()
     for uid, node in manifest.nodes.items():
-        if node.original_file_path not in files and (not node.patch_path or node.patch_path not in files):
+        touched = (
+            node.original_file_path in files
+            or (node.patch_path and node.patch_path in files)
+            or not macros.isdisjoint(node.depends_on_macros)
+        )
+        if not touched:
             continue
         if node.resource_type in CI_BUILT_RESOURCE_TYPES:
             found.add(uid)
         elif node.resource_type == "source":
-            found |= {
-                child
-                for child in manifest.children.get(uid, [])
-                if manifest.nodes[child].resource_type in CI_BUILT_RESOURCE_TYPES
-            }
-    found |= {manifest.by_name[name].unique_id for name in manifest.models_for_changed_macros(files)}
+            found |= set(manifest.children.get(uid, [])) & every_built
+        elif node.resource_type == "test":
+            found |= set(node.depends_on) & every_built
     return found
 
 

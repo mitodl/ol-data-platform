@@ -190,9 +190,18 @@ class ManifestRegistry:
         graph first, then flag every model whose direct macro dependencies
         intersect that closure.
         """
-        if not changed_macro_files:
-            return set()
+        affected_macro_ids = self.affected_macros(changed_macro_files)
+        return {
+            node.name
+            for node in self.nodes.values()
+            if node.is_model and affected_macro_ids.intersection(node.depends_on_macros)
+        }
 
+    def affected_macros(self, changed_macro_files: set[str]) -> set[str]:
+        """Return the unique_ids of the macros defined in *changed_macro_files* and every macro that calls one.
+
+        :rtype: set[str]
+        """
         changed_macro_ids = {
             uid for uid, macro in self.macros.items() if macro.original_file_path in changed_macro_files
         }
@@ -214,12 +223,7 @@ class ManifestRegistry:
                 if caller not in affected_macro_ids:
                     affected_macro_ids.add(caller)
                     stack.append(caller)
-
-        return {
-            node.name
-            for node in self.nodes.values()
-            if node.is_model and affected_macro_ids.intersection(node.depends_on_macros)
-        }
+        return affected_macro_ids
 
 
 def _parse_node(node_data: dict[str, Any]) -> ManifestModel:

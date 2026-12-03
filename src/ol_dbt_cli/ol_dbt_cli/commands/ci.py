@@ -21,10 +21,11 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from cyclopts import App, Parameter
 from rich.console import Console
@@ -38,6 +39,9 @@ from ol_dbt_cli.lib.git_utils import get_changed_files, get_repo_root
 from ol_dbt_cli.lib.inventory import DEFAULT_INVENTORY_DIR, load_units
 from ol_dbt_cli.lib.manifest import load_manifest
 from ol_dbt_cli.lib.raw_fixtures import load_fixtures
+
+if TYPE_CHECKING:
+    from types import FrameType
 
 console = Console()
 err_console = Console(stderr=True)
@@ -70,6 +74,22 @@ Pr = Annotated[int, Parameter(help="Pull request number. The build writes ol_dat
 
 def _schema_suffix(pr: int) -> str:
     return f"pr_{pr}"
+
+
+class _Aborted(SystemExit):
+    """SIGTERM, which Concourse sends when it aborts a build or the build times out."""
+
+
+def _raise_on_sigterm() -> None:
+    """Make SIGTERM unwind the stack, so ``finally`` blocks still revoke the Vault token.
+
+    Python's default SIGTERM action exits without running them.
+    """
+
+    def handler(signum: int, _frame: FrameType | None) -> None:
+        raise _Aborted(128 + signum)
+
+    signal.signal(signal.SIGTERM, handler)
 
 
 def _parse(dbt_dir: Path) -> None:
@@ -133,7 +153,10 @@ def render_plan(plan: CiPlan) -> list[str]:
     if plan.missing:
         lines.append("")
         lines.append(f"Not built, since a source in their lineage has no CI fixture ({len(plan.missing)} changed):")
-        lines += [f"- `{name}`: {_listed(list(tables))}" for name, tables in plan.missing.items()]
+        missing = list(plan.missing.items())
+        lines += [f"- `{name}`: {_listed(list(tables))}" for name, tables in missing[:MAX_LISTED]]
+        if len(missing) > MAX_LISTED:
+            lines.append(f"- and {len(missing) - MAX_LISTED} more")
     if plan.skipped:
         lines.append("")
         lines.append(
@@ -208,7 +231,10 @@ def build(  # noqa: PLR0913
     the plan's selection into ``ol_warehouse_ci_pr_<n>_<layer>``, and drops
     those schemas whether or not it passed. Exits with dbt's code, or 1 when
     the schemas could not all be dropped. A change that builds nothing exits 0.
+    On SIGTERM it revokes the Vault token and exits 143 without dropping the
+    schemas; ``ol-dbt ci teardown`` drops them.
     """
+    _raise_on_sigterm()
     dbt_dir = _find_dbt_dir(project_dir)
     ci_plan = _plan(base_ref, dbt_dir)
     lines = render_plan(ci_plan)
@@ -236,6 +262,8 @@ def build(  # noqa: PLR0913
                     save_state=False,
                     project_dir=str(dbt_dir),
                 )
+            except _Aborted:
+                raise
             except SystemExit as exc:
                 code = exc.code if isinstance(exc.code, int) else 1
             if not keep:
@@ -257,6 +285,7 @@ def build(  # noqa: PLR0913
 @ci_app.command
 def teardown(*, pr: Pr, port_forward: PortForward = False, vault_oidc_role: VaultOidcRole = "developer") -> None:
     """Drop a pull request's schemas in the CI lake, e.g. after a build was killed before its own teardown."""
+    _raise_on_sigterm()
     try:
         dropped = _teardown(pr, port_forward=port_forward, vault_oidc_role=vault_oidc_role)
     finally:

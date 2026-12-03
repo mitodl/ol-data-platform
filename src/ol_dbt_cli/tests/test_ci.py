@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import signal
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -85,13 +87,25 @@ def _manifest() -> ManifestRegistry:
             "models/dimensional/fct_orders.sql",
             ["model.open_learning.dim_user", "model.open_learning.stg_orders"],
         ),
-        {
-            "unique_id": "test.open_learning.not_null_dim_user_user_pk",
-            "name": "not_null_dim_user_user_pk",
-            "resource_type": "test",
-            "original_file_path": "models/dimensional/_dim.yml",
-            "depends_on": {"nodes": ["model.open_learning.dim_user"], "macros": []},
-        },
+        _node(
+            "snap_orders",
+            "snapshots/snap_orders.sql",
+            ["model.open_learning.stg_orders"],
+            resource_type="snapshot",
+            macros=["macro.open_learning.hash_row"],
+        ),
+        _node(
+            "not_null_dim_user_user_pk",
+            "models/dimensional/_dim.yml",
+            ["model.open_learning.dim_user"],
+            resource_type="test",
+        ),
+        _node(
+            "assert_orders_positive",
+            "tests/assert_orders_positive.sql",
+            ["model.open_learning.fct_orders"],
+            resource_type="test",
+        ),
     ]
     macros = {
         "macro.open_learning.cast_id": {
@@ -108,6 +122,21 @@ def _manifest() -> ManifestRegistry:
             "original_file_path": "macros/helper.sql",
             "depends_on": {"macros": []},
         },
+        "macro.open_learning.hash_row": {
+            "unique_id": "macro.open_learning.hash_row",
+            "name": "hash_row",
+            "package_name": "open_learning",
+            "original_file_path": "macros/hash_row.sql",
+            "depends_on": {"macros": []},
+        },
+        # dbt calls it for every node without recording the dependency.
+        "macro.open_learning.generate_schema_name": {
+            "unique_id": "macro.open_learning.generate_schema_name",
+            "name": "generate_schema_name",
+            "package_name": "open_learning",
+            "original_file_path": "macros/generate_schema_name.sql",
+            "depends_on": {"macros": []},
+        },
     }
     return registry_from_manifest(
         {
@@ -116,6 +145,19 @@ def _manifest() -> ManifestRegistry:
             "macros": macros,
         }
     )
+
+
+EVERY_BUILT = {
+    "stg_users",
+    "stg_orders",
+    "stg_edxorg",
+    "int_feedback",
+    "platforms",
+    "dim_user",
+    "dim_user_all",
+    "fct_orders",
+    "snap_orders",
+}
 
 
 def _names(manifest: ManifestRegistry, uids: set[str]) -> set[str]:
@@ -133,7 +175,14 @@ def _names(manifest: ManifestRegistry, uids: set[str]) -> set[str]:
         # A macro reached only through another macro still changes its callers' models.
         ("macros/helper.sql", {"stg_users"}),
         ("seeds/platforms.csv", {"platforms"}),
+        # A test, generic or singular, stands for the nodes it tests.
+        ("models/dimensional/_dim.yml", {"dim_user"}),
+        ("tests/assert_orders_positive.sql", {"fct_orders"}),
+        ("macros/hash_row.sql", {"snap_orders"}),
         ("README.md", set()),
+        # Project config, or a macro dbt calls implicitly, can change every node.
+        ("dbt_project.yml", EVERY_BUILT),
+        ("macros/generate_schema_name.sql", EVERY_BUILT),
     ],
 )
 def test_changed_nodes(changed_file: str, expected: set[str]) -> None:
@@ -186,6 +235,15 @@ def test_render_plan_caps_the_lists() -> None:
 
     assert f"- `stg_edxorg`: {EDXORG}" in lines
     assert lines[-1].endswith("model_09, and 3 more.")
+
+
+def test_render_plan_caps_the_changed_nodes_it_cannot_build() -> None:
+    missing = {f"model_{i:02}": (EDXORG,) for i in range(ci.MAX_LISTED + 2)}
+    lines = ci.render_plan(CiPlan(changed=tuple(missing), build=(), missing=missing))
+
+    assert f"- `model_{ci.MAX_LISTED - 1:02}`: {EDXORG}" in lines
+    assert f"- `model_{ci.MAX_LISTED:02}`: {EDXORG}" not in lines
+    assert lines[-1] == "- and 2 more"
 
 
 @pytest.fixture
@@ -313,6 +371,28 @@ def test_build_with_nothing_buildable_touches_no_lake(
     assert exited.value.code == 0
     assert build_steps == [("revoke", None)]
     assert summary.read_text().startswith("1 changed node(s); the build makes 0")
+
+
+def test_build_revokes_its_token_when_aborted(
+    monkeypatch: pytest.MonkeyPatch, build_steps: list[tuple[str, Any]]
+) -> None:
+    """Concourse aborts with SIGTERM: revoke the token, and leave the schemas to `ci teardown`."""
+    monkeypatch.setattr(ci, "_plan", lambda *_: CiPlan(changed=("stg_users",), build=("stg_users",)))
+
+    def aborted(subcommand: str, **_: Any) -> None:
+        build_steps.append(("dbt", subcommand))
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    monkeypatch.setattr(starrocks, "run", aborted)
+    previous = signal.getsignal(signal.SIGTERM)
+    try:
+        with pytest.raises(SystemExit) as exited:
+            ci.build(pr=7)
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+    assert exited.value.code == 128 + signal.SIGTERM
+    assert [name for name, _ in build_steps] == ["load", "dbt", "revoke"]
 
 
 def test_build_fails_when_the_schemas_are_left_behind(
