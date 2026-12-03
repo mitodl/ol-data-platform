@@ -32,9 +32,9 @@ Iceberg catalog of the local-dev StarRocks cluster. See [LOCAL_LAKE.md](LOCAL_LA
 
 Against the QA or production lake, `--target starrocks_dev_qa` (with `--env qa`) or
 `--target starrocks_dev_production` (with `--env production`) builds your own copy,
-`ol_warehouse_<env>_<login>_<layer>`, as you: it logs in with your Keycloak identity,
-under the StarRocks roles your groups give you, and names the copy after your StarRocks
-login. Run it under `bin/starrocks-auth`, which logs you in and keeps the token file
+`ol_warehouse_<env>_<name>_<layer>`, as you: it logs in with your Keycloak identity,
+under the StarRocks roles your groups give you, and names the copy after your Keycloak
+username (your MIT username for a plain `@mit.edu` address, otherwise the whole address with other characters as `_`), since the StarRocks login need not be a name Glue accepts. Run it under `bin/starrocks-auth`, which logs you in and keeps the token file
 fresh for the whole build:
 
 ```bash
@@ -43,7 +43,7 @@ bin/starrocks-auth --env qa --output exec -- \
 ```
 
 For a second copy, add a label: `--vars '{schema_label: zendesk}'` builds
-`ol_warehouse_<env>_<login>_zendesk_<layer>`. A hand-picked `schema_suffix` is refused
+`ol_warehouse_<env>_<name>_zendesk_<layer>`. A hand-picked `schema_suffix` is refused
 on these targets. The name is a convention, not a permission: roles holding `db_admin`
 can still write any database in the catalog.
 

@@ -30,13 +30,13 @@ Workflow::
     # The local lake in the ol-infrastructure local-dev cluster: no Vault
     ol-dbt starrocks run --env dev --select +integrations__learn__oll_courses
 
-    # Your own copy of the QA warehouse, ol_data_lake_qa.ol_warehouse_qa_<login>_<layer>,
+    # Your own copy of the QA warehouse, ol_data_lake_qa.ol_warehouse_qa_<name>_<layer>,
     # built as you (keycloak_jwt, your StarRocks roles). starrocks-auth writes the
     # ID token file and keeps it fresh for the whole build; Vault is not used.
     bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks run \
         --target starrocks_dev_qa --select +my_model
 
-    # A second copy in ol_data_lake_production, ol_warehouse_production_<login>_zendesk_<layer>
+    # A second copy in ol_data_lake_production, ol_warehouse_production_<name>_zendesk_<layer>
     bin/starrocks-auth --env production --output exec -- ol-dbt starrocks run \
         --env production --target starrocks_dev_production --vars '{schema_label: zendesk}' \
         --select +my_model
@@ -217,8 +217,8 @@ def _require_live_id_token(target: str, env: str) -> None:
     so only ``--output exec`` (which refreshes the file) lasts a whole build. An
     ``--output env`` export is checked here only for having a token at all.
 
-    :raises SystemExit: when the user or token file is missing, or the token has
-        expired.
+    :raises SystemExit: when the user, the developer-copy name or the token
+        file is missing, or the token has expired.
     """
     token_var = _id_token_env_var(env)
     run_under = (
@@ -227,7 +227,12 @@ def _require_live_id_token(target: str, env: str) -> None:
         f"bin/starrocks-auth --env {env} --output exec -- ol-dbt starrocks ..."
     )
     token_file = os.environ.get(token_var)
-    if not (os.environ.get("STARROCKS_USER") and token_file and Path(token_file).is_file()):
+    if not (
+        os.environ.get("STARROCKS_USER")
+        and os.environ.get("STARROCKS_DEV_NAME")
+        and token_file
+        and Path(token_file).is_file()
+    ):
         err_console.print(f"[red]--target {target} logs in as you, with the token file in {token_var}.[/] {run_under}")
         sys.exit(1)
     try:
@@ -255,9 +260,10 @@ class _LakeTarget:
     :param catalog: The profile's ``catalog``.
     :param schema: The profile's ``schema`` before any ``_<schema_suffix>``.
     :param suffix: How the profile's ``schema_suffix`` var is set. ``login``:
-        always, by this command, to the developer's StarRocks login plus an
-        optional ``schema_label``, and the profile logs in as that developer
-        with the Keycloak ID token ``bin/starrocks-auth`` writes rather than
+        always, by this command, to the developer's name (``STARROCKS_DEV_NAME``,
+        which bin/starrocks-auth derives from their Keycloak username) plus an optional
+        ``schema_label``, and the profile logs in as that developer with the
+        Keycloak ID token ``bin/starrocks-auth`` writes rather than
         with a Vault credential. ``optional``: appended only when one is
         passed. ``none``: never.
     :param can_defer: Whether ``--defer`` may be used. dbt-starrocks records a
@@ -302,10 +308,12 @@ _LAKE_TARGETS: dict[str, _LakeTarget] = {
 def _profile_schema(target: str, lake: _LakeTarget, cli_vars: dict[str, Any]) -> tuple[str, str | None]:
     """Return the schema the *target* profile renders for these ``--vars``, and its suffix.
 
-    A ``login`` target is named after the developer's StarRocks login
-    (``STARROCKS_USER``, checked by ``_require_live_id_token`` first), plus the
-    ``schema_label`` var when one is passed. The name is a convention, not a
-    permission: roles holding ``db_admin`` can write any database in the catalog.
+    A ``login`` target is named after the developer (``STARROCKS_DEV_NAME``,
+    which ``bin/starrocks-auth`` derives from their Keycloak username, checked by
+    ``_require_live_id_token`` first), plus the ``schema_label`` var when one is
+    passed. Not after the StarRocks login, which need not be a Glue name (e.g. a
+    Keycloak user id). The name is a convention, not a permission: roles holding
+    ``db_admin`` can write any database in the catalog.
 
     :returns: The schema, and the ``schema_suffix`` var the caller passes to dbt
         for a ``login`` target (``None`` otherwise).
@@ -318,7 +326,7 @@ def _profile_schema(target: str, lake: _LakeTarget, cli_vars: dict[str, Any]) ->
     # one (`0`), so what counts is that it was passed.
     if lake.suffix == "login" and "schema_suffix" in cli_vars:
         err_console.print(
-            f"[red]--target {target} names your copy after your StarRocks login, so it refuses "
+            f"[red]--target {target} names your copy after your Keycloak username, so it refuses "
             "schema_suffix.[/] For a second copy pass --vars '{schema_label: <label>}'."
         )
         sys.exit(1)
@@ -337,9 +345,9 @@ def _profile_schema(target: str, lake: _LakeTarget, cli_vars: dict[str, Any]) ->
         sys.exit(1)
     if lake.suffix == "login":
         label = cli_vars.get("schema_label")
-        suffix: str | None = os.environ["STARROCKS_USER"] + (f"_{label}" if label not in (None, "") else "")
+        suffix: str | None = os.environ["STARROCKS_DEV_NAME"] + (f"_{label}" if label not in (None, "") else "")
         schema = f"{lake.schema}_{suffix}"
-        rule = "your StarRocks login and schema_label"
+        rule = "your Keycloak username and schema_label"
     else:
         # The ci profile appends the var only when Jinja reads it as true, which
         # matches Python here.
@@ -838,7 +846,7 @@ def run(  # noqa: PLR0913
         )
         sys.exit(1)
     if oidc:
-        # Before the schema is named, since the name comes from the login.
+        # Before the schema is named, since the name comes from STARROCKS_DEV_NAME.
         _require_live_id_token(effective_target, env)
     # dbt reads --vars as YAML too.
     cli_vars: dict[str, Any] = (yaml.safe_load(vars) or {}) if vars else {}
@@ -861,7 +869,7 @@ def run(  # noqa: PLR0913
     if lake is not None and lake.env == "production" and lake.suffix == "none" and not allow_canonical_writes:
         err_console.print(
             f"[red]--target {effective_target} writes the canonical {lake.catalog}.{lake_schema}_<layer> "
-            "schemas.[/] Build your own copy, named after your login, with --target "
+            "schemas.[/] Build your own copy, named after your Keycloak username, with --target "
             "starrocks_dev_production, or pass --allow-canonical-writes."
         )
         sys.exit(1)
@@ -1009,8 +1017,8 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
     suffix: Annotated[
         str | None,
         Parameter(
-            help="Drop the schemas of this suffix instead of your login's, e.g. a legacy dev_qa/dev_production "
-            "schema_suffix that differs from your StarRocks login.",
+            help="Drop the schemas of this suffix instead of your own, e.g. a legacy dev_qa/dev_production "
+            "schema_suffix that differs from your Keycloak username.",
             show_default=False,
         ),
     ] = None,
@@ -1032,11 +1040,13 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
         str | None, Parameter(name="--project-dir", help="Path to the dbt project root.", show_default=False)
     ] = None,
 ) -> None:
-    """Drop your developer copy of a lake: the ``starrocks_dev_<env>`` schemas named after your login.
+    """Drop your developer copy of a lake: the ``starrocks_dev_<env>`` schemas named after you.
 
-    Lists ``ol_data_lake_<env>.ol_warehouse_<env>_<login>`` and its
-    ``..._<login>_<layer>`` schemas, with their tables, and names the other
-    ``..._<login>_*`` schemas (labelled copies) it leaves alone. With
+    ``<name>`` is ``STARROCKS_DEV_NAME``, the local part of your Keycloak
+    username that ``bin/starrocks-auth`` exports. Lists
+    ``ol_data_lake_<env>.ol_warehouse_<env>_<name>`` and its
+    ``..._<name>_<layer>`` schemas, with their tables, and names the other
+    ``..._<name>_*`` schemas (labelled copies) it leaves alone. With
     ``--execute`` it drops each table with FORCE, which deletes its data files
     as well as its Glue entry, then the emptied schemas. The schemas the legacy
     Trino ``dev_qa`` / ``dev_production`` targets made live in the same Glue
@@ -1056,7 +1066,7 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
     dbt_dir = _find_dbt_dir(project_dir)
     layers = _layer_schemas(dbt_dir)
     if suffix is not None and label is not None:
-        err_console.print("[red]--suffix names the whole suffix;[/] --label only applies to your login's copies.")
+        err_console.print("[red]--suffix names the whole suffix;[/] --label only applies to your own copies.")
         sys.exit(1)
     if suffix is not None and yes:
         err_console.print("[red]--suffix needs the typed confirmation;[/] drop --yes.")
@@ -1064,7 +1074,7 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
     if label == "":
         err_console.print("[red]--label is empty.[/]")
         sys.exit(1)
-    prefix = suffix if suffix is not None else os.environ["STARROCKS_USER"] + (f"_{label}" if label else "")
+    prefix = suffix if suffix is not None else os.environ["STARROCKS_DEV_NAME"] + (f"_{label}" if label else "")
     _refuse_cleanup_prefix(lake, prefix, layers)
 
     env_cfg = _ENVS[env]

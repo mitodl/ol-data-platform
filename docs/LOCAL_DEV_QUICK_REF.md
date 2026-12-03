@@ -88,7 +88,7 @@ ol-dbt local setup --layers all
 
 ## Cleanup StarRocks Dev Schemas
 
-Your `starrocks_dev_<env>` copy, `ol_warehouse_<env>_<login>[_<layer>]`, which
+Your `starrocks_dev_<env>` copy, `ol_warehouse_<env>_<name>[_<layer>]` (`<name>`: `STARROCKS_DEV_NAME`, from your Keycloak username), which
 also clears schemas the Trino `dev_*` targets made under the same name (a
 labelled copy needs `--label <label>`):
 
