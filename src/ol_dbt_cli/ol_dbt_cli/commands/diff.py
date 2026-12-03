@@ -142,10 +142,20 @@ class Verdict(StrEnum):
 
 
 @dataclass
+class TypeDifference:
+    column: str
+    old_type: str
+    new_type: str
+
+
+@dataclass
 class ColumnReconciliation:
     only_in_old: list[str] = field(default_factory=list)
     only_in_new: list[str] = field(default_factory=list)
     compared: list[str] = field(default_factory=list)
+    # Compared columns whose types differ. Reported, not a divergence: the values
+    # are still compared, and a type change alone does not change the verdict.
+    type_differences: list[TypeDifference] = field(default_factory=list)
 
     @property
     def diverged(self) -> bool:
@@ -274,6 +284,110 @@ def reconcile_columns(
         only_in_new=sorted(new - old),
         compared=sorted(old & new),
     )
+
+
+# One row per column of each side: (side, column_name, data_type). `__OLD__` and
+# `__NEW__` are replaced with the two relation expressions; kept out of an
+# f-string because every Jinja brace would need doubling.
+_COLUMN_TYPES_TEMPLATE = (
+    "{%- set ns = namespace(parts=[]) -%}"
+    "{%- for side, rel in [('old', __OLD__), ('new', __NEW__)] -%}"
+    "{%- for col in adapter.get_columns_in_relation(rel) -%}"
+    '{%- do ns.parts.append("select \'" ~ side ~ "\' as side, \'"'
+    ' ~ (col.name | replace("\'", "\'\'")) ~ "\' as column_name, \'"'
+    ' ~ (col.data_type | replace("\'", "\'\'")) ~ "\' as data_type") -%}'
+    "{%- endfor -%}"
+    "{%- endfor -%}"
+    "{{ ns.parts | join(' union all ') }}"
+)
+
+
+def _column_types_sql(old_expr: str, new_expr: str) -> str:
+    return _COLUMN_TYPES_TEMPLATE.replace("__OLD__", old_expr).replace("__NEW__", new_expr)
+
+
+def _resolve_column_types(
+    old: str,
+    new: str,
+    dbt_dir: Path,
+    target: str,
+    *,
+    old_raw: bool = False,
+    new_raw: bool = False,
+    old_schema: str | None = None,
+    new_schema: str | None = None,
+    old_database: str | None = None,
+    new_database: str | None = None,
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Read both relations' column types from the warehouse in one ``dbt show``.
+
+    Returns ``(old_types, new_types)``, each mapping a lower-cased column name to
+    its lower-cased data type as the adapter reports it. Raises RuntimeError when
+    dbt fails, e.g. because a relation does not exist.
+    """
+    sql = _column_types_sql(
+        _relation_jinja(old, raw=old_raw, database=old_database, schema=old_schema),
+        _relation_jinja(new, raw=new_raw, database=new_database, schema=new_schema),
+    )
+    types: dict[str, dict[str, str]] = {"old": {}, "new": {}}
+    for row in _run_dbt_show(sql, dbt_dir, target, limit=_MAX_TYPE_ROWS):
+        types[row["side"]][row["column_name"].lower()] = row["data_type"].strip().lower()
+    return types["old"], types["new"]
+
+
+# Rows from the column-types query: two sides of up to this many columns each.
+_MAX_TYPE_ROWS = 10_000
+
+
+def _timestamp_kind(data_type: str) -> Literal["zoned", "plain"] | None:
+    """Classify a lower-cased type as a zoned timestamp, a plain timestamp, or neither.
+
+    Covers DuckDB (``timestamp with time zone``, ``timestamptz``, ``timestamp``)
+    and Trino (``timestamp(6) with time zone``, ``timestamp(6)``) spellings.
+    """
+    if data_type.startswith("timestamptz") or (
+        data_type.startswith("timestamp") and data_type.endswith("with time zone")
+    ):
+        return "zoned"
+    if data_type.startswith("timestamp"):
+        return "plain"
+    return None
+
+
+def column_type_differences(
+    old_types: dict[str, str], new_types: dict[str, str], compared: list[str]
+) -> list[TypeDifference]:
+    """List the compared columns whose types differ between the two sides."""
+    return [
+        TypeDifference(column=c, old_type=old_types[c], new_type=new_types[c])
+        for c in compared
+        if c in old_types and c in new_types and old_types[c] != new_types[c]
+    ]
+
+
+def utc_normalized_columns(differences: list[TypeDifference]) -> tuple[frozenset[str], frozenset[str]]:
+    """Split the zoned-vs-plain timestamp columns by which side holds the zoned one.
+
+    Returns ``(old_side, new_side)``: the columns to render with
+    ``diff_timestamptz_as_utc`` on that side so both sides compare as plain UTC
+    timestamps.
+    """
+    old_side: set[str] = set()
+    new_side: set[str] = set()
+    for d in differences:
+        kinds = (_timestamp_kind(d.old_type), _timestamp_kind(d.new_type))
+        if kinds == ("zoned", "plain"):
+            old_side.add(d.column)
+        elif kinds == ("plain", "zoned"):
+            new_side.add(d.column)
+    return frozenset(old_side), frozenset(new_side)
+
+
+def _select_column(column: str, utc_columns: frozenset[str]) -> str:
+    """Select *column*, as a plain UTC timestamp when it is in *utc_columns*."""
+    if column in utc_columns:
+        return f"{{{{ diff_timestamptz_as_utc('{column}') }}}} as {column}"
+    return column
 
 
 # ---------------------------------------------------------------------------
@@ -469,23 +583,42 @@ def _compare_relations_sql(
     new_schema: str | None = None,
     old_database: str | None = None,
     new_database: str | None = None,
+    columns: tuple[str, ...] | list[str] = (),
+    old_utc: frozenset[str] = frozenset(),
+    new_utc: frozenset[str] = frozenset(),
 ) -> str:
     """Build inline SQL calling ``audit_helper.compare_relations``.
 
     With ``summarize=True`` audit_helper returns the ``in_a``/``in_b``/``count``/
     ``percent_of_total`` grouping; with ``summarize=False`` it returns the actual
     differing rows (used to sample mismatches).
+
+    When *old_utc* or *new_utc* names a column, that side's column has to be
+    converted before comparing, which compare_relations cannot do. The same
+    comparison then goes through ``audit_helper.compare_queries`` with an
+    explicit select list of *columns* (the compared set, already without the
+    excluded columns) on each side.
     """
     pk_arg = f", primary_key={_pk_string(primary_key)}" if primary_key else ""
     exclude_arg = f", exclude_columns={_jinja_list(exclude_columns)}" if exclude_columns else ""
     a_expr = _relation_jinja(old, raw=old_raw, database=old_database, schema=old_schema)
     b_expr = _relation_jinja(new, raw=new_raw, database=new_database, schema=new_schema)
+    summarize_arg = f"summarize={'true' if summarize else 'false'}"
+    if old_utc or new_utc:
+        a_cols = ", ".join(_select_column(c, old_utc) for c in columns)
+        b_cols = ", ".join(_select_column(c, new_utc) for c in columns)
+        # Rendered by dbt as a Jinja template, not executed here.
+        return (
+            f"{{% set a_query %}}select {a_cols} from {{{{ {a_expr} }}}}{{% endset %}}"  # noqa: S608
+            f"{{% set b_query %}}select {b_cols} from {{{{ {b_expr} }}}}{{% endset %}}"
+            f"{{{{ audit_helper.compare_queries(a_query=a_query, b_query=b_query{pk_arg}, {summarize_arg}) }}}}"
+        )
     # `}}` in an f-string is an escape for a single literal `}` (same as `{{` for
     # `{`) — closing the Jinja `{{ ... }}` block from an f-string needs `}}}}`.
     return (
         "{{ audit_helper.compare_relations("
         f"a_relation={a_expr}, b_relation={b_expr}"
-        f"{exclude_arg}{pk_arg}, summarize={'true' if summarize else 'false'}) }}}}"
+        f"{exclude_arg}{pk_arg}, {summarize_arg}) }}}}"
     )
 
 
@@ -511,6 +644,8 @@ def _compare_columns_sql(
     new_schema: str | None = None,
     old_database: str | None = None,
     new_database: str | None = None,
+    old_utc: frozenset[str] = frozenset(),
+    new_utc: frozenset[str] = frozenset(),
 ) -> str:
     """Build one inline query that buckets every compared column's values at once.
 
@@ -540,6 +675,10 @@ def _compare_columns_sql(
     (verified on dbt_utils 1.3.3). That would pair two distinct keys as one row
     and reintroduce the very mispairing a composite key exists to prevent.
     ``diff_composite_key`` length-prefixes each component instead.
+
+    Columns in *old_utc*/*new_utc* are selected on that side as plain UTC
+    timestamps (see :func:`utc_normalized_columns`). Key columns among them are
+    converted too, scalar or composite, so the join pairs equal instants.
     """
     a_expr = _relation_jinja(old, raw=old_raw, database=old_database, schema=old_schema)
     b_expr = _relation_jinja(new, raw=new_raw, database=new_database, schema=new_schema)
@@ -547,11 +686,20 @@ def _compare_columns_sql(
     # column that is excluded or exists on one side only.
     if len(primary_key) > 1:
         key = _surrogate_alias([*primary_key, *columns])
-        key_expr = f"{{{{ diff_composite_key({_jinja_list(primary_key)}) }}}}"
-        select_cols = ", ".join([f"{key_expr} as {key}", *columns])
+
+        def key_expr(utc: frozenset[str]) -> str:
+            # diff_composite_key interpolates each field as SQL text, so a
+            # converted component is passed as the macro's rendered expression.
+            fields = ", ".join(f"diff_timestamptz_as_utc('{k}')" if k in utc else f"'{k}'" for k in primary_key)
+            return f"{{{{ diff_composite_key([{fields}]) }}}} as {key}"
+
+        a_select = ", ".join([key_expr(old_utc), *(_select_column(c, old_utc) for c in columns)])
+        b_select = ", ".join([key_expr(new_utc), *(_select_column(c, new_utc) for c in columns)])
     else:
         key = primary_key[0]
-        select_cols = ", ".join(dict.fromkeys([key, *columns]))
+        selected = list(dict.fromkeys([key, *columns]))
+        a_select = ", ".join(_select_column(c, old_utc) for c in selected)
+        b_select = ", ".join(_select_column(c, new_utc) for c in selected)
 
     aggregates = ["count(*) as total_rows"]
     for index, column in enumerate(columns):
@@ -570,8 +718,8 @@ def _compare_columns_sql(
     # Rendered by dbt as a Jinja template, not executed here; the identifiers
     # are validated against _IDENTIFIER_RE or come from the model's own columns.
     return (
-        f"with a_query as (select {select_cols} from {{{{ {a_expr} }}}}), "  # noqa: S608
-        f"b_query as (select {select_cols} from {{{{ {b_expr} }}}}) "
+        f"with a_query as (select {a_select} from {{{{ {a_expr} }}}}), "  # noqa: S608
+        f"b_query as (select {b_select} from {{{{ {b_expr} }}}}) "
         f"select {', '.join(aggregates)} "
         f"from a_query full outer join b_query on a_query.{key} = b_query.{key}"
     )
@@ -622,6 +770,10 @@ def _result_to_dict(result: DiffResult) -> dict[str, Any]:
             "only_in_old": result.column_reconciliation.only_in_old,
             "only_in_new": result.column_reconciliation.only_in_new,
             "compared": result.column_reconciliation.compared,
+            "type_differences": [
+                {"column": d.column, "old_type": d.old_type, "new_type": d.new_type}
+                for d in result.column_reconciliation.type_differences
+            ],
         },
         "row_counts": result.row_counts,
         "unmatched_rows": result.unmatched_rows,
@@ -707,6 +859,10 @@ def _print_text(result: DiffResult) -> None:
         if recon.only_in_new:
             console.print(f"   [yellow]Only in {result.new_label}:[/] {', '.join(recon.only_in_new)}")
     console.print(f"   [bold]Compared columns:[/] {len(recon.compared)}")
+    if recon.type_differences:
+        console.print("   [yellow]Column types differ:[/]")
+        for d in recon.type_differences:
+            console.print(f"     • {d.column}: {d.old_type} → {d.new_type}")
 
     rc = result.row_counts
     delta = rc.get("delta", 0)
@@ -1110,6 +1266,34 @@ def diff(
             output_format,
         )
 
+    relation_kwargs: dict[str, Any] = {
+        "old_raw": old_raw,
+        "new_raw": new_raw,
+        "old_schema": old_schema,
+        "new_schema": new_schema,
+        "old_database": old_database,
+        "new_database": new_database,
+    }
+
+    # Column types: reported when they differ, and a zoned timestamp facing a
+    # plain one is compared as a UTC timestamp. Only possible once both relations
+    # exist and both column sets resolved.
+    old_utc: frozenset[str] = frozenset()
+    new_utc: frozenset[str] = frozenset()
+    if not schema_gate_skipped:
+        try:
+            old_types, new_types = _resolve_column_types(old, new, dbt_dir, target, **relation_kwargs)
+        except RuntimeError as exc:
+            notes.append(f"Column types could not be read, so type differences were not checked: {exc}")
+        else:
+            recon.type_differences = column_type_differences(old_types, new_types, recon.compared)
+            old_utc, new_utc = utc_normalized_columns(recon.type_differences)
+            if old_utc or new_utc:
+                notes.append(
+                    "Compared as UTC timestamps (timestamp with time zone on one side, without on the other): "
+                    f"{', '.join(sorted(old_utc | new_utc))}."
+                )
+
     try:
         summary_rows = _run_dbt_show(
             _compare_relations_sql(
@@ -1118,12 +1302,10 @@ def diff(
                 primary_key_list,
                 exclude_list,
                 summarize=True,
-                old_raw=old_raw,
-                new_raw=new_raw,
-                old_schema=old_schema,
-                new_schema=new_schema,
-                old_database=old_database,
-                new_database=new_database,
+                columns=recon.compared,
+                old_utc=old_utc,
+                new_utc=new_utc,
+                **relation_kwargs,
             ),
             dbt_dir,
             target,
@@ -1139,12 +1321,10 @@ def diff(
                     primary_key_list,
                     exclude_list,
                     summarize=False,
-                    old_raw=old_raw,
-                    new_raw=new_raw,
-                    old_schema=old_schema,
-                    new_schema=new_schema,
-                    old_database=old_database,
-                    new_database=new_database,
+                    columns=recon.compared,
+                    old_utc=old_utc,
+                    new_utc=new_utc,
+                    **relation_kwargs,
                 ),
                 dbt_dir,
                 target,
@@ -1166,12 +1346,9 @@ def diff(
                         cols,
                         dbt_dir,
                         target,
-                        old_raw=old_raw,
-                        new_raw=new_raw,
-                        old_schema=old_schema,
-                        new_schema=new_schema,
-                        old_database=old_database,
-                        new_database=new_database,
+                        old_utc=old_utc,
+                        new_utc=new_utc,
+                        **relation_kwargs,
                     )
                     if mismatch.mismatched_rows > 0
                 ]
@@ -1232,6 +1409,8 @@ def _compare_columns(
     new_schema: str | None = None,
     old_database: str | None = None,
     new_database: str | None = None,
+    old_utc: frozenset[str] = frozenset(),
+    new_utc: frozenset[str] = frozenset(),
 ) -> list[ColumnMismatch]:
     """Compare every column's values, returning one result per column.
 
@@ -1257,6 +1436,8 @@ def _compare_columns(
             new_schema=new_schema,
             old_database=old_database,
             new_database=new_database,
+            old_utc=old_utc,
+            new_utc=new_utc,
         )
 
     results: list[ColumnMismatch] = []
