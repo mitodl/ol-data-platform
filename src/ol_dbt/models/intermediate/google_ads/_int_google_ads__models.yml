@@ -385,8 +385,8 @@ models:
   - name: match_types
     description: str, the match types with keywords, in the order Broad; Phrase; Exact
   - name: keyword_source
-    description: str, configured (from the change history) or clicked (from the keyword-day
-      panel)
+    description: str, configured (from the change history, for a campaign created
+      there with keywords added) or clicked (from the keyword-day panel)
     tests:
     - accepted_values:
         arguments:
