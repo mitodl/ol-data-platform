@@ -438,6 +438,29 @@ def test_without_compiled_only_a_model_the_build_did_not_compile_fails_the_sync(
     assert _sync_views(_views_builds(tmp_path), database="default_catalog") is True
 
 
+def test_compiled_only_does_not_visit_a_model_the_build_did_not_compile(
+    server: FakeOpenMetadata, tmp_path: Path
+) -> None:
+    server.tables["StarRocks.default_catalog.b2b.mv_learner"] = {**_table(("learner_email", [])), "id": "t-mv"}
+    assert _sync_views(_views_builds(tmp_path), database="default_catalog", compiled_only=True) is False
+    visited = [unquote(path) for method, path, _ in server.calls if method == "GET"]
+    assert not [path for path in visited if path.endswith(".dimensional.dim_user")]
+
+
+def test_compiled_only_keeps_an_uncompiled_model_a_view_reads_through_a_source(
+    server: FakeOpenMetadata, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Rendered in the schema the source names, the uncompiled model is what the source reads back.
+    said: list[str] = []
+    monkeypatch.setattr(pii_command, "say", lambda _style, verb, subject, _detail: said.append(f"{verb} {subject}"))
+    paths = _views_builds(tmp_path)
+    manifest = json.loads(Path(paths["manifest_path"]).read_text())
+    manifest["nodes"]["model.p.dim_user"]["schema"] = "warehouse_dimensional"
+    Path(paths["manifest_path"]).write_text(json.dumps(manifest))
+    assert _sync_views(paths, database="default_catalog", compiled_only=True) is True
+    assert "unread model.p.dim_user" in said
+
+
 def test_compiled_only_keeps_an_uncompiled_model_a_compiled_one_reads(
     server: FakeOpenMetadata, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

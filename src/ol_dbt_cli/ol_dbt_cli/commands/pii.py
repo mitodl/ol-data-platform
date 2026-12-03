@@ -90,10 +90,15 @@ BUILT_RESOURCE_TYPES = SYNCED_RESOURCE_TYPES - {"source"}
 SQL_RESOURCE_TYPES = {"model", "snapshot"}
 
 
-def _uncompiled(manifest: dict[str, Any]) -> set[str]:
-    """Return the models and snapshots with no compiled SQL that no compiled node depends on."""
+def _uncompiled(manifest: dict[str, Any], resolution: Resolution) -> set[str]:
+    """Return the models and snapshots with no compiled SQL that no compiled node reads.
+
+    A compiled node reads a parent directly, or a model through a source that
+    names its relation (see :attr:`Resolution.aliases`).
+    """
     compiled = [n for n in manifest["nodes"].values() if n.get("compiled_code")]
-    read = {parent for node in compiled for parent in node["depends_on"]["nodes"]}
+    parents = {parent for node in compiled for parent in node["depends_on"]["nodes"]}
+    read = parents | {resolution.aliases[p] for p in parents if p in resolution.aliases}
     return {
         uid
         for uid, node in manifest["nodes"].items()
@@ -138,7 +143,7 @@ def _load(  # noqa: PLR0913
         sys.exit(1)
     nodes = {**manifest["sources"], **manifest["nodes"]}
     if compiled_only:
-        uncompiled = _uncompiled(manifest)
+        uncompiled = _uncompiled(manifest, resolution)
         nodes = {uid: node for uid, node in nodes.items() if uid not in uncompiled}
         resolution.failures = {uid: r for uid, r in resolution.failures.items() if uid not in uncompiled}
     for unique_id, reason in sorted(resolution.failures.items()):
@@ -227,8 +232,8 @@ def _kinds_naming_no_database(nodes: Iterable[dict[str, Any]]) -> list[str]:
     """Return "models" and/or "sources" for each kind the manifest has but names no database on.
 
     A manifest can name a database on its sources and none on its models (a
-    StarRocks build's sources name the lake catalog), so the two are checked
-    apart.
+    StarRocks build's sources name their catalog, its models none), so the two
+    are checked apart.
     """
     kinds: dict[str, list[bool]] = {"models": [], "sources": []}
     for node in nodes:

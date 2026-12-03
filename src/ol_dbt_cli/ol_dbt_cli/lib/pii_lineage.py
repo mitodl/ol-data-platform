@@ -30,7 +30,7 @@ whatever lineage gives it, e.g. a value derived in a way the rules above miss.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from graphlib import TopologicalSorter
 from typing import Any
@@ -133,6 +133,8 @@ class Resolution:
     """unique_id -> why its SQL could not be read, for models with a tagged upstream."""
     incomplete: set[str]
     """The failed models and everything downstream of them, whose propagated tags may be missing some."""
+    aliases: dict[str, str] = field(default_factory=dict)
+    """Source unique_id -> the node in the same manifest it was read as (a model read back through a source)."""
 
 
 def _relation_key(catalog: str | None, schema: str, name: str) -> str:
@@ -556,4 +558,4 @@ def resolve(manifest: dict[str, Any], catalog: dict[str, Any], built_elsewhere: 
         if uid not in incomplete:
             incomplete.add(uid)
             pending.extend(children.get(uid, []))
-    return Resolution(tags=tags, conflicts=conflicts, failures=failures, incomplete=incomplete)
+    return Resolution(tags=tags, conflicts=conflicts, failures=failures, incomplete=incomplete, aliases=aliases)
