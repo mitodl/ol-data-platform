@@ -66,7 +66,9 @@ import re
 import socket
 import subprocess
 import sys
+import threading
 import time
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
@@ -492,9 +494,9 @@ def _local_port(requested: int | None) -> int:
     free, else 19030, else a port the OS picks, so a local StarRocks holding 9030
     (the local lake) doesn't stop a build against a remote cluster.
 
-    The port is checked before kubectl starts, not after: the readiness poll in
-    _start_port_forward only tests "can I connect", which a stale listener from a
-    crashed run would satisfy at once, tunneling dbt to the wrong process.
+    Checking first is only for a clear error and for moving on to the next
+    candidate. What makes the port ours is kubectl binding it, which
+    _start_port_forward waits for.
     """
     if requested is None and _LOCAL_PORT_ENV_VAR in os.environ:
         requested = int(os.environ[_LOCAL_PORT_ENV_VAR])
@@ -519,6 +521,32 @@ def _local_port(requested: int | None) -> int:
     return port
 
 
+def _watch_port_forward(proc: subprocess.Popen[bytes], port: int) -> tuple[threading.Event, deque[str]]:
+    """Drain kubectl's output for the tunnel's lifetime, flagging when it has bound ``port``.
+
+    "Forwarding from 127.0.0.1:<port>" is the only proof that this kubectl holds
+    the port. Something answering on it is not: two runs that pick the same port
+    both see it free, the loser's kubectl fails to bind, and a connect test would
+    pass against the winner's tunnel, which may lead to another cluster. kubectl
+    also prints a line per connection, so the pipe is read until it closes, or a
+    long build would fill it and stall the tunnel.
+    """
+    bound = threading.Event()
+    recent: deque[str] = deque(maxlen=20)
+    expected = f"Forwarding from 127.0.0.1:{port} "
+
+    def drain() -> None:
+        assert proc.stdout is not None  # noqa: S101
+        for raw in proc.stdout:
+            line = raw.decode(errors="replace").rstrip()
+            recent.append(line)
+            if line.startswith(expected):
+                bound.set()
+
+    threading.Thread(target=drain, daemon=True).start()
+    return bound, recent
+
+
 def _start_port_forward(env_cfg: dict[str, Any], local_port: int | None = None) -> int:
     """Forward a local port to the FE's MySQL port and return the local port."""
     port = _local_port(local_port)
@@ -530,30 +558,27 @@ def _start_port_forward(env_cfg: dict[str, Any], local_port: int | None = None) 
             "-n",
             env_cfg["k8s_namespace"],
             "port-forward",
+            "--address",
+            "127.0.0.1",
             f"svc/{env_cfg['fe_service']}",
             f"{port}:{_STARROCKS_PORT}",
         ],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
     )
+    bound, output = _watch_port_forward(proc, port)
     deadline = time.monotonic() + _PORT_FORWARD_TIMEOUT
-    while time.monotonic() < deadline:
+    while not bound.wait(0.2):
         if proc.poll() is not None:
-            err = proc.stderr.read().decode().strip() if proc.stderr else ""
-            err_console.print(f"[red]kubectl port-forward exited early:[/] {err}")
+            err_console.print(f"[red]kubectl port-forward exited early:[/] {' '.join(output)}")
             sys.exit(1)
-        try:
-            with socket.create_connection(("127.0.0.1", port), timeout=0.5):
-                break
-        except OSError:
-            time.sleep(0.2)
-    else:
-        proc.terminate()
-        err_console.print(
-            f"[red]Port-forward to {env_cfg['fe_service']}:{_STARROCKS_PORT} "
-            f"did not become ready within {_PORT_FORWARD_TIMEOUT}s[/]"
-        )
-        sys.exit(1)
+        if time.monotonic() > deadline:
+            proc.terminate()
+            err_console.print(
+                f"[red]Port-forward to {env_cfg['fe_service']}:{_STARROCKS_PORT} "
+                f"did not become ready within {_PORT_FORWARD_TIMEOUT}s[/]"
+            )
+            sys.exit(1)
 
     err_console.print(f"[dim]Port-forward active: localhost:{port} -> {env_cfg['fe_service']}:{_STARROCKS_PORT}[/]")
     atexit.register(proc.terminate)

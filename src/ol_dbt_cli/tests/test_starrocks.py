@@ -9,6 +9,7 @@ import os
 import socket
 import time
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -24,6 +25,7 @@ from ol_dbt_cli.commands.starrocks import (
     _port_is_free,
     _profile_schema,
     _report_local_branches,
+    _start_port_forward,
     run,
 )
 
@@ -743,6 +745,72 @@ def test_port_is_free_false_when_bound() -> None:
         holder.listen(1)
         port = holder.getsockname()[1]
         assert _port_is_free(port) is False
+
+
+# ---------------------------------------------------------------------------
+# _start_port_forward readiness
+# ---------------------------------------------------------------------------
+
+_KUBECTL_ENV = {"eks_context": "ctx", "k8s_namespace": "starrocks", "fe_service": "fe"}
+
+
+def _fake_kubectl(script: str) -> tuple[list[list[str]], Any]:
+    """Popen stand-in that records kubectl's argv and runs ``script`` in its place."""
+    import subprocess  # noqa: PLC0415
+    import sys  # noqa: PLC0415
+
+    argv: list[list[str]] = []
+    children: list[subprocess.Popen[bytes]] = []
+    # Captured now: the patch replaces subprocess.Popen itself, not a module-local name.
+    real_popen = subprocess.Popen
+
+    def popen(args: list[str], **kwargs: Any) -> subprocess.Popen[bytes]:
+        argv.append(args)
+        child = real_popen([sys.executable, "-c", script], **kwargs)  # noqa: S603
+        children.append(child)
+        return child
+
+    popen.children = children  # type: ignore[attr-defined]
+    return argv, popen
+
+
+def test_port_forward_is_ready_when_kubectl_says_it_bound_the_port() -> None:
+    argv, popen = _fake_kubectl(
+        "import time; print('Forwarding from 127.0.0.1:19031 -> 9030', flush=True); time.sleep(30)"
+    )
+    with (
+        patch("ol_dbt_cli.commands.starrocks._local_port", return_value=19031),
+        patch("ol_dbt_cli.commands.starrocks.subprocess.Popen", popen),
+    ):
+        try:
+            assert _start_port_forward(_KUBECTL_ENV) == 19031
+        finally:
+            for child in popen.children:
+                child.kill()
+    assert argv[0][argv[0].index("--address") + 1] == "127.0.0.1"
+    assert argv[0][-1] == "19031:9030"
+
+
+def test_port_forward_fails_when_another_tunnel_answers_on_the_port() -> None:
+    """Two runs both picked the port; this one's kubectl lost the bind.
+
+    The winner's listener answers on the port, so a connect test would pass and
+    hand dbt a tunnel that may lead to another cluster.
+    """
+    script = (
+        "import sys; print('Unable to listen on port {port}: bind: address already in use', flush=True); sys.exit(1)"
+    )
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as winner:
+        winner.bind(("127.0.0.1", 0))
+        winner.listen(1)
+        port = winner.getsockname()[1]
+        _, popen = _fake_kubectl(script.format(port=port))
+        with (
+            patch("ol_dbt_cli.commands.starrocks._local_port", return_value=port),
+            patch("ol_dbt_cli.commands.starrocks.subprocess.Popen", popen),
+            pytest.raises(SystemExit),
+        ):
+            _start_port_forward(_KUBECTL_ENV)
 
 
 # ---------------------------------------------------------------------------
