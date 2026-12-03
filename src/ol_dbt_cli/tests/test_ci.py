@@ -14,6 +14,7 @@ from ol_dbt_cli.commands import _vault_auth, ci, starrocks
 from ol_dbt_cli.commands import fixtures as fixtures_command
 from ol_dbt_cli.lib.ci_plan import CiPlan, changed_nodes, plan_ci_build
 from ol_dbt_cli.lib.manifest import ManifestRegistry, registry_from_manifest
+from tests.manifest_fakes import macro_node, manifest_node
 
 RAW = "ol_warehouse_ci_raw"
 USERS = "raw__mitxonline__app__postgres__users_user"
@@ -31,16 +32,18 @@ def _node(
     macros: list[str] = (),  # type: ignore[assignment]
     schema: str = "ol_warehouse_ci_staging",
 ) -> dict[str, Any]:
-    return {
-        "unique_id": f"{resource_type}.open_learning.{name}",
-        "name": name,
-        "resource_type": resource_type,
-        "original_file_path": path,
-        "schema": schema,
-        "identifier": name,
-        "patch_path": f"open_learning://{patch_path}" if patch_path else None,
-        "depends_on": {"nodes": list(parents), "macros": list(macros)},
-    }
+    return manifest_node(
+        f"{resource_type}.open_learning.{name}",
+        name,
+        resource_type,
+        extra={
+            "original_file_path": path,
+            "schema": schema,
+            "identifier": name,
+            "patch_path": f"open_learning://{patch_path}" if patch_path else None,
+            "depends_on": {"nodes": list(parents), "macros": list(macros)},
+        },
+    )
 
 
 def _manifest() -> ManifestRegistry:
@@ -107,42 +110,28 @@ def _manifest() -> ManifestRegistry:
             resource_type="test",
         ),
     ]
-    macros = {
-        "macro.open_learning.cast_id": {
-            "unique_id": "macro.open_learning.cast_id",
-            "name": "cast_id",
-            "package_name": "open_learning",
-            "original_file_path": "macros/cast_id.sql",
-            "depends_on": {"macros": ["macro.open_learning.helper"]},
-        },
-        "macro.open_learning.helper": {
-            "unique_id": "macro.open_learning.helper",
-            "name": "helper",
-            "package_name": "open_learning",
-            "original_file_path": "macros/helper.sql",
-            "depends_on": {"macros": []},
-        },
-        "macro.open_learning.hash_row": {
-            "unique_id": "macro.open_learning.hash_row",
-            "name": "hash_row",
-            "package_name": "open_learning",
-            "original_file_path": "macros/hash_row.sql",
-            "depends_on": {"macros": []},
-        },
-        # dbt calls it for every node without recording the dependency.
-        "macro.open_learning.generate_schema_name": {
-            "unique_id": "macro.open_learning.generate_schema_name",
-            "name": "generate_schema_name",
-            "package_name": "open_learning",
-            "original_file_path": "macros/generate_schema_name.sql",
-            "depends_on": {"macros": []},
-        },
-    }
+    macros = dict(
+        [
+            macro_node("cast_id", "macros/cast_id.sql", ["macro.open_learning.helper"]),
+            macro_node("helper", "macros/helper.sql", []),
+            macro_node("hash_row", "macros/hash_row.sql", []),
+            # dbt calls it for every node without recording the dependency.
+            macro_node("generate_schema_name", "macros/generate_schema_name.sql", []),
+        ]
+    )
+    # A unit test in a file of its own, which dbt keeps outside "nodes".
+    unit_test = _node(
+        "fct_orders_counts_refunds",
+        "models/dimensional/_fct_orders__unit_tests.yml",
+        ["model.open_learning.fct_orders"],
+        resource_type="unit_test",
+    )
     return registry_from_manifest(
         {
             "nodes": {node["unique_id"]: node for node in nodes},
             "sources": {node["unique_id"]: node for node in sources},
             "macros": macros,
+            "unit_tests": {unit_test["unique_id"]: unit_test},
         }
     )
 
@@ -178,6 +167,7 @@ def _names(manifest: ManifestRegistry, uids: set[str]) -> set[str]:
         # A test, generic or singular, stands for the nodes it tests.
         ("models/dimensional/_dim.yml", {"dim_user"}),
         ("tests/assert_orders_positive.sql", {"fct_orders"}),
+        ("models/dimensional/_fct_orders__unit_tests.yml", {"fct_orders"}),
         ("macros/hash_row.sql", {"snap_orders"}),
         ("README.md", set()),
         ("macros/_macros.yml", set()),
@@ -329,7 +319,9 @@ def build_steps(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[tuple[s
     monkeypatch.setattr(ci, "get_repo_root", lambda _: tmp_path)
     monkeypatch.setattr(fixtures_command, "load", lambda **kwargs: steps.append(("load", kwargs)))
 
-    def teardown(pr: int, **_: Any) -> bool:
+    def teardown(pr: int, dbt_dir: Path, **_: Any) -> bool:
+        # The project the build used, not one rediscovered from the working directory.
+        assert dbt_dir == tmp_path
         steps.append(("teardown", pr))
         return True
 
@@ -388,7 +380,7 @@ def test_build_with_nothing_buildable_touches_no_lake(
 
 
 def test_build_revokes_its_token_when_aborted(
-    monkeypatch: pytest.MonkeyPatch, build_steps: list[tuple[str, Any]]
+    monkeypatch: pytest.MonkeyPatch, build_steps: list[tuple[str, Any]], tmp_path: Path
 ) -> None:
     """Concourse aborts with SIGTERM: revoke the token, and leave the schemas to `ci teardown`."""
     monkeypatch.setattr(ci, "_plan", lambda *_: CiPlan(changed=("stg_users",), build=("stg_users",)))
@@ -401,12 +393,35 @@ def test_build_revokes_its_token_when_aborted(
     previous = signal.getsignal(signal.SIGTERM)
     try:
         with pytest.raises(SystemExit) as exited:
-            ci.build(pr=7)
+            ci.build(pr=7, summary_file=tmp_path / "summary.md")
     finally:
         signal.signal(signal.SIGTERM, previous)
 
     assert exited.value.code == 128 + signal.SIGTERM
     assert [name for name, _ in build_steps] == ["load", "dbt", "revoke"]
+    assert "was aborted; run `ol-dbt ci teardown`" in (tmp_path / "summary.md").read_text()
+
+
+def test_build_reports_a_token_it_could_not_revoke(
+    monkeypatch: pytest.MonkeyPatch, build_steps: list[tuple[str, Any]], tmp_path: Path
+) -> None:
+    """A Vault outage at revocation keeps dbt's result in the summary, and fails a passing build."""
+    monkeypatch.setattr(ci, "_plan", lambda *_: CiPlan(changed=("stg_users",), build=("stg_users",)))
+    monkeypatch.setattr(starrocks, "run", _dbt_exits(0, build_steps))
+
+    def unreachable() -> None:
+        raise ConnectionError("vault-ci unreachable")
+
+    monkeypatch.setattr(ci, "revoke_aws_tokens", unreachable)
+    summary = tmp_path / "summary.md"
+
+    with pytest.raises(SystemExit) as exited:
+        ci.build(pr=7, summary_file=summary)
+
+    assert exited.value.code == 1
+    text = summary.read_text()
+    assert text.startswith("dbt build on `ol_data_lake_ci.ol_warehouse_ci_pr_7_*` passed.")
+    assert "The Vault token was not revoked" in text
 
 
 def test_build_fails_when_the_schemas_are_left_behind(
@@ -441,7 +456,7 @@ def test_teardown_drops_only_the_pull_request_s_copy(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(starrocks, "list_copy", list_copy)
     monkeypatch.setattr(starrocks, "drop_copy", lambda cursor, lake, tables: calls.setdefault("drop", tables) or True)
 
-    assert ci._teardown(42, port_forward=False, vault_oidc_role="developer")  # noqa: SLF001
+    assert ci._teardown(42, ci._find_dbt_dir(None), port_forward=False, vault_oidc_role="developer")  # noqa: SLF001
     assert calls["list"] == ("ol_data_lake_ci", "ol_warehouse_ci", "pr_42")
     assert calls["drop"] == {"ol_warehouse_ci_pr_42_staging": ["stg_users"]}
     assert calls["closed"]

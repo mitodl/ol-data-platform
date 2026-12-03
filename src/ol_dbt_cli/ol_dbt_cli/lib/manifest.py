@@ -109,6 +109,10 @@ class ManifestRegistry:
     """unique_id -> list of child unique_ids (reverse of depends_on)."""
     macros: dict[str, ManifestMacro] = field(default_factory=dict)
     """macro unique_id -> ManifestMacro for every macro in the project graph."""
+    unit_tests: dict[str, ManifestModel] = field(default_factory=dict)
+    """unique_id -> ManifestModel for unit tests, which dbt keeps apart from ``nodes``.
+
+    Each one ``depends_on`` the model it tests."""
     foreign_keys: dict[str, list[ForeignKeyRef]] = field(default_factory=dict)
     """child unique_id -> the FK edges its ``relationships`` tests declare."""
     disabled: dict[str, ManifestModel] = field(default_factory=dict)
@@ -336,6 +340,8 @@ def registry_from_manifest(raw: dict[str, Any]) -> ManifestRegistry:
             table_name = node_data.get("name", "")
             if source_name and table_name:
                 registry.sources[f"{source_name}.{table_name}"] = model
+
+    registry.unit_tests = {uid: _parse_node(node_data) for uid, node_data in raw.get("unit_tests", {}).items()}
 
     for node_data in raw.get("nodes", {}).values():
         fk = _parse_relationship_test(node_data)

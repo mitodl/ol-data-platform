@@ -54,7 +54,7 @@ def changed_nodes(manifest: ManifestRegistry, changed_files: Iterable[str]) -> s
     A node is touched when its own file changed, the properties YAML that
     documents it did (tests and config live there), or a macro it calls,
     directly or through other macros. A touched source stands for the nodes
-    that read it, and a touched test for the nodes it tests.
+    that read it, and a touched test or unit test for the nodes it tests.
 
     Everything is touched when a project file (:data:`PROJECT_FILES`) changed,
     or a macro file whose macros no node calls, or a macro file the manifest
@@ -82,7 +82,7 @@ def changed_nodes(manifest: ManifestRegistry, changed_files: Iterable[str]) -> s
     macros = manifest.affected_macros(macro_files)
 
     found: set[str] = set()
-    for uid, node in manifest.nodes.items():
+    for uid, node in [*manifest.nodes.items(), *manifest.unit_tests.items()]:
         touched = (
             node.original_file_path in files
             or (node.patch_path and node.patch_path in files)
@@ -94,7 +94,7 @@ def changed_nodes(manifest: ManifestRegistry, changed_files: Iterable[str]) -> s
             found.add(uid)
         elif node.resource_type == "source":
             found |= set(manifest.children.get(uid, [])) & every_built
-        elif node.resource_type == "test":
+        elif node.resource_type in {"test", "unit_test"}:
             found |= set(node.depends_on) & every_built
     return found
 

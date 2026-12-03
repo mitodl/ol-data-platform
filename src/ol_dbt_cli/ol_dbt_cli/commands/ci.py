@@ -27,6 +27,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal
 
+import hvac.exceptions
 from cyclopts import App, Parameter
 from rich.console import Console
 
@@ -76,6 +77,10 @@ def _schema_suffix(pr: int) -> str:
     return f"pr_{pr}"
 
 
+ABORTED_EXIT_CODE = 128 + signal.SIGTERM
+"""What a shell reports for a process SIGTERM ended."""
+
+
 class _Aborted(SystemExit):
     """SIGTERM, which Concourse sends when it aborts a build or the build times out."""
 
@@ -86,8 +91,8 @@ def _raise_on_sigterm() -> None:
     Python's default SIGTERM action exits without running them.
     """
 
-    def handler(signum: int, _frame: FrameType | None) -> None:
-        raise _Aborted(128 + signum)
+    def handler(_signum: int, _frame: FrameType | None) -> None:
+        raise _Aborted(ABORTED_EXIT_CODE)
 
     signal.signal(signal.SIGTERM, handler)
 
@@ -196,11 +201,24 @@ def plan(
         console.print(line, markup=False, highlight=False)
 
 
-def _teardown(pr: int, *, port_forward: bool, vault_oidc_role: str) -> bool:
+def _revoke_tokens() -> bool:
+    """Revoke the AWS-auth Vault token, returning whether that worked.
+
+    A failure is reported, not raised, so it cannot replace dbt's result.
+    """
+    try:
+        revoke_aws_tokens()
+    except (hvac.exceptions.VaultError, OSError) as error:  # requests' errors are OSErrors
+        err_console.print(f"[red]Could not revoke the Vault token:[/] {error}")
+        return False
+    return True
+
+
+def _teardown(pr: int, dbt_dir: Path, *, port_forward: bool, vault_oidc_role: str) -> bool:
     """Drop the pull request's schemas in the CI lake, returning whether all of them went."""
     lake = starrocks._LAKE_TARGETS[CI_TARGET]  # noqa: SLF001
     suffix = _schema_suffix(pr)
-    layers = starrocks._layer_schemas(_find_dbt_dir(None))  # noqa: SLF001
+    layers = starrocks._layer_schemas(dbt_dir)  # noqa: SLF001
     starrocks._refuse_cleanup_prefix(lake, suffix, layers)  # noqa: SLF001
     connection = fixtures.connect_ci_lake(vault_oidc_role, port_forward=port_forward)
     try:
@@ -230,9 +248,10 @@ def build(  # noqa: PLR0913
     Loads the CI raw fixtures, runs ``dbt build`` (models and their tests) on
     the plan's selection into ``ol_warehouse_ci_pr_<n>_<layer>``, and drops
     those schemas whether or not it passed. Exits with dbt's code, or 1 when
-    the schemas could not all be dropped. A change that builds nothing exits 0.
-    On SIGTERM it revokes the Vault token and exits 143 without dropping the
-    schemas; ``ol-dbt ci teardown`` drops them.
+    the schemas could not all be dropped or the Vault token revoked. A change
+    that builds nothing exits 0. On SIGTERM it revokes the Vault token, writes
+    the summary and exits 143 without dropping the schemas; ``ol-dbt ci
+    teardown`` drops them.
     """
     _raise_on_sigterm()
     dbt_dir = _find_dbt_dir(project_dir)
@@ -241,6 +260,7 @@ def build(  # noqa: PLR0913
     for line in lines:
         console.print(line, markup=False, highlight=False)
     code = 0
+    aborted = False
     torn_down = True
     try:
         if ci_plan.build:
@@ -267,28 +287,44 @@ def build(  # noqa: PLR0913
             except SystemExit as exc:
                 code = exc.code if isinstance(exc.code, int) else 1
             if not keep:
-                torn_down = _teardown(pr, port_forward=port_forward, vault_oidc_role=vault_oidc_role)
+                torn_down = _teardown(pr, dbt_dir, port_forward=port_forward, vault_oidc_role=vault_oidc_role)
+    except _Aborted:
+        aborted = True
+        code = ABORTED_EXIT_CODE
     finally:
-        revoke_aws_tokens()
+        revoked = _revoke_tokens()
     if ci_plan.build:
-        result = "passed" if code == 0 else f"failed (dbt exited {code}; see the build log)"
+        if aborted:
+            result = "was aborted; run `ol-dbt ci teardown` to drop what it wrote"
+        elif code == 0:
+            result = "passed"
+        else:
+            result = f"failed (dbt exited {code}; see the build log)"
         lines = [f"dbt build on `ol_data_lake_ci.ol_warehouse_ci_{_schema_suffix(pr)}_*` {result}.", "", *lines]
     if not torn_down:
         lines += ["", "Some schemas were not dropped; run `ol-dbt ci teardown`."]
+    if not revoked:
+        lines += ["", "The Vault token was not revoked; its StarRocks users last until their lease expires."]
     if summary_file is not None:
         summary_file.write_text("\n".join(lines) + "\n")
-    if code == 0 and not torn_down:
+    if code == 0 and not (torn_down and revoked):
         code = 1
     sys.exit(code)
 
 
 @ci_app.command
-def teardown(*, pr: Pr, port_forward: PortForward = False, vault_oidc_role: VaultOidcRole = "developer") -> None:
+def teardown(
+    *,
+    pr: Pr,
+    port_forward: PortForward = False,
+    vault_oidc_role: VaultOidcRole = "developer",
+    project_dir: ProjectDir = None,
+) -> None:
     """Drop a pull request's schemas in the CI lake, e.g. after a build was killed before its own teardown."""
     _raise_on_sigterm()
     try:
-        dropped = _teardown(pr, port_forward=port_forward, vault_oidc_role=vault_oidc_role)
+        dropped = _teardown(pr, _find_dbt_dir(project_dir), port_forward=port_forward, vault_oidc_role=vault_oidc_role)
     finally:
-        revoke_aws_tokens()
-    if not dropped:
+        revoked = _revoke_tokens()
+    if not (dropped and revoked):
         sys.exit(1)
