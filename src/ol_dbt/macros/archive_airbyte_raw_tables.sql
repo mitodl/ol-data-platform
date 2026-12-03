@@ -20,9 +20,10 @@
     copy. A copy this run made is dropped first, since it was never accepted.
 
     Args:
-        tables: list of {raw_table, exclude_columns, primary_key}. The key is
-            for diff_airbyte_archive, which takes the same list; this macro
-            does not read it.
+        tables: list of {raw_table, exclude_columns, primary_key,
+            dlt_appends}. The key and dlt_appends are for
+            diff_airbyte_archive, which takes the same list; this macro does
+            not read them.
         execute_archive: false (the default) logs what would be copied and
             writes nothing.
 -#}

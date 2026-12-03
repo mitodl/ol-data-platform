@@ -5,6 +5,7 @@ import sys
 import cyclopts
 
 from ol_dbt_cli.commands.articles import articles_app
+from ol_dbt_cli.commands.ci import ci_app
 from ol_dbt_cli.commands.contracts import contracts_app
 from ol_dbt_cli.commands.diff import diff
 from ol_dbt_cli.commands.exposures import exposures_app
@@ -85,6 +86,7 @@ app.command(run_app)
 app.command(starrocks_app)
 app.command(inventory_app)
 app.command(fixtures_app)
+app.command(ci_app)
 app.command(ingest_app)
 app.command(contracts_app)
 app.command(metrics_app)

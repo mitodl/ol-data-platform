@@ -30,13 +30,13 @@ Workflow::
     # The local lake in the ol-infrastructure local-dev cluster: no Vault
     ol-dbt starrocks run --env dev --select +integrations__learn__oll_courses
 
-    # Your own copy of the QA warehouse, ol_data_lake_qa.ol_warehouse_qa_<login>_<layer>,
+    # Your own copy of the QA warehouse, ol_data_lake_qa.ol_warehouse_qa_<name>_<layer>,
     # built as you (keycloak_jwt, your StarRocks roles). starrocks-auth writes the
     # ID token file and keeps it fresh for the whole build; Vault is not used.
     bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks run \
         --target starrocks_dev_qa --select +my_model
 
-    # A second copy in ol_data_lake_production, ol_warehouse_production_<login>_zendesk_<layer>
+    # A second copy in ol_data_lake_production, ol_warehouse_production_<name>_zendesk_<layer>
     bin/starrocks-auth --env production --output exec -- ol-dbt starrocks run \
         --env production --target starrocks_dev_production --vars '{schema_label: zendesk}' \
         --select +my_model
@@ -51,7 +51,7 @@ dbt ``profiles.yml`` must reference the env vars this command injects::
         dev:
           type: starrocks
           host: "{{ env_var('DBT_STARROCKS_HOST') }}"
-          port: 9030
+          port: "{{ env_var('DBT_STARROCKS_PORT', '9030') | int }}"
           username: "{{ env_var('DBT_STARROCKS_USERNAME') }}"
           password: "{{ env_var('DBT_STARROCKS_PASSWORD') }}"
 """
@@ -66,7 +66,9 @@ import re
 import socket
 import subprocess
 import sys
+import threading
 import time
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
@@ -95,7 +97,12 @@ from ol_dbt_cli.lib.raw_fixtures import fixture_path, qualified_name
 console = Console()
 err_console = Console(stderr=True)
 
+# The FE's MySQL port, and the local end of a port-forward unless that is taken.
 _STARROCKS_PORT = 9030
+_LOCAL_PORT_ENV_VAR = "STARROCKS_LOCAL_PORT"
+# Tried before an OS-picked port. dbt re-parses the whole project when the
+# profile's port changes, so a port that stays the same run to run is cheaper.
+_FALLBACK_LOCAL_PORT = 19030
 _LOCAL_DBT_TARGET = "starrocks_local"
 # The second local profile writes StarRocks' own tables (the b2b materialized
 # views) into default_catalog on the same cluster. Dagster's `dev` builds on it.
@@ -210,8 +217,8 @@ def _require_live_id_token(target: str, env: str) -> None:
     so only ``--output exec`` (which refreshes the file) lasts a whole build. An
     ``--output env`` export is checked here only for having a token at all.
 
-    :raises SystemExit: when the user or token file is missing, or the token has
-        expired.
+    :raises SystemExit: when the user, the developer-copy name or the token
+        file is missing, or the token has expired.
     """
     token_var = _id_token_env_var(env)
     run_under = (
@@ -220,7 +227,12 @@ def _require_live_id_token(target: str, env: str) -> None:
         f"bin/starrocks-auth --env {env} --output exec -- ol-dbt starrocks ..."
     )
     token_file = os.environ.get(token_var)
-    if not (os.environ.get("STARROCKS_USER") and token_file and Path(token_file).is_file()):
+    if not (
+        os.environ.get("STARROCKS_USER")
+        and os.environ.get("STARROCKS_DEV_NAME")
+        and token_file
+        and Path(token_file).is_file()
+    ):
         err_console.print(f"[red]--target {target} logs in as you, with the token file in {token_var}.[/] {run_under}")
         sys.exit(1)
     try:
@@ -248,9 +260,10 @@ class _LakeTarget:
     :param catalog: The profile's ``catalog``.
     :param schema: The profile's ``schema`` before any ``_<schema_suffix>``.
     :param suffix: How the profile's ``schema_suffix`` var is set. ``login``:
-        always, by this command, to the developer's StarRocks login plus an
-        optional ``schema_label``, and the profile logs in as that developer
-        with the Keycloak ID token ``bin/starrocks-auth`` writes rather than
+        always, by this command, to the developer's name (``STARROCKS_DEV_NAME``,
+        which bin/starrocks-auth derives from their Keycloak username) plus an optional
+        ``schema_label``, and the profile logs in as that developer with the
+        Keycloak ID token ``bin/starrocks-auth`` writes rather than
         with a Vault credential. ``optional``: appended only when one is
         passed. ``none``: never.
     :param can_defer: Whether ``--defer`` may be used. dbt-starrocks records a
@@ -295,10 +308,12 @@ _LAKE_TARGETS: dict[str, _LakeTarget] = {
 def _profile_schema(target: str, lake: _LakeTarget, cli_vars: dict[str, Any]) -> tuple[str, str | None]:
     """Return the schema the *target* profile renders for these ``--vars``, and its suffix.
 
-    A ``login`` target is named after the developer's StarRocks login
-    (``STARROCKS_USER``, checked by ``_require_live_id_token`` first), plus the
-    ``schema_label`` var when one is passed. The name is a convention, not a
-    permission: roles holding ``db_admin`` can write any database in the catalog.
+    A ``login`` target is named after the developer (``STARROCKS_DEV_NAME``,
+    which ``bin/starrocks-auth`` derives from their Keycloak username, checked by
+    ``_require_live_id_token`` first), plus the ``schema_label`` var when one is
+    passed. Not after the StarRocks login, which need not be a Glue name (e.g. a
+    Keycloak user id). The name is a convention, not a permission: roles holding
+    ``db_admin`` can write any database in the catalog.
 
     :returns: The schema, and the ``schema_suffix`` var the caller passes to dbt
         for a ``login`` target (``None`` otherwise).
@@ -311,7 +326,7 @@ def _profile_schema(target: str, lake: _LakeTarget, cli_vars: dict[str, Any]) ->
     # one (`0`), so what counts is that it was passed.
     if lake.suffix == "login" and "schema_suffix" in cli_vars:
         err_console.print(
-            f"[red]--target {target} names your copy after your StarRocks login, so it refuses "
+            f"[red]--target {target} names your copy after your Keycloak username, so it refuses "
             "schema_suffix.[/] For a second copy pass --vars '{schema_label: <label>}'."
         )
         sys.exit(1)
@@ -330,9 +345,9 @@ def _profile_schema(target: str, lake: _LakeTarget, cli_vars: dict[str, Any]) ->
         sys.exit(1)
     if lake.suffix == "login":
         label = cli_vars.get("schema_label")
-        suffix: str | None = os.environ["STARROCKS_USER"] + (f"_{label}" if label not in (None, "") else "")
+        suffix: str | None = os.environ["STARROCKS_DEV_NAME"] + (f"_{label}" if label not in (None, "") else "")
         schema = f"{lake.schema}_{suffix}"
-        rule = "your StarRocks login and schema_label"
+        rule = "your Keycloak username and schema_label"
     else:
         # The ci profile appends the var only when Jinja reads it as true, which
         # matches Python here.
@@ -398,8 +413,13 @@ def _refuse_ambiguous_login_suffix(
     turn ``ol_warehouse_qa`` into ``ol_wareh_qa``). A label named after a layer
     makes the profile schema the developer's own unlabelled copy of that layer.
 
-    :raises SystemExit: in either case.
+    It also has to be a prefix ``ol-dbt starrocks cleanup`` accepts (e.g. not
+    ``raw_example_com``, which starts with a layer name), or the copy could be
+    built but never dropped.
+
+    :raises SystemExit: in any of those cases.
     """
+    _refuse_cleanup_prefix(lake, suffix, _layer_schemas(dbt_dir))
     layers = _layer_schemas(dbt_dir) | {"raw"}
     if suffix in lake.schema or any(suffix in layer for layer in layers):
         err_console.print(
@@ -416,7 +436,31 @@ def _refuse_ambiguous_login_suffix(
         sys.exit(1)
 
 
-def _ensure_profile_schema(lake: _LakeTarget, schema: str, host: str, dbt_dir: Path, cli_vars: dict[str, Any]) -> None:
+def _lake_connection(lake: _LakeTarget, host: str, port: int) -> Any:  # noqa: ANN401
+    """Open an autocommit connection with the login *lake*'s profile uses.
+
+    A ``login`` target connects as the developer with the ID token file
+    ``bin/starrocks-auth`` maintains; the others with the Vault credential in
+    ``DBT_STARROCKS_USERNAME`` / ``DBT_STARROCKS_PASSWORD``.
+    """
+    import mysql.connector  # noqa: PLC0415
+
+    login: dict[str, Any] = (
+        {
+            "user": os.environ["STARROCKS_USER"],
+            "auth_plugin": "authentication_openid_connect_client",
+            "openid_token_file": os.environ[_id_token_env_var(lake.env)],
+            "use_pure": True,
+        }
+        if lake.oidc
+        else {"user": os.environ["DBT_STARROCKS_USERNAME"], "password": os.environ["DBT_STARROCKS_PASSWORD"]}
+    )
+    return mysql.connector.connect(host=host, port=port, autocommit=True, **login)
+
+
+def _ensure_profile_schema(  # noqa: PLR0913
+    lake: _LakeTarget, schema: str, host: str, port: int, dbt_dir: Path, cli_vars: dict[str, Any]
+) -> None:
     """Create the profile's schema in *lake*'s catalog, with a location, if it is missing.
 
     The location follows starrocks__create_schema: ``<root>/<schema>``, with the
@@ -425,7 +469,6 @@ def _ensure_profile_schema(lake: _LakeTarget, schema: str, host: str, dbt_dir: P
     from the same place the macro reads it.
     ``IF NOT EXISTS`` leaves an existing database as it is, location or not.
     """
-    import mysql.connector  # noqa: PLC0415
     from mysql.connector import errors  # noqa: PLC0415
 
     roots = (
@@ -439,20 +482,10 @@ def _ensure_profile_schema(lake: _LakeTarget, schema: str, host: str, dbt_dir: P
         )
         sys.exit(1)
     location = f"{roots[lake.catalog]}/{schema}"
-    # The same login the profile uses, so the database is made by whoever the
-    # build runs as.
-    login: dict[str, Any] = (
-        {
-            "user": os.environ["STARROCKS_USER"],
-            "auth_plugin": "authentication_openid_connect_client",
-            "openid_token_file": os.environ[_id_token_env_var(lake.env)],
-            "use_pure": True,
-        }
-        if lake.oidc
-        else {"user": os.environ["DBT_STARROCKS_USERNAME"], "password": os.environ["DBT_STARROCKS_PASSWORD"]}
-    )
     try:
-        connection = mysql.connector.connect(host=host, port=_STARROCKS_PORT, autocommit=True, **login)
+        # The same login the profile uses, so the database is made by whoever
+        # the build runs as.
+        connection = _lake_connection(lake, host, port)
         try:
             connection.cursor().execute(
                 f"CREATE DATABASE IF NOT EXISTS {qualified_name(lake.catalog, schema)} "
@@ -477,19 +510,70 @@ def _port_is_free(port: int) -> bool:
         return True
 
 
-def _start_port_forward(env_cfg: dict[str, Any]) -> None:
-    # Check before spawning kubectl, not after: the readiness poll below only
-    # tests "can I connect", which a stale/unrelated listener from a prior
-    # crashed run would satisfy instantly, before this run's kubectl even
-    # attempts to bind -- silently tunneling dbt to the wrong process/environment.
-    if not _port_is_free(_STARROCKS_PORT):
-        err_console.print(
-            f"[red]Port {_STARROCKS_PORT} is already in use locally[/] -- refusing "
-            "to start a new port-forward. Check for a leftover `kubectl port-forward` "
-            "from a previous run (e.g. `lsof -i :9030`) and stop it first."
-        )
-        sys.exit(1)
+def _local_port(requested: int | None) -> int:
+    """Return the local port for a port-forward to the FE.
 
+    A port asked for with --local-port or STARROCKS_LOCAL_PORT is used as given,
+    and refused when something already listens on it. Otherwise 9030 if it is
+    free, else 19030, else a port the OS picks, so a local StarRocks holding 9030
+    (the local lake) doesn't stop a build against a remote cluster.
+
+    Checking first is only for a clear error and for moving on to the next
+    candidate. What makes the port ours is kubectl binding it, which
+    _start_port_forward waits for.
+    """
+    if requested is None and _LOCAL_PORT_ENV_VAR in os.environ:
+        requested = int(os.environ[_LOCAL_PORT_ENV_VAR])
+    if requested is not None:
+        if not _port_is_free(requested):
+            err_console.print(
+                f"[red]Port {requested} is already in use locally[/] -- refusing to start a "
+                f"port-forward on it. Stop what holds it (e.g. `lsof -i :{requested}`), or leave "
+                f"--local-port and {_LOCAL_PORT_ENV_VAR} unset to have a free port picked."
+            )
+            sys.exit(1)
+        return requested
+    for port in (_STARROCKS_PORT, _FALLBACK_LOCAL_PORT):
+        if _port_is_free(port):
+            if port != _STARROCKS_PORT:
+                err_console.print(f"[dim]Port {_STARROCKS_PORT} is in use locally; forwarding from {port}.[/]")
+            return port
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = int(probe.getsockname()[1])
+    err_console.print(f"[dim]Port {_STARROCKS_PORT} is in use locally; forwarding from {port} instead.[/]")
+    return port
+
+
+def _watch_port_forward(proc: subprocess.Popen[bytes], port: int) -> tuple[threading.Event, deque[str]]:
+    """Drain kubectl's output for the tunnel's lifetime, flagging when it has bound ``port``.
+
+    "Forwarding from 127.0.0.1:<port>" is the only proof that this kubectl holds
+    the port. Something answering on it is not: two runs that pick the same port
+    both see it free, the loser's kubectl fails to bind, and a connect test would
+    pass against the winner's tunnel, which may lead to another cluster. kubectl
+    also prints a line per connection, so the pipe is read until it closes, or a
+    long build would fill it and stall the tunnel.
+    """
+    bound = threading.Event()
+    recent: deque[str] = deque(maxlen=20)
+    expected = f"Forwarding from 127.0.0.1:{port} "
+
+    def drain() -> None:
+        assert proc.stdout is not None  # noqa: S101
+        for raw in proc.stdout:
+            line = raw.decode(errors="replace").rstrip()
+            recent.append(line)
+            if line.startswith(expected):
+                bound.set()
+
+    threading.Thread(target=drain, daemon=True).start()
+    return bound, recent
+
+
+def _start_port_forward(env_cfg: dict[str, Any], local_port: int | None = None) -> int:
+    """Forward a local port to the FE's MySQL port and return the local port."""
+    port = _local_port(local_port)
     proc = subprocess.Popen(
         [
             "kubectl",
@@ -498,35 +582,31 @@ def _start_port_forward(env_cfg: dict[str, Any]) -> None:
             "-n",
             env_cfg["k8s_namespace"],
             "port-forward",
+            "--address",
+            "127.0.0.1",
             f"svc/{env_cfg['fe_service']}",
-            f"{_STARROCKS_PORT}:{_STARROCKS_PORT}",
+            f"{port}:{_STARROCKS_PORT}",
         ],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
     )
+    bound, output = _watch_port_forward(proc, port)
     deadline = time.monotonic() + _PORT_FORWARD_TIMEOUT
-    while time.monotonic() < deadline:
+    while not bound.wait(0.2):
         if proc.poll() is not None:
-            err = proc.stderr.read().decode().strip() if proc.stderr else ""
-            err_console.print(f"[red]kubectl port-forward exited early:[/] {err}")
+            err_console.print(f"[red]kubectl port-forward exited early:[/] {' '.join(output)}")
             sys.exit(1)
-        try:
-            with socket.create_connection(("127.0.0.1", _STARROCKS_PORT), timeout=0.5):
-                break
-        except OSError:
-            time.sleep(0.2)
-    else:
-        proc.terminate()
-        err_console.print(
-            f"[red]Port-forward to {env_cfg['fe_service']}:{_STARROCKS_PORT} "
-            f"did not become ready within {_PORT_FORWARD_TIMEOUT}s[/]"
-        )
-        sys.exit(1)
+        if time.monotonic() > deadline:
+            proc.terminate()
+            err_console.print(
+                f"[red]Port-forward to {env_cfg['fe_service']}:{_STARROCKS_PORT} "
+                f"did not become ready within {_PORT_FORWARD_TIMEOUT}s[/]"
+            )
+            sys.exit(1)
 
-    err_console.print(
-        f"[dim]Port-forward active: localhost:{_STARROCKS_PORT} -> {env_cfg['fe_service']}:{_STARROCKS_PORT}[/]"
-    )
+    err_console.print(f"[dim]Port-forward active: localhost:{port} -> {env_cfg['fe_service']}:{_STARROCKS_PORT}[/]")
     atexit.register(proc.terminate)
+    return port
 
 
 starrocks_app = cyclopts.App(
@@ -631,6 +711,16 @@ def run(  # noqa: PLR0913
             "and for dev, where Tilt already forwards it).",
         ),
     ] = None,
+    local_port: Annotated[
+        int | None,
+        Parameter(
+            name="--local-port",
+            help=f"Local end of the port-forward (default: ${_LOCAL_PORT_ENV_VAR}, else 9030 when "
+            "free, else 19030 when free, else a free port). dbt is pointed at it through "
+            "DBT_STARROCKS_PORT.",
+            show_default=False,
+        ),
+    ] = None,
     target: Annotated[
         str | None,
         Parameter(name=["--target", "-t"], help="dbt target profile to use."),
@@ -696,7 +786,7 @@ def run(  # noqa: PLR0913
     fetches a short-lived native-password credential from Vault's dynamic
     database secrets engine, optionally starts a kubectl port-forward to the
     StarRocks FE service, injects DBT_STARROCKS_USERNAME / DBT_STARROCKS_PASSWORD /
-    DBT_STARROCKS_HOST into the environment, then delegates to ``ol-dbt run``
+    DBT_STARROCKS_HOST / DBT_STARROCKS_PORT into the environment, then delegates to ``ol-dbt run``
     with full state-based incremental selection.
 
     The ``starrocks_dev_*`` lake targets skip Vault too: they log in as the
@@ -710,6 +800,9 @@ def run(  # noqa: PLR0913
     env_cfg = _ENVS[env]
     if port_forward is None:
         port_forward = env_cfg.get("port_forward", True)
+    if local_port is not None and not port_forward:
+        err_console.print("[red]--local-port needs --port-forward[/]: without a tunnel dbt connects to the FE's 9030.")
+        sys.exit(1)
     # Print the lake alongside the cluster. Which data you are reading is not
     # inferable from the env name (`ci` is the CI cluster on the QA lake),
     # and "you cannot tell which mode you are in" is the specific failure this
@@ -758,7 +851,7 @@ def run(  # noqa: PLR0913
         )
         sys.exit(1)
     if oidc:
-        # Before the schema is named, since the name comes from the login.
+        # Before the schema is named, since the name comes from STARROCKS_DEV_NAME.
         _require_live_id_token(effective_target, env)
     # dbt reads --vars as YAML too.
     cli_vars: dict[str, Any] = (yaml.safe_load(vars) or {}) if vars else {}
@@ -781,7 +874,7 @@ def run(  # noqa: PLR0913
     if lake is not None and lake.env == "production" and lake.suffix == "none" and not allow_canonical_writes:
         err_console.print(
             f"[red]--target {effective_target} writes the canonical {lake.catalog}.{lake_schema}_<layer> "
-            "schemas.[/] Build your own copy, named after your login, with --target "
+            "schemas.[/] Build your own copy, named after your Keycloak username, with --target "
             "starrocks_dev_production, or pass --allow-canonical-writes."
         )
         sys.exit(1)
@@ -829,10 +922,10 @@ def run(  # noqa: PLR0913
         os.environ["DBT_STARROCKS_PASSWORD"] = password
 
     host = "127.0.0.1" if port_forward else env_cfg["host"]
-    if port_forward:
-        _start_port_forward(env_cfg)
+    port = _start_port_forward(env_cfg, local_port) if port_forward else _STARROCKS_PORT
 
     os.environ["DBT_STARROCKS_HOST"] = host
+    os.environ["DBT_STARROCKS_PORT"] = str(port)
     # Read by _b2b_analytics__sources.yml's env_var() to pick the external
     # catalog. Set from --env even when --target overrides the cluster, so
     # "which lake" stays the environment's answer rather than something
@@ -840,7 +933,7 @@ def run(  # noqa: PLR0913
     os.environ["DBT_DATA_LAKE_ENV"] = env_cfg["data_lake_env"]
 
     if lake is not None and lake_schema is not None:
-        _ensure_profile_schema(lake, lake_schema, host, _find_dbt_dir(project_dir), cli_vars)
+        _ensure_profile_schema(lake, lake_schema, host, port, _find_dbt_dir(project_dir), cli_vars)
 
     started = time.time()
     try:
@@ -867,3 +960,219 @@ def run(  # noqa: PLR0913
                 # would replace dbt's exit code with a traceback's.
                 err_console.print(f"[yellow]Branch report skipped:[/] {exc!r}")
         raise
+
+
+# The developer lake target of each environment, the one whose copies cleanup drops.
+_DEV_LAKE_TARGETS: dict[str, tuple[str, _LakeTarget]] = {
+    lake.env: (name, lake) for name, lake in _LAKE_TARGETS.items() if lake.oidc
+}
+
+
+def _developer_schemas(
+    schemas: list[str], lake: _LakeTarget, prefix: str, layers: set[str]
+) -> tuple[list[str], list[str]]:
+    """Split the *schemas* under ``<base>_<prefix>`` into the copy and the rest.
+
+    The copy is the profile schema ``<base>_<prefix>`` and its
+    ``<base>_<prefix>_<layer>`` schemas, and nothing else, so the name typed to
+    confirm a drop covers every schema dropped. Any other ``<base>_<prefix>_*``
+    schema (a labelled copy, or another suffix that starts with *prefix*) comes
+    back second, to be named in its own run.
+
+    :returns: the copy's schemas, then the other schemas sharing its prefix.
+    :rtype: tuple[list[str], list[str]]
+    """
+    copy = f"{lake.schema}_{prefix}"
+    canonical = {lake.schema} | {f"{lake.schema}_{layer}" for layer in layers | {"raw"}}
+    members = ({copy} | {f"{copy}_{layer}" for layer in layers}) - canonical
+    under = sorted(schema for schema in schemas if schema.startswith(f"{copy}_"))
+    return sorted(schema for schema in schemas if schema in members), [s for s in under if s not in members]
+
+
+def _refuse_cleanup_prefix(lake: _LakeTarget, prefix: str, layers: set[str]) -> None:
+    """Exit when *prefix* could match schemas that are not a developer copy.
+
+    :raises SystemExit: when *prefix* is shorter than two characters, is not a
+        name Glue accepts, is or starts with a layer name
+        (``ol_warehouse_qa_staging`` is the canonical staging schema), or ends
+        with one (``alice_staging``, the prefix ``--label staging`` makes, is
+        the staging schema of Alice's unlabelled copy).
+    """
+    valid = _GLUE_DATABASE_NAME.fullmatch(f"{lake.schema}_{prefix}") and not prefix.startswith("_")
+    if len(prefix) < 2 or prefix.endswith("_") or not valid:  # noqa: PLR2004
+        err_console.print(f"[red]{prefix!r} is not a schema suffix:[/] 2+ lowercase letters, digits and underscores.")
+        sys.exit(1)
+    protected = layers | {"raw"}
+    if any(prefix == layer or prefix.startswith(f"{layer}_") for layer in protected):
+        err_console.print(f"[red]{prefix!r} starts with a layer name,[/] so it would match canonical schemas.")
+        sys.exit(1)
+    if layer := next((layer for layer in protected if prefix.endswith(f"_{layer}")), None):
+        owner = f"{lake.schema}_{prefix.removesuffix(f'_{layer}')}"
+        err_console.print(
+            f"[red]{lake.schema}_{prefix} is the {layer} schema of the copy {owner},[/] not a copy of its own. "
+            "Pick a --label or --suffix that does not end with a layer name."
+        )
+        sys.exit(1)
+
+
+@starrocks_app.command
+def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
+    *,
+    env: Annotated[
+        Literal["qa", "production"],
+        Parameter(name=["--env", "-e"], help="Environment whose lake holds the copy."),
+    ] = "qa",
+    label: Annotated[
+        str | None,
+        Parameter(
+            help="Drop the copy built with this schema_label (default: the unlabelled copy).",
+            show_default=False,
+        ),
+    ] = None,
+    suffix: Annotated[
+        str | None,
+        Parameter(
+            help="Drop the schemas of this suffix instead of your own, e.g. a legacy dev_qa/dev_production "
+            "schema_suffix that differs from your Keycloak username.",
+            show_default=False,
+        ),
+    ] = None,
+    port_forward: Annotated[
+        bool,
+        Parameter(name="--port-forward", help="Tunnel the FE's MySQL port with kubectl port-forward."),
+    ] = True,
+    local_port: Annotated[
+        int | None,
+        Parameter(
+            name="--local-port",
+            help="Local end of the port-forward (see `ol-dbt starrocks --help`).",
+            show_default=False,
+        ),
+    ] = None,
+    execute: Annotated[bool, Parameter(help="Drop the tables and schemas (default: list them only).")] = False,
+    yes: Annotated[bool, Parameter(help="Skip the typed confirmation (not with --suffix).")] = False,
+) -> None:
+    """Drop your developer copy of a lake: the ``starrocks_dev_<env>`` schemas named after you.
+
+    ``<name>`` is ``STARROCKS_DEV_NAME``, the local part of your Keycloak
+    username that ``bin/starrocks-auth`` exports. Lists
+    ``ol_data_lake_<env>.ol_warehouse_<env>_<name>`` and its
+    ``..._<name>_<layer>`` schemas, with their tables, and names the other
+    ``..._<name>_*`` schemas (labelled copies) it leaves alone. With
+    ``--execute`` it drops each table with FORCE, which deletes its data files
+    as well as its Glue entry, then the emptied schemas. The schemas the legacy
+    Trino ``dev_qa`` / ``dev_production`` targets made live in the same Glue
+    databases, so ``--suffix <schema_suffix>`` clears those too. StarRocks
+    lists only the Iceberg tables of a Glue database, so a schema that also
+    holds a Trino view fails to drop; it is reported and left in place.
+
+    Runs as you, under ``bin/starrocks-auth``::
+
+        bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa
+        bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa --execute
+    """
+    target, lake = _DEV_LAKE_TARGETS[env]
+    _require_live_id_token(target, env)
+    # No --project-dir: the layer names are what keeps the canonical schemas out
+    # of the match, so they come from this repo's project and nowhere else.
+    layers = _layer_schemas(_find_dbt_dir(None))
+    if suffix is not None and label is not None:
+        err_console.print("[red]--suffix names the whole suffix;[/] --label only applies to your own copies.")
+        sys.exit(1)
+    if suffix is not None and yes:
+        err_console.print("[red]--suffix needs the typed confirmation;[/] drop --yes.")
+        sys.exit(1)
+    if label == "":
+        err_console.print("[red]--label is empty.[/]")
+        sys.exit(1)
+    prefix = suffix if suffix is not None else os.environ["STARROCKS_DEV_NAME"] + (f"_{label}" if label else "")
+    _refuse_cleanup_prefix(lake, prefix, layers)
+
+    env_cfg = _ENVS[env]
+    host = "127.0.0.1" if port_forward else env_cfg["host"]
+    port = _start_port_forward(env_cfg, local_port) if port_forward else _STARROCKS_PORT
+    console.print(
+        f"[bold]ol-dbt starrocks cleanup[/] — {lake.catalog}.{lake.schema}_{prefix}[_*] as "
+        f"[cyan]{os.environ['STARROCKS_USER']}[/], mode: [cyan]{'EXECUTE' if execute else 'LIST'}[/]"
+    )
+    connection = _lake_connection(lake, host, port)
+    try:
+        cursor = connection.cursor()
+        tables = list_copy(cursor, lake, prefix, layers)
+        if not tables:
+            return
+        if not execute:
+            console.print("Nothing dropped. Pass --execute to drop them.")
+            return
+        if not yes:
+            answer = input(f"Type {lake.schema}_{prefix} to drop these schemas and their data: ")
+            if answer.strip() != f"{lake.schema}_{prefix}":
+                console.print("Aborted; nothing dropped.")
+                sys.exit(1)
+        if not drop_copy(cursor, lake, tables):
+            sys.exit(1)
+    finally:
+        connection.close()
+
+
+def list_copy(cursor: Any, lake: _LakeTarget, prefix: str, layers: set[str]) -> dict[str, list[str]]:  # noqa: ANN401
+    """Print and return the schemas of the copy ``<base>_<prefix>`` in *lake*, with their tables.
+
+    The other ``<base>_<prefix>_*`` schemas are named as left alone (see
+    :func:`_developer_schemas`).
+
+    :returns: each of the copy's schemas, to the Iceberg tables in it; empty
+        when no schema matches.
+    :rtype: dict[str, list[str]]
+    """
+    cursor.execute(f"SHOW DATABASES FROM `{lake.catalog}`")
+    schemas, others = _developer_schemas([str(name) for (name,) in cursor.fetchall()], lake, prefix, layers)
+    if others:
+        console.print(
+            f"Left alone (other copies; name one with --label or --suffix): {', '.join(others)}",
+            markup=False,
+            highlight=False,
+        )
+    if not schemas:
+        console.print(f"No schemas match {lake.schema}_{prefix} in {lake.catalog}.")
+        return {}
+    tables: dict[str, list[str]] = {}
+    for schema in schemas:
+        cursor.execute(f"SHOW TABLES FROM {qualified_name(lake.catalog, schema)}")
+        tables[schema] = sorted(str(name) for (name,) in cursor.fetchall())
+        console.print(f"  {schema}: {len(tables[schema])} table(s)")
+    total = sum(len(names) for names in tables.values())
+    console.print(f"{len(schemas)} schema(s), {total} Iceberg table(s).")
+    return tables
+
+
+def drop_copy(cursor: Any, lake: _LakeTarget, tables: dict[str, list[str]]) -> bool:  # noqa: ANN401
+    """Drop each table in *tables* with FORCE, then each schema left empty, and print what failed.
+
+    :param tables: what :func:`list_copy` returned
+    :returns: whether everything was dropped
+    :rtype: bool
+    """
+    from mysql.connector import errors  # noqa: PLC0415
+
+    failed: list[str] = []
+    for schema, names in tables.items():
+        left = False
+        for table in names:
+            try:
+                cursor.execute(f"DROP TABLE IF EXISTS {qualified_name(lake.catalog, schema, table)} FORCE")
+            except errors.Error as exc:
+                left = True
+                failed.append(f"{schema}.{table}: {exc}")
+        if left:
+            continue
+        try:
+            cursor.execute(f"DROP DATABASE IF EXISTS {qualified_name(lake.catalog, schema)}")
+            console.print(f"  dropped {schema}")
+        except errors.Error as exc:
+            failed.append(f"{schema}: {exc}")
+    if failed:
+        err_console.print(f"[red]{len(failed)} object(s) not dropped:[/]")
+        for line in failed:
+            err_console.print(f"  {line}", markup=False, highlight=False)
+    return not failed

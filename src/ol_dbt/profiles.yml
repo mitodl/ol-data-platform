@@ -101,7 +101,7 @@ open_learning:
       type: starrocks
       host: '{{ env_var("DBT_STARROCKS_HOST", env_var("STARROCKS_QA_HOST", "lakehouse.qa.starrocks.ol.mit.edu"))
         }}'
-      port: 9030
+      port: '{{ env_var("DBT_STARROCKS_PORT", "9030") | int }}'
       database: default_catalog
       schema: '{{ env_var("DBT_STARROCKS_SCHEMA", "b2b_analytics") }}'
       username: '{{ env_var("STARROCKS_USER") }}'
@@ -113,7 +113,7 @@ open_learning:
     starrocks_qa_vault:
       type: starrocks
       host: '{{ env_var("DBT_STARROCKS_HOST", "127.0.0.1") }}'
-      port: 9030
+      port: '{{ env_var("DBT_STARROCKS_PORT", "9030") | int }}'
       database: default_catalog
       schema: '{{ env_var("DBT_STARROCKS_SCHEMA", "b2b_analytics") }}'
       username: '{{ env_var("DBT_STARROCKS_USERNAME") }}'
@@ -125,7 +125,7 @@ open_learning:
     starrocks_local:
       type: starrocks
       host: '{{ env_var("DBT_STARROCKS_HOST", "127.0.0.1") }}'
-      port: 9030
+      port: '{{ env_var("DBT_STARROCKS_PORT", "9030") | int }}'
       catalog: ol_data_lake_local
       schema: ol_warehouse_local
       username: root
@@ -138,7 +138,7 @@ open_learning:
     starrocks_local_b2b:
       type: starrocks
       host: '{{ env_var("DBT_STARROCKS_HOST", "127.0.0.1") }}'
-      port: 9030
+      port: '{{ env_var("DBT_STARROCKS_PORT", "9030") | int }}'
       database: default_catalog
       schema: b2b_analytics
       username: root
@@ -148,7 +148,7 @@ open_learning:
       type: starrocks
       host: '{{ env_var("DBT_STARROCKS_HOST", "lakehouse-starrocks-fe-service.starrocks.svc.cluster.local")
         }}'
-      port: 9030
+      port: '{{ env_var("DBT_STARROCKS_PORT", "9030") | int }}'
       database: default_catalog
       schema: '{{ env_var("DBT_STARROCKS_SCHEMA", "b2b_analytics") }}'
       username: '{{ env_var("DBT_STARROCKS_USERNAME") }}'
@@ -176,23 +176,23 @@ open_learning:
       type: starrocks
       host: '{{ env_var("DBT_STARROCKS_HOST", "lakehouse-starrocks-fe-service.starrocks.svc.cluster.local")
         }}'
-      port: 9030
+      port: '{{ env_var("DBT_STARROCKS_PORT", "9030") | int }}'
       catalog: ol_data_lake_qa
       schema: ol_warehouse_qa
       username: '{{ env_var("DBT_STARROCKS_USERNAME") }}'
       password: '{{ env_var("DBT_STARROCKS_PASSWORD") }}'
       threads: 4
-    # A developer's own copy of the QA warehouse, ol_warehouse_qa_<login>[_<label>]_<layer>,
+    # A developer's own copy of the QA warehouse, ol_warehouse_qa_<name>[_<label>]_<layer>,
     # like the Trino dev_qa output, built as that developer: the keycloak_jwt login
     # with the ID token bin/starrocks-auth keeps fresh, so the build runs under their
     # StarRocks roles rather than a Vault service account. `ol-dbt starrocks` sets
-    # schema_suffix from the login (STARROCKS_USER) and the optional schema_label
+    # schema_suffix from STARROCKS_DEV_NAME (from the Keycloak username) and the optional schema_label
     # var, and refuses one passed by hand. The name is a convention, not a
     # permission: roles holding db_admin can write any database in the catalog.
     starrocks_dev_qa:
       type: starrocks
       host: '{{ env_var("DBT_STARROCKS_HOST", "127.0.0.1") }}'
-      port: 9030
+      port: '{{ env_var("DBT_STARROCKS_PORT", "9030") | int }}'
       catalog: ol_data_lake_qa
       schema: ol_warehouse_qa{{ "_{}".format(var('schema_suffix')) }}
       username: '{{ env_var("STARROCKS_USER") }}'
@@ -205,19 +205,19 @@ open_learning:
       type: starrocks
       host: '{{ env_var("DBT_STARROCKS_HOST", "lakehouse-starrocks-fe-service.starrocks.svc.cluster.local")
         }}'
-      port: 9030
+      port: '{{ env_var("DBT_STARROCKS_PORT", "9030") | int }}'
       catalog: ol_data_lake_production
       schema: ol_warehouse_production
       username: '{{ env_var("DBT_STARROCKS_USERNAME") }}'
       password: '{{ env_var("DBT_STARROCKS_PASSWORD") }}'
       threads: 4
     # A developer's own copy of the production warehouse,
-    # ol_warehouse_production_<login>[_<label>]_<layer>, like the Trino dev_production
+    # ol_warehouse_production_<name>[_<label>]_<layer>, like the Trino dev_production
     # output. Built and named as starrocks_dev_qa is.
     starrocks_dev_production:
       type: starrocks
       host: '{{ env_var("DBT_STARROCKS_HOST", "127.0.0.1") }}'
-      port: 9030
+      port: '{{ env_var("DBT_STARROCKS_PORT", "9030") | int }}'
       catalog: ol_data_lake_production
       schema: ol_warehouse_production{{ "_{}".format(var('schema_suffix')) }}
       username: '{{ env_var("STARROCKS_USER") }}'
@@ -235,7 +235,7 @@ open_learning:
       type: starrocks
       host: '{{ env_var("DBT_STARROCKS_HOST", "lakehouse-starrocks-fe-service.starrocks.svc.cluster.local")
         }}'
-      port: 9030
+      port: '{{ env_var("DBT_STARROCKS_PORT", "9030") | int }}'
       catalog: ol_data_lake_ci
       schema: ol_warehouse_ci{{ "_{}".format(var('schema_suffix')) if var('schema_suffix',
         '') else '' }}

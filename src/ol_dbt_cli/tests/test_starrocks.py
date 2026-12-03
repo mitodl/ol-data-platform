@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import base64
 import datetime
+import importlib.machinery
 import json
 import os
 import socket
 import time
+import types
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -17,12 +20,16 @@ import yaml
 from ol_dbt_cli.commands.run import IndirectSelection
 from ol_dbt_cli.commands.starrocks import (
     _ENVS,
+    _GLUE_DATABASE_NAME,
     _LAKE_TARGETS,
     _id_token_env_var,
+    _local_port,
     _local_raw_row_counts,
     _port_is_free,
     _profile_schema,
     _report_local_branches,
+    _start_port_forward,
+    cleanup,
     run,
 )
 
@@ -86,6 +93,7 @@ def test_ci_logs_in_through_ci_vault() -> None:
 
 _DBT_DIR = Path(__file__).parents[2] / "ol_dbt"
 _PROFILE_OUTPUTS = yaml.safe_load((_DBT_DIR / "profiles.yml").read_text())["open_learning"]["outputs"]
+_STARROCKS_PROFILE_TARGETS = {name for name, output in _PROFILE_OUTPUTS.items() if output["type"] == "starrocks"}
 _LOCATION_ROOTS = yaml.safe_load((_DBT_DIR / "dbt_project.yml").read_text())["vars"]["iceberg_schema_location_roots"]
 
 
@@ -111,18 +119,26 @@ def test_lake_target_matches_its_profile(target: str) -> None:
     assert lake.catalog in _LOCATION_ROOTS
 
 
+ALICE_LOGIN = "3f2a8b1c-0d4e-4f5a-9b6c-7d8e9f0a1b2c"
+
+
 @pytest.fixture
 def alice(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    """Log in as alice to QA and production, as `bin/starrocks-auth --output exec` would."""
+    """Log in as alice to QA and production, as `bin/starrocks-auth --output exec` would.
+
+    Her StarRocks login is her Keycloak user id, which is not a Glue name, so a
+    copy named after the login rather than STARROCKS_DEV_NAME would fail.
+    """
     token_file = _id_token_file(tmp_path, expires_in=3600)
-    monkeypatch.setenv("STARROCKS_USER", "alice")
+    monkeypatch.setenv("STARROCKS_USER", ALICE_LOGIN)
+    monkeypatch.setenv("STARROCKS_DEV_NAME", "alice")
     for env in ("qa", "production"):
         monkeypatch.setenv(_id_token_env_var(env), str(token_file))
     return token_file
 
 
 # (target, --vars given, schema_suffix the CLI passes dbt, schema). A login target
-# gets the suffix from STARROCKS_USER (alice) and schema_label.
+# gets the suffix from STARROCKS_DEV_NAME (alice) and schema_label.
 _RENDER_CASES = [
     ("ci", {}, None, "ol_warehouse_ci"),
     ("ci", {"schema_suffix": ""}, None, "ol_warehouse_ci"),
@@ -148,7 +164,7 @@ def test_profile_schema_is_what_dbt_renders(
         {
             "DBT_STARROCKS_USERNAME": "u",
             "DBT_STARROCKS_PASSWORD": "p",
-            "STARROCKS_USER": "alice",
+            "STARROCKS_USER": ALICE_LOGIN,
             _id_token_env_var(_LAKE_TARGETS[target].env): str(alice),
         }
     )
@@ -178,7 +194,7 @@ def test_lake_target_refuses_another_env_s_cluster(mock_fetch, mock_port_forward
 @pytest.mark.parametrize(
     ("env", "target", "cli_vars"),
     [
-        # A developer copy is named after the login; a hand-picked name is refused.
+        # A developer copy is named after STARROCKS_DEV_NAME; a hand-picked name is refused.
         ("qa", "starrocks_dev_qa", "{schema_suffix: bob}"),
         ("production", "starrocks_dev_production", "{schema_suffix: ''}"),
         # schema_label means nothing to the other lake targets, so it isn't ignored silently.
@@ -202,7 +218,7 @@ def test_lake_target_refuses_a_var_it_would_not_use(  # noqa: PLR0913
 
 
 @pytest.mark.parametrize(
-    ("login", "cli_vars"),
+    ("dev_name", "cli_vars"),
     [
         # Names Glue can't load.
         ("alice", "{schema_label: my-branch}"),
@@ -213,6 +229,8 @@ def test_lake_target_refuses_a_var_it_would_not_use(  # noqa: PLR0913
         ("stag", None),
         # Would build into alice's own unlabelled staging schema.
         ("alice", "{schema_label: staging}"),
+        # Starts with a layer name, so cleanup could never drop the copy.
+        ("raw_example_com_3f2a8b1c", None),
     ],
 )
 @patch("mysql.connector.connect")
@@ -226,10 +244,10 @@ def test_developer_lake_target_refuses_a_schema_name_it_cannot_use(  # noqa: PLR
     mock_connect,
     alice: Path,
     monkeypatch: pytest.MonkeyPatch,
-    login: str,
+    dev_name: str,
     cli_vars: str | None,
 ) -> None:
-    monkeypatch.setenv("STARROCKS_USER", login)
+    monkeypatch.setenv("STARROCKS_DEV_NAME", dev_name)
     with pytest.raises(SystemExit):
         run(env="qa", target="starrocks_dev_qa", vars=cli_vars)
 
@@ -262,7 +280,7 @@ def test_developer_lake_target_keeps_the_other_vars(
 
 
 @pytest.mark.parametrize(
-    ("env", "target", "login", "cli_vars"),
+    ("env", "target", "dev_name", "cli_vars"),
     [
         # Seeds would land in the canonical dimensional schema.
         ("production", "starrocks_dev_production", "dimensional", None),
@@ -283,10 +301,10 @@ def test_suffixed_lake_target_refuses_a_canonical_schema(  # noqa: PLR0913
     monkeypatch: pytest.MonkeyPatch,
     env: str,
     target: str,
-    login: str,
+    dev_name: str,
     cli_vars: str | None,
 ) -> None:
-    monkeypatch.setenv("STARROCKS_USER", login)
+    monkeypatch.setenv("STARROCKS_DEV_NAME", dev_name)
     with pytest.raises(SystemExit) as exc_info:
         run(env=env, target=target, vars=cli_vars)
 
@@ -424,6 +442,7 @@ def test_lake_target_gets_its_profile_schema_with_a_location_first(  # noqa: PLR
     host: str,
 ) -> None:
     mock_fetch.return_value = ("user", "pass")
+    mock_port_forward.return_value = 19030
     calls: list[str] = []
     mock_connect.return_value.cursor.return_value.execute.side_effect = lambda sql: calls.append(sql)
     mock_dbt_run.side_effect = lambda *_, **__: calls.append("dbt")
@@ -434,6 +453,8 @@ def test_lake_target_gets_its_profile_schema_with_a_location_first(  # noqa: PLR
     _, kwargs = mock_connect.call_args
     assert (kwargs["user"], kwargs["password"]) == ("user", "pass")  # pragma: allowlist secret
     assert kwargs["host"] == host
+    # Through the forward, whichever local port it chose; otherwise the FE's own.
+    assert kwargs["port"] == (19030 if host == "127.0.0.1" else 9030)
     # app cannot create databases in a lake catalog.
     assert mock_fetch.call_args.args[3] == "admin"
     assert calls == [
@@ -474,9 +495,10 @@ def test_oidc_lake_target_builds_as_the_developer(  # noqa: PLR0913
     cli_vars: str | None,
     schema: str,
 ) -> None:
-    """The copy is named after the login and made with its token; Vault is never asked."""
+    """The copy is named after STARROCKS_DEV_NAME, logs in as the login with its token; Vault is never asked."""
     token_file = _id_token_file(tmp_path, expires_in=3600)
-    monkeypatch.setenv("STARROCKS_USER", "alice")
+    monkeypatch.setenv("STARROCKS_USER", ALICE_LOGIN)
+    monkeypatch.setenv("STARROCKS_DEV_NAME", "alice")
     monkeypatch.setenv(token_var, str(token_file))
     calls: list[str] = []
     mock_connect.return_value.cursor.return_value.execute.side_effect = lambda sql: calls.append(sql)
@@ -486,7 +508,7 @@ def test_oidc_lake_target_builds_as_the_developer(  # noqa: PLR0913
     mock_fetch.assert_not_called()
     assert "DBT_STARROCKS_PASSWORD" not in os.environ
     _, kwargs = mock_connect.call_args
-    assert kwargs["user"] == "alice"
+    assert kwargs["user"] == ALICE_LOGIN
     assert kwargs["auth_plugin"] == "authentication_openid_connect_client"
     assert kwargs["openid_token_file"] == str(token_file)
     assert "password" not in kwargs
@@ -501,26 +523,56 @@ def test_oidc_lake_target_builds_as_the_developer(  # noqa: PLR0913
     assert f"{_LAKE_TARGETS[target].schema}_{yaml.safe_load(run_kwargs['vars'])['schema_suffix']}" == schema
 
 
+def _jwt(claims: dict[str, Any]) -> str:
+    payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+    return f"header.{payload}.signature"
+
+
 def _id_token_file(directory: Path, expires_in: int) -> Path:
     """Write a JWT-shaped token whose ``exp`` is *expires_in* seconds from now."""
-    payload = base64.urlsafe_b64encode(json.dumps({"exp": time.time() + expires_in}).encode()).rstrip(b"=")
     path = directory / "alice.id_token"
-    path.write_text(f"header.{payload.decode()}.signature")
+    path.write_text(_jwt({"exp": time.time() + expires_in}))
     return path
 
 
 @pytest.mark.parametrize(
     ("setup", "vault_role"),
     [
-        pytest.param({"STARROCKS_QA_ID_TOKEN_FILE": "live"}, None, id="no-user"),
-        pytest.param({"STARROCKS_USER": "alice"}, None, id="no-token-file"),
+        pytest.param({"STARROCKS_DEV_NAME": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "live"}, None, id="no-user"),
+        # A token file left by --mode ci or an older starrocks-auth, which name no copy.
+        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "live"}, None, id="no-dev-name"),
+        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_DEV_NAME": "alice"}, None, id="no-token-file"),
         # --mode vault, or --output env for production, leaves no QA token file.
-        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_PRODUCTION_ID_TOKEN_FILE": "live"}, None, id="other-env"),
-        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "missing"}, None, id="file-gone"),
-        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "expired"}, None, id="expired"),
-        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "expiring"}, None, id="expiring"),
-        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "garbage"}, None, id="not-a-jwt"),
-        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "live"}, "readonly", id="vault-role"),
+        pytest.param(
+            {"STARROCKS_USER": "alice", "STARROCKS_DEV_NAME": "alice", "STARROCKS_PRODUCTION_ID_TOKEN_FILE": "live"},
+            None,
+            id="other-env",
+        ),
+        pytest.param(
+            {"STARROCKS_USER": "alice", "STARROCKS_DEV_NAME": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "missing"},
+            None,
+            id="file-gone",
+        ),
+        pytest.param(
+            {"STARROCKS_USER": "alice", "STARROCKS_DEV_NAME": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "expired"},
+            None,
+            id="expired",
+        ),
+        pytest.param(
+            {"STARROCKS_USER": "alice", "STARROCKS_DEV_NAME": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "expiring"},
+            None,
+            id="expiring",
+        ),
+        pytest.param(
+            {"STARROCKS_USER": "alice", "STARROCKS_DEV_NAME": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "garbage"},
+            None,
+            id="not-a-jwt",
+        ),
+        pytest.param(
+            {"STARROCKS_USER": "alice", "STARROCKS_DEV_NAME": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "live"},
+            "readonly",
+            id="vault-role",
+        ),
     ],
 )
 @patch("mysql.connector.connect")
@@ -566,6 +618,55 @@ def test_cli_names_the_token_variable_starrocks_auth_sets() -> None:
     script = (Path(__file__).parents[3] / "bin" / "starrocks-auth").read_text()
     assert 'return f"STARROCKS_{env_name.upper()}_ID_TOKEN_FILE"' in script
     assert _id_token_env_var("qa") == "STARROCKS_QA_ID_TOKEN_FILE"
+
+
+def _starrocks_auth() -> Any:
+    path = Path(__file__).parents[3] / "bin" / "starrocks-auth"
+    module = types.ModuleType("starrocks_auth")
+    importlib.machinery.SourceFileLoader(module.__name__, str(path)).exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize(
+    ("preferred_username", "dev_name"),
+    [
+        ("alice@mit.edu", "alice"),
+        ("Alice@MIT.edu", "alice"),
+        # Another domain keeps it, so jsmith@example.com can't share jsmith@mit.edu's copy.
+        ("jsmith@example.com", "jsmith_example_com_3f2a8b1c"),
+        ("Alice.Smith@example.org", "alice_smith_example_org_3f2a8b1c"),
+        # An MIT alias with punctuation can't collide with a plain MIT username either.
+        ("first.last@mit.edu", "first_last_mit_edu_3f2a8b1c"),
+        ("-x--y.@mit.edu", "x_y_mit_edu_3f2a8b1c"),
+        ("josé@mit.edu", "jos_mit_edu_3f2a8b1c"),
+    ],
+)
+def test_starrocks_auth_names_copies_from_the_keycloak_username(preferred_username: str, dev_name: str) -> None:
+    """The login may be a Keycloak user id; the copy's name has to be one Glue accepts."""
+    token = _jwt({"sub": ALICE_LOGIN, "starrocks_username": ALICE_LOGIN, "preferred_username": preferred_username})
+    assert _starrocks_auth()._dev_name(token) == dev_name
+    assert _GLUE_DATABASE_NAME.fullmatch(f"ol_warehouse_qa_{dev_name}")
+
+
+def test_starrocks_auth_tells_apart_addresses_that_normalize_alike() -> None:
+    """alice.smith@ and alice-smith@ are different accounts, so they get different copies."""
+    auth = _starrocks_auth()
+    names = {
+        auth._dev_name(_jwt({"sub": sub, "preferred_username": username}))
+        for sub, username in [
+            (ALICE_LOGIN, "alice.smith@example.org"),
+            ("9c0d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f", "alice-smith@example.org"),
+        ]
+    }
+    assert len(names) == 2  # noqa: PLR2004
+
+
+@pytest.mark.parametrize("preferred_username", ["", "@", "z@", "..@"])
+def test_starrocks_auth_refuses_a_name_too_short_for_a_copy(preferred_username: str) -> None:
+    """Cleanup refuses a prefix under two characters, so a build must not make one."""
+    token = _jwt({"starrocks_username": ALICE_LOGIN, "preferred_username": preferred_username})
+    with pytest.raises(SystemExit, match="fewer than two"):
+        _starrocks_auth()._dev_name(token)
 
 
 def test_oidc_profiles_read_the_token_file_starrocks_auth_names() -> None:
@@ -741,6 +842,142 @@ def test_port_is_free_false_when_bound() -> None:
 
 
 # ---------------------------------------------------------------------------
+# _start_port_forward readiness
+# ---------------------------------------------------------------------------
+
+_KUBECTL_ENV = {"eks_context": "ctx", "k8s_namespace": "starrocks", "fe_service": "fe"}
+
+
+def _fake_kubectl(script: str) -> tuple[list[list[str]], Any]:
+    """Popen stand-in that records kubectl's argv and runs ``script`` in its place."""
+    import subprocess  # noqa: PLC0415
+    import sys  # noqa: PLC0415
+
+    argv: list[list[str]] = []
+    children: list[subprocess.Popen[bytes]] = []
+    # Captured now: the patch replaces subprocess.Popen itself, not a module-local name.
+    real_popen = subprocess.Popen
+
+    def popen(args: list[str], **kwargs: Any) -> subprocess.Popen[bytes]:
+        argv.append(args)
+        child = real_popen([sys.executable, "-c", script], **kwargs)  # noqa: S603
+        children.append(child)
+        return child
+
+    popen.children = children  # type: ignore[attr-defined]
+    return argv, popen
+
+
+def test_port_forward_is_ready_when_kubectl_says_it_bound_the_port() -> None:
+    argv, popen = _fake_kubectl(
+        "import time; print('Forwarding from 127.0.0.1:19031 -> 9030', flush=True); time.sleep(30)"
+    )
+    with (
+        patch("ol_dbt_cli.commands.starrocks._local_port", return_value=19031),
+        patch("ol_dbt_cli.commands.starrocks.subprocess.Popen", popen),
+    ):
+        try:
+            assert _start_port_forward(_KUBECTL_ENV) == 19031
+        finally:
+            for child in popen.children:
+                child.kill()
+    assert argv[0][argv[0].index("--address") + 1] == "127.0.0.1"
+    assert argv[0][-1] == "19031:9030"
+
+
+def test_port_forward_fails_when_another_tunnel_answers_on_the_port() -> None:
+    """Two runs both picked the port; this one's kubectl lost the bind.
+
+    The winner's listener answers on the port, so a connect test would pass and
+    hand dbt a tunnel that may lead to another cluster.
+    """
+    script = (
+        "import sys; print('Unable to listen on port {port}: bind: address already in use', flush=True); sys.exit(1)"
+    )
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as winner:
+        winner.bind(("127.0.0.1", 0))
+        winner.listen(1)
+        port = winner.getsockname()[1]
+        _, popen = _fake_kubectl(script.format(port=port))
+        with (
+            patch("ol_dbt_cli.commands.starrocks._local_port", return_value=port),
+            patch("ol_dbt_cli.commands.starrocks.subprocess.Popen", popen),
+            pytest.raises(SystemExit),
+        ):
+            _start_port_forward(_KUBECTL_ENV)
+
+
+# ---------------------------------------------------------------------------
+# _local_port
+# ---------------------------------------------------------------------------
+
+
+def test_local_port_is_9030_when_free() -> None:
+    with patch("ol_dbt_cli.commands.starrocks._port_is_free", return_value=True):
+        assert _local_port(None) == 9030
+
+
+def test_local_port_moves_off_a_taken_9030() -> None:
+    """A local StarRocks on 9030 (the local lake) doesn't stop a remote build."""
+    with patch("ol_dbt_cli.commands.starrocks._port_is_free", side_effect=lambda port: port != 9030):
+        assert _local_port(None) == 19030
+
+
+def test_local_port_asks_the_os_when_9030_and_19030_are_taken() -> None:
+    with patch("ol_dbt_cli.commands.starrocks._port_is_free", side_effect=lambda port: port not in {9030, 19030}):
+        port = _local_port(None)
+    assert port not in {9030, 19030}
+    assert _port_is_free(port)
+
+
+def test_local_port_uses_the_port_asked_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        free = probe.getsockname()[1]
+    assert _local_port(free) == free
+    monkeypatch.setenv("STARROCKS_LOCAL_PORT", str(free))
+    assert _local_port(None) == free
+
+
+def test_local_port_refuses_a_taken_port_asked_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Asked for by name, a taken port is an error rather than quietly replaced."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as holder:
+        holder.bind(("127.0.0.1", 0))
+        holder.listen(1)
+        taken = holder.getsockname()[1]
+        with pytest.raises(SystemExit):
+            _local_port(taken)
+        monkeypatch.setenv("STARROCKS_LOCAL_PORT", str(taken))
+        with pytest.raises(SystemExit):
+            _local_port(None)
+
+
+@pytest.mark.parametrize(("env_port", "expected"), [(None, 9030), ("19030", 19030)])
+@pytest.mark.parametrize("target", sorted(_STARROCKS_PROFILE_TARGETS))
+def test_profile_port_comes_from_dbt_starrocks_port(target: str, env_port: str | None, expected: int) -> None:
+    """Every StarRocks target renders DBT_STARROCKS_PORT, an int, defaulting to 9030."""
+    profile = pytest.importorskip("dbt.config.profile")
+    renderer = pytest.importorskip("dbt.config.renderer")
+    from dbt_common.context import set_invocation_context  # noqa: PLC0415
+
+    environ = {
+        "DBT_STARROCKS_USERNAME": "x",
+        "DBT_STARROCKS_PASSWORD": "x",  # pragma: allowlist secret
+        "STARROCKS_USER": "x",
+        "STARROCKS_QA_ID_TOKEN_FILE": "/dev/null",
+        "STARROCKS_PRODUCTION_ID_TOKEN_FILE": "/dev/null",
+    }
+    if env_port is not None:
+        environ["DBT_STARROCKS_PORT"] = env_port
+    set_invocation_context(environ)
+    raw = yaml.safe_load((_DBT_DIR / "profiles.yml").read_text())["open_learning"]
+    _, rendered = profile.Profile.render_profile(
+        raw, "open_learning", target, renderer.ProfileRenderer({"schema_suffix": "x"})
+    )
+    assert rendered["port"] == expected
+
+
+# ---------------------------------------------------------------------------
 # run() target/env resolution and credential injection
 # ---------------------------------------------------------------------------
 
@@ -751,6 +988,8 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
         "DBT_STARROCKS_USERNAME",
         "DBT_STARROCKS_PASSWORD",
         "DBT_STARROCKS_HOST",
+        "DBT_STARROCKS_PORT",
+        "STARROCKS_LOCAL_PORT",
         "DBT_DATA_LAKE_ENV",
         "STARROCKS_USER",
         "STARROCKS_QA_ID_TOKEN_FILE",
@@ -764,14 +1003,40 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
 @patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials")
 def test_default_env_uses_qa_target_and_port_forward(mock_fetch, mock_port_forward, mock_dbt_run) -> None:
     mock_fetch.return_value = ("v-token-user", "v-token-pass")
+    mock_port_forward.return_value = 19030
     run()
 
     mock_port_forward.assert_called_once()
     assert os.environ["DBT_STARROCKS_USERNAME"] == "v-token-user"
+    # dbt connects to whichever local port the forward chose.
+    assert os.environ["DBT_STARROCKS_PORT"] == "19030"
     assert os.environ["DBT_STARROCKS_PASSWORD"] == "v-token-pass"  # noqa: S105  # pragma: allowlist secret
     assert os.environ["DBT_STARROCKS_HOST"] == "127.0.0.1"
     _, kwargs = mock_dbt_run.call_args
     assert kwargs["target"] == _ENVS["qa"]["dbt_target"]
+
+
+@patch("ol_dbt_cli.commands.starrocks._dbt_run")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward")
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials")
+def test_local_port_is_passed_to_the_forward(mock_fetch, mock_port_forward, mock_dbt_run) -> None:
+    mock_fetch.return_value = ("user", "pass")
+    mock_port_forward.return_value = 19031
+    run(local_port=19031)
+
+    assert mock_port_forward.call_args.args[1] == 19031
+    assert os.environ["DBT_STARROCKS_PORT"] == "19031"
+
+
+@patch("ol_dbt_cli.commands.starrocks._dbt_run")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward")
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials")
+def test_local_port_without_a_forward_is_refused(mock_fetch, mock_port_forward, mock_dbt_run) -> None:
+    """Without a tunnel dbt connects to the FE's 9030, so a local port would be ignored."""
+    with pytest.raises(SystemExit):
+        run(env="ci", local_port=19031)
+    mock_fetch.assert_not_called()
+    mock_dbt_run.assert_not_called()
 
 
 @patch("ol_dbt_cli.commands.starrocks._dbt_run")
@@ -783,6 +1048,7 @@ def test_ci_env_skips_port_forward_by_default(mock_fetch, mock_port_forward, moc
 
     mock_port_forward.assert_not_called()
     assert os.environ["DBT_STARROCKS_HOST"] == _ENVS["ci"]["host"]
+    assert os.environ["DBT_STARROCKS_PORT"] == "9030"
     _, kwargs = mock_dbt_run.call_args
     assert kwargs["target"] == _ENVS["ci"]["dbt_target"]
 
@@ -1149,3 +1415,164 @@ def test_report_counts_a_snapshot_the_run_built(local_build: Path, capsys: pytes
 
     assert "built on parents this run did not rebuild" in report(models)
     assert "built on parents this run did not rebuild" not in report([*models, "snapshot.pkg.snapshot_xpro"])
+
+
+# ---------------------------------------------------------------------------
+# cleanup(): dropping a developer's copy of a lake
+# ---------------------------------------------------------------------------
+
+_QA_DATABASES = [
+    "ol_warehouse_qa",
+    "ol_warehouse_qa_raw",
+    "ol_warehouse_qa_staging",
+    "ol_warehouse_qa_alice",
+    "ol_warehouse_qa_alice_staging",
+    "ol_warehouse_qa_alice_zendesk",
+    "ol_warehouse_qa_alice_zendesk_staging",
+    "ol_warehouse_qa_alicia_staging",
+    "ol_warehouse_qa_bob_staging",
+]
+
+
+def _fake_lake(mock_connect: MagicMock, failing: frozenset[str] = frozenset()) -> list[str]:
+    """Answer SHOW DATABASES / SHOW TABLES from _QA_DATABASES, fail the *failing* statements, record every one."""
+    calls: list[str] = []
+    cursor = mock_connect.return_value.cursor.return_value
+    result: list[list[tuple[str]]] = [[]]
+
+    def execute(sql: str) -> None:
+        from mysql.connector import errors  # noqa: PLC0415
+
+        calls.append(sql)
+        if sql.startswith("SHOW DATABASES"):
+            result[0] = [(name,) for name in _QA_DATABASES]
+        elif sql.startswith("SHOW TABLES"):
+            schema = sql.split("`.`")[1].rstrip("`")
+            result[0] = [(f"{schema}_t1",), (f"{schema}_t2",)]
+        elif sql in failing:
+            raise errors.ProgrammingError(msg="Database still contains non-Iceberg tables")
+
+    cursor.execute.side_effect = execute
+    cursor.fetchall.side_effect = lambda: result[0]
+    return calls
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected"),
+    [
+        pytest.param({}, ["ol_warehouse_qa_alice", "ol_warehouse_qa_alice_staging"], id="the-unlabelled-copy"),
+        pytest.param(
+            {"label": "zendesk"},
+            ["ol_warehouse_qa_alice_zendesk", "ol_warehouse_qa_alice_zendesk_staging"],
+            id="one-labelled-copy",
+        ),
+        pytest.param({"suffix": "bob"}, ["ol_warehouse_qa_bob_staging"], id="legacy-suffix"),
+    ],
+)
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=19030)
+def test_cleanup_lists_only_the_copy(
+    mock_port_forward, mock_connect, alice: Path, kwargs: dict[str, str], expected: list[str]
+) -> None:
+    """Without --execute it lists the copy's schemas and drops nothing.
+
+    alicia is not alice, and alice's labelled copy is not her unlabelled one.
+    """
+    calls = _fake_lake(mock_connect)
+
+    cleanup(env="qa", **kwargs)
+
+    _, connect_kwargs = mock_connect.call_args
+    assert connect_kwargs["user"] == ALICE_LOGIN
+    assert connect_kwargs["port"] == 19030
+    assert connect_kwargs["openid_token_file"] == str(alice)
+    listed = [sql.split("`.`")[1].rstrip("`") for sql in calls if sql.startswith("SHOW TABLES")]
+    assert listed == expected
+    assert not [sql for sql in calls if sql.startswith("DROP")]
+
+
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
+def test_cleanup_drops_tables_with_force_then_schemas(mock_port_forward, mock_connect, alice: Path) -> None:
+    calls = _fake_lake(mock_connect)
+
+    cleanup(env="qa", label="zendesk", execute=True, yes=True)
+
+    drops = [sql for sql in calls if sql.startswith("DROP")]
+    assert drops == [
+        "DROP TABLE IF EXISTS `ol_data_lake_qa`.`ol_warehouse_qa_alice_zendesk`."
+        "`ol_warehouse_qa_alice_zendesk_t1` FORCE",
+        "DROP TABLE IF EXISTS `ol_data_lake_qa`.`ol_warehouse_qa_alice_zendesk`."
+        "`ol_warehouse_qa_alice_zendesk_t2` FORCE",
+        "DROP DATABASE IF EXISTS `ol_data_lake_qa`.`ol_warehouse_qa_alice_zendesk`",
+        "DROP TABLE IF EXISTS `ol_data_lake_qa`.`ol_warehouse_qa_alice_zendesk_staging`."
+        "`ol_warehouse_qa_alice_zendesk_staging_t1` FORCE",
+        "DROP TABLE IF EXISTS `ol_data_lake_qa`.`ol_warehouse_qa_alice_zendesk_staging`."
+        "`ol_warehouse_qa_alice_zendesk_staging_t2` FORCE",
+        "DROP DATABASE IF EXISTS `ol_data_lake_qa`.`ol_warehouse_qa_alice_zendesk_staging`",
+    ]
+
+
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
+def test_cleanup_reports_a_schema_it_could_not_drop(mock_port_forward, mock_connect, alice: Path) -> None:
+    """A schema still holding something StarRocks doesn't list (a Trino view) fails; the rest still go."""
+    stuck = "DROP DATABASE IF EXISTS `ol_data_lake_qa`.`ol_warehouse_qa_alice_zendesk`"
+    calls = _fake_lake(mock_connect, failing=frozenset({stuck}))
+
+    with pytest.raises(SystemExit) as exc:
+        cleanup(env="qa", label="zendesk", execute=True, yes=True)
+
+    assert exc.value.code == 1
+    assert calls[-1] == "DROP DATABASE IF EXISTS `ol_data_lake_qa`.`ol_warehouse_qa_alice_zendesk_staging`"
+
+
+@patch("builtins.input", return_value="ol_warehouse_qa_alicex")
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
+def test_cleanup_drops_nothing_without_the_typed_name(mock_port_forward, mock_connect, mock_input, alice) -> None:
+    calls = _fake_lake(mock_connect)
+
+    with pytest.raises(SystemExit):
+        cleanup(env="qa", execute=True)
+
+    assert not [sql for sql in calls if sql.startswith("DROP")]
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        pytest.param({"suffix": "staging"}, id="layer-name"),
+        pytest.param({"suffix": "raw_old"}, id="starts-with-raw"),
+        pytest.param({"suffix": "b2b_analytics"}, id="two-word-layer-name"),
+        pytest.param({"suffix": "alice_staging"}, id="ends-with-layer-name"),
+        pytest.param({"label": "staging", "execute": True, "yes": True}, id="label-is-a-layer-name"),
+        pytest.param({"label": "old_b2b_analytics"}, id="label-ends-with-layer-name"),
+        pytest.param({"suffix": ""}, id="empty-suffix"),
+        pytest.param({"suffix": "bob_"}, id="trailing-underscore"),
+        pytest.param({"label": ""}, id="empty-label"),
+        pytest.param({"suffix": "bob", "execute": True, "yes": True}, id="suffix-without-typing-the-name"),
+        pytest.param({"suffix": "a"}, id="too-short"),
+        pytest.param({"suffix": "Bob"}, id="not-a-glue-name"),
+        pytest.param({"suffix": "bob", "label": "x"}, id="suffix-and-label"),
+    ],
+)
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward")
+def test_cleanup_refuses_a_prefix_that_is_not_a_copy(
+    mock_port_forward, mock_connect, alice: Path, kwargs: dict[str, Any]
+) -> None:
+    with pytest.raises(SystemExit):
+        cleanup(env="qa", **kwargs)
+
+    mock_connect.assert_not_called()
+    mock_port_forward.assert_not_called()
+
+
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward")
+def test_cleanup_needs_a_live_token(mock_port_forward, mock_connect) -> None:
+    with pytest.raises(SystemExit):
+        cleanup(env="production")
+
+    mock_connect.assert_not_called()

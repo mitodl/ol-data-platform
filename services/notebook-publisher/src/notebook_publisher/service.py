@@ -131,6 +131,23 @@ def _ready(pod: dict[str, Any]) -> bool:
     )
 
 
+def _marimo_problems(
+    marimo: dict[str, Any], name: str, settings: Settings
+) -> list[str]:
+    problems = []
+    if marimo.get("args") != render.marimo_args(name, settings):
+        problems.append(f"marimo args are {marimo.get('args')}")
+    if marimo.get("image") != settings.runtime_image:
+        problems.append(f"marimo image is {marimo.get('image')}")
+    if missing := [
+        entry["name"]
+        for entry in render.app_env(settings)
+        if entry not in marimo.get("env", [])
+    ]:
+        problems.append(f"marimo env lacks {missing}")
+    return problems
+
+
 def pod_problems(
     pod: dict[str, Any], name: str, revision: str, settings: Settings
 ) -> list[str]:
@@ -152,11 +169,9 @@ def pod_problems(
     containers = spec["containers"]
     if [container["name"] for container in containers] != [render.MARIMO_CONTAINER]:
         problems.append(f"containers are {[c['name'] for c in containers]}")
-    marimo = containers[0]
-    if marimo.get("args") != render.marimo_args(name, settings):
-        problems.append(f"marimo args are {marimo.get('args')}")
-    if marimo.get("image") != settings.runtime_image:
-        problems.append(f"marimo image is {marimo.get('image')}")
+    problems += _marimo_problems(containers[0], name, settings)
+    if spec.get("hostAliases", []) != render.host_aliases(settings):
+        problems.append(f"hostAliases are {spec.get('hostAliases')}")
     volumes = {volume["name"] for volume in spec.get("volumes", [])}
     if volumes != render.EXPECTED_VOLUMES:
         problems.append(f"volumes are {sorted(volumes)}")

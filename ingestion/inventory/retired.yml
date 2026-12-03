@@ -1276,3 +1276,19 @@ retired:
     backfill stalled on about 10 million city-level rows (37 months of
     geographic_view), and nothing uses it. Google keeps 37 months, so it can be
     added back later without losing history. The table was never created.
+- deployment: edxorg
+  layer: api
+  raw_tables:
+  - raw__edxorg__discovery__api__programs
+  retired_on: '2026-12-03'
+  reason: >-
+    The nested, MIT-only copy of the edX discovery programs listing. It never
+    loaded: it kept only active, MIT-authored, non-MicroMasters programs, and
+    edX.org listed none when checked on 2026-09-22. The table is absent from
+    production and QA Glue (checked 2026-12-03). Its only reader,
+    stg__edxorg__discovery__api__programs, lost its last consumer in #2722,
+    which built MIT Learn's edX programs from the flattened
+    raw__edxorg__discovery__api__program and program_course tables the same
+    source loads. A manual production run that selected the staging model
+    failed on the missing table on 2026-12-03, so the resource, the staging
+    model and its source are removed.

@@ -93,6 +93,7 @@ from lakehouse.lib.automation_targets import (
     dbt_job_target,
     learn_integrations_qa_target,
     ocw_learn_target,
+    staging_after_load_target,
     sync_and_stage_target,
 )
 from lakehouse.lib.contract_freshness import (
@@ -112,10 +113,12 @@ from lakehouse.lib.history_load_guard import guarded_tables, non_airbyte_load_gr
 from lakehouse.lib.inventory import INVENTORY_DIR
 from lakehouse.lib.non_airbyte_staging import (
     non_airbyte_raw_tables,
+    staged_after_load_raw_tables,
     staging_models_reading,
 )
 from lakehouse.lib.openmetadata_asset_checks import (
-    TRINO_SERVICE,
+    DEFAULT_LAKE_DATABASE,
+    DEFAULT_LAKE_SERVICE,
     table_fqns_by_asset_key,
 )
 from lakehouse.lib.scheduled_automation import schedules_for_environment
@@ -715,27 +718,35 @@ posthog_staging_schedule = ScheduleDefinition(
 # hand dbt an empty selector, which selects the whole project. The image copies
 # the inventory in, and airbyte_inventory_drift already fails naming the path
 # when it is missing.
-#
-# Left out until its raw table exists: raw__edxorg__discovery__api__programs has
-# never been created, because edX.org lists no active non-MicroMasters MIT
-# program (checked 2026-09-22: 23 retired, 2 unpublished) and dlt creates no
-# table from an empty load. Building it would fail the whole job every day.
-AWAITING_RAW_TABLE = {
-    "stg__edxorg__discovery__api__programs",
-}
 
+dbt_manifest = json.loads(dbt_project.manifest_path.read_text())
+# The staging of a dlt unit that sets `dlt.staging: after_load`, which
+# dlt_staging_automation_sensor builds on the tick after each of its loads. An
+# Airbyte unit's sync_and_stage job does the same after each sync, so without
+# this a unit that moves to dlt drops from its load cadence to daily (MITx
+# Online's app database loads every 6 hours).
+staged_after_load_models = sorted(
+    staging_models_reading(
+        dbt_manifest,
+        staged_after_load_raw_tables(inventory_units),
+        excluded={POSTHOG_STAGING_MODEL, *OCW_LEARN_MODELS},
+    )
+)
 non_airbyte_tables = non_airbyte_raw_tables(inventory_units)
 non_airbyte_staging_models = sorted(
     staging_models_reading(
-        json.loads(dbt_project.manifest_path.read_text()),
+        dbt_manifest,
         non_airbyte_tables,
         excluded={
             POSTHOG_STAGING_MODEL,
-            *AWAITING_RAW_TABLE,
-            # Where ocw_learn_automation_sensor builds it, a daily build here
-            # would rebuild staging and the Learn views a second time for the
-            # same load.
-            *(OCW_LEARN_MODELS if DBT_AUTOMATION_ENABLED else ()),
+            # Where ocw_learn_automation_sensor or dlt_staging_automation_sensor
+            # builds one, a daily build here would rebuild it a second time for
+            # the same load.
+            *(
+                (*OCW_LEARN_MODELS, *staged_after_load_models)
+                if DBT_AUTOMATION_ENABLED
+                else ()
+            ),
         },
     )
 )
@@ -876,16 +887,18 @@ resources_dict = {
 if not SKIP_AIRBYTE:
     resources_dict["airbyte"] = airbyte_workspace
 
-# OpenMetadata catalogs production's Trino relations. The sensors and schedule
+# OpenMetadata catalogs production's lake relations. The sensors and schedule
 # these feed are registered in production only, and other environments' manifests
-# name other relations (QA's StarRocks nodes have no database, which fails the
-# mapping). Gated on the environment, not DBT_TARGET, so moving production off
-# Trino fails here at load instead of leaving the sensors with no tables.
+# name other relations (QA's schemas are ol_warehouse_qa_*, which OpenMetadata
+# does not catalog). The service and database are set per deployment so the
+# mapping can follow the lake to its new OpenMetadata service; the database fills
+# in for a StarRocks manifest, whose lake nodes name none.
 openmetadata_table_fqns = (
     table_fqns_by_asset_key(
         *get_manifest_and_translator_from_dbt_assets([full_dbt_project])[:2],
         asset_keys=set(full_dbt_project.keys),
-        service=TRINO_SERVICE,
+        service=os.environ.get("OPENMETADATA_LAKE_SERVICE", DEFAULT_LAKE_SERVICE),
+        database=os.environ.get("OPENMETADATA_LAKE_DATABASE", DEFAULT_LAKE_DATABASE),
     )
     if DAGSTER_ENV == "production"
     else {}
@@ -988,6 +1001,33 @@ defs = Definitions(
                 else DefaultSensorStatus.STOPPED
             ),
             target=ocw_learn_target(full_dbt_project),
+        ),
+        *(
+            [
+                AutomationConditionSensorDefinition(
+                    "dlt_staging_automation_sensor",
+                    # Staging's condition fires on the raw table's
+                    # materialization in data_loading, so a 5-minute tick puts
+                    # staging within minutes of each load, as a sync_and_stage
+                    # job does for an Airbyte unit. What reads staging waits for
+                    # dbt_automation_sensor, as it does after a sync.
+                    minimum_interval_seconds=300,
+                    # Registered by the first unit's cutover change, whose
+                    # recipe (INGESTION_INVENTORY_SPEC.md "10.5 The per-unit
+                    # cutover recipe") compares the first dlt load before
+                    # anything builds on it and starts this sensor at its last
+                    # step. Seeded RUNNING it would build that unit's staging
+                    # within minutes of the deploy's first load. Outside
+                    # DBT_AUTOMATION_ENVIRONMENTS staging carries no condition,
+                    # so a started sensor requests nothing there.
+                    default_status=DefaultSensorStatus.STOPPED,
+                    target=staging_after_load_target(
+                        full_dbt_project, staged_after_load_models
+                    ),
+                )
+            ]
+            if staged_after_load_models
+            else []
         ),
         *unit_history_load_guard_sensors,
     ],

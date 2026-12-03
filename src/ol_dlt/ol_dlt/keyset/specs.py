@@ -17,12 +17,12 @@ from ol_dlt.sources.edxapp import EDXAPP_SPECS
 from ol_dlt.sources.learn_ai_app import LEARN_AI_APP_SPEC
 from ol_dlt.sources.micromasters_app import MICROMASTERS_APP_SPEC
 from ol_dlt.sources.mitlearn_app import MITLEARN_APP_SPEC
-from ol_dlt.sources.mitxonline_app import MITXONLINE_APP_SPEC
 from ol_dlt.sources.ocw_studio_app import OCW_STUDIO_APP_SPEC
 from ol_dlt.sources.xpro_app import XPRO_APP_SPEC
 
+# mitxonline/app_postgres left with its dlt cutover: a replace load carries
+# deletes, so tables.json renders no keyset tables for it.
 KEYSET_SPECS: dict[str, DatabaseSourceSpec] = {
-    "mitxonline/app_postgres": MITXONLINE_APP_SPEC,
     "xpro/app_postgres": XPRO_APP_SPEC,
     "micromasters/app_postgres": MICROMASTERS_APP_SPEC,
     "mitlearn/app_postgres": MITLEARN_APP_SPEC,
