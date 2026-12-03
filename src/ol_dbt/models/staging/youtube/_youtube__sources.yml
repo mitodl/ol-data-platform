@@ -124,7 +124,9 @@ sources:
     - name: video_id
       description: str, YouTube's video id
     - name: etl_source
-      description: str, always youtube
+      description: >-
+        str, youtube on rows last written before the source stopped writing it
+        (2026-12); null on every row written since. Nothing reads it.
     - name: language_code
       description: str, the track's BCP-47 language, e.g. en or pt-BR; empty on a
         status row

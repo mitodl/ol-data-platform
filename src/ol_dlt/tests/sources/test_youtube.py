@@ -1267,7 +1267,7 @@ def test_channels_resource_builds_record(monkeypatch):
     assert rows[0]["channel_id"] == "CHAN"
     assert rows[0]["offered_by"] == "ocw"
     assert rows[0]["config_file"] == "channels.yaml"
-    assert rows[0]["etl_source"] == "youtube"
+    assert "etl_source" not in rows[0]
     assert rows[0]["snippet"]["title"] == "A channel"
 
 
