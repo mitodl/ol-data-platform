@@ -190,6 +190,8 @@ _CLI_CLIENT_ID = "ol-starrocks-cli"
 _SVC_CLIENT_ID = "ol-starrocks-client"
 
 _CALLBACK_PORT = 18080
+# How much of the user id tells apart two non-MIT addresses that normalize alike.
+_DEV_NAME_ID_CHARS = 8
 _REDIRECT_URI = f"http://localhost:{_CALLBACK_PORT}/callback"
 # The FE's MySQL port, and the local end of a port-forward unless that is taken.
 _STARROCKS_PORT = 9030
@@ -421,26 +423,29 @@ def _dev_name(access_token: str) -> str:
 
     The login name need not be readable (it may be the Keycloak user id) or a
     valid Glue database name, so copies are named from ``preferred_username``
-    (an email address in this realm) instead: its local part for a plain
-    ``[a-z0-9_]`` ``@mit.edu`` address, which no other MIT account shares,
-    otherwise the whole address, lowercased, with each run of other characters
-    turned into one ``_`` and none at either end. Keeping the domain stops
-    ``jsmith@mit.edu`` and ``jsmith@example.com`` sharing (and dropping) one
-    copy. The value is user-editable in Keycloak, which is fine for a name: it
-    grants nothing.
+    (an email address in this realm) instead. A plain ``[a-z0-9_]``
+    ``@mit.edu`` address gives its local part, which no other account shares.
+    Any other address is lowercased whole, each run of other characters turned
+    into one ``_`` and none left at either end, and the first characters of the
+    user id are appended: ``alice.smith@example.org`` and
+    ``alice-smith@example.org`` normalize alike, and ``jsmith@example.com``
+    must not share ``jsmith@mit.edu``'s copy, since either one's cleanup would
+    drop the other's tables. ``preferred_username`` is user-editable in
+    Keycloak, which is fine for a name: it grants nothing.
     """
-    username = _decode_jwt_payload(access_token).get("preferred_username", "")
+    claims = _decode_jwt_payload(access_token)
+    username = claims.get("preferred_username", "")
     local, _, domain = username.lower().partition("@")
     if domain == "mit.edu" and re.fullmatch(r"[a-z0-9_]+", local):
-        name = local
-    else:
-        name = re.sub(r"[^a-z0-9]+", "_", username.lower()).strip("_")
+        return local
+    name = re.sub(r"[^a-z0-9]+", "_", username.lower()).strip("_")
     if len(name) < 2:  # noqa: PLR2004
         sys.exit(
             f"Can't name your developer copies after preferred_username "
             f"{username!r}: it leaves fewer than two letters or digits."
         )
-    return name
+    user_id = re.sub(r"[^a-z0-9]", "", claims["sub"].lower())
+    return f"{name}_{user_id[:_DEV_NAME_ID_CHARS]}"
 
 
 def _token_request(url: str, data: dict[str, str]) -> dict[str, Any]:
@@ -927,6 +932,10 @@ def _output_env(  # noqa: PLR0913
         print(f"export {_id_token_env_var(env_name)}={quoted}")  # noqa: T201
     if dev_name is not None:
         print(f"export STARROCKS_DEV_NAME={shlex.quote(dev_name)}")  # noqa: T201
+    else:
+        # --mode vault/ci names no copy; one left by an earlier browser-mode
+        # eval would name a copy after someone other than this login.
+        print("unset STARROCKS_DEV_NAME")  # noqa: T201
 
 
 def _output_exec(  # noqa: PLR0913

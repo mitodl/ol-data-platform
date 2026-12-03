@@ -218,7 +218,7 @@ def test_lake_target_refuses_a_var_it_would_not_use(  # noqa: PLR0913
 
 
 @pytest.mark.parametrize(
-    ("login", "cli_vars"),
+    ("dev_name", "cli_vars"),
     [
         # Names Glue can't load.
         ("alice", "{schema_label: my-branch}"),
@@ -229,6 +229,8 @@ def test_lake_target_refuses_a_var_it_would_not_use(  # noqa: PLR0913
         ("stag", None),
         # Would build into alice's own unlabelled staging schema.
         ("alice", "{schema_label: staging}"),
+        # Starts with a layer name, so cleanup could never drop the copy.
+        ("raw_example_com_3f2a8b1c", None),
     ],
 )
 @patch("mysql.connector.connect")
@@ -242,10 +244,10 @@ def test_developer_lake_target_refuses_a_schema_name_it_cannot_use(  # noqa: PLR
     mock_connect,
     alice: Path,
     monkeypatch: pytest.MonkeyPatch,
-    login: str,
+    dev_name: str,
     cli_vars: str | None,
 ) -> None:
-    monkeypatch.setenv("STARROCKS_DEV_NAME", login)
+    monkeypatch.setenv("STARROCKS_DEV_NAME", dev_name)
     with pytest.raises(SystemExit):
         run(env="qa", target="starrocks_dev_qa", vars=cli_vars)
 
@@ -278,7 +280,7 @@ def test_developer_lake_target_keeps_the_other_vars(
 
 
 @pytest.mark.parametrize(
-    ("env", "target", "login", "cli_vars"),
+    ("env", "target", "dev_name", "cli_vars"),
     [
         # Seeds would land in the canonical dimensional schema.
         ("production", "starrocks_dev_production", "dimensional", None),
@@ -299,10 +301,10 @@ def test_suffixed_lake_target_refuses_a_canonical_schema(  # noqa: PLR0913
     monkeypatch: pytest.MonkeyPatch,
     env: str,
     target: str,
-    login: str,
+    dev_name: str,
     cli_vars: str | None,
 ) -> None:
-    monkeypatch.setenv("STARROCKS_DEV_NAME", login)
+    monkeypatch.setenv("STARROCKS_DEV_NAME", dev_name)
     with pytest.raises(SystemExit) as exc_info:
         run(env=env, target=target, vars=cli_vars)
 
@@ -521,11 +523,15 @@ def test_oidc_lake_target_builds_as_the_developer(  # noqa: PLR0913
     assert f"{_LAKE_TARGETS[target].schema}_{yaml.safe_load(run_kwargs['vars'])['schema_suffix']}" == schema
 
 
+def _jwt(claims: dict[str, Any]) -> str:
+    payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+    return f"header.{payload}.signature"
+
+
 def _id_token_file(directory: Path, expires_in: int) -> Path:
     """Write a JWT-shaped token whose ``exp`` is *expires_in* seconds from now."""
-    payload = base64.urlsafe_b64encode(json.dumps({"exp": time.time() + expires_in}).encode()).rstrip(b"=")
     path = directory / "alice.id_token"
-    path.write_text(f"header.{payload.decode()}.signature")
+    path.write_text(_jwt({"exp": time.time() + expires_in}))
     return path
 
 
@@ -621,30 +627,38 @@ def _starrocks_auth() -> Any:
     return module
 
 
-def _jwt(claims: dict[str, str]) -> str:
-    payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
-    return f"header.{payload}.signature"
-
-
 @pytest.mark.parametrize(
     ("preferred_username", "dev_name"),
     [
         ("alice@mit.edu", "alice"),
         ("Alice@MIT.edu", "alice"),
         # Another domain keeps it, so jsmith@example.com can't share jsmith@mit.edu's copy.
-        ("jsmith@example.com", "jsmith_example_com"),
-        ("Alice.Smith@example.org", "alice_smith_example_org"),
+        ("jsmith@example.com", "jsmith_example_com_3f2a8b1c"),
+        ("Alice.Smith@example.org", "alice_smith_example_org_3f2a8b1c"),
         # An MIT alias with punctuation can't collide with a plain MIT username either.
-        ("first.last@mit.edu", "first_last_mit_edu"),
-        ("-x--y.@mit.edu", "x_y_mit_edu"),
-        ("josé@mit.edu", "jos_mit_edu"),
+        ("first.last@mit.edu", "first_last_mit_edu_3f2a8b1c"),
+        ("-x--y.@mit.edu", "x_y_mit_edu_3f2a8b1c"),
+        ("josé@mit.edu", "jos_mit_edu_3f2a8b1c"),
     ],
 )
 def test_starrocks_auth_names_copies_from_the_keycloak_username(preferred_username: str, dev_name: str) -> None:
     """The login may be a Keycloak user id; the copy's name has to be one Glue accepts."""
-    token = _jwt({"starrocks_username": ALICE_LOGIN, "preferred_username": preferred_username})
+    token = _jwt({"sub": ALICE_LOGIN, "starrocks_username": ALICE_LOGIN, "preferred_username": preferred_username})
     assert _starrocks_auth()._dev_name(token) == dev_name
     assert _GLUE_DATABASE_NAME.fullmatch(f"ol_warehouse_qa_{dev_name}")
+
+
+def test_starrocks_auth_tells_apart_addresses_that_normalize_alike() -> None:
+    """alice.smith@ and alice-smith@ are different accounts, so they get different copies."""
+    auth = _starrocks_auth()
+    names = {
+        auth._dev_name(_jwt({"sub": sub, "preferred_username": username}))
+        for sub, username in [
+            (ALICE_LOGIN, "alice.smith@example.org"),
+            ("9c0d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f", "alice-smith@example.org"),
+        ]
+    }
+    assert len(names) == 2  # noqa: PLR2004
 
 
 @pytest.mark.parametrize("preferred_username", ["", "@", "z@", "..@"])

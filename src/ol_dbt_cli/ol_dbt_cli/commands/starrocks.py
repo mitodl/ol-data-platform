@@ -413,8 +413,13 @@ def _refuse_ambiguous_login_suffix(
     turn ``ol_warehouse_qa`` into ``ol_wareh_qa``). A label named after a layer
     makes the profile schema the developer's own unlabelled copy of that layer.
 
-    :raises SystemExit: in either case.
+    It also has to be a prefix ``ol-dbt starrocks cleanup`` accepts (e.g. not
+    ``raw_example_com``, which starts with a layer name), or the copy could be
+    built but never dropped.
+
+    :raises SystemExit: in any of those cases.
     """
+    _refuse_cleanup_prefix(lake, suffix, _layer_schemas(dbt_dir))
     layers = _layer_schemas(dbt_dir) | {"raw"}
     if suffix in lake.schema or any(suffix in layer for layer in layers):
         err_console.print(
