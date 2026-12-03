@@ -358,7 +358,12 @@ def test_connect_ci_lake_uses_vault_ci_admin_over_a_port_forward(monkeypatch: py
         return "v-ci-admin", "secret"
 
     monkeypatch.setattr(_vault_auth, "fetch_vault_db_credentials", fetch)
-    monkeypatch.setattr(starrocks, "_start_port_forward", lambda cfg: calls.setdefault("port_forward", cfg))
+
+    def port_forward(cfg: dict[str, Any]) -> int:
+        calls["port_forward"] = cfg
+        return 19030
+
+    monkeypatch.setattr(starrocks, "_start_port_forward", port_forward)
     monkeypatch.setattr(mysql.connector, "connect", lambda **kwargs: calls.setdefault("connect", kwargs))
 
     fixtures_command.connect_ci_lake("my-oidc-role")
@@ -373,7 +378,8 @@ def test_connect_ci_lake_uses_vault_ci_admin_over_a_port_forward(monkeypatch: py
     assert calls["port_forward"]["eks_context"] == "data-ci"
     assert calls["connect"] == {
         "host": "127.0.0.1",
-        "port": 9030,
+        # The port the forward chose, which is not 9030 when that is taken.
+        "port": 19030,
         "user": "v-ci-admin",
         "password": "secret",  # pragma: allowlist secret
         "ssl_disabled": True,

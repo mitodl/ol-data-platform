@@ -19,6 +19,7 @@ from ol_dbt_cli.commands.starrocks import (
     _ENVS,
     _LAKE_TARGETS,
     _id_token_env_var,
+    _local_port,
     _local_raw_row_counts,
     _port_is_free,
     _profile_schema,
@@ -86,6 +87,7 @@ def test_ci_logs_in_through_ci_vault() -> None:
 
 _DBT_DIR = Path(__file__).parents[2] / "ol_dbt"
 _PROFILE_OUTPUTS = yaml.safe_load((_DBT_DIR / "profiles.yml").read_text())["open_learning"]["outputs"]
+_STARROCKS_PROFILE_TARGETS = {name for name, output in _PROFILE_OUTPUTS.items() if output["type"] == "starrocks"}
 _LOCATION_ROOTS = yaml.safe_load((_DBT_DIR / "dbt_project.yml").read_text())["vars"]["iceberg_schema_location_roots"]
 
 
@@ -424,6 +426,7 @@ def test_lake_target_gets_its_profile_schema_with_a_location_first(  # noqa: PLR
     host: str,
 ) -> None:
     mock_fetch.return_value = ("user", "pass")
+    mock_port_forward.return_value = 19030
     calls: list[str] = []
     mock_connect.return_value.cursor.return_value.execute.side_effect = lambda sql: calls.append(sql)
     mock_dbt_run.side_effect = lambda *_, **__: calls.append("dbt")
@@ -434,6 +437,8 @@ def test_lake_target_gets_its_profile_schema_with_a_location_first(  # noqa: PLR
     _, kwargs = mock_connect.call_args
     assert (kwargs["user"], kwargs["password"]) == ("user", "pass")  # pragma: allowlist secret
     assert kwargs["host"] == host
+    # Through the forward, whichever local port it chose; otherwise the FE's own.
+    assert kwargs["port"] == (19030 if host == "127.0.0.1" else 9030)
     # app cannot create databases in a lake catalog.
     assert mock_fetch.call_args.args[3] == "admin"
     assert calls == [
@@ -741,6 +746,76 @@ def test_port_is_free_false_when_bound() -> None:
 
 
 # ---------------------------------------------------------------------------
+# _local_port
+# ---------------------------------------------------------------------------
+
+
+def test_local_port_is_9030_when_free() -> None:
+    with patch("ol_dbt_cli.commands.starrocks._port_is_free", return_value=True):
+        assert _local_port(None) == 9030
+
+
+def test_local_port_moves_off_a_taken_9030() -> None:
+    """A local StarRocks on 9030 (the local lake) doesn't stop a remote build."""
+    with patch("ol_dbt_cli.commands.starrocks._port_is_free", side_effect=lambda port: port != 9030):
+        assert _local_port(None) == 19030
+
+
+def test_local_port_asks_the_os_when_9030_and_19030_are_taken() -> None:
+    with patch("ol_dbt_cli.commands.starrocks._port_is_free", side_effect=lambda port: port not in {9030, 19030}):
+        port = _local_port(None)
+    assert port not in {9030, 19030}
+    assert _port_is_free(port)
+
+
+def test_local_port_uses_the_port_asked_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        free = probe.getsockname()[1]
+    assert _local_port(free) == free
+    monkeypatch.setenv("STARROCKS_LOCAL_PORT", str(free))
+    assert _local_port(None) == free
+
+
+def test_local_port_refuses_a_taken_port_asked_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Asked for by name, a taken port is an error rather than quietly replaced."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as holder:
+        holder.bind(("127.0.0.1", 0))
+        holder.listen(1)
+        taken = holder.getsockname()[1]
+        with pytest.raises(SystemExit):
+            _local_port(taken)
+        monkeypatch.setenv("STARROCKS_LOCAL_PORT", str(taken))
+        with pytest.raises(SystemExit):
+            _local_port(None)
+
+
+@pytest.mark.parametrize(("env_port", "expected"), [(None, 9030), ("19030", 19030)])
+@pytest.mark.parametrize("target", sorted(_STARROCKS_PROFILE_TARGETS))
+def test_profile_port_comes_from_dbt_starrocks_port(target: str, env_port: str | None, expected: int) -> None:
+    """Every StarRocks target renders DBT_STARROCKS_PORT, an int, defaulting to 9030."""
+    profile = pytest.importorskip("dbt.config.profile")
+    renderer = pytest.importorskip("dbt.config.renderer")
+    from dbt_common.context import set_invocation_context  # noqa: PLC0415
+
+    environ = {
+        "DBT_STARROCKS_USERNAME": "x",
+        "DBT_STARROCKS_PASSWORD": "x",  # pragma: allowlist secret
+        "STARROCKS_USER": "x",
+        "STARROCKS_QA_ID_TOKEN_FILE": "/dev/null",
+        "STARROCKS_PRODUCTION_ID_TOKEN_FILE": "/dev/null",
+    }
+    if env_port is not None:
+        environ["DBT_STARROCKS_PORT"] = env_port
+    set_invocation_context(environ)
+    raw = yaml.safe_load((_DBT_DIR / "profiles.yml").read_text())["open_learning"]
+    _, rendered = profile.Profile.render_profile(
+        raw, "open_learning", target, renderer.ProfileRenderer({"schema_suffix": "x"})
+    )
+    assert rendered["port"] == expected
+
+
+# ---------------------------------------------------------------------------
 # run() target/env resolution and credential injection
 # ---------------------------------------------------------------------------
 
@@ -751,6 +826,8 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
         "DBT_STARROCKS_USERNAME",
         "DBT_STARROCKS_PASSWORD",
         "DBT_STARROCKS_HOST",
+        "DBT_STARROCKS_PORT",
+        "STARROCKS_LOCAL_PORT",
         "DBT_DATA_LAKE_ENV",
         "STARROCKS_USER",
         "STARROCKS_QA_ID_TOKEN_FILE",
@@ -764,14 +841,40 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
 @patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials")
 def test_default_env_uses_qa_target_and_port_forward(mock_fetch, mock_port_forward, mock_dbt_run) -> None:
     mock_fetch.return_value = ("v-token-user", "v-token-pass")
+    mock_port_forward.return_value = 19030
     run()
 
     mock_port_forward.assert_called_once()
     assert os.environ["DBT_STARROCKS_USERNAME"] == "v-token-user"
+    # dbt connects to whichever local port the forward chose.
+    assert os.environ["DBT_STARROCKS_PORT"] == "19030"
     assert os.environ["DBT_STARROCKS_PASSWORD"] == "v-token-pass"  # noqa: S105  # pragma: allowlist secret
     assert os.environ["DBT_STARROCKS_HOST"] == "127.0.0.1"
     _, kwargs = mock_dbt_run.call_args
     assert kwargs["target"] == _ENVS["qa"]["dbt_target"]
+
+
+@patch("ol_dbt_cli.commands.starrocks._dbt_run")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward")
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials")
+def test_local_port_is_passed_to_the_forward(mock_fetch, mock_port_forward, mock_dbt_run) -> None:
+    mock_fetch.return_value = ("user", "pass")
+    mock_port_forward.return_value = 19031
+    run(local_port=19031)
+
+    assert mock_port_forward.call_args.args[1] == 19031
+    assert os.environ["DBT_STARROCKS_PORT"] == "19031"
+
+
+@patch("ol_dbt_cli.commands.starrocks._dbt_run")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward")
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials")
+def test_local_port_without_a_forward_is_refused(mock_fetch, mock_port_forward, mock_dbt_run) -> None:
+    """Without a tunnel dbt connects to the FE's 9030, so a local port would be ignored."""
+    with pytest.raises(SystemExit):
+        run(env="ci", local_port=19031)
+    mock_fetch.assert_not_called()
+    mock_dbt_run.assert_not_called()
 
 
 @patch("ol_dbt_cli.commands.starrocks._dbt_run")
@@ -783,6 +886,7 @@ def test_ci_env_skips_port_forward_by_default(mock_fetch, mock_port_forward, moc
 
     mock_port_forward.assert_not_called()
     assert os.environ["DBT_STARROCKS_HOST"] == _ENVS["ci"]["host"]
+    assert os.environ["DBT_STARROCKS_PORT"] == "9030"
     _, kwargs = mock_dbt_run.call_args
     assert kwargs["target"] == _ENVS["ci"]["dbt_target"]
 
