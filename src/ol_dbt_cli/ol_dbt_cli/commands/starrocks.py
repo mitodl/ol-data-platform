@@ -980,15 +980,25 @@ def _refuse_cleanup_prefix(lake: _LakeTarget, prefix: str, layers: set[str]) -> 
     """Exit when *prefix* could match schemas that are not a developer copy.
 
     :raises SystemExit: when *prefix* is shorter than two characters, is not a
-        name Glue accepts, or is or starts with a layer name
-        (``ol_warehouse_qa_staging`` is the canonical staging schema).
+        name Glue accepts, is or starts with a layer name
+        (``ol_warehouse_qa_staging`` is the canonical staging schema), or ends
+        with one (``alice_staging``, the prefix ``--label staging`` makes, is
+        the staging schema of Alice's unlabelled copy).
     """
     valid = _GLUE_DATABASE_NAME.fullmatch(f"{lake.schema}_{prefix}") and not prefix.startswith("_")
     if len(prefix) < 2 or prefix.endswith("_") or not valid:  # noqa: PLR2004
         err_console.print(f"[red]{prefix!r} is not a schema suffix:[/] 2+ lowercase letters, digits and underscores.")
         sys.exit(1)
-    if any(prefix == layer or prefix.startswith(f"{layer}_") for layer in layers | {"raw"}):
+    protected = layers | {"raw"}
+    if any(prefix == layer or prefix.startswith(f"{layer}_") for layer in protected):
         err_console.print(f"[red]{prefix!r} starts with a layer name,[/] so it would match canonical schemas.")
+        sys.exit(1)
+    if layer := next((layer for layer in protected if prefix.endswith(f"_{layer}")), None):
+        owner = f"{lake.schema}_{prefix.removesuffix(f'_{layer}')}"
+        err_console.print(
+            f"[red]{lake.schema}_{prefix} is the {layer} schema of the copy {owner},[/] not a copy of its own. "
+            "Pick a --label or --suffix that does not end with a layer name."
+        )
         sys.exit(1)
 
 
