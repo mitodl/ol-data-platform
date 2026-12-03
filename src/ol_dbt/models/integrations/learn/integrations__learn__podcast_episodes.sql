@@ -50,6 +50,7 @@ with episodes as (
         and episodes.episode_audio_url is not null
 )
 
+, learn_episodes as (
 select
     -- MIT Learn's readable_id (learning_resources/etl/podcast.py,
     -- transform_episode): the <guid>, else the link or audio URL with the scheme
@@ -93,3 +94,23 @@ from current_episodes
 inner join podcasts
     on {{ regexp_replace_all('current_episodes.podcast_rss_url', "'^.*//'", "''") }}
     = podcasts.readable_id
+)
+
+-- Raw keeps the same guid in two feeds as two episodes, but Learn keys an
+-- episode on readable_id alone, so one row per id is delivered: the one whose
+-- podcast's readable_id sorts first. Learn's own ETL kept whichever feed it
+-- processed last.
+, first_podcast as (
+    select
+        readable_id
+        , min(podcast_readable_id) as podcast_readable_id
+    from learn_episodes
+    group by readable_id
+)
+
+select learn_episodes.*
+from learn_episodes
+inner join first_podcast
+    on
+        learn_episodes.readable_id = first_podcast.readable_id
+        and learn_episodes.podcast_readable_id = first_podcast.podcast_readable_id

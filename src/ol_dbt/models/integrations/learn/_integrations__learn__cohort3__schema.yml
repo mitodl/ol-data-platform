@@ -446,3 +446,25 @@ unit_tests:
     - {readable_id: g1, podcast_readable_id: example.com/feed.xml}
     - {readable_id: example.com/ep2, podcast_readable_id: example.com/feed.xml}
     - {readable_id: cdn.example.com/3.mp3, podcast_readable_id: example.com/feed.xml}
+
+- name: test_integrations__learn__podcast_episodes_one_row_per_shared_guid
+  description: >
+    The same guid in two feeds is two episodes in raw, but Learn keys an
+    episode on readable_id alone, so the view delivers the one whose podcast
+    sorts first.
+  model: integrations__learn__podcast_episodes
+  given:
+  - input: ref('stg__podcast__rss__episodes')
+    rows:
+    - {podcast_rss_url: "https://b.example.com/feed.xml", episode_key: shared, episode_guid: shared,
+      episode_title: from b, episode_audio_url: "https://cdn.example.com/b.mp3", episode_dlt_load_id: '1'}
+    - {podcast_rss_url: "https://a.example.com/feed.xml", episode_key: shared, episode_guid: shared,
+      episode_title: from a, episode_audio_url: "https://cdn.example.com/a.mp3", episode_dlt_load_id: '1'}
+  - input: ref('integrations__learn__podcasts')
+    rows:
+    - {readable_id: a.example.com/feed.xml}
+    - {readable_id: b.example.com/feed.xml}
+  expect:
+    rows:
+    - {readable_id: shared, podcast_readable_id: a.example.com/feed.xml, title: from
+        a}
