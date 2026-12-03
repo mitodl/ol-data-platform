@@ -22,7 +22,7 @@ inner join
     videos
     on video_events.platform = videos.platform
     and video_events.courserun_readable_id = videos.courserun_readable_id
-    and video_events.video_block_fk = substring(videos.video_block_pk, strpos(videos.video_block_pk, 'block@') + 6)
+    and video_events.video_block_fk = substring(videos.video_block_pk, {{ string_position("'block@'", 'videos.video_block_pk') }} + 6)
 inner join
     course_runs
     on video_events.courserun_readable_id = course_runs.courserun_readable_id
