@@ -30,7 +30,7 @@ whatever lineage gives it, e.g. a value derived in a way the rules above miss.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from graphlib import TopologicalSorter
 from typing import Any
@@ -133,6 +133,8 @@ class Resolution:
     """unique_id -> why its SQL could not be read, for models with a tagged upstream."""
     incomplete: set[str]
     """The failed models and everything downstream of them, whose propagated tags may be missing some."""
+    aliases: dict[str, str] = field(default_factory=dict)
+    """Source unique_id -> the node in the same manifest it was read as (a model read back through a source)."""
 
 
 def _relation_key(catalog: str | None, schema: str, name: str) -> str:
@@ -457,7 +459,8 @@ def _seed_from_upstream(
     return tags, incomplete
 
 
-def _parents(uid: str, node: dict[str, Any], aliases: dict[str, str]) -> list[str]:
+def read_parents(uid: str, node: dict[str, Any], aliases: dict[str, str]) -> list[str]:
+    """Return what *node* reads: its parents, with a source aliased to a model read as that model."""
     return [p for d in node["depends_on"]["nodes"] if (p := aliases.get(d, d)) != uid]
 
 
@@ -502,7 +505,7 @@ def resolve(manifest: dict[str, Any], catalog: dict[str, Any], built_elsewhere: 
     for source, target in aliases.items():
         sources_of.setdefault(target, []).append(source)
 
-    graph = {uid: [p for p in _parents(uid, n, aliases) if p in sql_nodes] for uid, n in sql_nodes.items()}
+    graph = {uid: [p for p in read_parents(uid, n, aliases) if p in sql_nodes] for uid, n in sql_nodes.items()}
 
     conflicts: list[Conflict] = []
 
@@ -525,7 +528,7 @@ def resolve(manifest: dict[str, Any], catalog: dict[str, Any], built_elsewhere: 
     for uid in TopologicalSorter(graph).static_order():
         node = sql_nodes[uid]
         propagated: dict[str, ColumnTag] = {}
-        tagged_parent = any(tags.get(parent) for parent in _parents(uid, node, aliases))
+        tagged_parent = any(tags.get(parent) for parent in read_parents(uid, node, aliases))
         if tagged_parent and not node.get("compiled_code"):
             # A manifest from `dbt parse` has no compiled SQL; without it lineage
             # can't be read, so this model is unread rather than untagged.
@@ -556,4 +559,4 @@ def resolve(manifest: dict[str, Any], catalog: dict[str, Any], built_elsewhere: 
         if uid not in incomplete:
             incomplete.add(uid)
             pending.extend(children.get(uid, []))
-    return Resolution(tags=tags, conflicts=conflicts, failures=failures, incomplete=incomplete)
+    return Resolution(tags=tags, conflicts=conflicts, failures=failures, incomplete=incomplete, aliases=aliases)
