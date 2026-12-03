@@ -213,6 +213,31 @@ def _sync(**kwargs: Any) -> bool:
     return False
 
 
+def test_load_reports_the_upstream_builds_conflicts(
+    server: FakeOpenMetadata, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    said: list[tuple[str, str]] = []
+    monkeypatch.setattr(pii_command, "say", lambda _style, verb, subject, _detail: said.append((verb, subject)))
+    built = json.loads((tmp_path / "dbt" / "target" / "manifest.json").read_text())
+    built["nodes"]["model.p.m"] = {
+        "unique_id": "model.p.m",
+        "name": "m",
+        "resource_type": "model",
+        "database": "lake",
+        "schema": "staging",
+        "alias": "m",
+        "compiled_code": "select email as contact from lake.raw.users",
+        "depends_on": {"nodes": ["source.p.raw.users"]},
+        "columns": {"contact": {"name": "contact", "meta": {"openmetadata": {"tags": ["PII.NonSensitive"]}}}},
+    }
+    (tmp_path / "upstream_manifest.json").write_text(json.dumps(built))
+    (tmp_path / "upstream_catalog.json").write_text(json.dumps({"nodes": {}, "sources": {}}))
+    pii_command._load(  # noqa: SLF001
+        "dbt", None, None, str(tmp_path / "upstream_manifest.json"), str(tmp_path / "upstream_catalog.json")
+    )
+    assert said == [("conflict", "model.p.m.contact (upstream)")]
+
+
 def test_sync_clears_the_suggestion_then_patches_the_declared_column(server: FakeOpenMetadata) -> None:
     assert _sync() is False
     [(_, clear_path, clear), (method, path, ops)] = server.writes()

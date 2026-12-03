@@ -18,7 +18,7 @@ from rich.markup import escape
 from ol_dbt_cli.commands._openmetadata_output import DatabaseOption, apply_patch, console, say
 from ol_dbt_cli.lib.git_utils import get_repo_root
 from ol_dbt_cli.lib.openmetadata import OpenMetadataClient, OpenMetadataError, default_database, quote_fqn
-from ol_dbt_cli.lib.pii_lineage import Resolution, resolve
+from ol_dbt_cli.lib.pii_lineage import Resolution, resolve, upstream
 from ol_dbt_cli.lib.pii_sync import TABLE_FIELDS, clearing_ops, patch_ops, relation_tags, restore_ops
 
 err_console = Console(stderr=True)
@@ -40,28 +40,64 @@ CatalogOption = Annotated[
     Parameter(name=["--catalog"], help="The manifest's catalog.json. Defaults to <dbt-dir>/target/catalog.json."),
 ]
 DbtDirOption = Annotated[str, Parameter(name=["--dbt-dir"], help="dbt project directory.")]
+UpstreamManifestOption = Annotated[
+    str | None,
+    Parameter(
+        name=["--upstream-manifest"],
+        help=(
+            "Manifest of the build that makes the tables this one reads through sources, e.g. the Trino build's "
+            "for the StarRocks b2b views, which read the dimensional tables back. Those sources take its tags."
+        ),
+    ),
+]
+UpstreamCatalogOption = Annotated[
+    str | None,
+    Parameter(name=["--upstream-catalog"], help="The upstream manifest's catalog.json. Required with it."),
+]
 
 
-def _load(dbt_dir: str, manifest_path: str | None, catalog_path: str | None) -> tuple[dict[str, Any], Resolution]:
+def _load(  # noqa: PLR0913
+    dbt_dir: str,
+    manifest_path: str | None,
+    catalog_path: str | None,
+    upstream_manifest_path: str | None = None,
+    upstream_catalog_path: str | None = None,
+) -> tuple[dict[str, Any], Resolution]:
     target = get_repo_root() / dbt_dir / "target"
     manifest = json.loads(Path(manifest_path or target / "manifest.json").read_text())
     catalog = json.loads(Path(catalog_path or target / "catalog.json").read_text())
+    if (upstream_manifest_path is None) != (upstream_catalog_path is None):
+        err_console.print("[red]Error:[/] pass --upstream-manifest and --upstream-catalog together.")
+        sys.exit(1)
     try:
-        resolution = resolve(manifest, catalog)
+        built_elsewhere = None
+        if upstream_manifest_path and upstream_catalog_path:
+            upstream_manifest = json.loads(Path(upstream_manifest_path).read_text())
+            upstream_catalog = json.loads(Path(upstream_catalog_path).read_text())
+            upstream_resolution = resolve(upstream_manifest, upstream_catalog)
+            for unique_id, reason in sorted(upstream_resolution.failures.items()):
+                say("yellow", "unread", f"{unique_id} (upstream)", f"its SQL could not be read: {reason}")
+            _say_conflicts(upstream_resolution, " (upstream)")
+            built_elsewhere = upstream(upstream_manifest, upstream_catalog, upstream_resolution)
+        resolution = resolve(manifest, catalog, built_elsewhere)
     except ValueError as exc:
         err_console.print(f"[red]Error:[/] {escape(str(exc))}")
         sys.exit(1)
     for unique_id, reason in sorted(resolution.failures.items()):
         say("yellow", "unread", unique_id, f"its SQL could not be read, so nothing propagates through it: {reason}")
+    _say_conflicts(resolution)
+    return {**manifest["sources"], **manifest["nodes"]}, resolution
+
+
+def _say_conflicts(resolution: Resolution, suffix: str = "") -> None:
     for conflict in resolution.conflicts:
         say(
             "yellow",
             "conflict",
-            f"{conflict.unique_id}.{conflict.column}",
-            f"keeps {conflict.kept.tag} from {conflict.kept.via}; lineage gives {conflict.propagated.tag} "
-            f"from {conflict.propagated.via}",
+            f"{conflict.unique_id}.{conflict.column}{suffix}",
+            f"keeps {conflict.kept.tag} from {conflict.kept.via}; overrides {conflict.overridden.tag} "
+            f"({conflict.overridden.origin}) from {conflict.overridden.via}",
         )
-    return {**manifest["sources"], **manifest["nodes"]}, resolution
 
 
 @pii_app.command
@@ -73,6 +109,8 @@ def report(
     ] = None,
     manifest_path: ManifestOption = None,
     catalog_path: CatalogOption = None,
+    upstream_manifest_path: UpstreamManifestOption = None,
+    upstream_catalog_path: UpstreamCatalogOption = None,
     dbt_dir: DbtDirOption = "src/ol_dbt",
 ) -> None:
     """Print each tagged column with its tag and where the tag came from.
@@ -81,7 +119,7 @@ def report(
     gives) and models whose SQL could not be read are printed first. Exits
     non-zero only when a column declares more than one PII tag.
     """
-    nodes, resolution = _load(dbt_dir, manifest_path, catalog_path)
+    nodes, resolution = _load(dbt_dir, manifest_path, catalog_path, upstream_manifest_path, upstream_catalog_path)
     for unique_id in sorted(resolution.tags):
         if model and nodes[unique_id]["name"] not in model:
             continue
