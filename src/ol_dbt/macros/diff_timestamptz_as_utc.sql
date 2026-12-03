@@ -14,6 +14,9 @@
   the local offset. Pinning the session to UTC instead would change what dev_local
   builds compute for cast(<timestamptz> as date), so the conversion is applied to
   the compared column only.
+
+  No starrocks__ body: dbt-starrocks reports both kinds as `datetime`, so
+  `ol-dbt diff` never asks for the conversion on a StarRocks target.
 -#}
 {% macro default__diff_timestamptz_as_utc(column_name) %}
   cast(at_timezone({{ column_name }}, 'UTC') as timestamp(6))
@@ -21,9 +24,4 @@
 
 {% macro duckdb__diff_timestamptz_as_utc(column_name) %}
   timezone('UTC', {{ column_name }})
-{%- endmacro %}
-
-{#- StarRocks has no zoned type, so a column there is already zone-less. -#}
-{% macro starrocks__diff_timestamptz_as_utc(column_name) %}
-  {{ column_name }}
 {%- endmacro %}

@@ -339,19 +339,31 @@ def _resolve_column_types(
 _MAX_TYPE_ROWS = 10_000
 
 
+_ZONED_TIMESTAMP_RE = re.compile(r"timestamptz|timestamp(\(\d+\))? with time zone")
+_PLAIN_TIMESTAMP_RE = re.compile(r"timestamp(\(\d+\))?( without time zone)?")
+
+
 def _timestamp_kind(data_type: str) -> Literal["zoned", "plain"] | None:
     """Classify a lower-cased type as a zoned timestamp, a plain timestamp, or neither.
 
     Covers DuckDB (``timestamp with time zone``, ``timestamptz``, ``timestamp``)
     and Trino (``timestamp(6) with time zone``, ``timestamp(6)``) spellings.
+    dbt-starrocks reports ``datetime`` for both, so a StarRocks target never
+    gets here with a pair to convert.
     """
-    if data_type.startswith("timestamptz") or (
-        data_type.startswith("timestamp") and data_type.endswith("with time zone")
-    ):
+    if _ZONED_TIMESTAMP_RE.fullmatch(data_type):
         return "zoned"
-    if data_type.startswith("timestamp"):
+    if _PLAIN_TIMESTAMP_RE.fullmatch(data_type):
         return "plain"
     return None
+
+
+def live_compared_columns(
+    old_types: dict[str, str], new_types: dict[str, str], exclude_columns: list[str]
+) -> list[str]:
+    """Return the columns both relations have in the warehouse, minus the excluded ones, in the old side's order."""
+    exclude = {c.lower() for c in exclude_columns}
+    return [c for c in old_types if c in new_types and c not in exclude]
 
 
 def column_type_differences(
@@ -383,11 +395,17 @@ def utc_normalized_columns(differences: list[TypeDifference]) -> tuple[frozenset
     return frozenset(old_side), frozenset(new_side)
 
 
+def _quote_expr(column: str) -> str:
+    """Jinja expression quoting *column*, as compare_relations does, so a reserved word (e.g. ``end``) parses."""
+    return f"adapter.quote('{column}')"
+
+
 def _select_column(column: str, utc_columns: frozenset[str]) -> str:
-    """Select *column*, as a plain UTC timestamp when it is in *utc_columns*."""
+    """Select *column* quoted, as a plain UTC timestamp when it is in *utc_columns*."""
+    name = _quote_expr(column)
     if column in utc_columns:
-        return f"{{{{ diff_timestamptz_as_utc('{column}') }}}} as {column}"
-    return column
+        return f"{{{{ diff_timestamptz_as_utc({name}) }}}} as {{{{ {name} }}}}"
+    return f"{{{{ {name} }}}}"
 
 
 # ---------------------------------------------------------------------------
@@ -596,8 +614,10 @@ def _compare_relations_sql(
     When *old_utc* or *new_utc* names a column, that side's column has to be
     converted before comparing, which compare_relations cannot do. The same
     comparison then goes through ``audit_helper.compare_queries`` with an
-    explicit select list of *columns* (the compared set, already without the
-    excluded columns) on each side.
+    explicit, quoted select list of *columns* on each side: the columns both
+    relations have in the warehouse, minus the excluded ones (see
+    :func:`live_compared_columns`), which is the set compare_relations itself
+    would select.
     """
     pk_arg = f", primary_key={_pk_string(primary_key)}" if primary_key else ""
     exclude_arg = f", exclude_columns={_jinja_list(exclude_columns)}" if exclude_columns else ""
@@ -690,20 +710,23 @@ def _compare_columns_sql(
         def key_expr(utc: frozenset[str]) -> str:
             # diff_composite_key interpolates each field as SQL text, so a
             # converted component is passed as the macro's rendered expression.
-            fields = ", ".join(f"diff_timestamptz_as_utc('{k}')" if k in utc else f"'{k}'" for k in primary_key)
+            fields = ", ".join(
+                f"diff_timestamptz_as_utc({_quote_expr(k)})" if k in utc else _quote_expr(k) for k in primary_key
+            )
             return f"{{{{ diff_composite_key([{fields}]) }}}} as {key}"
 
         a_select = ", ".join([key_expr(old_utc), *(_select_column(c, old_utc) for c in columns)])
         b_select = ", ".join([key_expr(new_utc), *(_select_column(c, new_utc) for c in columns)])
     else:
-        key = primary_key[0]
-        selected = list(dict.fromkeys([key, *columns]))
+        selected = list(dict.fromkeys([primary_key[0], *columns]))
+        key = f"{{{{ {_quote_expr(primary_key[0])} }}}}"
         a_select = ", ".join(_select_column(c, old_utc) for c in selected)
         b_select = ", ".join(_select_column(c, new_utc) for c in selected)
 
     aggregates = ["count(*) as total_rows"]
     for index, column in enumerate(columns):
-        a_col, b_col = f"a_query.{column}", f"b_query.{column}"
+        quoted = f"{{{{ {_quote_expr(column)} }}}}"
+        a_col, b_col = f"a_query.{quoted}", f"b_query.{quoted}"
         matched = f"when {a_col} = {b_col} then null when {a_col} is null and {b_col} is null then null"
         mismatched, missing_in_old, missing_in_new = _column_bucket_aliases(index)
         aggregates.extend(
@@ -1275,24 +1298,28 @@ def diff(
         "new_database": new_database,
     }
 
-    # Column types: reported when they differ, and a zoned timestamp facing a
-    # plain one is compared as a UTC timestamp. Only possible once both relations
-    # exist and both column sets resolved.
+    # Column types, read from the warehouse (so this works even when the static
+    # column sets did not resolve): reported when they differ, and a zoned
+    # timestamp facing a plain one is compared as a UTC timestamp.
     old_utc: frozenset[str] = frozenset()
     new_utc: frozenset[str] = frozenset()
-    if not schema_gate_skipped:
-        try:
-            old_types, new_types = _resolve_column_types(old, new, dbt_dir, target, **relation_kwargs)
-        except RuntimeError as exc:
-            notes.append(f"Column types could not be read, so type differences were not checked: {exc}")
-        else:
-            recon.type_differences = column_type_differences(old_types, new_types, recon.compared)
+    live_columns: list[str] = []
+    try:
+        old_types, new_types = _resolve_column_types(old, new, dbt_dir, target, **relation_kwargs)
+    except RuntimeError as exc:
+        notes.append(f"Column types could not be read, so type differences were not checked: {exc}")
+    else:
+        if old_types and new_types:
+            live_columns = live_compared_columns(old_types, new_types, exclude_list)
+            recon.type_differences = column_type_differences(old_types, new_types, live_columns)
             old_utc, new_utc = utc_normalized_columns(recon.type_differences)
-            if old_utc or new_utc:
-                notes.append(
-                    "Compared as UTC timestamps (timestamp with time zone on one side, without on the other): "
-                    f"{', '.join(sorted(old_utc | new_utc))}."
-                )
+        else:
+            notes.append("Column types came back empty for one side, so type differences were not checked.")
+    if old_utc or new_utc:
+        notes.append(
+            "Compared as UTC timestamps (timestamp with time zone on one side, without on the other): "
+            f"{', '.join(sorted(old_utc | new_utc))}."
+        )
 
     try:
         summary_rows = _run_dbt_show(
@@ -1302,7 +1329,7 @@ def diff(
                 primary_key_list,
                 exclude_list,
                 summarize=True,
-                columns=recon.compared,
+                columns=live_columns,
                 old_utc=old_utc,
                 new_utc=new_utc,
                 **relation_kwargs,
@@ -1321,7 +1348,7 @@ def diff(
                     primary_key_list,
                     exclude_list,
                     summarize=False,
-                    columns=recon.compared,
+                    columns=live_columns,
                     old_utc=old_utc,
                     new_utc=new_utc,
                     **relation_kwargs,
