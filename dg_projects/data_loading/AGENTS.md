@@ -116,14 +116,19 @@ get a translator subclass — see `EdxorgDltTranslator`.
 ### Changing a loaded table's primary key
 
 dlt keeps the old key columns' hints in its stored schema, so the first load after
-a key change fails in normalize. Launch one run of the loader's assets tagged
+a key change fails in normalize. For a loader built with `build_ingest_assets`
+(the others, e.g. google_ads, edxorg_s3, ocw_content, ignore the tag), launch one
+run of the loader's assets tagged
 `ol/dlt_refresh=<name>_ingest` (e.g. `ol/dlt_refresh=podcast_rss_ingest`): it
 passes `refresh="drop_resources"` to dlt, which drops the selected tables with
 their schema and state and loads them again. Select every asset of the loader
 whose key changed, since only selected tables are dropped. A run that also selects
-another loader fails. The drop loses rows the source no longer returns, so turn on
-the unit's raw history and let it snapshot the old table first, and run the
-tagged load in every environment that ingests the source.
+another asset fails before it drops anything. The drop loses rows the source no
+longer returns, so turn on the unit's raw history and let it snapshot the old
+table first, and run the tagged load in every environment that ingests the
+source. A source that skips what it can't fetch (e.g. an RSS feed that times out)
+reloads without it, so compare the reloaded row counts with the old ones before
+dbt runs on them, and run the tagged load again if they fall short.
 
 ### Validate
 
