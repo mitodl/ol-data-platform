@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 from cyclopts import App, Parameter
 from rich.console import Console
@@ -19,7 +19,17 @@ from ol_dbt_cli.commands._openmetadata_output import DatabaseOption, apply_patch
 from ol_dbt_cli.lib.git_utils import get_repo_root
 from ol_dbt_cli.lib.openmetadata import OpenMetadataClient, OpenMetadataError, default_database, quote_fqn
 from ol_dbt_cli.lib.pii_lineage import Resolution, resolve, upstream
-from ol_dbt_cli.lib.pii_sync import TABLE_FIELDS, clearing_ops, patch_ops, relation_tags, restore_ops
+from ol_dbt_cli.lib.pii_sync import (
+    SYNCED_RESOURCE_TYPES,
+    TABLE_FIELDS,
+    clearing_ops,
+    patch_ops,
+    relation_tags,
+    restore_ops,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 err_console = Console(stderr=True)
 
@@ -54,6 +64,41 @@ UpstreamCatalogOption = Annotated[
     str | None,
     Parameter(name=["--upstream-catalog"], help="The upstream manifest's catalog.json. Required with it."),
 ]
+WithoutCatalogOption = Annotated[
+    bool,
+    Parameter(
+        name=["--without-catalog"],
+        help=(
+            "Read no catalog.json for the manifest, for a build that uploads none (the StarRocks build). "
+            "`select *` then expands only to the columns the manifest or the upstream catalog lists."
+        ),
+    ),
+]
+CompiledOnlyOption = Annotated[
+    bool,
+    Parameter(
+        name=["--compiled-only"],
+        help=(
+            "Leave out the models the manifest has no compiled SQL for, for a build that compiles only its "
+            "selection (the StarRocks build compiles only the b2b views): the others are another build's, so "
+            "they are neither synced nor reported unread, unless a compiled model reads one."
+        ),
+    ),
+]
+EMPTY_CATALOG: dict[str, Any] = {"nodes": {}, "sources": {}}
+BUILT_RESOURCE_TYPES = SYNCED_RESOURCE_TYPES - {"source"}
+SQL_RESOURCE_TYPES = {"model", "snapshot"}
+
+
+def _uncompiled(manifest: dict[str, Any]) -> set[str]:
+    """Return the models and snapshots with no compiled SQL that no compiled node depends on."""
+    compiled = [n for n in manifest["nodes"].values() if n.get("compiled_code")]
+    read = {parent for node in compiled for parent in node["depends_on"]["nodes"]}
+    return {
+        uid
+        for uid, node in manifest["nodes"].items()
+        if node["resource_type"] in SQL_RESOURCE_TYPES and not node.get("compiled_code") and uid not in read
+    }
 
 
 def _load(  # noqa: PLR0913
@@ -62,13 +107,21 @@ def _load(  # noqa: PLR0913
     catalog_path: str | None,
     upstream_manifest_path: str | None = None,
     upstream_catalog_path: str | None = None,
+    *,
+    without_catalog: bool = False,
+    compiled_only: bool = False,
 ) -> tuple[dict[str, Any], Resolution]:
-    target = get_repo_root() / dbt_dir / "target"
-    manifest = json.loads(Path(manifest_path or target / "manifest.json").read_text())
-    catalog = json.loads(Path(catalog_path or target / "catalog.json").read_text())
     if (upstream_manifest_path is None) != (upstream_catalog_path is None):
         err_console.print("[red]Error:[/] pass --upstream-manifest and --upstream-catalog together.")
         sys.exit(1)
+    if without_catalog and catalog_path:
+        err_console.print("[red]Error:[/] pass --catalog or --without-catalog, not both.")
+        sys.exit(1)
+    target = get_repo_root() / dbt_dir / "target"
+    manifest = json.loads(Path(manifest_path or target / "manifest.json").read_text())
+    catalog = (
+        EMPTY_CATALOG if without_catalog else json.loads(Path(catalog_path or target / "catalog.json").read_text())
+    )
     try:
         built_elsewhere = None
         if upstream_manifest_path and upstream_catalog_path:
@@ -83,10 +136,15 @@ def _load(  # noqa: PLR0913
     except ValueError as exc:
         err_console.print(f"[red]Error:[/] {escape(str(exc))}")
         sys.exit(1)
+    nodes = {**manifest["sources"], **manifest["nodes"]}
+    if compiled_only:
+        uncompiled = _uncompiled(manifest)
+        nodes = {uid: node for uid, node in nodes.items() if uid not in uncompiled}
+        resolution.failures = {uid: r for uid, r in resolution.failures.items() if uid not in uncompiled}
     for unique_id, reason in sorted(resolution.failures.items()):
         say("yellow", "unread", unique_id, f"its SQL could not be read, so nothing propagates through it: {reason}")
     _say_conflicts(resolution)
-    return {**manifest["sources"], **manifest["nodes"]}, resolution
+    return nodes, resolution
 
 
 def _say_conflicts(resolution: Resolution, suffix: str = "") -> None:
@@ -111,6 +169,8 @@ def report(
     catalog_path: CatalogOption = None,
     upstream_manifest_path: UpstreamManifestOption = None,
     upstream_catalog_path: UpstreamCatalogOption = None,
+    without_catalog: WithoutCatalogOption = False,
+    compiled_only: CompiledOnlyOption = False,
     dbt_dir: DbtDirOption = "src/ol_dbt",
 ) -> None:
     """Print each tagged column with its tag and where the tag came from.
@@ -119,9 +179,17 @@ def report(
     gives) and models whose SQL could not be read are printed first. Exits
     non-zero only when a column declares more than one PII tag.
     """
-    nodes, resolution = _load(dbt_dir, manifest_path, catalog_path, upstream_manifest_path, upstream_catalog_path)
+    nodes, resolution = _load(
+        dbt_dir,
+        manifest_path,
+        catalog_path,
+        upstream_manifest_path,
+        upstream_catalog_path,
+        without_catalog=without_catalog,
+        compiled_only=compiled_only,
+    )
     for unique_id in sorted(resolution.tags):
-        if model and nodes[unique_id]["name"] not in model:
+        if unique_id not in nodes or (model and nodes[unique_id]["name"] not in model):
             continue
         console.print(f"[bold]{escape(unique_id)}[/]")
         for column, tag in sorted(resolution.tags[unique_id].items()):
@@ -155,6 +223,22 @@ def _set_after_clear(
         raise
 
 
+def _kinds_naming_no_database(nodes: Iterable[dict[str, Any]]) -> list[str]:
+    """Return "models" and/or "sources" for each kind the manifest has but names no database on.
+
+    A manifest can name a database on its sources and none on its models (a
+    StarRocks build's sources name the lake catalog), so the two are checked
+    apart.
+    """
+    kinds: dict[str, list[bool]] = {"models": [], "sources": []}
+    for node in nodes:
+        if node["resource_type"] in BUILT_RESOURCE_TYPES:
+            kinds["models"].append(bool(node.get("database")))
+        elif node["resource_type"] == "source":
+            kinds["sources"].append(bool(node.get("database")))
+    return [kind for kind, named in kinds.items() if named and not any(named)]
+
+
 @pii_app.command
 def sync(  # noqa: PLR0913
     *,
@@ -168,6 +252,10 @@ def sync(  # noqa: PLR0913
     database: DatabaseOption = None,
     manifest_path: ManifestOption = None,
     catalog_path: CatalogOption = None,
+    without_catalog: WithoutCatalogOption = False,
+    compiled_only: CompiledOnlyOption = False,
+    upstream_manifest_path: UpstreamManifestOption = None,
+    upstream_catalog_path: UpstreamCatalogOption = None,
     dbt_dir: DbtDirOption = "src/ol_dbt",
     dry_run: Annotated[
         bool,
@@ -184,13 +272,28 @@ def sync(  # noqa: PLR0913
     tags are only added. A relation OpenMetadata has not catalogued yet is
     skipped and tagged by a later sync. Exits non-zero when any table failed
     to patch or any model's SQL could not be read; the rest still syncs.
+
+    To tag the StarRocks b2b views, sync the StarRocks build's manifest with
+    ``--service StarRocks --database default_catalog --without-catalog
+    --compiled-only`` and the Trino build's manifest and catalog as
+    ``--upstream-*``: the views read the dimensional tables that build makes.
     """
-    nodes, resolution = _load(dbt_dir, manifest_path, catalog_path)
+    nodes, resolution = _load(
+        dbt_dir,
+        manifest_path,
+        catalog_path,
+        upstream_manifest_path,
+        upstream_catalog_path,
+        without_catalog=without_catalog,
+        compiled_only=compiled_only,
+    )
     default_database(nodes.values(), database)
-    if not any(node.get("database") for node in nodes.values()):
-        # A StarRocks manifest leaves `database` null, so no relation would resolve.
+    if unplaced := _kinds_naming_no_database(nodes.values()):
+        # dbt-starrocks leaves `database` null on what it builds, so those relations would all be skipped.
         err_console.print(
-            "[red]Error:[/] no node in the manifest names a database; pass --database (e.g. ol_data_lake_production)."
+            f"[red]Error:[/] no {' or '.join(unplaced)} in the manifest names a database. Pass --database with the "
+            "one OpenMetadata files them under: default_catalog for a StarRocks build into its internal catalog, "
+            "ol_data_lake_production for one into the lake."
         )
         sys.exit(1)
     client = OpenMetadataClient.from_env()

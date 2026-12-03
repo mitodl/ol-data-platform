@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import Any
 from urllib.parse import unquote
 
 import pytest
@@ -11,9 +12,6 @@ from ol_dbt_cli.lib.openmetadata import default_database
 from ol_dbt_cli.lib.pii_lineage import ColumnTag, Origin, PiiTag, Resolution
 from ol_dbt_cli.lib.pii_sync import clearing_ops, patch_ops, relation_tags, restore_ops, table_fqn
 from tests.openmetadata_fakes import NOT_FOUND, RecordingOpenMetadata, install
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 SERVICE = "Starburst Galaxy"
 SUGGESTED = {"tagFQN": "PII.Sensitive", "source": "Classification", "labelType": "Generated", "state": "Suggested"}
@@ -338,6 +336,124 @@ def test_a_starrocks_manifest_syncs_under_the_database_given(server: FakeOpenMet
     path.write_text(json.dumps(manifest))
     assert _sync(database="lake") is False
     assert [(method, table) for method, table, _ in server.writes()] == [("PATCH", "/v1/tables/t-1")] * 2
+
+
+def _views_builds(tmp_path: Path) -> dict[str, str]:
+    """Write a Trino build that makes ``dim_user`` from raw users, and a StarRocks build whose view reads it back.
+
+    As in production: the StarRocks build's models name no database, its
+    ``dimensional`` source names the lake, and it uploads no catalog.
+    """
+    trino = json.loads((tmp_path / "dbt" / "target" / "manifest.json").read_text())
+    trino["nodes"]["model.p.dim_user"] = {
+        "unique_id": "model.p.dim_user",
+        "name": "dim_user",
+        "resource_type": "model",
+        "database": "lake",
+        "schema": "warehouse_dimensional",
+        "alias": "dim_user",
+        "compiled_code": "select email from lake.raw.users",
+        "depends_on": {"nodes": ["source.p.raw.users"]},
+        "columns": {"email": {"name": "email"}},
+    }
+    read_back = {
+        "unique_id": "source.p.dimensional.dim_user",
+        "name": "dim_user",
+        "resource_type": "source",
+        "database": "lake",
+        "schema": "warehouse_dimensional",
+        "identifier": "dim_user",
+        "columns": {},
+    }
+    view = {
+        "unique_id": "model.p.mv_learner",
+        "name": "mv_learner",
+        "resource_type": "model",
+        "database": None,
+        "schema": "b2b",
+        "alias": "mv_learner",
+        "compiled_code": "select email as learner_email from `lake`.`warehouse_dimensional`.`dim_user`",
+        "depends_on": {"nodes": [read_back["unique_id"]]},
+        "columns": {},
+    }
+    # The StarRocks build compiles only its selection, so its dim_user has a tagged parent and no SQL. It
+    # renders in another schema there, so the source that names the Trino build's table does not alias it.
+    uncompiled = {
+        **trino["nodes"]["model.p.dim_user"],
+        "database": None,
+        "schema": "dimensional",
+        "compiled_code": None,
+    }
+    starrocks = {
+        "metadata": {"adapter_type": "starrocks"},
+        "sources": {**trino["sources"], read_back["unique_id"]: read_back},
+        "nodes": {view["unique_id"]: view, uncompiled["unique_id"]: uncompiled},
+    }
+    paths = {
+        "manifest_path": tmp_path / "starrocks_manifest.json",
+        "upstream_manifest_path": tmp_path / "trino_manifest.json",
+        "upstream_catalog_path": tmp_path / "trino_catalog.json",
+    }
+    paths["manifest_path"].write_text(json.dumps(starrocks))
+    paths["upstream_manifest_path"].write_text(json.dumps(trino))
+    paths["upstream_catalog_path"].write_text(json.dumps({"nodes": {}, "sources": {}}))
+    return {name: str(path) for name, path in paths.items()}
+
+
+def _sync_views(paths: dict[str, str], **kwargs: Any) -> bool:
+    try:
+        pii_command.sync(service="StarRocks", dbt_dir="dbt", without_catalog=True, **paths, **kwargs)
+    except SystemExit as exc:
+        return exc.code != 0
+    return False
+
+
+def test_a_starrocks_view_takes_the_tags_of_the_table_the_trino_build_makes(
+    server: FakeOpenMetadata, tmp_path: Path
+) -> None:
+    server.tables["StarRocks.default_catalog.b2b.mv_learner"] = {**_table(("learner_email", [])), "id": "t-mv"}
+    assert _sync_views(_views_builds(tmp_path), database="default_catalog", compiled_only=True) is False
+    # The sources name the lake under StarRocks, which OpenMetadata does not catalog: skipped.
+    assert server.writes() == [
+        (
+            "PATCH",
+            "/v1/tables/t-mv",
+            [{"op": "add", "path": "/columns/0/tags", "value": [_label("PII.Sensitive", "Propagated")]}],
+        )
+    ]
+
+
+def test_a_manifest_whose_models_name_no_database_is_refused_though_its_sources_do(
+    server: FakeOpenMetadata, tmp_path: Path
+) -> None:
+    server.tables["StarRocks.default_catalog.b2b.mv_learner"] = {**_table(("learner_email", [])), "id": "t-mv"}
+    assert _sync_views(_views_builds(tmp_path), compiled_only=True) is True
+    assert server.writes() == []
+
+
+def test_without_compiled_only_a_model_the_build_did_not_compile_fails_the_sync(
+    server: FakeOpenMetadata, tmp_path: Path
+) -> None:
+    server.tables["StarRocks.default_catalog.b2b.mv_learner"] = {**_table(("learner_email", [])), "id": "t-mv"}
+    assert _sync_views(_views_builds(tmp_path), database="default_catalog") is True
+
+
+def test_compiled_only_keeps_an_uncompiled_model_a_compiled_one_reads(
+    server: FakeOpenMetadata, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said: list[str] = []
+    monkeypatch.setattr(pii_command, "say", lambda _style, verb, subject, _detail: said.append(f"{verb} {subject}"))
+    paths = _views_builds(tmp_path)
+    manifest = json.loads(Path(paths["manifest_path"]).read_text())
+    manifest["nodes"]["model.p.mv_learner"]["depends_on"]["nodes"].append("model.p.dim_user")
+    Path(paths["manifest_path"]).write_text(json.dumps(manifest))
+    assert _sync_views(paths, database="default_catalog", compiled_only=True) is True
+    assert "unread model.p.dim_user" in said
+
+
+def test_a_catalog_and_without_catalog_together_are_refused(server: FakeOpenMetadata, tmp_path: Path) -> None:
+    assert _sync(without_catalog=True, catalog_path=str(tmp_path / "dbt" / "target" / "catalog.json")) is True
+    assert server.writes() == []
 
 
 @pytest.mark.parametrize("database", ["ol_data_lake_production", None], ids=["trino", "starrocks"])
