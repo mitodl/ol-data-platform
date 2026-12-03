@@ -12,28 +12,34 @@
   the rows it pulls) could never retire one.
 
   Rows are kept while the load that last saw them is less than
-  {{ var('podcast_absence_grace_days', 3) }} days older than the newest load in
-  the table, rather than only the newest load. The grace period exists because
-  the dlt source SKIPS a feed it cannot fetch or parse: with a strict
+  {{ var('podcast_absence_grace_hours', 60) }} hours older than the newest
+  podcast load, rather than only the newest load. The grace period exists
+  because the dlt source SKIPS a feed it cannot fetch or parse: with a strict
   most-recent-load filter, one transient RSS outage would drop that podcast
   from the model and unpublish a live podcast and all its episodes. At the
-  daily 04:00 UTC load, a podcast must be missing three loads in a row before
-  it is treated as removed. If the loader itself stops, nothing ages out,
-  because the window is measured from the newest load, not from now.
+  daily 04:00 UTC load, a podcast missing two loads in a row (48h) is kept and
+  one missing three (72h) is dropped; 60h sits between them, so a few minutes
+  of start-time jitter can't decide it. While the loader itself is stopped
+  nothing ages out, because the window is measured from the newest load, not
+  from now.
 
   The window is time, not a count of distinct load ids: the table holds only
   the load ids its rows still carry, so a row left behind would stay "two
-  loads ago" until two more loads also left rows behind.
+  loads ago" until two more loads also left rows behind. The cost: on the
+  first load after the loader was down 60h or more, a feed that fails that
+  one time is dropped with no grace, since its row's load is as old as the
+  outage. Telling those apart needs a record of the loads that ran, which
+  raw doesn't have (dlt's _dlt_loads isn't in Glue).
 #}
 
 with channels as (
     select * from {{ ref('stg__podcast__rss__channels') }}
 )
 
--- A dlt load id is the load's start time in epoch seconds.
+-- A dlt load id is the load's start time in epoch seconds. The episodes
+-- view measures from this same instant (podcast_newest_load).
 , newest_load as (
-    select max({{ dlt_load_id_timestamp('podcast_dlt_load_id') }}) as loaded_at
-    from channels
+    select {{ podcast_newest_load() }} as loaded_at
 )
 
 , current_channels as (
@@ -42,7 +48,7 @@ with channels as (
     cross join newest_load
     where
         {{ dlt_load_id_timestamp('channels.podcast_dlt_load_id') }}
-        > {{ dbt.dateadd('day', -var('podcast_absence_grace_days', 3), 'newest_load.loaded_at') }}
+        > {{ dbt.dateadd('hour', -var('podcast_absence_grace_hours', 60), 'newest_load.loaded_at') }}
 )
 
 select

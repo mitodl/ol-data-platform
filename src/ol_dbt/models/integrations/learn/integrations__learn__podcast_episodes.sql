@@ -16,8 +16,9 @@
   episodes to the UNFILTERED staging table would let an episode still inside
   its grace window attach to a channel that had already aged out of the
   podcasts model -- producing rows whose podcast_readable_id matches no
-  podcast in that model. Each table's window is measured from its own newest
-  load. Reading the
+  podcast in that model. Both windows are measured from the same instant, the
+  newest load of either table, so a channel and its episodes age out together.
+  Reading the
   parent from the podcasts model makes referential integrity structural instead
   of coincidental -- an episode can only exist here if its podcast ships.
 #}
@@ -33,8 +34,7 @@ with episodes as (
 -- See integrations__learn__podcasts for why the window is a grace period
 -- measured in time from the newest load.
 , newest_load as (
-    select max({{ dlt_load_id_timestamp('episode_dlt_load_id') }}) as loaded_at
-    from episodes
+    select {{ podcast_newest_load() }} as loaded_at
 )
 
 -- MIT Learn's PodcastEpisode needs an audio file, so items without one, which
@@ -45,7 +45,7 @@ with episodes as (
     cross join newest_load
     where
         {{ dlt_load_id_timestamp('episodes.episode_dlt_load_id') }}
-        > {{ dbt.dateadd('day', -var('podcast_absence_grace_days', 3), 'newest_load.loaded_at') }}
+        > {{ dbt.dateadd('hour', -var('podcast_absence_grace_hours', 60), 'newest_load.loaded_at') }}
         and episodes.episode_audio_url is not null
 )
 
