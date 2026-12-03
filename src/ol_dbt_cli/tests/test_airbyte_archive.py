@@ -82,6 +82,7 @@ def test_history_excludes_carry_over_and_name_the_archive() -> None:
         "raw_table": "raw__app__a",
         "exclude_columns": ["extra_data"],
         "primary_key": [],
+        "dlt_appends": False,
     }
 
 
@@ -105,8 +106,8 @@ def test_the_diff_reads_the_unit_tables_after_the_flip_removes_the_connections()
         },
     )
     assert [table.as_arg() for table in diff_tables(flipped)] == [
-        {"raw_table": "raw__app__a", "exclude_columns": [], "primary_key": ["id"]},
-        {"raw_table": "raw__app__b", "exclude_columns": [], "primary_key": ["id"]},
+        {"raw_table": "raw__app__a", "exclude_columns": [], "primary_key": ["id"], "dlt_appends": False},
+        {"raw_table": "raw__app__b", "exclude_columns": [], "primary_key": ["id"], "dlt_appends": False},
     ]
 
 
@@ -118,22 +119,20 @@ def test_the_diff_refuses_a_nested_key_path() -> None:
     assert [table.raw_table for table in archive_tables(unit)] == ["raw__app__a"]
 
 
-def test_an_appending_dlt_source_has_nothing_to_diff() -> None:
+def test_an_appending_dlt_source_is_cut_over_like_any_other() -> None:
+    # pyiceberg's append refuses data missing Airbyte's required columns just as
+    # its overwrite does, so an appending source gets tables of its own and the
+    # archive keeps what Airbyte appended.
     unit = _unit(
         [_connection("production", ["a"])],
-        [_table("a")],
+        [_table("a", sync_mode="incremental_append", modeled=True)],
         dlt={"source_module": "ol_dlt.sources.app", "write_disposition": "append"},
     )
-    assert diff_tables(unit) == []
-
-
-def test_a_dlt_source_appending_to_the_same_tables_needs_no_archive() -> None:
-    unit = _unit(
-        [_connection("production", ["a"])],
-        [_table("a")],
-        dlt={"source_module": "ol_dlt.sources.app", "write_disposition": "append"},
-    )
-    assert archive_tables(unit) == []
+    # The comparison reads its raw side at the latest load per key, since an
+    # appending source can load a key more than once. Both lists carry the flag.
+    assert [(table.raw_table, table.dlt_appends) for table in archive_tables(unit)] == [("raw__app__a", True)]
+    assert [(table.raw_table, table.dlt_appends) for table in diff_tables(unit)] == [("raw__app__a", True)]
+    assert unregister_tables(unit) == ["raw__app__a"]
 
 
 def test_active_connections_are_named_per_environment() -> None:
@@ -193,12 +192,6 @@ def test_unregister_covers_the_modeled_tables_before_and_after_the_flip() -> Non
     before = _unit([_connection("production", ["a", "b", "c", "d"])], tables, dlt=DLT_REPLACE)
     after = Unit(path=before.path, data={**before.data, "loader": "dlt", "airbyte": None})
     assert unregister_tables(before) == unregister_tables(after) == ["raw__app__a", "raw__app__c"]
-
-
-def test_an_appending_dlt_source_keeps_its_airbyte_tables() -> None:
-    unit = _unit([_connection("production", ["a"])], [_table("a", modeled=True)], dlt={"write_disposition": "append"})
-    with pytest.raises(RenderError, match="appends"):
-        unregister_tables(unit)
 
 
 def test_a_unit_with_no_dlt_source_is_refused() -> None:

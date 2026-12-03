@@ -11,33 +11,44 @@
   podcasts forever, and MIT Learn (which unpublishes only what is ABSENT from
   the rows it pulls) could never retire one.
 
-  Rows are filtered to those seen in the last {{ var('podcast_absence_grace_loads', 3) }}
-  loads rather than only the most recent one. The grace period exists because
-  the dlt source SKIPS a feed it cannot fetch or parse: with a strict
+  Rows are kept while the load that last saw them is less than
+  {{ var('podcast_absence_grace_hours', 60) }} hours older than the newest
+  podcast load, rather than only the newest load. The grace period exists
+  because the dlt source SKIPS a feed it cannot fetch or parse: with a strict
   most-recent-load filter, one transient RSS outage would drop that podcast
-  from the model and unpublish a live podcast and all its episodes. At a daily
-  ingest cadence a podcast must be missing three consecutive days before it is
-  treated as removed.
+  from the model and unpublish a live podcast and all its episodes. At the
+  daily 04:00 UTC load, a podcast missing two loads in a row (48h) is kept and
+  one missing three (72h) is dropped; 60h sits between them, so a few minutes
+  of start-time jitter can't decide it. While the loader itself is stopped
+  nothing ages out, because the window is measured from the newest load, not
+  from now.
+
+  The window is time, not a count of distinct load ids: the table holds only
+  the load ids its rows still carry, so a row left behind would stay "two
+  loads ago" until two more loads also left rows behind. The cost: on the
+  first load after the loader was down 60h or more, a feed that fails that
+  one time is dropped with no grace, since its row's load is as old as the
+  outage. Telling those apart needs a record of the loads that ran, which
+  raw doesn't have (dlt's _dlt_loads isn't in Glue).
 #}
 
 with channels as (
     select * from {{ ref('stg__podcast__rss__channels') }}
 )
 
--- Rank the distinct load ids so recency can be expressed in "loads ago"
--- rather than by comparing opaque load-id strings. rank 1 = most recent load.
-, loads as (
-    select
-        podcast_dlt_load_id
-        , row_number() over (order by podcast_dlt_load_id desc) as loads_ago
-    from (select distinct podcast_dlt_load_id from channels) as channel_loads
+-- A dlt load id is the load's start time in epoch seconds. The episodes
+-- view measures from this same instant (podcast_newest_load).
+, newest_load as (
+    select {{ podcast_newest_load() }} as loaded_at
 )
 
 , current_channels as (
     select channels.*
     from channels
-    inner join loads on channels.podcast_dlt_load_id = loads.podcast_dlt_load_id
-    where loads.loads_ago <= {{ var('podcast_absence_grace_loads', 3) }}
+    cross join newest_load
+    where
+        {{ dlt_load_id_timestamp('channels.podcast_dlt_load_id') }}
+        > {{ dbt.dateadd('hour', -var('podcast_absence_grace_hours', 60), 'newest_load.loaded_at') }}
 )
 
 select

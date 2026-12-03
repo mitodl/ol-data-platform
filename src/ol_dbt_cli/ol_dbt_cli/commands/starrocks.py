@@ -993,15 +993,25 @@ def _refuse_cleanup_prefix(lake: _LakeTarget, prefix: str, layers: set[str]) -> 
     """Exit when *prefix* could match schemas that are not a developer copy.
 
     :raises SystemExit: when *prefix* is shorter than two characters, is not a
-        name Glue accepts, or is or starts with a layer name
-        (``ol_warehouse_qa_staging`` is the canonical staging schema).
+        name Glue accepts, is or starts with a layer name
+        (``ol_warehouse_qa_staging`` is the canonical staging schema), or ends
+        with one (``alice_staging``, the prefix ``--label staging`` makes, is
+        the staging schema of Alice's unlabelled copy).
     """
     valid = _GLUE_DATABASE_NAME.fullmatch(f"{lake.schema}_{prefix}") and not prefix.startswith("_")
     if len(prefix) < 2 or prefix.endswith("_") or not valid:  # noqa: PLR2004
         err_console.print(f"[red]{prefix!r} is not a schema suffix:[/] 2+ lowercase letters, digits and underscores.")
         sys.exit(1)
-    if any(prefix == layer or prefix.startswith(f"{layer}_") for layer in layers | {"raw"}):
+    protected = layers | {"raw"}
+    if any(prefix == layer or prefix.startswith(f"{layer}_") for layer in protected):
         err_console.print(f"[red]{prefix!r} starts with a layer name,[/] so it would match canonical schemas.")
+        sys.exit(1)
+    if layer := next((layer for layer in protected if prefix.endswith(f"_{layer}")), None):
+        owner = f"{lake.schema}_{prefix.removesuffix(f'_{layer}')}"
+        err_console.print(
+            f"[red]{lake.schema}_{prefix} is the {layer} schema of the copy {owner},[/] not a copy of its own. "
+            "Pick a --label or --suffix that does not end with a layer name."
+        )
         sys.exit(1)
 
 
@@ -1041,9 +1051,6 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
     ] = None,
     execute: Annotated[bool, Parameter(help="Drop the tables and schemas (default: list them only).")] = False,
     yes: Annotated[bool, Parameter(help="Skip the typed confirmation (not with --suffix).")] = False,
-    project_dir: Annotated[
-        str | None, Parameter(name="--project-dir", help="Path to the dbt project root.", show_default=False)
-    ] = None,
 ) -> None:
     """Drop your developer copy of a lake: the ``starrocks_dev_<env>`` schemas named after you.
 
@@ -1068,8 +1075,9 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
 
     target, lake = _DEV_LAKE_TARGETS[env]
     _require_live_id_token(target, env)
-    dbt_dir = _find_dbt_dir(project_dir)
-    layers = _layer_schemas(dbt_dir)
+    # No --project-dir: the layer names are what keeps the canonical schemas out
+    # of the match, so they come from this repo's project and nowhere else.
+    layers = _layer_schemas(_find_dbt_dir(None))
     if suffix is not None and label is not None:
         err_console.print("[red]--suffix names the whole suffix;[/] --label only applies to your own copies.")
         sys.exit(1)

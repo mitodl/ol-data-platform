@@ -15,4 +15,4 @@ packages:
 - name: dbt_date
   package: godatadriven/dbt_date
   version: 0.19.0
-sha1_hash: aa0e3bfbe30554f9aac72b551909268d7edf28f4
+sha1_hash: b7645d73d72bbb1949909b50f315429f703b67f6

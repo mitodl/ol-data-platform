@@ -141,27 +141,28 @@ def history_tables(units: list[Unit]) -> dict[str, list[HistoryTable]]:
         if not tables:
             continue
         absence = history_absence(unit)
-        if absence is None:
-            msg = f"{unit.key} has tables in history scope but states no history.absence"
-            raise RenderError(msg)
         unit_history = unit.data.get("history") or {}
         keyset_names = {row["table"] for row in keysets.get(unit.key, [])}
         rows = []
         for table in sorted(tables, key=lambda t: str(t["raw_table"])):
             settings = table.get("history") or {}
+            table_absence = settings.get("absence", absence)
+            if table_absence is None:
+                msg = f"{unit.key} table {table['name']} is in history scope but states no history.absence"
+                raise RenderError(msg)
             markers = tuple(
                 marker
                 for marker in unit_history.get("markers", [])
                 if table["name"] in marker.get("tables", [table["name"]])
             )
-            delete_filter = _delete_filter(unit, table, keyset_names, absence)
+            delete_filter = _delete_filter(unit, table, keyset_names, table_absence)
             rows.append(
                 HistoryTable(
                     unit_key=unit.key,
                     name=str(table["name"]),
                     raw_table=str(table["raw_table"]),
                     keys=tuple(str(path[0]) for path in table["primary_key"]),
-                    absence=absence,
+                    absence=table_absence,
                     live=bool(settings.get("live", unit_history.get("live", False))),
                     exclude_columns=tuple(settings.get("exclude_columns", [])),
                     ignore_columns=tuple(settings.get("ignore_columns", [])),
@@ -248,7 +249,8 @@ _DELETE_TEXT = {
     ),
     "aged_out": (
         "A record that stops appearing in the source is not marked deleted (absence: aged_out), because the source "
-        "only returns its recent records; the table has no dbt_is_deleted column."
+        "only returns its recent records or replaces its records under new keys, so its last version stays open; "
+        "dbt_is_deleted is not set."
     ),
 }
 

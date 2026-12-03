@@ -560,16 +560,19 @@ def _check_cross_unit(units: list[Unit], report: ValidationReport) -> None:
 
 def _check_history(unit: Unit, report: ValidationReport) -> None:
     """Check the raw history settings the snapshot generator reads (§11)."""
-    in_scope = [table for table in unit.tables if history_in_scope(table)]
-    if in_scope and history_absence(unit) is None:
+    undeclared = [
+        table for table in unit.tables if history_in_scope(table) and "absence" not in (table.get("history") or {})
+    ]
+    if undeclared and history_absence(unit) is None:
         report.add(
             CHECK,
             Severity.ERROR,
             unit.key,
-            f"{len(in_scope)} table(s) are in history scope but the unit states no history.absence",
+            f"{len(undeclared)} table(s) are in history scope but neither they nor the unit "
+            "state a history.absence (the unit states no history.absence)",
             "Only a database unit defaults to `deleted`. Say whether a record that stops "
             "appearing in this source was deleted (`deleted`) or only aged out of what the "
-            "source returns (`aged_out`).",
+            "source returns (`aged_out`), on the unit or on each table.",
         )
 
     names = {str(table.get("name")) for table in unit.tables}
