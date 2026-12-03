@@ -275,6 +275,10 @@
                 "type": "boolean",
                 "description": "Overrides the unit's `history.live` for this table."
               },
+              "absence": {
+                "enum": ["deleted", "aged_out"],
+                "description": "Overrides the unit's `history.absence` for this table, e.g. `aged_out` for a table whose rows the source replaces wholesale with new keys, where a vanished key is superseded rather than deleted."
+              },
               "exclude_columns": {
                 "type": "array",
                 "minItems": 1,

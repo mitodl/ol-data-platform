@@ -1487,8 +1487,12 @@ On the unit:
   version. Markers are copied into each snapshot's `meta.raw_history.markers`.
 
 On a table, under `history`: `live` (overrides the unit; the eight xPRO pilot tables use it),
-`exclude_columns` (not stored) and `ignore_columns` (stored, not compared, so a change to them
-alone writes no version). Settings on a table out of scope, and a key column excluded or
+`absence` (overrides the unit), `exclude_columns` (not stored) and `ignore_columns` (stored,
+not compared, so a change to them alone writes no version). MITx Online's
+`flexiblepricing_currencyexchangerate` sets `absence: aged_out`: the application replaces
+every rate daily under new ids, so as `deleted` each replacement leaves every current key
+missing, which the delete guard always refuses. Its superseded rates keep an open version, so
+read the current rates from staging, not from the snapshot's open rows. Settings on a table out of scope, and a key column excluded or
 ignored, fail `validate`.
 
 ### 11.3 What the macro does
