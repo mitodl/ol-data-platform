@@ -203,9 +203,9 @@ def server(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> FakeOpenMetadata:
     return fake
 
 
-def _sync(**kwargs: Any) -> bool:
+def _sync(service: str = SERVICE, **kwargs: Any) -> bool:
     try:
-        pii_command.sync(service=SERVICE, dbt_dir="dbt", **kwargs)
+        pii_command.sync(service=service, dbt_dir="dbt", **kwargs)
     except SystemExit as exc:
         return exc.code != 0
     return False
@@ -401,11 +401,42 @@ def _views_builds(tmp_path: Path) -> dict[str, str]:
 
 
 def _sync_views(paths: dict[str, str], **kwargs: Any) -> bool:
-    try:
-        pii_command.sync(service="StarRocks", dbt_dir="dbt", without_catalog=True, **paths, **kwargs)
-    except SystemExit as exc:
-        return exc.code != 0
-    return False
+    return _sync(service="StarRocks", without_catalog=True, **paths, **kwargs)
+
+
+def test_compiled_only_keeps_an_uncompiled_model_a_view_reads_through_another(
+    server: FakeOpenMetadata, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Only the model with the tagged parent fails; the one between it and the view is only incomplete.
+    said: list[str] = []
+    monkeypatch.setattr(pii_command, "say", lambda _style, verb, subject, _detail: said.append(f"{verb} {subject}"))
+    paths = _views_builds(tmp_path)
+    manifest = json.loads(Path(paths["manifest_path"]).read_text())
+    stage = {**manifest["nodes"]["model.p.dim_user"], "unique_id": "model.p.stage", "name": "stage", "alias": "stage"}
+    middle = {
+        **stage,
+        "unique_id": "model.p.middle",
+        "name": "middle",
+        "alias": "middle",
+        "depends_on": {"nodes": ["model.p.stage"]},
+    }
+    view = manifest["nodes"]["model.p.mv_learner"]
+    view["compiled_code"] = "select email as learner_email from `dimensional`.`middle`"
+    view["depends_on"] = {"nodes": ["model.p.middle"]}
+    manifest["nodes"].update({"model.p.stage": stage, "model.p.middle": middle})
+    Path(paths["manifest_path"]).write_text(json.dumps(manifest))
+    assert _sync_views(paths, database="default_catalog", compiled_only=True) is True
+    assert "unread model.p.stage" in said
+
+
+def test_a_view_the_upstream_build_could_not_resolve_fails_the_sync(server: FakeOpenMetadata, tmp_path: Path) -> None:
+    server.tables["StarRocks.default_catalog.b2b.mv_learner"] = {**_table(("learner_email", [])), "id": "t-mv"}
+    paths = _views_builds(tmp_path)
+    trino = json.loads(Path(paths["upstream_manifest_path"]).read_text())
+    trino["nodes"]["model.p.dim_user"]["compiled_code"] = None
+    Path(paths["upstream_manifest_path"]).write_text(json.dumps(trino))
+    assert _sync_views(paths, database="default_catalog", compiled_only=True) is True
+    assert server.writes() == []
 
 
 def test_a_starrocks_view_takes_the_tags_of_the_table_the_trino_build_makes(

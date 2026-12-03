@@ -459,7 +459,8 @@ def _seed_from_upstream(
     return tags, incomplete
 
 
-def _parents(uid: str, node: dict[str, Any], aliases: dict[str, str]) -> list[str]:
+def read_parents(uid: str, node: dict[str, Any], aliases: dict[str, str]) -> list[str]:
+    """Return what *node* reads: its parents, with a source aliased to a model read as that model."""
     return [p for d in node["depends_on"]["nodes"] if (p := aliases.get(d, d)) != uid]
 
 
@@ -504,7 +505,7 @@ def resolve(manifest: dict[str, Any], catalog: dict[str, Any], built_elsewhere: 
     for source, target in aliases.items():
         sources_of.setdefault(target, []).append(source)
 
-    graph = {uid: [p for p in _parents(uid, n, aliases) if p in sql_nodes] for uid, n in sql_nodes.items()}
+    graph = {uid: [p for p in read_parents(uid, n, aliases) if p in sql_nodes] for uid, n in sql_nodes.items()}
 
     conflicts: list[Conflict] = []
 
@@ -527,7 +528,7 @@ def resolve(manifest: dict[str, Any], catalog: dict[str, Any], built_elsewhere: 
     for uid in TopologicalSorter(graph).static_order():
         node = sql_nodes[uid]
         propagated: dict[str, ColumnTag] = {}
-        tagged_parent = any(tags.get(parent) for parent in _parents(uid, node, aliases))
+        tagged_parent = any(tags.get(parent) for parent in read_parents(uid, node, aliases))
         if tagged_parent and not node.get("compiled_code"):
             # A manifest from `dbt parse` has no compiled SQL; without it lineage
             # can't be read, so this model is unread rather than untagged.

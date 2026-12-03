@@ -18,7 +18,7 @@ from rich.markup import escape
 from ol_dbt_cli.commands._openmetadata_output import DatabaseOption, apply_patch, console, say
 from ol_dbt_cli.lib.git_utils import get_repo_root
 from ol_dbt_cli.lib.openmetadata import OpenMetadataClient, OpenMetadataError, default_database, quote_fqn
-from ol_dbt_cli.lib.pii_lineage import Resolution, resolve, upstream
+from ol_dbt_cli.lib.pii_lineage import Resolution, read_parents, resolve, upstream
 from ol_dbt_cli.lib.pii_sync import (
     SYNCED_RESOURCE_TYPES,
     TABLE_FIELDS,
@@ -91,17 +91,30 @@ SQL_RESOURCE_TYPES = {"model", "snapshot"}
 
 
 def _uncompiled(manifest: dict[str, Any], resolution: Resolution) -> set[str]:
-    """Return the models and snapshots with no compiled SQL that no compiled node reads.
+    """Return the models and snapshots with no compiled SQL that no compiled node reads, at any depth.
 
-    A compiled node reads a parent directly, or a model through a source that
-    names its relation (see :attr:`Resolution.aliases`).
+    A node reads its parents directly, and a model through a source that names
+    its relation (see :attr:`Resolution.aliases`). Only a model with a tagged
+    parent records a failure, so one two hops above a compiled view is the
+    only report that the view's tags are missing.
     """
-    compiled = [n for n in manifest["nodes"].values() if n.get("compiled_code")]
-    parents = {parent for node in compiled for parent in node["depends_on"]["nodes"]}
-    read = parents | {resolution.aliases[p] for p in parents if p in resolution.aliases}
+    nodes = manifest["nodes"]
+    read: set[str] = set()
+    pending = [
+        parent
+        for uid, node in nodes.items()
+        if node.get("compiled_code")
+        for parent in read_parents(uid, node, resolution.aliases)
+    ]
+    while pending:
+        uid = pending.pop()
+        if uid not in read:
+            read.add(uid)
+            if uid in nodes:
+                pending.extend(read_parents(uid, nodes[uid], resolution.aliases))
     return {
         uid
-        for uid, node in manifest["nodes"].items()
+        for uid, node in nodes.items()
         if node["resource_type"] in SQL_RESOURCE_TYPES and not node.get("compiled_code") and uid not in read
     }
 
@@ -276,7 +289,8 @@ def sync(  # noqa: PLR0913
     gave it, except downstream of a model whose SQL could not be read, where
     tags are only added. A relation OpenMetadata has not catalogued yet is
     skipped and tagged by a later sync. Exits non-zero when any table failed
-    to patch or any model's SQL could not be read; the rest still syncs.
+    to patch or any model's SQL could not be read, in this build or in the
+    upstream one where a synced table reads it; the rest still syncs.
 
     To tag the StarRocks b2b views, sync the StarRocks build's manifest with
     ``--service StarRocks --database default_catalog --without-catalog
@@ -322,5 +336,6 @@ def sync(  # noqa: PLR0913
             say("bold red", "failed", fqn, str(exc))
             failures += 1
     say("green", "done", service, f"{uncatalogued} relations are not in OpenMetadata yet")
-    if failures or resolution.failures:
+    # A model the upstream build could not read leaves what reads it here incomplete with no failure of this build's.
+    if failures or resolution.failures or resolution.incomplete & nodes.keys():
         sys.exit(1)
