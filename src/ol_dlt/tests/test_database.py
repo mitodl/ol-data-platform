@@ -11,9 +11,10 @@ from dlt.pipeline.exceptions import PipelineStepFailed
 from dlt.sources.sql_database import remove_nullability_adapter
 from dlt.sources.sql_database.arrow_helpers import row_tuples_to_arrow
 from dlt.sources.sql_database.schema_types import sqla_col_to_column_schema
-from sqlalchemy import Boolean, Column, MetaData, Table, create_engine
-from sqlalchemy.dialects import mysql
+from sqlalchemy import BigInteger, Boolean, Column, MetaData, Table, create_engine
+from sqlalchemy.dialects import mysql, postgresql
 from sqlalchemy.dialects.mysql import pymysql as mysql_pymysql
+from sqlalchemy.dialects.postgresql import psycopg2 as postgresql_psycopg2
 from sqlalchemy.engine import URL
 from sqlalchemy.types import TypeEngine
 
@@ -453,6 +454,66 @@ def test_a_table_transform_rewrites_rows_before_they_land(
         .to_pylist()
     )
     assert [row["name"] for row in rows] == ["FIRST", "SECOND"]
+
+
+@pytest.mark.parametrize(
+    ("dialect", "json_type", "cast_column"),
+    [
+        (
+            postgresql_psycopg2.dialect(),
+            postgresql.JSONB,
+            "CAST(t.data AS TEXT) AS data",
+        ),
+        (mysql_pymysql.dialect(), mysql.JSON, "CAST(t.data AS CHAR) AS data"),
+    ],
+)
+def test_json_columns_are_selected_as_text_under_their_own_name(
+    dialect: Any,  # noqa: ANN401
+    json_type: type[TypeEngine[Any]],
+    cast_column: str,
+) -> None:
+    table = Table("t", MetaData(), Column("id", BigInteger), Column("data", json_type))
+    query = table.select().where(table.c.id > 5).order_by(table.c.id).limit(10)
+
+    compiled = str(
+        database.json_as_text_query_adapter(query, table).compile(dialect=dialect)
+    )
+
+    assert compiled.startswith(f"SELECT t.id, {cast_column} \nFROM t")
+    assert "WHERE t.id >" in compiled
+    assert "ORDER BY t.id" in compiled
+    assert "LIMIT" in compiled
+
+
+@pytest.mark.integration
+def test_a_json_column_lands_as_the_source_text(
+    test_profile: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each row keeps its own keys, not every key any row in the chunk has."""
+    db_path = tmp_path / "json.db"
+    stored = ['{"amount": 0}', '{"req_amount": "10.00", "decision": "ACCEPT"}']
+    with sqlite3.connect(db_path) as connection:
+        connection.execute("CREATE TABLE payment (id INTEGER PRIMARY KEY, data JSON)")
+        connection.executemany(
+            "INSERT INTO payment VALUES (?, ?)", list(enumerate(stored, start=1))
+        )
+    monkeypatch.setattr(
+        database,
+        "_connection_url",
+        lambda *_a, **_k: URL.create("sqlite", database=str(db_path)),
+    )
+    spec = _sqlite_spec(DatabaseTable(name="payment", primary_key="id"))
+    pipeline = config.pipeline_for("example")
+    assert not pipeline.run(
+        database.build_database_source(spec, profile="test")
+    ).has_failed_jobs
+
+    table = "raw__example__app__postgres__payment"
+    rows = pipeline.dataset()[table].arrow().sort_by("id").to_pylist()
+    assert [row["data"] for row in rows] == stored
+    assert pipeline.default_schema.tables[table]["columns"]["data"]["data_type"] == (
+        "json"
+    )
 
 
 def _widget_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
