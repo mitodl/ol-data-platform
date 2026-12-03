@@ -180,9 +180,13 @@ def _names(manifest: ManifestRegistry, uids: set[str]) -> set[str]:
         ("tests/assert_orders_positive.sql", {"fct_orders"}),
         ("macros/hash_row.sql", {"snap_orders"}),
         ("README.md", set()),
+        ("macros/_macros.yml", set()),
         # Project config, or a macro dbt calls implicitly, can change every node.
         ("dbt_project.yml", EVERY_BUILT),
         ("macros/generate_schema_name.sql", EVERY_BUILT),
+        # A deleted macro file is gone from the manifest; it may have been an override dbt called.
+        ("macros/starrocks_drop_relation.sql", EVERY_BUILT),
+        ("tests/generic/acyclic.sql", EVERY_BUILT),
     ],
 )
 def test_changed_nodes(changed_file: str, expected: set[str]) -> None:

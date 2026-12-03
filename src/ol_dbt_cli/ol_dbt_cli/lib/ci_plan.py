@@ -44,6 +44,9 @@ class CiPlan:
 PROJECT_FILES = frozenset({"dbt_project.yml", "packages.yml", "package-lock.yml", "dependencies.yml", "profiles.yml"})
 """Files whose change can alter any node, so a change to one builds everything."""
 
+MACRO_DIRS = ("macros/", "tests/generic/")
+"""Where the project's macros live (its ``macro-paths``, and generic tests)."""
+
 
 def changed_nodes(manifest: ManifestRegistry, changed_files: Iterable[str]) -> set[str]:
     """Return the unique_ids of the buildable nodes a change touches.
@@ -54,7 +57,8 @@ def changed_nodes(manifest: ManifestRegistry, changed_files: Iterable[str]) -> s
     that read it, and a touched test for the nodes it tests.
 
     Everything is touched when a project file (:data:`PROJECT_FILES`) changed,
-    or a macro file whose macros no node calls: dbt calls some macros itself
+    or a macro file whose macros no node calls, or a macro file the manifest
+    no longer has (deleted or moved): dbt calls some macros itself
     (``generate_schema_name``, materializations) without recording the
     dependency, and a macro nothing calls changes nothing, so it costs only a
     longer build.
@@ -68,8 +72,11 @@ def changed_nodes(manifest: ManifestRegistry, changed_files: Iterable[str]) -> s
     every_built = {uid for uid, node in manifest.nodes.items() if node.resource_type in CI_BUILT_RESOURCE_TYPES}
     if files & PROJECT_FILES:
         return every_built
+    known_macro_files = {macro.original_file_path for macro in manifest.macros.values()}
+    if any(path.startswith(MACRO_DIRS) and path.endswith(".sql") and path not in known_macro_files for path in files):
+        return every_built
     called = {macro for node in manifest.nodes.values() for macro in node.depends_on_macros}
-    macro_files = {macro.original_file_path for macro in manifest.macros.values()} & files
+    macro_files = known_macro_files & files
     if any(called.isdisjoint(manifest.affected_macros({path})) for path in macro_files):
         return every_built
     macros = manifest.affected_macros(macro_files)
