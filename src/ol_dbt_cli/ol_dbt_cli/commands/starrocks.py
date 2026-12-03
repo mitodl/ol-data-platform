@@ -1038,9 +1038,6 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
     ] = None,
     execute: Annotated[bool, Parameter(help="Drop the tables and schemas (default: list them only).")] = False,
     yes: Annotated[bool, Parameter(help="Skip the typed confirmation (not with --suffix).")] = False,
-    project_dir: Annotated[
-        str | None, Parameter(name="--project-dir", help="Path to the dbt project root.", show_default=False)
-    ] = None,
 ) -> None:
     """Drop your developer copy of a lake: the ``starrocks_dev_<env>`` schemas named after your login.
 
@@ -1063,8 +1060,9 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
 
     target, lake = _DEV_LAKE_TARGETS[env]
     _require_live_id_token(target, env)
-    dbt_dir = _find_dbt_dir(project_dir)
-    layers = _layer_schemas(dbt_dir)
+    # No --project-dir: the layer names are what keeps the canonical schemas out
+    # of the match, so they come from this repo's project and nowhere else.
+    layers = _layer_schemas(_find_dbt_dir(None))
     if suffix is not None and label is not None:
         err_console.print("[red]--suffix names the whole suffix;[/] --label only applies to your login's copies.")
         sys.exit(1)
