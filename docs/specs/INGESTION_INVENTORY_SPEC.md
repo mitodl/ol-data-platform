@@ -1280,9 +1280,10 @@ Before the cutover, in any order:
   after the cutover sees only deletes since the last keyset run.
 - The dlt source's column names and types (from QA raw, which dlt loads) are compared with
   the production Airbyte table's, through each lake's `information_schema.columns`. dlt
-  writes into the Airbyte table's Iceberg schema, so a type it cannot promote that schema to
-  fails the first load. A renamed or retyped column is listed in the cutover change, since each
-  one writes one new version of every row (§10.4 step 4).
+  writes a table of its own (step 4 removes the Airbyte table's catalog entry), so a column
+  the dlt source does not load is missing from raw, not null. A renamed or retyped column is
+  listed in the cutover change, since each one writes one new version of every row (§10.4
+  step 4).
 - A unit Airbyte synced more often than daily (unit 1 every 6 hours) sets
   `dlt.staging: after_load`. Once a unit is not `loader: airbyte`, no `sync_and_stage_*` job
   covers its staging, and `dbt_automation_sensor` leaves staging out, so by default only
@@ -1327,6 +1328,35 @@ The cutover:
    about a key materialized in two code locations ("Only one MATERIALIZATION node is allowed
    per asset key") and does not refuse it. The archive is the record of what those
    connections loaded.
+
+   Then take the unit's tables out of the raw Glue catalog:
+   `ol-dbt inventory unregister-airbyte <unit> --environment production --backup <file>`,
+   and again with `--execute`. dlt cannot load into a table Airbyte created. Airbyte declares
+   `_airbyte_raw_id`, `_airbyte_extracted_at`, `_airbyte_meta` and `_airbyte_generation_id`
+   required, and dlt's replace load overwrites through pyiceberg, which refuses data
+   missing a required column. Unit 1's first load failed this way on 2026-12-02, after adding
+   an empty `_dlt_load_id` column to about 25 of the tables. With no entry under the name,
+   dlt creates its own table at `s3://ol-data-lake-raw-production/<source>/<dataset>/<raw
+   table>`. The command removes only the entry, and only for an entry at Airbyte's location
+   (`s3://ol-data-lake-raw-production/<raw table>`), so a repeated run or one after the load
+   leaves dlt's tables alone. The Iceberg metadata and data stay in S3. Before removing
+   anything, it adds each table's location and metadata location to the backup file, under
+   the Glue database. pyiceberg puts a table back from it:
+   `GlueCatalog("glue").register_table((<database>, <raw table>), <metadata location>)`, once
+   no entry holds the name. Only the modeled tables go, because a database dlt source loads
+   exactly those (ol_dlt's `test_spec_matches_the_modeled_tables_of_the_inventory_unit`;
+   unit 1's source, which also loads its unmodeled tables, is the exception and was cut over
+   by hand). The command refuses any other layer, whose sources nothing holds to that, and a
+   unit with no `dlt:` block, whose tables nothing would recreate. An
+   unmodeled Airbyte table keeps its entry and stays readable as the archive left it. Nothing
+   reads the unit's raw tables between here and step 6, since step 2 stopped automation.
+   Delete the Airbyte files once a week of dlt loads has run cleanly.
+
+   A unit whose dlt source appends (`dlt.write_disposition: append`) is refused too, because
+   its Airbyte tables stay the record. It is not solved: pyiceberg's append runs the same
+   required-column check as its overwrite (`_check_pyarrow_schema_compatible` in
+   `Transaction.append`), so such a unit's first dlt load fails the same way until its tables'
+   `_airbyte_*` columns are made optional or it gets tables of its own.
 5. Merge the cutover change: `production` added to the unit's `<NAME>_DLT_ENVIRONMENTS` in
    data_loading. The unit file gets `loader: dlt`, loses its `airbyte:` block (§3.3 rule 7) and
    gains a `loader_cutover` marker. The dbt source drops the columns the dlt source does not
@@ -1358,10 +1388,10 @@ The cutover:
    `queryset.update()` does not stamp, while Airbyte's `xmin` replication saw those writes.
    Check those keys against the source. A difference in most keys of a column is a loader
    difference (e.g. float text `1.0` vs `1` on the edX.org course structure), fixed in
-   staging or in the dlt source before step 10. A column null in every raw row while archived
-   rows hold values is most likely one the dlt source does not load: dlt wrote into the
-   Airbyte table's schema, which keeps it. Check the source's column list before relying on
-   that.
+   staging or in the dlt source before step 10. A column in the archive only is most likely
+   one the dlt source does not load, since dlt wrote a table of its own (step 4). Check the
+   source's column list before relying on that. A column null in every raw row while
+   archived rows hold values is a loader difference to check at the source.
 8. If the load-side check `history_load_not_short` failed on the load, run it again with
    `allow_short` naming the tables, once step 7 accounts for the missing keys (§11.3).
 9. Run the unit's history snapshots by hand. If the missing-key guard trips, run them again
