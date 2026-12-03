@@ -128,9 +128,9 @@ def test_an_appending_dlt_source_is_cut_over_like_any_other() -> None:
         [_table("a", sync_mode="incremental_append", modeled=True)],
         dlt={"source_module": "ol_dlt.sources.app", "write_disposition": "append"},
     )
-    assert [table.raw_table for table in archive_tables(unit)] == ["raw__app__a"]
     # The comparison reads its raw side at the latest load per key, since an
-    # appending source can load a key more than once.
+    # appending source can load a key more than once. Both lists carry the flag.
+    assert [(table.raw_table, table.dlt_appends) for table in archive_tables(unit)] == [("raw__app__a", True)]
     assert [(table.raw_table, table.dlt_appends) for table in diff_tables(unit)] == [("raw__app__a", True)]
     assert unregister_tables(unit) == ["raw__app__a"]
 

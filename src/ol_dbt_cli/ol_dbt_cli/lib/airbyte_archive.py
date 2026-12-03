@@ -97,7 +97,7 @@ def archive_tables(unit: Unit) -> list[ArchiveTable]:
     if missing:
         msg = f"{unit.key}: production streams with no table entry: {', '.join(missing)}"
         raise RenderError(msg)
-    return sorted((_archive_table(tables[stream]) for stream in streams), key=lambda table: table.raw_table)
+    return sorted((_archive_table(unit, tables[stream]) for stream in streams), key=lambda table: table.raw_table)
 
 
 def diff_tables(unit: Unit) -> list[ArchiveTable]:
@@ -125,18 +125,17 @@ def diff_tables(unit: Unit) -> list[ArchiveTable]:
             f"{unit.key}: the archive comparison joins on columns, and these keys are nested paths: {', '.join(nested)}"
         )
         raise RenderError(msg)
-    appends = (unit.data.get("dlt") or {}).get("write_disposition") == "append"
-    return sorted((_archive_table(table, appends) for table in unit.tables), key=lambda table: table.raw_table)
+    return sorted((_archive_table(unit, table) for table in unit.tables), key=lambda table: table.raw_table)
 
 
-def _archive_table(table: dict[str, Any], dlt_appends: bool = False) -> ArchiveTable:
+def _archive_table(unit: Unit, table: dict[str, Any]) -> ArchiveTable:
     return ArchiveTable(
         raw_table=str(table["raw_table"]),
         exclude_columns=tuple((table.get("history") or {}).get("exclude_columns", [])),
         # Only the comparison reads the key, and diff_tables refuses a nested
         # path, so the first segment is the whole key column there.
         primary_key=tuple(path[0] for path in table.get("primary_key") or []),
-        dlt_appends=dlt_appends,
+        dlt_appends=(unit.data.get("dlt") or {}).get("write_disposition") == "append",
     )
 
 
