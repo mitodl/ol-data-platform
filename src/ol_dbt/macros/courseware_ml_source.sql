@@ -4,20 +4,29 @@
 
     The ml release assets create their tables on the first release they write, and
     a model that reads one fails with TABLE_NOT_FOUND until then, as a manual run
-    that selects it did in production on 2026-12-03. No rows
-    reads the same as an existing empty table: with no publication,
+    that selects it did in production on 2026-12-03. No rows gives the same output
+    as an existing empty table: with no publication,
     int__courseware__published_release is empty, and every Learn courseware view
-    selects through it. int__courseware__latest_scope_inputs does the same by hand
-    for courseware_scope_input, because it also back-fills a column older writes
-    lack.
+    selects through it. Only the column types can differ, e.g. built_at is a
+    timestamp here where the ml asset writes one with a time zone; the models are
+    tables, so the next build after the first release takes the written types.
+    int__courseware__latest_scope_inputs does the same by hand for
+    courseware_scope_input, because it also back-fills a column older writes lack.
 
     Unit tests replace the source with fixture rows, so they always select from it.
 #}
 {% macro courseware_ml_source(table_name) -%}
     {%- set relation = source('courseware_intermediate', table_name) -%}
+    {%- set columns = courseware_ml_source_columns() -%}
+    {%- if table_name not in columns -%}
+        {{ exceptions.raise_compiler_error(
+            "courseware_ml_source has no columns for " ~ table_name
+            ~ "; add the table to courseware_ml_source_columns"
+        ) }}
+    {%- endif -%}
     {%- if execute and model.resource_type != 'unit_test' and load_relation(relation) is none -%}
     select
-        {%- for name, kind in courseware_ml_source_columns()[table_name].items() %}
+        {%- for name, kind in columns[table_name].items() %}
         {{ ', ' if not loop.first }}{{ courseware_typed_null(kind) }} as {{ name }}
         {%- endfor %}
     where false
@@ -41,7 +50,9 @@
 
 {#
     The columns ml.assets.courseware_release writes to each table, as
-    _courseware__sources.yml describes them.
+    _courseware__sources.yml describes them. A column added to a table's source
+    block goes here too: a model that selects a column missing here fails to build
+    wherever the table does not exist yet, and no unit test reaches this branch.
 #}
 {% macro courseware_ml_source_columns() %}
     {% do return({
