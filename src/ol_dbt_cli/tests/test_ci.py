@@ -302,6 +302,16 @@ def test_aws_auth_logs_in_once_per_process(aws_login: list[tuple[str, Any]]) -> 
     ]
 
 
+def test_aws_auth_logs_in_again_as_another_role(
+    monkeypatch: pytest.MonkeyPatch, aws_login: list[tuple[str, Any]]
+) -> None:
+    _vault_auth.load_vault_token("https://vault-ci.odl.mit.edu", "ci")
+    monkeypatch.setenv(_vault_auth.AWS_AUTH_ROLE_ENV_VAR, "concourse-other")
+    _vault_auth.load_vault_token("https://vault-ci.odl.mit.edu", "ci")
+
+    assert [call[1][2]["role"] for call in aws_login] == ["concourse-dbt-ci", "concourse-other"]
+
+
 def test_revoke_aws_tokens_revokes_what_was_issued(aws_login: list[tuple[str, Any]]) -> None:
     """Revoking the token revokes the leases of the StarRocks users issued under it."""
     _vault_auth.load_vault_token("https://vault-ci.odl.mit.edu", "ci")

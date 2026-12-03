@@ -33,7 +33,7 @@ AWS_AUTH_ROLE_ENV_VAR = "VAULT_AWS_AUTH_ROLE"
 # The generic AWS auth mount, where ol-infrastructure's Concourse worker roles live.
 _AWS_AUTH_MOUNT = "aws"
 # Vault address to the token AWS auth issued there, for this process's lifetime.
-_aws_tokens: dict[str, str] = {}
+_aws_tokens: dict[tuple[str, str], str] = {}
 
 
 def _vault_client(vault_addr: str, token: str | None = None) -> hvac.Client:
@@ -90,7 +90,7 @@ def _aws_login(vault_addr: str, role: str) -> str:
     """Log in to Vault's AWS IAM auth as *role* with the ambient AWS credentials."""
     import boto3  # noqa: PLC0415
 
-    if vault_addr not in _aws_tokens:
+    if (vault_addr, role) not in _aws_tokens:
         credentials = boto3.Session().get_credentials()
         if credentials is None:
             msg = f"{AWS_AUTH_ROLE_ENV_VAR} is set but no AWS credentials were found to log in to {vault_addr}"
@@ -104,8 +104,8 @@ def _aws_login(vault_addr: str, role: str) -> str:
             use_token=False,
             mount_point=_AWS_AUTH_MOUNT,
         )
-        _aws_tokens[vault_addr] = str(response["auth"]["client_token"])
-    return _aws_tokens[vault_addr]
+        _aws_tokens[vault_addr, role] = str(response["auth"]["client_token"])
+    return _aws_tokens[vault_addr, role]
 
 
 def revoke_aws_tokens() -> None:
@@ -115,7 +115,7 @@ def revoke_aws_tokens() -> None:
     its database credentials are dropped now rather than at their TTL.
     """
     while _aws_tokens:
-        vault_addr, token = _aws_tokens.popitem()
+        (vault_addr, _), token = _aws_tokens.popitem()
         _vault_client(vault_addr, token).auth.token.revoke_self()
 
 
