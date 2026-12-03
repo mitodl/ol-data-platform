@@ -29,8 +29,8 @@ params:
       hasCustomLabel: true
       label: Viewed At Least One Video
       optionName: metric_ilmj7tjqf9l_3gzz1vtb7cf
-      sqlExpression: count(distinct(case when user_watched_video_count > 0 then user_email
-        else null end))
+      sqlExpression: count(distinct(case when distinct_video_titles_played > 0 then
+        user_email else null end))
     - aggregate: null
       column: null
       datasourceWarning: false
@@ -38,7 +38,7 @@ params:
       hasCustomLabel: true
       label: Viewed All Videos
       optionName: metric_547rhhgzkqw_1i0h85x10p7
-      sqlExpression: count(distinct(case when user_watched_video_count = total_video_count
+      sqlExpression: count(distinct(case when distinct_video_titles_played = total_video_count
         then user_email else null end))
     order_desc: false
     rich_tooltip: true
@@ -86,8 +86,8 @@ params:
     hasCustomLabel: true
     label: Viewed At Least One Video
     optionName: metric_ilmj7tjqf9l_3gzz1vtb7cf
-    sqlExpression: count(distinct(case when user_watched_video_count > 0 then user_email
-      else null end))
+    sqlExpression: count(distinct(case when distinct_video_titles_played > 0 then
+      user_email else null end))
   - aggregate: null
     column: null
     datasourceWarning: false
@@ -95,7 +95,7 @@ params:
     hasCustomLabel: true
     label: Viewed All Videos
     optionName: metric_547rhhgzkqw_1i0h85x10p7
-    sqlExpression: count(distinct(case when user_watched_video_count = total_video_count
+    sqlExpression: count(distinct(case when distinct_video_titles_played = total_video_count
       then user_email else null end))
   order_desc: false
   queries_bak:
@@ -117,8 +117,8 @@ params:
       hasCustomLabel: true
       label: Viewed At Least One Video
       optionName: metric_ilmj7tjqf9l_3gzz1vtb7cf
-      sqlExpression: count(distinct(case when user_watched_video_count > 0 then user_email
-        else null end))
+      sqlExpression: count(distinct(case when distinct_video_titles_played > 0 then
+        user_email else null end))
     - aggregate: null
       column: null
       datasourceWarning: false
@@ -126,7 +126,7 @@ params:
       hasCustomLabel: true
       label: Viewed All Videos
       optionName: metric_547rhhgzkqw_1i0h85x10p7
-      sqlExpression: count(distinct(case when user_watched_video_count = total_video_count
+      sqlExpression: count(distinct(case when distinct_video_titles_played = total_video_count
         then user_email else null end))
     order_desc: false
     row_limit: 10000
