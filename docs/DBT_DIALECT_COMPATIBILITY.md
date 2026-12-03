@@ -34,6 +34,22 @@ goes through a macro. DuckDB, which PR CI compiles and unit tests on, accepts
 `is [not] distinct from`, so the `distinct_from` check of `ol-dbt validate` (run in dbt
 PR CI) fails on it instead.
 
+`trim(both '"' from col)` does not parse on StarRocks; use `trim_characters(col, "'\"'")`.
+
+## Reserved words as column names
+
+StarRocks reserves words Trino accepts as bare identifiers, e.g. `key` and `text`
+(`1064 Unexpected input 'key'`, even after a table alias as in `t.text`). Quote them
+with `{{ adapter.quote('key') }}`, which renders `"key"` on Trino and DuckDB and
+`` `key` `` on StarRocks.
+
+## A literal union's first branch sets nullability
+
+StarRocks types a `union all` column NOT NULL when its first branch selects a non-null
+literal, so `create table ... as` fails with `NULL value in non-nullable column` on a
+later branch's NULL. A cast keeps it NOT NULL and so does a `values` list; wrap the
+first branch's literal in `nullif('x', '')`, as `dim_payment_method` does.
+
 ## Ascending sort keys say `nulls last`
 
 An ascending ORDER BY puts NULLs last on Trino and DuckDB and first on StarRocks, so
