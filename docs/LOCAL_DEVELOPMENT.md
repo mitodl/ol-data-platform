@@ -121,7 +121,7 @@ uv run dbt run --target dev_local
 bin/starrocks-auth --env qa --output exec -- \
     ol-dbt starrocks build --env qa --target starrocks_dev_qa --select my_model
 ```
-- **Storage**: Iceberg in Glue, `ol_warehouse_<env>_<name>_<layer>` schemas, where `<name>` (`STARROCKS_DEV_NAME`) comes from your Keycloak username: your MIT username for a plain `@mit.edu` address, otherwise the whole address with other characters as `_`. Your StarRocks login need not be a name Glue accepts, so it isn't used (add `--vars '{schema_label: <label>}'` for a second copy)
+- **Storage**: Iceberg in Glue, `ol_warehouse_<env>_<name>_<layer>` schemas, where `<name>` (`STARROCKS_DEV_NAME`) comes from your Keycloak username: your MIT username for a plain `@mit.edu` address, otherwise the whole address with other characters as `_` and the start of your Keycloak user id appended. Your StarRocks login need not be a name Glue accepts, so it isn't used (add `--vars '{schema_label: <label>}'` for a second copy)
 - **Auth**: you, through Keycloak (`bin/starrocks-auth` keeps the ID token fresh for the whole build); no Vault
 - **Sources**: the environment's lake, with unselected parents deferred to the saved state
 - **Cleanup**: `ol-dbt starrocks cleanup` (see [Cleaning Up StarRocks Development Schemas](#cleaning-up-starrocks-development-schemas))

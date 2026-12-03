@@ -34,7 +34,7 @@ Against the QA or production lake, `--target starrocks_dev_qa` (with `--env qa`)
 `--target starrocks_dev_production` (with `--env production`) builds your own copy,
 `ol_warehouse_<env>_<name>_<layer>`, as you: it logs in with your Keycloak identity,
 under the StarRocks roles your groups give you, and names the copy after your Keycloak
-username (your MIT username for a plain `@mit.edu` address, otherwise the whole address with other characters as `_`), since the StarRocks login need not be a name Glue accepts. Run it under `bin/starrocks-auth`, which logs you in and keeps the token file
+username (your MIT username for a plain `@mit.edu` address, otherwise the whole address with other characters as `_` and the start of your Keycloak user id appended), since the StarRocks login need not be a name Glue accepts. Run it under `bin/starrocks-auth`, which logs you in and keeps the token file
 fresh for the whole build:
 
 ```bash
