@@ -425,6 +425,8 @@ models:
       arguments:
         compare_model: ref('stg__mitxonline__app__postgres__ecommerce_discount')
         row_condition: "not discount_is_deleted_at_source"
+        # Staging has no such flag, and an empty compare_row_condition falls back to row_condition.
+        compare_row_condition: "1 = 1"
 - name: int__mitxonline__ecommerce_discountredemption
   columns:
   - name: discountredemption_id
@@ -448,6 +450,8 @@ models:
       arguments:
         compare_model: ref('stg__mitxonline__app__postgres__ecommerce_discountredemption')
         row_condition: "not discountredemption_is_deleted_at_source"
+        # Staging has no such flag, and an empty compare_row_condition falls back to row_condition.
+        compare_row_condition: "1 = 1"
 - name: int__mitxonline__ecommerce_transaction
   columns:
   - name: transaction_id
@@ -3212,18 +3216,19 @@ unit_tests:
           , cast(null as bigint) as max_redemptions
           , 'one-time' as redemption_type
           , 'sales' as payment_type
-          , cast(timestamp '2025-08-01 00:00:00' as timestamp with time zone) as created_on
-          , cast(timestamp '2025-08-01 00:00:00' as timestamp with time zone) as updated_on
-          , cast(null as timestamp with time zone) as activation_date
-          , cast(null as timestamp with time zone) as expiration_date
+          , '2025-08-01 00:00:00' as created_on
+          , '2025-08-01 00:00:00' as updated_on
+          , cast(null as varchar) as activation_date
+          , cast(null as varchar) as expiration_date
           , is_deleted as dbt_is_deleted
-          , cast(valid_to as timestamp with time zone) as dbt_valid_to
+          , valid_to as dbt_valid_to
       from (
-          values
-          (1, 'LIVE', 'True', null)
-          , (2, 'GONE', 'True', null)
-          , (3, 'RESTORED', 'True', timestamp '2026-12-02 00:00:00')
-      ) as history (id, code, is_deleted, valid_to)
+          select 1 as id, 'LIVE' as code, 'True' as is_deleted, cast(null as varchar) as valid_to
+          union all
+          select 2, 'GONE', 'True', cast(null as varchar)
+          union all
+          select 3, 'RESTORED', 'True', '2026-12-02 00:00:00'
+      ) as history
   expect:
     rows:
     - {discount_id: 1, discount_code: LIVE, discount_amount_text: null, discount_is_deleted_at_source: false}
@@ -3247,9 +3252,9 @@ unit_tests:
           , cast(7 as bigint) as redeemed_by_id
           , cast(20 as bigint) as redeemed_order_id
           , cast(200 as bigint) as redeemed_discount_id
-          , cast(timestamp '2025-08-01 00:00:00' as timestamp with time zone) as redemption_date
+          , '2025-08-01 00:00:00' as redemption_date
           , 'True' as dbt_is_deleted
-          , cast(null as timestamp with time zone) as dbt_valid_to
+          , cast(null as varchar) as dbt_valid_to
   expect:
     rows:
     - {discountredemption_id: 1, order_id: 10, discount_id: 100, discountredemption_is_deleted_at_source: false}
