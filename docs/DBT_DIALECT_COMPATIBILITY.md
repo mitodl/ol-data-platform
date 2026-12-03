@@ -98,6 +98,17 @@ both, or delete+insert stops replacing rows and a `group by` splits one value in
   against Trino-built rows, that was 0.055% of a week's tracking-log `answers`, and 0.08%
   of `answers` and 0.055% of `correct_map` for a week of MITx Online studentmodule rows.
 
+## Overriding a package macro on one engine
+
+A package macro that dispatches (e.g. `dbt_utils.test_equal_rowcount`) can be replaced
+on one engine by defining `<engine>__<macro name>` under `src/ol_dbt/macros/`.
+`dbt_project.yml` sets a dispatch search order only for `dbt_date`, and with no search
+order dbt looks in this project before the package, so the override applies on that
+engine and the others keep the package's version. `macros/equal_rowcount.sql` does this
+for Trino, which cannot group by a select alias the way dbt_utils' version does. Copy
+the package macro's signature, and check it again when `packages.yml` moves the package
+to a new version.
+
 ## Examples
 
 These were the first macros written, and each is applied across the models:

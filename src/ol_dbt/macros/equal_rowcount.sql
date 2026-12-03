@@ -13,10 +13,12 @@
     full join leaves diff_count null, and the test passes on DuckDB and
     StarRocks.
 
-    Dispatch searches this project before dbt_utils (see `dispatch` in
-    dbt_project.yml), so DuckDB and StarRocks keep the dbt_utils version. The
-    signature copies dbt_utils 1.3's, so check it against the package's
-    test_equal_rowcount when packages.yml moves dbt_utils past 1.3.
+    dbt_project.yml sets no dispatch search order for dbt_utils, and without
+    one dbt looks in this project before the package (the comment above its
+    `dispatch` block says so). Only Trino picks this up; DuckDB and StarRocks
+    keep the dbt_utils version. The signature copies dbt_utils 1.3's, so check
+    it against the package's test_equal_rowcount when packages.yml moves
+    dbt_utils past 1.3.
 #}
 {% macro trino__test_equal_rowcount(model, compare_model, group_by_columns) %}
 
