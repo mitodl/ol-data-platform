@@ -1267,8 +1267,66 @@ def diff(
     sample_mismatches: list[dict[str, Any]] = []
     mismatched_rows = 0
 
-    # If the resolved column sets diverge, a value comparison would fail on
-    # mismatched columns — report the divergence clearly and skip it.
+    relation_kwargs: dict[str, Any] = {
+        "old_raw": old_raw,
+        "new_raw": new_raw,
+        "old_schema": old_schema,
+        "new_schema": new_schema,
+        "old_database": old_database,
+        "new_database": new_database,
+    }
+
+    # Column names and types, read from the warehouse (so this works even when
+    # the static column sets did not resolve). A column only one side has is a
+    # divergence, types that differ are reported, and a zoned timestamp facing a
+    # plain one is compared as a UTC timestamp.
+    old_utc: frozenset[str] = frozenset()
+    new_utc: frozenset[str] = frozenset()
+    live_columns: list[str] = []
+    try:
+        old_types, new_types = _resolve_column_types(old, new, dbt_dir, target, **relation_kwargs)
+    except RuntimeError as exc:
+        notes.append(f"Column types could not be read, so type differences were not checked: {exc}")
+    else:
+        if old_types and new_types:
+            if schema_gate_skipped:
+                notes.append(
+                    "Column sets were reconciled against the warehouse instead, so a column only one side has "
+                    "is still reported as divergence."
+                )
+            exclude_lower = {c.lower() for c in exclude_list}
+            recon.only_in_old = list(
+                dict.fromkeys(
+                    [*recon.only_in_old, *(c for c in old_types if c not in new_types and c not in exclude_lower)]
+                )
+            )
+            recon.only_in_new = list(
+                dict.fromkeys(
+                    [*recon.only_in_new, *(c for c in new_types if c not in old_types and c not in exclude_lower)]
+                )
+            )
+            live_columns = live_compared_columns(old_types, new_types, exclude_list)
+            try:
+                # These names come from the warehouse and are interpolated into
+                # the inline Jinja template, so they get the user-input check too.
+                _validate_identifiers("warehouse column (use --exclude-columns to skip it)", live_columns)
+            except InvalidIdentifierError as exc:
+                err_console.print(f"[red]Error:[/] {exc}")
+                sys.exit(1)
+            recon.type_differences = column_type_differences(old_types, new_types, live_columns)
+            # A key column is converted even when --exclude-columns drops it from
+            # the value comparison, since it still decides which rows pair.
+            converted = [
+                c
+                for c in live_compared_columns(old_types, new_types, [])
+                if c in live_columns or c in {k.lower() for k in primary_key_list}
+            ]
+            old_utc, new_utc = utc_normalized_columns(column_type_differences(old_types, new_types, converted))
+        else:
+            notes.append("Column types came back empty for one side, so type differences were not checked.")
+
+    # If the column sets diverge, a value comparison would fail on (or silently
+    # skip) the unmatched columns: report the divergence clearly and skip it.
     if recon.diverged:
         notes.append("Column schemas diverge; skipping value comparison. Reconcile columns or use --exclude-columns.")
         _emit_and_exit(
@@ -1290,32 +1348,6 @@ def diff(
             output_format,
         )
 
-    relation_kwargs: dict[str, Any] = {
-        "old_raw": old_raw,
-        "new_raw": new_raw,
-        "old_schema": old_schema,
-        "new_schema": new_schema,
-        "old_database": old_database,
-        "new_database": new_database,
-    }
-
-    # Column types, read from the warehouse (so this works even when the static
-    # column sets did not resolve): reported when they differ, and a zoned
-    # timestamp facing a plain one is compared as a UTC timestamp.
-    old_utc: frozenset[str] = frozenset()
-    new_utc: frozenset[str] = frozenset()
-    live_columns: list[str] = []
-    try:
-        old_types, new_types = _resolve_column_types(old, new, dbt_dir, target, **relation_kwargs)
-    except RuntimeError as exc:
-        notes.append(f"Column types could not be read, so type differences were not checked: {exc}")
-    else:
-        if old_types and new_types:
-            live_columns = live_compared_columns(old_types, new_types, exclude_list)
-            recon.type_differences = column_type_differences(old_types, new_types, live_columns)
-            old_utc, new_utc = utc_normalized_columns(recon.type_differences)
-        else:
-            notes.append("Column types came back empty for one side, so type differences were not checked.")
     if recon.type_differences:
         notes.append(
             f"{len(recon.type_differences)} compared column(s) have different types on the two sides "
@@ -1364,11 +1396,13 @@ def diff(
                 limit=limit,
             )
 
-        # Per-column mismatch rates require a primary key.
-        if primary_key_list and recon.compared:
+        # Per-column mismatch rates require a primary key. The warehouse's column
+        # list is preferred to the static one, which can be stale or partial.
+        compared_columns = live_columns or recon.compared
+        if primary_key_list and compared_columns:
             # The join key can never hold differing values.
             pk_lower = {k.lower() for k in primary_key_list}
-            cols = [c for c in recon.compared if c.lower() not in pk_lower]
+            cols = [c for c in compared_columns if c.lower() not in pk_lower]
             if cols:
                 column_mismatches = [
                     mismatch

@@ -1400,3 +1400,108 @@ class TestDiffCommandColumnTypes:
         assert result["verdict"] == "match"
         assert result["column_reconciliation"]["type_differences"] == []
         assert any("Column types could not be read" in n for n in result["notes"])
+
+    @staticmethod
+    def _no_comparison(*a: Any, **k: Any) -> list[dict[str, Any]]:
+        msg = "comparison should be skipped on schema divergence"
+        raise AssertionError(msg)
+
+    def test_a_live_only_column_is_a_divergence(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        # The static column sets match (as with a stale manifest), but the new
+        # relation has lost `ts` in the warehouse.
+        dbt_dir = _make_project(tmp_path, "select 1 as id, ts", "select 1 as id, ts")
+        monkeypatch.setattr(
+            diff_mod,
+            "_resolve_column_types",
+            lambda *a, **k: ({"id": "integer", "ts": "timestamp with time zone"}, {"id": "integer"}),
+        )
+        monkeypatch.setattr(diff_mod, "_run_dbt_show", self._no_comparison)
+        with pytest.raises(SystemExit) as exc:
+            diff(old="m_old", new="m_new", output_format="json", dbt_dir_path=str(dbt_dir))
+        assert exc.value.code == 1
+        result = json.loads(capsys.readouterr().out)
+        assert result["verdict"] == "schema_divergence"
+        assert result["column_reconciliation"]["only_in_old"] == ["ts"]
+
+    def test_an_excluded_live_only_column_is_not_a_divergence(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        dbt_dir = _make_project(tmp_path, "select 1 as id", "select 1 as id")
+        monkeypatch.setattr(
+            diff_mod, "_resolve_column_types", lambda *a, **k: ({"id": "integer", "ts": "timestamp"}, {"id": "integer"})
+        )
+        monkeypatch.setattr(diff_mod, "_run_dbt_show", lambda *a, **k: [{"in_a": True, "in_b": True, "count": 1}])
+        diff(old="m_old", new="m_new", exclude_columns=("ts",), output_format="json", dbt_dir_path=str(dbt_dir))
+        assert json.loads(capsys.readouterr().out)["verdict"] == "match"
+
+    def test_static_divergence_still_reports_type_differences(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        dbt_dir = _make_project(tmp_path, "select 1 as id, ts", "select 1 as id, ts, 2 as extra")
+        monkeypatch.setattr(
+            diff_mod,
+            "_resolve_column_types",
+            lambda *a, **k: (
+                {"id": "integer", "ts": "timestamp with time zone"},
+                {"id": "integer", "ts": "timestamp", "extra": "integer"},
+            ),
+        )
+        monkeypatch.setattr(diff_mod, "_run_dbt_show", self._no_comparison)
+        with pytest.raises(SystemExit):
+            diff(old="m_old", new="m_new", output_format="json", dbt_dir_path=str(dbt_dir))
+        result = json.loads(capsys.readouterr().out)
+        assert result["verdict"] == "schema_divergence"
+        assert result["column_reconciliation"]["only_in_new"] == ["extra"]
+        assert [d["column"] for d in result["column_reconciliation"]["type_differences"]] == ["ts"]
+
+    def test_an_excluded_zoned_key_is_still_converted(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        dbt_dir = _make_project(tmp_path, "select 1 as id, ts, v", "select 1 as id, ts, v")
+        monkeypatch.setattr(
+            diff_mod,
+            "_resolve_column_types",
+            lambda *a, **k: (
+                {"id": "integer", "ts": "timestamp with time zone", "v": "integer"},
+                {"id": "integer", "ts": "timestamp", "v": "integer"},
+            ),
+        )
+        queries: list[str] = []
+
+        def fake_show(inline_sql: str, *a: Any, **k: Any) -> list[dict[str, Any]]:
+            queries.append(inline_sql)
+            if _is_column_query(inline_sql):
+                return [_all_match_row(1, 3)]
+            return [{"in_a": True, "in_b": True, "count": 3}]
+
+        monkeypatch.setattr(diff_mod, "_run_dbt_show", fake_show)
+        diff(
+            old="m_old",
+            new="m_new",
+            primary_key=("id,ts",),
+            exclude_columns=("ts",),
+            output_format="json",
+            dbt_dir_path=str(dbt_dir),
+        )
+        assert json.loads(capsys.readouterr().out)["column_reconciliation"]["type_differences"] == []
+        column_query = next(q for q in queries if _is_column_query(q))
+        assert "diff_composite_key([adapter.quote('id'), diff_timestamptz_as_utc(adapter.quote('ts'))])" in column_query
+        assert "diff_composite_key([adapter.quote('id'), adapter.quote('ts')])" in column_query
+
+    def test_an_unsafe_warehouse_column_name_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        dbt_dir = _make_project(tmp_path, "select 1 as id", "select 1 as id")
+        bad = "x') }}{{ run_query('drop table y') }}{{ ('"
+        monkeypatch.setattr(
+            diff_mod,
+            "_resolve_column_types",
+            lambda *a, **k: ({"id": "integer", bad: "int"}, {"id": "integer", bad: "int"}),
+        )
+        monkeypatch.setattr(diff_mod, "_run_dbt_show", self._no_comparison)
+        with pytest.raises(SystemExit) as exc:
+            diff(old="m_old", new="m_new", dbt_dir_path=str(dbt_dir))
+        assert exc.value.code == 1
+        assert "--exclude-columns" in capsys.readouterr().err
