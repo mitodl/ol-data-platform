@@ -4,6 +4,8 @@ from typing import Any
 
 import s3fs
 
+STATIC_CREDENTIAL_ARGUMENTS = frozenset({"key", "secret", "token"})
+
 
 def filesystem(**kwargs: Any) -> s3fs.S3FileSystem:
     """Return an s3fs filesystem with refreshing credentials and no listing cache.
@@ -27,5 +29,9 @@ def filesystem(**kwargs: Any) -> s3fs.S3FileSystem:
         public bucket.
     :returns: The filesystem.
     :rtype: s3fs.S3FileSystem
+    :raises ValueError: If ``kwargs`` passes static credentials.
     """
+    if static := STATIC_CREDENTIAL_ARGUMENTS & kwargs.keys():
+        msg = f"ol_dlt.s3.filesystem takes no static credentials: {sorted(static)}"
+        raise ValueError(msg)
     return s3fs.S3FileSystem(use_listings_cache=False, **kwargs)

@@ -25,6 +25,13 @@ def test_filesystem_turns_off_the_listing_cache(
     ]
 
 
+@pytest.mark.parametrize("argument", sorted(s3.STATIC_CREDENTIAL_ARGUMENTS))
+def test_filesystem_refuses_static_credentials(argument: str) -> None:
+    """Static credentials can't refresh, so a long run would hit ExpiredToken."""
+    with pytest.raises(ValueError, match=argument):
+        s3.filesystem(**{argument: "value"})
+
+
 def test_no_source_builds_an_s3_filesystem_itself() -> None:
     """A direct ``S3FileSystem()`` would share a listing cache across batches."""
     direct = [
