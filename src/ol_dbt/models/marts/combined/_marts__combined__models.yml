@@ -1297,6 +1297,13 @@ models:
   - name: couponpaymentversion_id
     description: int, foreign key to ecommerce_couponpaymentversion for orders that
       use a coupon
+  - name: discount_is_deleted_at_source
+    description: boolean, true for a MITx Online discount the platform has deleted.
+      Its code no longer works at checkout, but its redemption counts still stand.
+      Null for xpro, whose deletes are not tracked.
+    tests:
+    - not_null:
+        where: "platform = 'MITx Online'"
   tests:
   - dbt_expectations.expect_compound_columns_to_be_unique:
       arguments:
