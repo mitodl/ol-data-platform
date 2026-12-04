@@ -405,12 +405,15 @@ class TestRender:
     def test_docs_list_an_ignored_column_the_source_yaml_lacks(self) -> None:
         """The macro fails a run that does not store an ignored column, so it is always there to read."""
         data = copy.deepcopy(DB_UNIT)
-        data["tables"][1]["history"] = {"ignore_columns": ["modified", "synced_on"]}
+        data["tables"][1]["history"] = {
+            "ignore_columns": ["modified", "synced_on", "notes", "sync_token"],
+            "exclude_columns": ["notes"],
+        }
         raw_table = "raw__mitxonline__openedx__mysql__course_overviews"
         rendered = _render([_unit(data)], {raw_table: ["id", "modified"]})
         docs = yaml.safe_load(rendered[SNAPSHOT_DIR / "_mitxonline__mysql__snapshots.yml"])
         columns = {snapshot["name"]: snapshot["columns"] for snapshot in docs["snapshots"]}[f"snapshot_{raw_table}"]
-        assert [column["name"] for column in columns][:3] == ["id", "modified", "synced_on"]
+        assert [column["name"] for column in columns][:4] == ["id", "modified", "synced_on", "dbt_scd_id"]
 
     def test_a_history_table_no_dbt_source_declares_stops_the_render(self) -> None:
         with pytest.raises(RenderError, match="no dbt source declares"):
