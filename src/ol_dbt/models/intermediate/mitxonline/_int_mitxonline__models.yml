@@ -280,6 +280,58 @@ models:
   - dbt_expectations.expect_table_row_count_to_equal_other_table:
       arguments:
         compare_model: ref('stg__mitxonline__app__postgres__flexiblepricing_currencyexchangerate')
+- name: int__mitxonline__flexiblepricing_currencyexchangerate_history
+  description: >-
+    Every MITx Online currency exchange rate loaded since 2025-03-27, one row per
+    rate, with the period it was in effect. MITx Online replaces all its rates daily
+    under new ids, so a rate is in effect from its created_on until the created_on
+    of the next rate for the same currency. Read from the raw history snapshot,
+    whose own validity columns don't carry this because it records the replaced
+    rates as aged out. Raw holds no rates for 49 days in that span, and on those
+    days the previous rate stays in effect here, which can differ slightly from
+    the rate MITx Online applied that day. Use it for conversion by date (e.g.
+    revenue in USD on a past day). A financial assistance request already stores
+    its income in both currencies in
+    int__mitxonline__flexiblepricing_flexiblepriceapplication, so per-request
+    reporting needs no join here. For the current rates read
+    int__mitxonline__flexiblepricing_currencyexchangerate.
+  columns:
+  - name: currencyexchangerate_id
+    description: int, primary key of the rate in MITx Online
+    tests:
+    - not_null
+    - unique
+  - name: currencyexchangerate_currency_code
+    description: string, currency code
+    tests:
+    - not_null
+  - name: currencyexchangerate_description
+    description: string, readable currency name
+  - name: currencyexchangerate_exchange_rate
+    description: numeric, units of the currency per US dollar
+    tests:
+    - not_null
+  - name: currencyexchangerate_effective_from
+    description: timestamp, when MITx Online created the rate and it took effect
+    tests:
+    - not_null
+  - name: currencyexchangerate_effective_to
+    description: timestamp, when the next rate for the currency took effect; null
+      for the latest rate the currency has. A currency MITx Online stops publishing
+      keeps its last rate open, so check the effective_from of a rate with a null
+      effective_to before converting a later date with it.
+  tests:
+  - dbt_utils.unique_combination_of_columns:
+      arguments:
+        combination_of_columns:
+        - currencyexchangerate_currency_code
+        - currencyexchangerate_effective_from
+  - dbt_utils.mutually_exclusive_ranges:
+      arguments:
+        partition_by: currencyexchangerate_currency_code
+        lower_bound_column: currencyexchangerate_effective_from
+        upper_bound_column: coalesce(currencyexchangerate_effective_to, '9999-12-31T00:00:00')
+        gaps: not_allowed
 - name: int__mitxonline__flexiblepricing_countryincomethreshold
   columns:
   - name: countryincomethreshold_id
