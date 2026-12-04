@@ -6,6 +6,7 @@ services/notebook-publisher), with the server's own ``JUPYTERHUB_API_TOKEN``.
 The publisher runs the same checks again; the local ones only fail faster.
 """
 
+import http.client
 import json
 import os
 import re
@@ -15,7 +16,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from http import HTTPStatus
-from http.client import HTTPMessage
 from pathlib import Path
 from typing import IO, Annotated, Any, NoReturn
 
@@ -29,6 +29,9 @@ PUBLISHER_SERVICE = "notebook-publisher"
 # BackendTrafficPolicy), and so does this client.
 PUBLISH_TIMEOUT_SECONDS = 420
 REQUEST_TIMEOUT_SECONDS = 30
+# The publisher's marimo_check_timeout_seconds, so a check that would time out
+# there fails here first.
+MARIMO_CHECK_TIMEOUT_SECONDS = 60
 # The publisher's NotebookName and RESERVED_NAMES (validation.py), checked here
 # so a bad name fails before the notebook is sent.
 NAME_PATTERN = re.compile(r"^[a-z]([-a-z0-9]{0,38}[a-z0-9])?$")
@@ -46,6 +49,11 @@ app = App(
 class PublisherError(Exception):
     """The publisher refused a request, or couldn't be reached."""
 
+    def __init__(self, message: str, status: int | None = None) -> None:
+        """Carry the HTTP status of a refusal, if the publisher answered."""
+        super().__init__(message)
+        self.status = status
+
 
 class _NoRedirects(urllib.request.HTTPRedirectHandler):
     # The hub redirects a request it can't authenticate to its login page.
@@ -56,7 +64,7 @@ class _NoRedirects(urllib.request.HTTPRedirectHandler):
         fp: IO[bytes],  # noqa: ARG002
         code: int,  # noqa: ARG002
         msg: str,  # noqa: ARG002
-        headers: HTTPMessage,  # noqa: ARG002
+        headers: http.client.HTTPMessage,  # noqa: ARG002
         newurl: str,  # noqa: ARG002
     ) -> None:
         return None
@@ -110,9 +118,17 @@ def _request(
         with _opener.open(request, timeout=timeout) as response:
             raw = response.read()
     except urllib.error.HTTPError as error:
-        raise PublisherError(_error_message(error)) from None
+        raise PublisherError(_error_message(error), error.code) from None
     except (urllib.error.URLError, TimeoutError) as error:
         msg = f"Couldn't reach the notebook publisher at {url}: {error}"
+        raise PublisherError(msg) from None
+    # urllib wraps errors sending the request in URLError, but not one reading
+    # the response, e.g. a load balancer closing a connection it saw as idle.
+    except (ConnectionError, http.client.HTTPException) as error:
+        msg = (
+            f"The connection to the notebook publisher dropped ({error!r}). A"
+            " publish may still finish: check with `ol-notebook status <name>`."
+        )
         raise PublisherError(msg) from None
     return json.loads(raw) if raw else None
 
@@ -169,13 +185,13 @@ def _path(name: str) -> str:
     return f"/{name}"
 
 
-def check_locally(notebook: Path) -> str:
-    """Read the notebook and run the checks that need no publisher.
+def read_notebook(notebook: Path) -> str:
+    """Read the notebook, checking it has the header the publisher needs.
 
     :param notebook: The notebook file.
     :returns: The notebook's source.
     :rtype: str
-    :raises PublisherError: If the notebook would be rejected.
+    :raises PublisherError: If it can't be read or has no script header.
     """
     try:
         content = notebook.read_text(encoding="utf-8")
@@ -189,20 +205,36 @@ def check_locally(notebook: Path) -> str:
             " there (marimo writes one when you add a package in the editor)."
         )
         raise PublisherError(msg)
+    return content
+
+
+def marimo_check(notebook: Path) -> None:
+    """Run `marimo check`, which the publisher runs too, on the notebook.
+
+    :param notebook: The notebook file.
+    :raises PublisherError: If the check fails or doesn't finish in time.
+    """
     marimo = shutil.which("marimo")
     if marimo is None:
         msg = "marimo isn't on PATH, so the notebook can't be checked."
         raise PublisherError(msg)
-    result = subprocess.run(  # noqa: S603  # fixed arguments, no shell
-        [marimo, "check", str(notebook)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        result = subprocess.run(  # noqa: S603  # fixed arguments, no shell
+            [marimo, "check", str(notebook)],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=MARIMO_CHECK_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        msg = (
+            f"`marimo check` didn't finish in {MARIMO_CHECK_TIMEOUT_SECONDS}s, so"
+            " the publisher would reject the notebook too."
+        )
+        raise PublisherError(msg) from None
     if result.returncode != 0:
         msg = f"`marimo check` found problems:\n{result.stdout}{result.stderr}"
         raise PublisherError(msg)
-    return content
 
 
 def _git(notebook: Path, *args: str) -> str | None:
@@ -213,24 +245,29 @@ def _git(notebook: Path, *args: str) -> str | None:
         [git, "-C", str(notebook.parent), *args],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=False,
     )
-    return result.stdout.strip() if result.returncode == 0 else None
+    return result.stdout if result.returncode == 0 else None
 
 
-def git_provenance(notebook: Path) -> dict[str, str]:
+def git_provenance(notebook: Path, content: str) -> dict[str, str]:
     """Return the notebook's git remote and commit, where they describe it.
 
-    The commit is sent only when the file is committed as it is on disk, since
-    otherwise it doesn't identify what was published. Credentials in an https
-    remote are dropped: the publisher stores the remote where others can read it.
+    The commit is sent only when the notebook in that commit is ``content``,
+    the source being published, since otherwise it doesn't identify what was
+    published. Comparing against the commit rather than the working tree keeps
+    a commit made while the notebook is checked from being recorded for the
+    older source. Credentials in an https remote are dropped: the publisher
+    stores the remote where others can read it.
 
     :param notebook: The notebook file.
+    :param content: The source being published.
     :returns: ``git_remote`` and ``git_commit`` keys, each only when known.
     :rtype: dict[str, str]
     """
     provenance: dict[str, str] = {}
-    remote = _git(notebook, "remote", "get-url", "origin")
+    remote = (_git(notebook, "remote", "get-url", "origin") or "").strip()
     if remote:
         parts = urllib.parse.urlsplit(remote)
         if parts.scheme and (parts.username or parts.password):
@@ -239,10 +276,9 @@ def git_provenance(notebook: Path) -> dict[str, str]:
                 netloc += f":{parts.port}"
             remote = urllib.parse.urlunsplit(parts._replace(netloc=netloc))
         provenance["git_remote"] = remote
-    tracked = _git(notebook, "ls-files", "--error-unmatch", "--", notebook.name)
-    changes = _git(notebook, "status", "--porcelain", "--", notebook.name)
-    commit = _git(notebook, "rev-parse", "HEAD")
-    if tracked and commit and changes == "":
+    commit = (_git(notebook, "rev-parse", "--verify", "HEAD") or "").strip()
+    # "<commit>:./<name>" is relative to the notebook's directory (git -C).
+    if commit and _git(notebook, "show", f"{commit}:./{notebook.name}") == content:
         provenance["git_commit"] = commit
     return provenance
 
@@ -263,7 +299,7 @@ def _exists(name: str) -> bool:
     try:
         _request("GET", _path(name))
     except PublisherError as error:
-        if str(error) == f"No notebook named {name}.":
+        if error.status == HTTPStatus.NOT_FOUND:
             return False
         raise
     return True
@@ -288,9 +324,12 @@ def publish(
     name = name or _default_name(notebook)
     try:
         path = _path(name)
-        body: dict[str, Any] = {"content": check_locally(notebook)}
-        body.update(git_provenance(notebook))
+        content = read_notebook(notebook)
+        # Before `marimo check`, so a name someone else owns fails fast.
         existing = _exists(name)
+        marimo_check(notebook)
+        body: dict[str, Any] = {"content": content}
+        body.update(git_provenance(notebook, content))
         action = "Publishing a new version of" if existing else "Publishing"
         _out.print(
             f"{action} {notebook} as {name!r}. This waits for the app to start,"

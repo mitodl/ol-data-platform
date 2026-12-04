@@ -38,6 +38,11 @@ STATUS = {
 }
 
 
+# A scripted status that closes the connection without answering, as a load
+# balancer does with a connection it saw as idle.
+DROP_CONNECTION = 0
+
+
 @dataclass
 class FakePublisher:
     """Answers scripted responses and records every request it gets."""
@@ -78,6 +83,9 @@ def publisher(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakePublisher]:
             code, body, headers = fake.responses.get(
                 (self.command, self.path), (500, {"detail": "unscripted"}, {})
             )
+            if code == DROP_CONNECTION:
+                self.close_connection = True
+                return
             payload = b"" if body is None else json.dumps(body).encode()
             self.send_response(code)
             for key, value in headers.items():
@@ -105,11 +113,21 @@ def publisher(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakePublisher]:
 
 @pytest.fixture
 def fake_marimo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Put a `marimo` on PATH whose `check` exits with $FAKE_MARIMO_EXIT."""
+    """Put a `marimo` on PATH whose `check` exits with $FAKE_MARIMO_EXIT.
+
+    It sleeps $FAKE_MARIMO_SLEEP seconds first, and leaves a `checked` file
+    beside itself, so a test can tell whether it ran.
+    """
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     marimo = bin_dir / "marimo"
-    marimo.write_text('#!/bin/sh\necho "checked $2"\nexit "${FAKE_MARIMO_EXIT:-0}"\n')
+    marimo.write_text(
+        "#!/bin/sh\n"
+        f"touch {bin_dir / 'checked'}\n"
+        'sleep "${FAKE_MARIMO_SLEEP:-0}"\n'
+        'echo "checked $2"\n'
+        'exit "${FAKE_MARIMO_EXIT:-0}"\n'
+    )
     marimo.chmod(0o755)
     git = shutil.which("git")
     assert git
@@ -245,16 +263,41 @@ def test_uncommitted_changes_send_no_commit(notebook: Path) -> None:
     _commit(notebook.parent, "git@github.com:mitodl/notebooks.git")
     notebook.write_text(NOTEBOOK + "\n# edited\n")
 
-    assert cli.git_provenance(notebook) == {
+    assert cli.git_provenance(notebook, notebook.read_text()) == {
         "git_remote": "git@github.com:mitodl/notebooks.git"
     }
+
+
+def test_committed_notebook_sends_its_commit(notebook: Path) -> None:
+    commit = _commit(notebook.parent, "git@github.com:mitodl/notebooks.git")
+
+    assert cli.git_provenance(notebook, notebook.read_text())["git_commit"] == commit
+
+
+def test_commit_made_after_reading_the_source_is_not_recorded(notebook: Path) -> None:
+    _commit(notebook.parent, "git@github.com:mitodl/notebooks.git")
+    published = notebook.read_text()
+    # Saved and committed from the Git panel while `marimo check` ran.
+    notebook.write_text(NOTEBOOK + "\n# edited\n")
+    _git(
+        notebook.parent,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.com",
+        "commit",
+        "-qam",
+        "edit",
+    )
+
+    assert "git_commit" not in cli.git_provenance(notebook, published)
 
 
 def test_ignored_notebook_sends_no_commit(notebook: Path) -> None:
     (notebook.parent / ".gitignore").write_text("report.py\n")
     _commit(notebook.parent, "git@github.com:mitodl/notebooks.git")
 
-    assert "git_commit" not in cli.git_provenance(notebook)
+    assert "git_commit" not in cli.git_provenance(notebook, notebook.read_text())
 
 
 @pytest.mark.parametrize(
@@ -328,7 +371,7 @@ def test_logs_are_printed_verbatim(
 
 def test_someone_elses_name_fails(
     publisher: FakePublisher,
-    fake_marimo: Path,  # noqa: ARG001
+    fake_marimo: Path,
     notebook: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -342,6 +385,58 @@ def test_someone_elses_name_fails(
     assert exit_info.value.code == 1
     assert [r["method"] for r in publisher.requests] == ["GET"]
     assert "published by someone else" in capsys.readouterr().err
+    assert not (fake_marimo.parent / "checked").exists()
+
+
+def test_slow_marimo_check_times_out(
+    publisher: FakePublisher,
+    fake_marimo: Path,  # noqa: ARG001
+    notebook: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    publisher.respond(
+        "GET", f"{API}/report", 404, {"detail": "No notebook named report."}
+    )
+    monkeypatch.setattr(cli, "MARIMO_CHECK_TIMEOUT_SECONDS", 1)
+    monkeypatch.setenv("FAKE_MARIMO_SLEEP", "5")
+
+    with pytest.raises(SystemExit):
+        cli.app(["publish", str(notebook)], result_action="return_value")
+
+    assert "didn't finish in 1s" in capsys.readouterr().err
+    assert [r["method"] for r in publisher.requests] == ["GET"]
+
+
+def test_not_found_is_judged_by_status_not_wording(
+    publisher: FakePublisher,
+    fake_marimo: Path,  # noqa: ARG001
+    notebook: Path,
+) -> None:
+    publisher.respond("GET", f"{API}/report", 404, {"detail": "reworded"})
+    publisher.respond("POST", API, 201, STATUS)
+
+    cli.app(["publish", str(notebook)], result_action="return_value")
+
+    assert publisher.requests[-1]["method"] == "POST"
+
+
+def test_dropped_connection_says_the_publish_may_finish(
+    publisher: FakePublisher,
+    fake_marimo: Path,  # noqa: ARG001
+    notebook: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    publisher.respond(
+        "GET", f"{API}/report", 404, {"detail": "No notebook named report."}
+    )
+    publisher.respond("POST", API, DROP_CONNECTION)
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.app(["publish", str(notebook)], result_action="return_value")
+
+    assert exit_info.value.code == 1
+    assert "may still finish" in capsys.readouterr().err
 
 
 def test_failed_rollout_prints_the_apps_log(
@@ -395,19 +490,22 @@ def test_missing_script_header_is_rejected_before_any_request(
     assert "# /// script" in capsys.readouterr().err
 
 
-def test_marimo_check_failure_is_rejected_before_any_request(
+def test_marimo_check_failure_is_rejected_before_the_upload(
     publisher: FakePublisher,
     fake_marimo: Path,  # noqa: ARG001
     notebook: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    publisher.respond(
+        "GET", f"{API}/report", 404, {"detail": "No notebook named report."}
+    )
     monkeypatch.setenv("FAKE_MARIMO_EXIT", "1")
 
     with pytest.raises(SystemExit):
         cli.app(["publish", str(notebook)], result_action="return_value")
 
-    assert publisher.requests == []
+    assert [r["method"] for r in publisher.requests] == ["GET"]
     assert f"checked {notebook}" in capsys.readouterr().err
 
 
