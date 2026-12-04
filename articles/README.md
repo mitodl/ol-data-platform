@@ -21,7 +21,7 @@ owners: [{type: team, name: data-platform}]
 related:                              # what the article is attached to
 - {type: table, dbt_model: "integrations__learn__*"}   # a model, seed or snapshot name, or an fnmatch pattern
 - {type: table, dbt_source: ol_warehouse_raw_data.raw__mitlearn__app__postgres__learning_resources_learningresource}
-- {type: table, fqn: "Glue.610119931565.ol_warehouse_production_external.some_table"}
+- {type: table, fqn: "Data Lake.ol_data_lake_production.ol_warehouse_production_external.some_table"}
 ```
 
 `displayName` and `owners` are set when the article is created; a later change
@@ -35,7 +35,7 @@ manifest upload, as articles-sync-bot. To see what it would do:
 
 ```bash
 uv run --package ol-dbt-cli ol-dbt articles sync --dry-run \
-    --service "Starburst Galaxy" --manifest /path/to/production/manifest.json
+    --service "Data Lake" --manifest /path/to/production/manifest.json
 ```
 
 with `OM_SERVER_URL` and `OM_BOT_JWT_TOKEN` set. An article is updated when
