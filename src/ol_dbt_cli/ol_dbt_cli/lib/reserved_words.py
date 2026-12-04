@@ -13,10 +13,12 @@ reports a reserved word only where it can only be an identifier:
 
 - after a qualifier, ``t.key``;
 - after ``as``, ``x as text``, unless inside ``cast(...)``, where it is a type;
-- where an expression starts (after ``select``, a comma, ``(``, ``by``, ``where``,
-  ``and``, ``=`` and the like) and not followed by ``(``, for the reserved words
-  that do not themselves start or join an expression the way ``case``, ``null``
-  or ``from`` do.
+- where an expression or a relation name starts (after ``select``, a comma,
+  ``(``, ``by``, ``where``, ``and``, ``=``, ``with``, ``from``, ``join`` and the
+  like) and not followed by ``(``, for the reserved words that do not themselves
+  start or join an expression the way ``case``, ``null`` or ``from`` do;
+- right after a term in a query and before a comma, the end or the next
+  clause, as an alias written without ``as``: ``select a key from t``.
 
 What is scanned and what is exempt is as for ``ol_dbt_cli.lib.operators``. A
 string inside Jinja is read as SQL of its own when it holds whitespace, since a
@@ -72,7 +74,7 @@ _KEYWORDS_IN_EXPRESSIONS = frozenset(
     add all alter analyze and array as asc between both by case create cross
     current_date current_group current_role current_time current_timestamp current_user
     current_warehouse delete desc describe distinct div drop else exists explain false
-    for from full grant group groups having if in inner insert intersect into is join
+    for from full grant group grouping groups having if in inner insert intersect into is join
     kill lateral left like limit load localtime localtimestamp mod not null on optimize
     or order outer over partition prepare range regexp release rename replace revoke
     right rlike rows select set show table then to true union update use using values
@@ -84,10 +86,22 @@ _KEYWORDS_IN_EXPRESSIONS = frozenset(
     """.split()
 )
 
-# Tokens after which an expression starts.
+# Tokens after which an expression or a relation name starts.
 _EXPRESSION_STARTS = frozenset(
     {"select", "distinct", ",", "(", "by", "where", "and", "or", "on", "when", "then", "else", "not", "having"}
-    | {"between", "case", "=", "<", ">", "+", "-", "/", "%"}
+    | {"between", "case", "like", "=", "<", ">", "+", "-", "*", "/", "%"}
+    | {"with", "from", "join"}
+)
+_RELATION_STARTS = frozenset({"with", "from", "join"})
+# Reserved words that follow a term as keywords rather than as an alias without
+# `as`: `lag(x) ignore nulls`, `a collate utf8mb4_bin`, `t asof join u`,
+# `interval 1 millisecond`.
+_KEYWORDS_AFTER_TERMS = frozenset({"ignore", "collate", "asof", "microsecond", "millisecond"})
+# What follows an alias: the next select item, the end of the list or the
+# relation, or the next clause.
+_AFTER_ALIAS = frozenset(
+    {",", ")", ";", "from", "where", "join", "left", "right", "inner", "full", "cross", "on", "using", "group"}
+    | {"order", "having", "limit", "union", "intersect", "except", "window", "qualify", "lateral"}
 )
 _CAST_FUNCTIONS = frozenset({"cast", "try_cast"})
 # Reserved words that name a type, after `as` in a cast or inside `array<...>`.
@@ -130,7 +144,9 @@ def _reserved_uses(text: str) -> Iterator[tuple[int, str, str]]:
     tokens = [(match.start(), match.group().lower()) for match in _TOKENS.finditer(text)]
     # The token before each open parenthesis, to tell a cast's type from an alias.
     parens: list[str] = []
+    in_query = False
     for index, (offset, term) in enumerate(tokens):
+        in_query = in_query or term == "select"
         previous = tokens[index - 1][1] if index else None
         following = tokens[index + 1][1] if index + 1 < len(tokens) else None
         if term == "(":
@@ -154,7 +170,18 @@ def _reserved_uses(text: str) -> Iterator[tuple[int, str, str]]:
             and (previous is None or previous in _EXPRESSION_STARTS)
             and not (previous == "<" and term in _TYPE_WORDS)
         ):
-            yield offset, term, "as a column"
+            yield offset, term, "as a relation name" if previous in _RELATION_STARTS else "as a column"
+        elif (
+            in_query
+            and (following is None or following in _AFTER_ALIAS)
+            and previous is not None
+            and (previous == ")" or (previous[0].isalnum() or previous[0] == "_"))
+            and previous not in STARROCKS_RESERVED_WORDS
+            and term not in _KEYWORDS_IN_EXPRESSIONS
+            and term not in _KEYWORDS_AFTER_TERMS
+            and term not in _TYPE_WORDS
+        ):
+            yield offset, term, "as an alias without as"
 
 
 def _sql_uses(source: str) -> Iterator[tuple[int, str, str]]:
