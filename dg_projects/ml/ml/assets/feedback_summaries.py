@@ -15,6 +15,7 @@ from ml.lib.cluster import (
     DEFAULT_PLATFORMS,
     drop_short_conversations,
 )
+from ml.lib.iceberg_helpers import PruneResult, log_pruned
 from ml.lib.summarize import (
     JOIN_COLS,
     SUMMARIZE_CHECKPOINT_BATCH_SIZE,
@@ -27,7 +28,7 @@ from ml.lib.summarize import (
     summarize_and_checkpoint,
     summary_use_case,
 )
-from ml.lib.warehouse import warehouse_database
+from ml.lib.warehouse import delete_conversations_gone_upstream, warehouse_database
 from ol_llm import BatchFailed, LLMContentFiltered
 from ol_orchestrate.lib.automation_policies import upstream_or_code_changes
 from ol_orchestrate.lib.glue_helper import (
@@ -45,6 +46,15 @@ DEFAULT_SUMMARIES_FEEDBACK_SINCE = DEFAULT_FEEDBACK_SINCE or "2025-01-01"
 
 
 class FeedbackSummariesConfig(Config):
+    prune_unbounded: bool = Field(
+        default=False,
+        description=(
+            "Delete every stored conversation a learner left upstream, even past "
+            "the per-source bound that holds back a source missing many at once. "
+            "Set it for one run after checking that the held-back source's "
+            "upstream is complete (the run's warning names the source)."
+        ),
+    )
     full_refresh: bool = Field(
         default=False,
         description="Re-summarize every eligible conversation, not only new ones.",
@@ -125,7 +135,7 @@ class FeedbackSummariesConfig(Config):
 
 
 @asset(
-    code_version="feedback_summaries_v9",
+    code_version="feedback_summaries_v10",
     group_name="feedback",
     key=AssetKey(["intermediate", "feedback_summaries"]),
     deps=[AssetKey(["intermediate", "int__feedback__conversation"])],
@@ -171,6 +181,13 @@ def feedback_summaries(
     if config.sample_limit is not None:
         source_lazy = source_lazy.limit(config.sample_limit)
     source_df = source_lazy.collect()
+    # A sample run would delete shrunk conversations it then does not rebuild.
+    pruned = PruneResult(deleted=0)
+    if config.sample_limit is None:
+        pruned = delete_conversations_gone_upstream(
+            get_glue_catalog(), "feedback_summaries", unbounded=config.prune_unbounded
+        )
+    log_pruned(context.log, "feedback_summaries", pruned)
 
     already_summarized_df = pl.DataFrame(
         schema={
@@ -281,6 +298,8 @@ def feedback_summaries(
             "content_filtered_count": MetadataValue.int(filtered_count),
             "recorded_failure_count": MetadataValue.int(recorded_count),
             "already_summarized_count": MetadataValue.int(already_summarized_df.height),
+            "deleted_count": MetadataValue.int(pruned.deleted),
+            "held_back_count": MetadataValue.int(sum(pruned.held_back.values())),
             "total_upstream_count": MetadataValue.int(source_df.height),
         }
     )

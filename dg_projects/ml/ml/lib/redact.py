@@ -13,6 +13,12 @@ from dagster import (
     asset,
     get_dagster_logger,
 )
+from ml.lib.iceberg_helpers import (
+    PruneResult,
+    delete_absent_keys,
+    key_filter,
+    log_pruned,
+)
 from ml.lib.warehouse import read_table, warehouse_database
 from ol_orchestrate.lib.automation_policies import upstream_or_code_changes
 from ol_orchestrate.lib.glue_helper import get_dbt_model_as_dataframe
@@ -21,7 +27,6 @@ from presidio_analyzer import AnalyzerEngine, Pattern, PatternRecognizer
 from presidio_anonymizer import AnonymizerEngine
 from pydantic import Field
 from pyiceberg.catalog import Catalog
-from pyiceberg.expressions import And, BooleanExpression, EqualTo, In, Or
 
 # The feedback_redacted defaults; other assets pass their own key and text columns.
 JOIN_COLS = ["source_slug", "source_record_ref"]
@@ -226,6 +231,33 @@ def filter_unredacted(
     return source_df.join(already_redacted_df.select(key_cols), on=key_cols, how="anti")
 
 
+def keys_emptied_upstream(
+    source_df: pl.DataFrame,
+    stored_df: pl.DataFrame,
+    key_cols: list[str] = JOIN_COLS,
+    text_cols: list[str] = TEXT_COLS,
+) -> pl.DataFrame:
+    """Return the keys whose upstream text is now null but whose redaction is not.
+
+    A learner's retirement nulls the thread title on other learners' replies, so a
+    row redacted before that still carries the retired learner's words.
+    """
+    stored = stored_df.select(
+        *key_cols, *(f"{column}_redacted" for column in text_cols)
+    )
+    return (
+        source_df.select(*key_cols, *text_cols)
+        .join(stored, on=key_cols, how="inner")
+        .filter(
+            pl.any_horizontal(
+                pl.col(column).is_null() & pl.col(f"{column}_redacted").is_not_null()
+                for column in text_cols
+            )
+        )
+        .select(key_cols)
+    )
+
+
 def redact_columns(
     df: pl.DataFrame,
     key_cols: list[str] = JOIN_COLS,
@@ -254,24 +286,6 @@ def redact_columns(
     )
 
 
-def _key_filter(
-    chunk_df: pl.DataFrame, key_cols: list[str] = JOIN_COLS
-) -> BooleanExpression:
-    # Not pyiceberg's upsert: it ORs one (slug AND ref) pair per row, and at 5,000
-    # rows its scan ran for over 19 minutes. One IN list per group takes ~10s.
-    *group_cols, last_col = key_cols
-    if not group_cols:
-        return In(last_col, chunk_df[last_col].to_list())
-    parts: list[BooleanExpression] = []
-    for row in chunk_df.group_by(group_cols).agg(pl.col(last_col)).iter_rows():
-        *group_values, values = row
-        condition: BooleanExpression = In(last_col, values)
-        for column, value in zip(group_cols, group_values, strict=True):
-            condition = And(EqualTo(column, value), condition)
-        parts.append(condition)
-    return parts[0] if len(parts) == 1 else Or(*parts)
-
-
 def checkpoint_redacted_chunk(
     catalog: Catalog,
     table_identifier: str,
@@ -294,7 +308,7 @@ def checkpoint_redacted_chunk(
     ordered_chunk_df = chunk_df.select([field.name for field in table.schema().fields])
     table.overwrite(
         df=ordered_chunk_df.to_arrow(),
-        overwrite_filter=_key_filter(chunk_df, key_cols),
+        overwrite_filter=key_filter(chunk_df, key_cols),
     )
 
 
@@ -353,6 +367,15 @@ class RedactedAssetConfig(Config):
             '["zendesk"]}. Values are compared as strings.'
         ),
     )
+    prune_unbounded: bool = Field(
+        default=False,
+        description=(
+            "Delete every stored row whose key left upstream, even past the "
+            "per-source bound that holds back a source missing many rows at once. "
+            "Set it for one run after checking that the held-back source's upstream "
+            "is complete (the run's warning names the source)."
+        ),
+    )
 
 
 def build_redacted_asset(  # noqa: PLR0913
@@ -365,13 +388,15 @@ def build_redacted_asset(  # noqa: PLR0913
     group_name: str,
     pool: str,
     source_filter: pl.Expr | None = None,
+    scope_col: str | None = None,
     description: str | None = None,
 ) -> AssetsDefinition:
     """Build an asset that writes <name> with each text column's PII masked.
 
     The output has the key columns, one <column>_redacted per text column, and
-    redaction_version. A run redacts only rows missing from the output, and writes
-    each batch as it finishes.
+    redaction_version. A run redacts only rows missing from the output, or whose
+    upstream text has become null, and writes each batch as it finishes. It deletes
+    the rows whose key has left upstream, within the bound delete_absent_keys sets.
 
     Args:
         name: the asset and output table name, in the intermediate schema.
@@ -385,6 +410,8 @@ def build_redacted_asset(  # noqa: PLR0913
         group_name: the Dagster asset group.
         pool: the Dagster concurrency pool.
         source_filter: keeps only the source rows to redact.
+        scope_col: a key column whose values are pruned and bounded separately,
+            e.g. source_slug.
         description: the asset description.
 
     Returns:
@@ -426,39 +453,82 @@ def build_redacted_asset(  # noqa: PLR0913
             source_lazy = source_lazy.limit(config.sample_limit)
         source_df = source_lazy.collect()
 
+        table_identifier = f"{database_name}.{name}"
         already_redacted_df = source_df.select(key_cols).clear()
+        emptied_count = 0
+        pruned = PruneResult(deleted=0)
         existing_lazy = read_table("intermediate", name)
         if existing_lazy is not None:
-            if config.full_refresh:
+            stored_columns = existing_lazy.collect_schema().names()
+            stored_df = existing_lazy.select(
+                *key_cols,
+                # Only whether each column holds a redaction, for
+                # keys_emptied_upstream; a column added later has none yet.
+                *(
+                    pl.when(pl.col(f"{column}_redacted").is_not_null())
+                    .then(pl.lit(True))  # noqa: FBT003
+                    .alias(f"{column}_redacted")
+                    if f"{column}_redacted" in stored_columns
+                    else pl.lit(None, dtype=pl.Boolean).alias(f"{column}_redacted")
+                    for column in text_cols
+                ),
+                pl.col("redaction_version")
+                if "redaction_version" in stored_columns
                 # Rows from before redaction_version existed have no version, so a
                 # full refresh redoes them.
-                current = (
-                    pl.col("redaction_version") == REDACTION_VERSION
-                    if "redaction_version" in existing_lazy.collect_schema().names()
-                    else pl.lit(False)  # noqa: FBT003
+                else pl.lit(None, dtype=pl.String).alias("redaction_version"),
+            ).collect()
+            # A run narrowed by keys or sample_limit sees only part of upstream.
+            if not config.keys and config.sample_limit is None:
+                pruned = delete_absent_keys(
+                    get_glue_catalog(),
+                    table_identifier,
+                    stored_df,
+                    source_df,
+                    key_cols,
+                    scope_col=scope_col,
+                    unbounded=config.prune_unbounded,
                 )
-                existing_lazy = existing_lazy.filter(current)
-            already_redacted_df = existing_lazy.select(key_cols).collect()
+            if config.full_refresh:
+                stored_df = stored_df.filter(
+                    pl.col("redaction_version") == REDACTION_VERSION
+                )
+            emptied_df = keys_emptied_upstream(
+                source_df, stored_df, key_cols, text_cols
+            )
+            emptied_count = emptied_df.height
+            already_redacted_df = (
+                stored_df.select(key_cols)
+                .join(source_df.select(key_cols), on=key_cols, how="semi")
+                .join(emptied_df, on=key_cols, how="anti")
+            )
+        log_pruned(context.log, name, pruned)
 
         unredacted_df = filter_unredacted(source_df, already_redacted_df, key_cols)
         redacted_count = redact_and_checkpoint(
             unredacted_df,
-            (get_glue_catalog(), f"{database_name}.{name}"),
+            (get_glue_catalog(), table_identifier),
             batch_size=config.batch_size,
             key_cols=key_cols,
             text_cols=text_cols,
         )
 
         context.log.info(
-            "Redacted %d rows (%d already redacted, %d total upstream)",
+            "Redacted %d rows (%d already redacted, %d redone because upstream text "
+            "became null, %d deleted as no longer upstream, %d total upstream)",
             redacted_count,
             already_redacted_df.height,
+            emptied_count,
+            pruned.deleted,
             source_df.height,
         )
         context.add_output_metadata(
             {
                 "redacted_count": MetadataValue.int(redacted_count),
                 "already_redacted_count": MetadataValue.int(already_redacted_df.height),
+                "emptied_upstream_count": MetadataValue.int(emptied_count),
+                "deleted_count": MetadataValue.int(pruned.deleted),
+                "held_back_count": MetadataValue.int(sum(pruned.held_back.values())),
                 "redaction_version": MetadataValue.text(REDACTION_VERSION),
                 "full_refresh": MetadataValue.bool(config.full_refresh),
             }

@@ -20,7 +20,8 @@ from ml.lib.embed import (
     resolve_embedding_model,
     resolve_embedding_text,
 )
-from ml.lib.warehouse import warehouse_database
+from ml.lib.iceberg_helpers import PruneResult, log_pruned
+from ml.lib.warehouse import delete_conversations_gone_upstream, warehouse_database
 from ol_llm import BatchFailed
 from ol_orchestrate.lib.automation_policies import upstream_or_code_changes
 from ol_orchestrate.lib.glue_helper import (
@@ -34,6 +35,15 @@ database_name = warehouse_database("intermediate")
 
 
 class FeedbackEmbeddingsConfig(Config):
+    prune_unbounded: bool = Field(
+        default=False,
+        description=(
+            "Delete every stored conversation a learner left upstream, even past "
+            "the per-source bound that holds back a source missing many at once. "
+            "Set it for one run after checking that the held-back source's "
+            "upstream is complete (the run's warning names the source)."
+        ),
+    )
     full_refresh: bool = Field(
         default=False,
         description="Re-embed every eligible conversation, not only new ones.",
@@ -88,7 +98,7 @@ class FeedbackEmbeddingsConfig(Config):
 
 
 @asset(
-    code_version="feedback_embeddings_v6",
+    code_version="feedback_embeddings_v7",
     group_name="feedback",
     key=AssetKey(["intermediate", "feedback_embeddings"]),
     deps=[
@@ -119,6 +129,13 @@ def feedback_embeddings(
     still processing) is simply absent here and picked up next run. A conversation
     whose text changed since it was embedded is embedded again.
     """
+    # A sample run would delete shrunk conversations it then does not rebuild.
+    pruned = PruneResult(deleted=0)
+    if config.sample_limit is None:
+        pruned = delete_conversations_gone_upstream(
+            get_glue_catalog(), "feedback_embeddings", unbounded=config.prune_unbounded
+        )
+    log_pruned(context.log, "feedback_embeddings", pruned)
     summaries_lazy = get_dbt_model_as_dataframe(
         database_name=database_name,
         table_name="feedback_summaries",
@@ -153,6 +170,7 @@ def feedback_embeddings(
             "embedding_input": pl.String,
             "idempotency_key": pl.String,
             "embedding_failure": pl.String,
+            "turn_pks": pl.String,
         }
     )
     if not config.full_refresh:
@@ -161,15 +179,15 @@ def feedback_embeddings(
                 database_name=database_name,
                 table_name="feedback_embeddings",
             )
-            # idempotency_key is a newer column -- a table upserted before it
-            # existed won't have it until upsert_chunk's schema evolution next
-            # runs, and filter_unembedded keeps main's rule for those rows.
+            # These are newer columns -- a table upserted before one existed
+            # won't have it until upsert_chunk's schema evolution next runs, and
+            # filter_unembedded keeps main's rule for those rows.
             stored_columns = embedded_lazy.collect_schema().names()
-            stored_key, stored_failure = (
+            stored_key, stored_failure, stored_turn_pks = (
                 pl.col(name)
                 if name in stored_columns
                 else pl.lit(None, dtype=pl.String).alias(name)
-                for name in ("idempotency_key", "embedding_failure")
+                for name in ("idempotency_key", "embedding_failure", "turn_pks")
             )
             # Scoped to this model/dim, so a conversation with more than one
             # model's vector doesn't fan out the pk-only join in filter_unembedded.
@@ -183,6 +201,7 @@ def feedback_embeddings(
                     "embedding_input",
                     stored_key,
                     stored_failure,
+                    stored_turn_pks,
                 )
                 .collect()
             )
@@ -257,6 +276,8 @@ def feedback_embeddings(
             "no_text_count": MetadataValue.int(no_text_count),
             "input_tokens": MetadataValue.int(report.input_tokens),
             "already_embedded_count": MetadataValue.int(already_embedded_count),
+            "deleted_count": MetadataValue.int(pruned.deleted),
+            "held_back_count": MetadataValue.int(sum(pruned.held_back.values())),
             "previously_rejected_count": MetadataValue.int(previously_rejected),
             "total_upstream_count": MetadataValue.int(resolved_df.height),
         }

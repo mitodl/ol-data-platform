@@ -2,7 +2,8 @@
 
 import polars as pl
 import pytest
-from ml.lib.iceberg_helpers import upsert_chunk
+from ml.lib import iceberg_helpers
+from ml.lib.iceberg_helpers import PruneResult, delete_absent_keys, upsert_chunk
 from pyiceberg.catalog.sql import SqlCatalog
 
 TABLE = "some_db.checkpoints"
@@ -111,3 +112,155 @@ def test_upsert_chunk_refuses_duplicate_keys_before_writing(
             iceberg_catalog, TABLE, _chunk(("a", "one", "k"), ("a", "two", "k")), ["pk"]
         )
     assert [row["value"] for row in _stored(iceberg_catalog)] == ["old", "old"]
+
+
+PRUNE_TABLE = "some_db.redacted"
+PRUNE_KEYS = ["source_slug", "source_record_ref"]
+
+
+def _prune_table(catalog: SqlCatalog, rows: list[tuple[str, str]]) -> pl.DataFrame:
+    stored = pl.DataFrame(rows, schema=PRUNE_KEYS, orient="row").with_columns(
+        pl.lit("redacted").alias("text_redacted")
+    )
+    catalog.create_table(PRUNE_TABLE, schema=stored.to_arrow().schema).append(
+        stored.to_arrow()
+    )
+    return stored
+
+
+def _keys(*rows: tuple[str, str]) -> pl.DataFrame:
+    return pl.DataFrame(
+        list(rows), schema=dict.fromkeys(PRUNE_KEYS, pl.String), orient="row"
+    )
+
+
+def _stored_keys(catalog: SqlCatalog) -> list[tuple[str, str]]:
+    stored = catalog.load_table(PRUNE_TABLE).scan().to_polars()
+    return sorted(stored.select(PRUNE_KEYS).iter_rows())
+
+
+def test_delete_absent_keys_deletes_keys_gone_from_a_live_scope_only(
+    iceberg_catalog: SqlCatalog,
+) -> None:
+    """Forum lost one post; zendesk has no rows upstream at all (a failed load),
+    so its stored rows stay.
+    """
+    stored = _prune_table(
+        iceberg_catalog, [("forum", "1"), ("forum", "2"), ("zendesk", "9")]
+    )
+
+    result = delete_absent_keys(
+        iceberg_catalog,
+        PRUNE_TABLE,
+        stored,
+        _keys(("forum", "1"), ("forum", "3")),
+        PRUNE_KEYS,
+        scope_col="source_slug",
+    )
+
+    assert result == PruneResult(deleted=1)
+    assert _stored_keys(iceberg_catalog) == [("forum", "1"), ("zendesk", "9")]
+
+
+def test_delete_absent_keys_holds_back_a_scope_over_the_bound(
+    iceberg_catalog: SqlCatalog, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Forum loses 2 of 4 keys against a bound of 1 and keeps them all; zendesk
+    loses 1 of 2, within the bound, and prunes it.
+    """
+    monkeypatch.setattr(iceberg_helpers, "PRUNE_MIN_ROWS", 1)
+    monkeypatch.setattr(iceberg_helpers, "PRUNE_MAX_FRACTION", 0.25)
+    stored = _prune_table(
+        iceberg_catalog,
+        [("forum", str(ref)) for ref in range(4)]
+        + [("zendesk", "1"), ("zendesk", "2")],
+    )
+
+    result = delete_absent_keys(
+        iceberg_catalog,
+        PRUNE_TABLE,
+        stored,
+        _keys(("forum", "0"), ("forum", "1"), ("zendesk", "1")),
+        PRUNE_KEYS,
+        scope_col="source_slug",
+    )
+
+    assert result == PruneResult(deleted=1, held_back={"forum": 2})
+    assert _stored_keys(iceberg_catalog) == [
+        *[("forum", str(ref)) for ref in range(4)],
+        ("zendesk", "1"),
+    ]
+
+
+def test_delete_absent_keys_without_a_scope_keeps_a_table_with_no_upstream(
+    iceberg_catalog: SqlCatalog,
+) -> None:
+    """With the default bound, an empty upstream deletes nothing from a small table;
+    one missing key of two then does.
+    """
+    stored = _prune_table(iceberg_catalog, [("forum", "1"), ("forum", "2")])
+
+    empty = delete_absent_keys(
+        iceberg_catalog, PRUNE_TABLE, stored, _keys(), ["source_record_ref"]
+    )
+    pruned = delete_absent_keys(
+        iceberg_catalog,
+        PRUNE_TABLE,
+        stored,
+        _keys(("forum", "1")),
+        ["source_record_ref"],
+    )
+
+    assert empty == PruneResult(deleted=0)
+    assert pruned == PruneResult(deleted=1)
+    assert _stored_keys(iceberg_catalog) == [("forum", "1")]
+
+
+def test_delete_absent_keys_unbounded_deletes_a_held_back_scope(
+    iceberg_catalog: SqlCatalog, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(iceberg_helpers, "PRUNE_MIN_ROWS", 1)
+    monkeypatch.setattr(iceberg_helpers, "PRUNE_MAX_FRACTION", 0)
+    stored = _prune_table(
+        iceberg_catalog, [("forum", "1"), ("forum", "2"), ("forum", "3")]
+    )
+    upstream = _keys(("forum", "1"))
+
+    held = delete_absent_keys(
+        iceberg_catalog, PRUNE_TABLE, stored, upstream, PRUNE_KEYS, "source_slug"
+    )
+    pruned = delete_absent_keys(
+        iceberg_catalog,
+        PRUNE_TABLE,
+        stored,
+        upstream,
+        PRUNE_KEYS,
+        "source_slug",
+        unbounded=True,
+    )
+
+    assert held == PruneResult(deleted=0, held_back={"forum": 2})
+    assert pruned == PruneResult(deleted=2)
+    assert _stored_keys(iceberg_catalog) == [("forum", "1")]
+
+
+def test_delete_absent_keys_deletes_more_than_one_batch_by_a_scope_outside_the_key(
+    iceberg_catalog: SqlCatalog, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The scope column need not be a key column: summaries are keyed on the
+    conversation alone and bounded per source.
+    """
+    monkeypatch.setattr(iceberg_helpers, "PRUNE_DELETE_BATCH_SIZE", 2)
+    stored = _prune_table(iceberg_catalog, [("forum", str(ref)) for ref in range(6)])
+
+    result = delete_absent_keys(
+        iceberg_catalog,
+        PRUNE_TABLE,
+        stored,
+        _keys(("forum", "0")),
+        ["source_record_ref"],
+        scope_col="source_slug",
+    )
+
+    assert result == PruneResult(deleted=5)
+    assert _stored_keys(iceberg_catalog) == [("forum", "0")]

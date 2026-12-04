@@ -10,7 +10,8 @@ import polars as pl
 import pyarrow as pa
 import pytest
 from dagster import AssetKey, materialize, mem_io_manager
-from ml.lib import redact, warehouse
+from ml.lib import iceberg_helpers, redact, warehouse
+from ml.lib.iceberg_helpers import PruneResult
 from pyiceberg.exceptions import NoSuchTableError
 from pyiceberg.expressions.visitors import bind
 from pyiceberg.io.pyarrow import expression_to_pyarrow
@@ -412,7 +413,11 @@ def test_key_filter_matches_only_the_batch_keys_across_three_sources() -> None:
         NestedField(2, "source_record_ref", StringType(), required=False),
     )
 
-    key_filter = bind(schema, redact._key_filter(chunk_df), case_sensitive=True)
+    key_filter = bind(
+        schema,
+        iceberg_helpers.key_filter(chunk_df, redact.JOIN_COLS),
+        case_sensitive=True,
+    )
     matched = table.filter(expression_to_pyarrow(key_filter)).to_pylist()
 
     assert matched == [
@@ -503,7 +508,9 @@ def test_checkpoint_redacted_chunk_writes_in_table_order() -> None:
     written = table.overwrites[0]["df"]
     assert written.column_names == table.column_names
     assert written.column("text_redacted").to_pylist() == ["text 1", "text 2"]
-    assert table.overwrites[0]["overwrite_filter"] == redact._key_filter(chunk_df)
+    assert table.overwrites[0]["overwrite_filter"] == iceberg_helpers.key_filter(
+        chunk_df, redact.JOIN_COLS
+    )
 
 
 def test_checkpoint_redacted_chunk_skips_an_empty_chunk() -> None:
@@ -570,6 +577,110 @@ def _materialize_comment_asset(
     return written
 
 
+def _stored_comments(*comment_ids: int) -> pl.LazyFrame:
+    return pl.LazyFrame(
+        {
+            "comment_id": list(comment_ids),
+            "comment_body_redacted": ["body"] * len(comment_ids),
+            "ticket_subject_redacted": ["subject"] * len(comment_ids),
+            "redaction_version": [redact.REDACTION_VERSION] * len(comment_ids),
+        }
+    )
+
+
+def test_redacted_asset_redoes_a_row_whose_upstream_text_became_null(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A retired learner's thread title is nulled on other learners' replies, so a
+    stored row whose subject is now null upstream is redacted again; a stored row
+    that was null already, or still has text, is not.
+    """
+    tables = {
+        ("staging", "stg__zendesk__ticket_comment"): pl.LazyFrame(
+            {
+                "comment_id": [1, 2, 3],
+                "ticket_platform": ["mitlearn"] * 3,
+                "comment_body": ["kept", "reply", "reply"],
+                "ticket_subject": ["Login", None, None],
+            }
+        ),
+        ("intermediate", "zendesk_conversation_redacted"): _stored_comments(
+            1, 2, 3
+        ).with_columns(
+            pl.Series("ticket_subject_redacted", ["subject", "subject", None])
+        ),
+    }
+
+    written = _materialize_comment_asset(monkeypatch, tables)
+
+    ((chunk_df, _),) = written
+    assert chunk_df.to_dicts() == [
+        {
+            "comment_id": 2,
+            "comment_body_redacted": "reply",
+            "ticket_subject_redacted": None,
+            "redaction_version": redact.REDACTION_VERSION,
+        }
+    ]
+
+
+def test_redacted_asset_prunes_keys_gone_upstream_unless_the_run_is_narrowed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The stored keys are pruned against the whole in-scope upstream, by the
+    asset's scope column; a run narrowed by keys sees part of upstream and skips it.
+    """
+    tables = {
+        ("staging", "stg__zendesk__ticket_comment"): pl.LazyFrame(
+            {
+                "comment_id": [1],
+                "ticket_platform": ["mitlearn"],
+                "comment_body": ["kept"],
+                "ticket_subject": ["Login"],
+            }
+        ),
+        ("intermediate", "zendesk_conversation_redacted"): _stored_comments(1, 2),
+    }
+    calls: list[tuple[list[int], list[int], str | None, bool]] = []
+
+    def record(
+        _catalog: object,
+        table_identifier: str,
+        stored_keys: pl.DataFrame,
+        upstream_keys: pl.DataFrame,
+        key_cols: list[str],
+        scope_col: str | None = None,
+        *,
+        unbounded: bool = False,
+    ) -> PruneResult:
+        assert table_identifier.endswith(".zendesk_conversation_redacted")
+        assert key_cols == ["comment_id"]
+        calls.append(
+            (
+                stored_keys["comment_id"].to_list(),
+                upstream_keys["comment_id"].to_list(),
+                scope_col,
+                unbounded,
+            )
+        )
+        return PruneResult(deleted=1)
+
+    monkeypatch.setattr(redact, "delete_absent_keys", record)
+
+    def run_config(config: dict[str, Any]) -> dict[str, Any]:
+        op = "intermediate__zendesk_conversation_redacted"
+        return {"ops": {op: {"config": config}}}
+
+    _materialize_comment_asset(monkeypatch, tables)
+    for narrowed in ({"keys": {"comment_id": ["1"]}}, {"sample_limit": 1}):
+        _materialize_comment_asset(monkeypatch, tables, run_config=run_config(narrowed))
+    _materialize_comment_asset(
+        monkeypatch, tables, run_config=run_config({"prune_unbounded": True})
+    )
+
+    assert calls == [([1, 2], [1], None, False), ([1, 2], [1], None, True)]
+
+
 def test_redacted_asset_redacts_only_new_in_scope_rows_by_its_own_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -586,9 +697,7 @@ def test_redacted_asset_redacts_only_new_in_scope_rows_by_its_own_key(
                 "ticket_subject": ["Refund for PII", "Refund", "Login"],
             }
         ),
-        ("intermediate", "zendesk_conversation_redacted"): pl.LazyFrame(
-            {"comment_id": [2], "redaction_version": [redact.REDACTION_VERSION]}
-        ),
+        ("intermediate", "zendesk_conversation_redacted"): _stored_comments(2),
     }
 
     written = _materialize_comment_asset(
@@ -648,7 +757,9 @@ def test_key_filter_on_one_column_matches_only_the_batch_keys() -> None:
     chunk_df = pl.DataFrame({"comment_id": [2, 4]})
 
     key_filter = bind(
-        schema, redact._key_filter(chunk_df, ["comment_id"]), case_sensitive=True
+        schema,
+        iceberg_helpers.key_filter(chunk_df, ["comment_id"]),
+        case_sensitive=True,
     )
 
     assert table.filter(expression_to_pyarrow(key_filter)).to_pylist() == [

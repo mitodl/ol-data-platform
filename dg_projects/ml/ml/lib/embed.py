@@ -21,7 +21,11 @@ from typing import Any
 
 import polars as pl
 from ml.lib.iceberg_helpers import upsert_chunk
-from ml.lib.warehouse import stored_checkpoint_rows
+from ml.lib.warehouse import (
+    conversations_that_lost_turns,
+    stored_checkpoint_rows,
+    with_turn_pks,
+)
 from ml.resources.opik_auth import OPIK_PROJECT_NAME
 from ol_llm import (
     Attribution,
@@ -63,6 +67,7 @@ EMBEDDING_CHECKPOINT_SCHEMA = {
     "embedded_at": pl.Datetime(time_zone="UTC"),
     "idempotency_key": pl.String,
     "embedding_failure": pl.String,
+    "turn_pks": pl.String,
 }
 
 # A model id in ol-llm's provider:model form. Dev has no Bedrock IAM role, so it
@@ -357,27 +362,45 @@ def resolve_embedding_text(
     Args:
         summaries_df: feedback_summaries output -- feedback_conversation_pk,
             source_slug, conversation_ref, turn_count, conversation_summary,
-            embedding_input.
+            embedding_input, and turn_pks once the table has it.
         conversation_df: int__feedback__conversation -- feedback_conversation_pk,
-            source_slug, conversation_ref, conversation_text.
+            turn_count, turn_pks, conversation_text.
 
     Returns:
         pl.DataFrame: feedback_conversation_pk, source_slug, conversation_ref,
             turn_count, embedding_input, resolved_text (conversation_summary where
-            embedding_input == 'summary', else conversation_text). A conversation
-            with no feedback_summaries row (skipped as short/single-turn, or not
-            yet summarized) isn't emitted here.
+            embedding_input == 'summary', else conversation_text), and turn_pks
+            (the turns resolved_text came from). A conversation with no
+            feedback_summaries row (skipped as short/single-turn, or not yet
+            summarized) isn't emitted here. Neither is a summary of a conversation
+            gone upstream or that lost a turn it was summarized from
+            (conversations_that_lost_turns): it may hold a retired learner's text,
+            and feedback_summaries deletes it on its next run.
     """
+    summaries_df = with_turn_pks(summaries_df)
     joined = summaries_df.join(
-        conversation_df.select([*JOIN_COLS, "conversation_text"]),
+        conversation_df.select(
+            *JOIN_COLS,
+            "conversation_text",
+            pl.col("turn_pks").alias("_upstream_turn_pks"),
+        ),
         on=JOIN_COLS,
-        how="left",
+        how="inner",
+    ).join(
+        conversations_that_lost_turns(summaries_df, conversation_df),
+        on=JOIN_COLS,
+        how="anti",
     )
+    is_summary = pl.col("embedding_input") == "summary"
     return joined.with_columns(
-        pl.when(pl.col("embedding_input") == "summary")
+        pl.when(is_summary)
         .then(pl.col("conversation_summary"))
         .otherwise(pl.col("conversation_text"))
-        .alias("resolved_text")
+        .alias("resolved_text"),
+        pl.when(is_summary)
+        .then(pl.col("turn_pks"))
+        .otherwise(pl.col("_upstream_turn_pks"))
+        .alias("turn_pks"),
     ).select(
         [
             *JOIN_COLS,
@@ -386,6 +409,7 @@ def resolve_embedding_text(
             "turn_count",
             "embedding_input",
             "resolved_text",
+            "turn_pks",
         ]
     )
 
@@ -419,12 +443,17 @@ def filter_unembedded(
     is re-embedded when its turn_count or embedding_input arm changed. Re-embedding
     every one of them would give each a new embedded_at, and feedback_cluster_assignment
     would re-place every conversation. The row gets a key the next time it is
-    embedded.
+    embedded. One embedded from a summary before turn_pks existed is also
+    re-embedded once its summary has turn_pks: that summary was rebuilt since (by
+    the forum backfill, a new turn, or a prompt or model change), so the vector may
+    hold text the summary no longer does, and the new row records its turns. Each
+    such row is re-embedded once.
 
     :param source_df: resolve_embedding_text's output.
     :param already_embedded_df: feedback_embeddings' rows for this model and
         length: feedback_conversation_pk, turn_count, embedding_input, and
-        idempotency_key (null for a row written before the column existed).
+        idempotency_key and turn_pks (null for a row written before the column
+        existed).
     :param model: the run's model.
     :returns: the rows of source_df to embed or count as having no text.
     :rtype: pl.DataFrame
@@ -434,6 +463,7 @@ def filter_unembedded(
         pl.col("idempotency_key").alias("_stored_key"),
         pl.col("turn_count").alias("_stored_turn_count"),
         pl.col("embedding_input").alias("_stored_embedding_input"),
+        pl.col("turn_pks").alias("_stored_turn_pks"),
         pl.lit(True).alias("_stored"),  # noqa: FBT003
     )
     current_key = pl.Series(
@@ -446,9 +476,16 @@ def filter_unembedded(
         ],
         dtype=pl.String,
     )
-    keyless_changed = pl.col("turn_count").ne_missing(
-        pl.col("_stored_turn_count")
-    ) | pl.col("embedding_input").ne_missing(pl.col("_stored_embedding_input"))
+    summary_gained_turn_pks = (
+        (pl.col("embedding_input") == "summary")
+        & pl.col("turn_pks").is_not_null()
+        & pl.col("_stored_turn_pks").is_null()
+    )
+    keyless_changed = (
+        pl.col("turn_count").ne_missing(pl.col("_stored_turn_count"))
+        | pl.col("embedding_input").ne_missing(pl.col("_stored_embedding_input"))
+        | summary_gained_turn_pks
+    )
     return (
         source_df.with_columns(current_key)
         .join(stored, on=JOIN_COLS, how="left")
@@ -604,6 +641,7 @@ def _embedded_frame(
                 "embedding_model_version": model.model_version,
                 "embedded_at": embedded_at,
                 "idempotency_key": row["idempotency_key"],
+                "turn_pks": row["turn_pks"],
             }
             for row, vector in embedded
         ],
@@ -657,6 +695,7 @@ _IDENTITY_COLUMNS = (
     "conversation_ref",
     "turn_count",
     "embedding_input",
+    "turn_pks",
 )
 
 
