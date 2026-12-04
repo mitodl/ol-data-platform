@@ -16,8 +16,9 @@ This is a Phase 3 data source migration from the MIT Learn Celery-based
 ```
 GitHub repo (mitodl/open-podcast-data/podcasts/*.yaml)
     → rss_url per podcast
-        → raw__podcast__rss__channels   (one row per podcast channel)
-        → raw__podcast__rss__episodes   (one row per episode)
+        → raw__podcast__rss__channels      (one row per podcast channel)
+        → raw__podcast__rss__episodes      (one row per episode)
+        → raw__podcast__rss__feed_checks   (one row per config file per load)
 ```
 
 **Dagster assets:**
@@ -25,11 +26,14 @@ GitHub repo (mitodl/open-podcast-data/podcasts/*.yaml)
 |-----------|-------------|
 | `ol_warehouse_raw_data/raw__podcast__rss__channels` | One row per configured podcast |
 | `ol_warehouse_raw_data/raw__podcast__rss__episodes` | One row per episode across all podcasts |
+| `ol_warehouse_raw_data/raw__podcast__rss__feed_checks` | One row per config file per load: `fetched`, `config_unreadable`, `fetch_failed`, `feed_unparseable` or `no_channel` |
 
 **Write disposition:** `merge`, channels on `rss_url` and episodes on
 (`channel_rss_url`, `episode_key`), because an RSS guid is unique only within
 its feed. MIT Learn's readable ids are built in the `integrations__learn__podcast*`
-views, not here.
+views, not here. `feed_checks` is appended: a config file or feed that can't be
+loaded is logged and skipped, so the merged tables keep its old rows, and the
+Learn views read these rows to tell a failing podcast from a removed one.
 
 ## Podcast YAML Schema
 

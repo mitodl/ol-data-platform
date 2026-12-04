@@ -35,3 +35,10 @@ tables:
   - - channel_rss_url
   - - episode_key
   modeled: true
+# One row per config file per load, so each load's rows are what
+# open-podcast-data configured then and whether each feed loaded. The Learn
+# views read it to drop a removed podcast and keep a failing one.
+- name: raw__podcast__rss__feed_checks
+  raw_table: raw__podcast__rss__feed_checks
+  sync_mode: full_refresh_append
+  modeled: true

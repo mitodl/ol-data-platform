@@ -644,6 +644,7 @@
         'raw__ovs__postgres__ui_youtubevideo': '_airbyte_extracted_at',
         'raw__podcast__rss__channels': '_dlt_load_id',
         'raw__podcast__rss__episodes': '_dlt_load_id',
+        'raw__podcast__rss__feed_checks': '_dlt_load_id',
         'raw__posthog__learn__s3__events': '_dlt_load_id',
         'raw__see__api__course_offerings': '_dlt_load_id',
         'raw__see__api__courses': '_dlt_load_id',

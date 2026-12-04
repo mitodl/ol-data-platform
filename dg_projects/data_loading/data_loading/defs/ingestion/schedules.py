@@ -68,6 +68,7 @@ podcast_rss_ingest_schedule = dg.ScheduleDefinition(
     target=dg.AssetSelection.keys(
         ["ol_warehouse_raw_data", "raw__podcast__rss__channels"],
         ["ol_warehouse_raw_data", "raw__podcast__rss__episodes"],
+        ["ol_warehouse_raw_data", "raw__podcast__rss__feed_checks"],
     ),
     cron_schedule="0 4 * * *",
     execution_timezone="Etc/UTC",
