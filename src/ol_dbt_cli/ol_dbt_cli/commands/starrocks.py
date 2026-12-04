@@ -1124,17 +1124,19 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
     )
     connection = _lake_connection(lake, host, port)
     admin = None
-    if admin_login is not None:
-        import mysql.connector  # noqa: PLC0415
-
-        admin = mysql.connector.connect(
-            host=host, port=port, autocommit=True, user=admin_login[0], password=admin_login[1]
-        )
     try:
+        if admin_login is not None:
+            import mysql.connector  # noqa: PLC0415
+
+            admin = mysql.connector.connect(
+                host=host, port=port, autocommit=True, user=admin_login[0], password=admin_login[1]
+            )
         cursor = connection.cursor()
         tables = list_copy(cursor, lake, prefix, layers)
         revokes = list_copy_grants(admin.cursor(), lake, prefix, layers) if admin is not None else []
         if not tables and not revokes:
+            if admin is None:
+                _print_grants_left(env, prefix)
             return
         if not execute:
             console.print("Nothing dropped or revoked. Pass --execute to do it.")
@@ -1147,7 +1149,10 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
                 console.print("Aborted; nothing dropped.")
                 sys.exit(1)
         dropped = drop_copy(cursor, lake, tables)
-        revoked = admin is None or revoke_grants(admin.cursor(), revokes)
+        # Read back, so a grant the REVOKEs missed fails the run rather than passing unseen.
+        revoked = admin is None or (
+            revoke_grants(admin.cursor(), revokes) and not list_copy_grants(admin.cursor(), lake, prefix, layers)
+        )
         if admin is None:
             _print_grants_left(env, prefix)
         if not (dropped and revoked):
@@ -1160,7 +1165,7 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
 
 def _print_grants_left(env: str, prefix: str) -> None:
     console.print(
-        "Grants naming these tables outlive the drop, and a table created later under the same name "
+        "Grants naming this copy's tables outlive the drop, and a table created later under the same name "
         "inherits them. Your login can't read or revoke them, so rerun with --vault-admin (Vault's admin "
         "OIDC role), or ask an admin to run "
         f"`ol-dbt starrocks cleanup --env {env} --suffix {prefix} --vault-admin --execute`.",
@@ -1244,23 +1249,37 @@ def list_copy_grants(cursor: Any, lake: _LakeTarget, prefix: str, layers: set[st
     a dropped table's grants stay behind: a copy dropped earlier still has its
     grants found.
 
+    A row in *lake*'s catalog that names the copy but doesn't parse exits
+    cleanup, since a grant it can't revoke would otherwise be left unreported.
+
     :param cursor: a cursor of a login with GRANT on SYSTEM
     :returns: the REVOKE statements, to run in *lake*'s catalog
     :rtype: list[str]
+    :raises SystemExit: when a row naming the copy doesn't parse
     """
     cursor.execute(f"SET CATALOG `{lake.catalog}`")
     cursor.execute("SHOW ROLES")
     roles = [str(row[0]) for row in cursor.fetchall()]
     revokes: list[str] = []
+    unparsed: list[str] = []
     for role in roles:
         cursor.execute(f"SHOW GRANTS FOR ROLE `{role}`")
         for _, catalog, statement in cursor.fetchall():
+            if catalog != lake.catalog:
+                continue
             match = _GRANT_STATEMENT.fullmatch(str(statement))
-            if catalog != lake.catalog or match is None:
+            if match is None:
+                if f"{lake.schema}_{prefix}" in str(statement):
+                    unparsed.append(str(statement))
                 continue
             schema = match["grant"].rsplit(" ", 1)[-1].replace("`", "").split(".")[0]
             if _developer_schemas([schema], lake, prefix, layers)[0]:
                 revokes.append(f"REVOKE {match['grant']} FROM ROLE {match['role']}")
+    if unparsed:
+        err_console.print(f"[red]{len(unparsed)} grant(s) name the copy in a form cleanup can't revoke:[/]")
+        for statement in unparsed:
+            err_console.print(f"  {statement}", markup=False, highlight=False)
+        sys.exit(1)
     console.print(f"{len(revokes)} grant(s) naming the copy.")
     for revoke in revokes:
         console.print(f"  {revoke}", markup=False, highlight=False)

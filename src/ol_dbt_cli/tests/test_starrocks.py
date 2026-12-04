@@ -7,6 +7,7 @@ import datetime
 import importlib.machinery
 import json
 import os
+import re
 import socket
 import time
 import types
@@ -1624,18 +1625,31 @@ _RESEARCHER_GRANTS = [
 ]
 
 
-def _fake_admin(mock_connect: MagicMock, revoked_already: frozenset[str] = frozenset()) -> list[str]:
+def _revoke_of(statement: str) -> str:
+    match = re.fullmatch(r"GRANT (.+) TO ROLE ('[^']+')(?: WITH GRANT OPTION)?", statement)
+    return f"REVOKE {match[1]} FROM ROLE {match[2]}" if match else ""
+
+
+def _fake_admin(
+    mock_connect: MagicMock,
+    revoked_already: frozenset[str] = frozenset(),
+    extra_grants: tuple[tuple[Any, ...], ...] = (),
+    *,
+    revokes_stick: bool = True,
+) -> list[str]:
     """Make the second connect() an admin login answering SHOW ROLES / SHOW GRANTS; record every statement.
 
-    A REVOKE in *revoked_already* fails the way StarRocks rejects a grant that doesn't exist.
+    A REVOKE removes its grant (unless *revokes_stick* is false). One in
+    *revoked_already* removes it and then fails the way StarRocks rejects a grant
+    that doesn't exist, as when someone revoked it after it was listed.
     """
     calls: list[str] = []
     admin = MagicMock()
     cursor = admin.cursor.return_value
     result: list[list[tuple[Any, ...]]] = [[]]
     grants: dict[str, list[tuple[Any, ...]]] = {
-        "ol_data_analyst": _ANALYST_GRANTS,
-        "ol_researcher": _RESEARCHER_GRANTS,
+        "ol_data_analyst": [*_ANALYST_GRANTS, *extra_grants],
+        "ol_researcher": list(_RESEARCHER_GRANTS),
     }
 
     def execute(sql: str) -> None:
@@ -1646,8 +1660,12 @@ def _fake_admin(mock_connect: MagicMock, revoked_already: frozenset[str] = froze
             result[0] = [(role, "false", None) for role in grants]
         elif sql.startswith("SHOW GRANTS FOR ROLE"):
             result[0] = grants[sql.split("`")[1]]
-        elif sql in revoked_already:
-            raise errors.ProgrammingError(msg="There is no such grant defined on TABLE x.y")
+        elif sql.startswith("REVOKE"):
+            if revokes_stick:
+                for role, rows in grants.items():
+                    grants[role] = [row for row in rows if _revoke_of(str(row[2])) != sql]
+            if sql in revoked_already:
+                raise errors.ProgrammingError(msg="There is no such grant defined on TABLE x.y")
 
     cursor.execute.side_effect = execute
     cursor.fetchall.side_effect = lambda: result[0]
@@ -1725,3 +1743,65 @@ def test_cleanup_without_vault_admin_names_the_admin_command(
     assert not [sql for sql in calls if sql.startswith(("SHOW GRANTS", "REVOKE"))]
     out = " ".join(capsys.readouterr().out.split())
     assert "ol-dbt starrocks cleanup --env qa --suffix alice_zendesk --vault-admin --execute" in out
+
+
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials", return_value=("v-admin", "secret"))
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
+def test_cleanup_fails_when_a_grant_survives_its_revoke(mock_port_forward, mock_connect, mock_vault, alice) -> None:
+    """The grants are read back after the REVOKEs, so one still there fails the run."""
+    _fake_lake(mock_connect)
+    _fake_admin(mock_connect, revokes_stick=False)
+
+    with pytest.raises(SystemExit) as exc:
+        cleanup(env="qa", label="zendesk", execute=True, yes=True, vault_admin=True)
+
+    assert exc.value.code == 1
+
+
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials", return_value=("v-admin", "secret"))
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
+def test_cleanup_stops_on_a_grant_it_cannot_parse(mock_port_forward, mock_connect, mock_vault, alice) -> None:
+    """A row naming the copy in an unexpected form stops cleanup before it drops anything."""
+    lake = _fake_lake(mock_connect)
+    odd = ("ol_data_analyst", "ol_data_lake_qa", "GRANT SELECT ON TABLE ol_warehouse_qa_alice_zendesk.t1 TO USER x")
+    calls = _fake_admin(mock_connect, extra_grants=(odd,))
+
+    with pytest.raises(SystemExit) as exc:
+        cleanup(env="qa", label="zendesk", execute=True, yes=True, vault_admin=True)
+
+    assert exc.value.code == 1
+    assert not [sql for sql in lake + calls if sql.startswith(("DROP", "REVOKE"))]
+
+
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
+def test_cleanup_of_a_dropped_copy_still_names_the_admin_command(
+    mock_port_forward, mock_connect, alice, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A copy dropped before cleanup revoked grants may have left them, so say how to clear them."""
+    _fake_lake(mock_connect)
+
+    cleanup(env="qa", label="gone")
+
+    out = " ".join(capsys.readouterr().out.split())
+    assert "No schemas match" in out
+    assert "--suffix alice_gone --vault-admin --execute" in out
+
+
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials", return_value=("v-admin", "secret"))
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
+def test_cleanup_closes_its_login_when_the_admin_connect_fails(
+    mock_port_forward, mock_connect, mock_vault, alice
+) -> None:
+    from mysql.connector import errors  # noqa: PLC0415
+
+    own = mock_connect.return_value
+    mock_connect.side_effect = [own, errors.InterfaceError(msg="refused")]
+
+    with pytest.raises(errors.InterfaceError):
+        cleanup(env="qa", label="zendesk", vault_admin=True)
+
+    own.close.assert_called_once()
