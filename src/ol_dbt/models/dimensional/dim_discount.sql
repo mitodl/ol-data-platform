@@ -26,6 +26,7 @@ with mitxonline_discounts as (
         , discount_expires_on as expires_on
         , discount_created_on as created_on
         , discount_updated_on as updated_on
+        , discount_is_deleted_at_source as is_deleted_at_source
     from mitxonline_discounts
 
     union all
@@ -51,6 +52,8 @@ with mitxonline_discounts as (
         , expires_on
         , coupon_created_on as created_on
         , coupon_updated_on as updated_on
+        -- deletes are only tracked for MITx Online
+        , cast(null as boolean) as is_deleted_at_source
     from mitxpro_coupons
 
     union all
@@ -73,6 +76,7 @@ with mitxonline_discounts as (
         , coupon_expires_on as expires_on
         , coupon_created_on as created_on
         , coupon_updated_on as updated_on
+        , cast(null as boolean) as is_deleted_at_source
     from micromasters_discounts
 )
 
@@ -116,5 +120,6 @@ select
     , expires_on
     , created_on
     , updated_on
+    , is_deleted_at_source
 from deduped_discounts
 where _row_num = 1
