@@ -15,7 +15,7 @@ from ml.lib.cluster import (
     DEFAULT_PLATFORMS,
     drop_short_conversations,
 )
-from ml.lib.iceberg_helpers import log_pruned
+from ml.lib.iceberg_helpers import PruneResult, log_pruned
 from ml.lib.summarize import (
     JOIN_COLS,
     SUMMARIZE_CHECKPOINT_BATCH_SIZE,
@@ -181,9 +181,12 @@ def feedback_summaries(
     if config.sample_limit is not None:
         source_lazy = source_lazy.limit(config.sample_limit)
     source_df = source_lazy.collect()
-    pruned = delete_conversations_gone_upstream(
-        get_glue_catalog(), "feedback_summaries", unbounded=config.prune_unbounded
-    )
+    # A sample run would delete shrunk conversations it then does not rebuild.
+    pruned = PruneResult(deleted=0)
+    if config.sample_limit is None:
+        pruned = delete_conversations_gone_upstream(
+            get_glue_catalog(), "feedback_summaries", unbounded=config.prune_unbounded
+        )
     log_pruned(context.log, "feedback_summaries", pruned)
 
     already_summarized_df = pl.DataFrame(

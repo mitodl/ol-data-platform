@@ -160,6 +160,7 @@ def test_resolve_embedding_text_picks_summary_or_concatenated_turns() -> None:
             "feedback_conversation_pk": ["pk-1", "pk-2"],
             "source_slug": ["zendesk", "zendesk"],
             "conversation_ref": ["1", "2"],
+            "turn_count": [3, 1],
             "conversation_text": ["full turn 1\n---\nfull turn 2", "one turn"],
         }
     )
@@ -169,6 +170,32 @@ def test_resolve_embedding_text_picks_summary_or_concatenated_turns() -> None:
     resolved_by_ref = {row["conversation_ref"]: row for row in resolved.to_dicts()}
     assert resolved_by_ref["1"]["resolved_text"] == "a short summary"
     assert resolved_by_ref["2"]["resolved_text"] == "one turn"
+
+
+def test_resolve_embedding_text_skips_summaries_of_conversations_that_lost_turns() -> (
+    None
+):
+    summaries_df = pl.DataFrame(
+        {
+            "feedback_conversation_pk": ["pk-gone", "pk-shrunk", "pk-grown"],
+            "source_slug": ["discussion_forum"] * 3,
+            "conversation_ref": ["gone", "shrunk", "grown"],
+            "turn_count": [2, 3, 2],
+            "conversation_summary": ["s"] * 3,
+            "embedding_input": ["summary"] * 3,
+        }
+    )
+    conversation_df = pl.DataFrame(
+        {
+            "feedback_conversation_pk": ["pk-shrunk", "pk-grown"],
+            "turn_count": [2, 3],
+            "conversation_text": ["t", "t"],
+        }
+    )
+
+    resolved = embed.resolve_embedding_text(summaries_df, conversation_df)
+
+    assert resolved["conversation_ref"].to_list() == ["grown"]
 
 
 @pytest.mark.parametrize(

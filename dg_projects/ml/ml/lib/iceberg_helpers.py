@@ -51,6 +51,7 @@ def delete_absent_keys(  # noqa: PLR0913
     key_cols: list[str],
     scope_col: str | None = None,
     *,
+    stale_keys: pl.DataFrame | None = None,
     unbounded: bool = False,
 ) -> PruneResult:
     """Delete the stored rows whose key is no longer upstream.
@@ -72,6 +73,9 @@ def delete_absent_keys(  # noqa: PLR0913
     :param key_cols: the columns that identify a row upstream, the most selective
         last.
     :param scope_col: a column to bound deletions by, e.g. source_slug.
+    :param stale_keys: keys still upstream whose stored rows are out of date, with
+        key_cols. They are deleted and bounded like absent keys, but still count
+        toward their scope having rows upstream.
     :param unbounded: delete every absent key of a scope with rows upstream, for a
         rerun after a held-back scope's upstream was checked complete.
     :returns: the number of keys deleted and the scopes held back.
@@ -84,7 +88,11 @@ def delete_absent_keys(  # noqa: PLR0913
 
     stored = with_scope(stored_keys)
     upstream = with_scope(upstream_keys)
-    absent = stored.join(upstream.select(key_cols), on=key_cols, how="anti").filter(
+    absent = stored.join(upstream.select(key_cols), on=key_cols, how="anti")
+    if stale_keys is not None:
+        stale = stored.join(stale_keys.select(key_cols), on=key_cols, how="semi")
+        absent = pl.concat([absent, stale]).unique()
+    absent = absent.filter(
         pl.col("_scope").is_in(upstream["_scope"].unique().to_list())
     )
 

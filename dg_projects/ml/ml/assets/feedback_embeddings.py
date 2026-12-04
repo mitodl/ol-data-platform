@@ -20,7 +20,7 @@ from ml.lib.embed import (
     resolve_embedding_model,
     resolve_embedding_text,
 )
-from ml.lib.iceberg_helpers import log_pruned
+from ml.lib.iceberg_helpers import PruneResult, log_pruned
 from ml.lib.warehouse import delete_conversations_gone_upstream, warehouse_database
 from ol_llm import BatchFailed
 from ol_orchestrate.lib.automation_policies import upstream_or_code_changes
@@ -129,9 +129,12 @@ def feedback_embeddings(
     still processing) is simply absent here and picked up next run. A conversation
     whose text changed since it was embedded is embedded again.
     """
-    pruned = delete_conversations_gone_upstream(
-        get_glue_catalog(), "feedback_embeddings", unbounded=config.prune_unbounded
-    )
+    # A sample run would delete shrunk conversations it then does not rebuild.
+    pruned = PruneResult(deleted=0)
+    if config.sample_limit is None:
+        pruned = delete_conversations_gone_upstream(
+            get_glue_catalog(), "feedback_embeddings", unbounded=config.prune_unbounded
+        )
     log_pruned(context.log, "feedback_embeddings", pruned)
     summaries_lazy = get_dbt_model_as_dataframe(
         database_name=database_name,

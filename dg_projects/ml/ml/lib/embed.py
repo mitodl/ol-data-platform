@@ -359,20 +359,27 @@ def resolve_embedding_text(
             source_slug, conversation_ref, turn_count, conversation_summary,
             embedding_input.
         conversation_df: int__feedback__conversation -- feedback_conversation_pk,
-            source_slug, conversation_ref, conversation_text.
+            turn_count, conversation_text.
 
     Returns:
         pl.DataFrame: feedback_conversation_pk, source_slug, conversation_ref,
             turn_count, embedding_input, resolved_text (conversation_summary where
             embedding_input == 'summary', else conversation_text). A conversation
             with no feedback_summaries row (skipped as short/single-turn, or not
-            yet summarized) isn't emitted here.
+            yet summarized) isn't emitted here. Neither is a summary of a
+            conversation gone upstream or with fewer turns upstream than it was
+            summarized from: it may hold a retired learner's text, and
+            feedback_summaries deletes it on its next run.
     """
     joined = summaries_df.join(
-        conversation_df.select([*JOIN_COLS, "conversation_text"]),
+        conversation_df.select(
+            *JOIN_COLS,
+            "conversation_text",
+            pl.col("turn_count").alias("_upstream_turn_count"),
+        ),
         on=JOIN_COLS,
-        how="left",
-    )
+        how="inner",
+    ).filter(pl.col("turn_count") <= pl.col("_upstream_turn_count"))
     return joined.with_columns(
         pl.when(pl.col("embedding_input") == "summary")
         .then(pl.col("conversation_summary"))

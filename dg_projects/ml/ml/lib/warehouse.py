@@ -43,16 +43,20 @@ def warehouse_database(layer: str) -> str:
     return f"ol_warehouse_{DAGSTER_ENV}_{layer}"
 
 
+def _dev_redirects() -> list[str]:
+    return [
+        variable
+        for variable in (FIXTURE_DIR_VARIABLE, LOCAL_LAKE_VARIABLE)
+        if DAGSTER_ENV == "dev" and os.environ.get(variable)
+    ]
+
+
 def _refuse_dev_redirects() -> None:
     # These redirect the read to fixtures or the local lake, while the assets that
     # use this always write to Glue. Each reads its own earlier output to know what
     # is stored, so a redirected read finds nothing and pays for the whole corpus
     # again.
-    redirects = [
-        variable
-        for variable in (FIXTURE_DIR_VARIABLE, LOCAL_LAKE_VARIABLE)
-        if DAGSTER_ENV == "dev" and os.environ.get(variable)
-    ]
+    redirects = _dev_redirects()
     if redirects:
         msg = (
             f"Unset {' and '.join(redirects)}: these assets write to Glue and must "
@@ -166,9 +170,7 @@ def load_rows_by_key(  # noqa: PLR0913
     :returns: the matching rows, with ``columns`` in the order given
     :rtype: pl.DataFrame
     """
-    if DAGSTER_ENV == "dev" and (
-        os.environ.get(FIXTURE_DIR_VARIABLE) or os.environ.get(LOCAL_LAKE_VARIABLE)
-    ):
+    if _dev_redirects():
         return (
             get_dbt_model_as_dataframe(
                 database_name=database_name, table_name=table_name
@@ -357,9 +359,13 @@ def delete_conversations_gone_upstream(
     :param table: an intermediate table with feedback_conversation_pk, source_slug
         and turn_count columns.
     :param unbounded: delete past delete_absent_keys' per-source bound.
-    :returns: what was deleted and held back; nothing when either table is missing.
+    :returns: what was deleted and held back; nothing when either table is missing,
+        or in dev with a fixture or local lake redirect, which Glue is not checked
+        against.
     :rtype: PruneResult
     """
+    if _dev_redirects():
+        return PruneResult(deleted=0)
     stored = read_table("intermediate", table)
     upstream = read_table("intermediate", "int__feedback__conversation")
     if stored is None or upstream is None:
@@ -376,8 +382,9 @@ def delete_conversations_gone_upstream(
         catalog,
         f"{warehouse_database('intermediate')}.{table}",
         stored_df,
-        upstream_df.join(shrunk, on=CONVERSATION_KEY, how="anti"),
+        upstream_df,
         [CONVERSATION_KEY],
         scope_col="source_slug",
+        stale_keys=shrunk,
         unbounded=unbounded,
     )

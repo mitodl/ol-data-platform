@@ -3,6 +3,7 @@ import pyarrow as pa
 import pytest
 from dagster import Failure
 from ml.lib import warehouse
+from ol_orchestrate.lib.glue_helper import FIXTURE_DIR_VARIABLE
 from pyiceberg.catalog.memory import InMemoryCatalog
 from pyiceberg.exceptions import NoSuchTableError
 
@@ -212,3 +213,41 @@ def test_delete_conversations_gone_upstream_without_upstream_deletes_nothing(
 
     assert result.deleted == 0
     assert _stored_pks(catalog) == ["a"]
+
+
+def test_delete_conversations_gone_upstream_deletes_a_source_whose_rest_all_shrank(
+    tmp_path, monkeypatch
+):
+    """Every forum conversation still upstream lost a turn, so the source is live
+    and both summaries are stale.
+    """
+    catalog = _conversation_catalog(
+        tmp_path,
+        monkeypatch,
+        {
+            "feedback_summaries": [("a", "forum", 3), ("b", "forum", 2)],
+            "int__feedback__conversation": [("a", "forum", 2), ("b", "forum", 1)],
+        },
+    )
+
+    result = warehouse.delete_conversations_gone_upstream(catalog, "feedback_summaries")
+
+    assert result.deleted == 2
+    assert _stored_pks(catalog) == []
+
+
+def test_delete_conversations_gone_upstream_skips_a_dev_redirect(tmp_path, monkeypatch):
+    catalog = _conversation_catalog(
+        tmp_path,
+        monkeypatch,
+        {
+            "feedback_summaries": [("a", "forum", 1), ("b", "forum", 1)],
+            "int__feedback__conversation": [("a", "forum", 1)],
+        },
+    )
+    monkeypatch.setenv(FIXTURE_DIR_VARIABLE, str(tmp_path))
+
+    result = warehouse.delete_conversations_gone_upstream(catalog, "feedback_summaries")
+
+    assert result.deleted == 0
+    assert _stored_pks(catalog) == ["a", "b"]
