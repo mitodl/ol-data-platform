@@ -13,6 +13,8 @@ from dagster import AssetCheckEvaluation, AssetCheckSeverity, AssetKey
 from dagster._core.definitions.freshness import FreshnessState, FreshnessStateChange
 from dagster_dbt import DagsterDbtTranslator
 from lakehouse.lib.openmetadata_asset_checks import (
+    DEFAULT_LAKE_DATABASE,
+    DEFAULT_LAKE_SERVICE,
     TEST_DEFINITION_NAME,
     push_check_evaluations,
     push_freshness_changes,
@@ -92,10 +94,11 @@ def test_table_fqns_name_the_lake_service_from_either_engines_manifest(
         manifest,
         _NameTranslator(),
         {DIM_USER, report_key},
-        "Data Lake",
-        "ol_data_lake_production",
+        DEFAULT_LAKE_SERVICE,
+        DEFAULT_LAKE_DATABASE,
     )
-    # Lowercased: OpenMetadata catalogs the Glue table lowercase.
+    # The defaults name production's lake service. Lowercased: OpenMetadata
+    # catalogs the Glue table lowercase.
     assert fqns == {
         DIM_USER: (
             "Data Lake.ol_data_lake_production"
