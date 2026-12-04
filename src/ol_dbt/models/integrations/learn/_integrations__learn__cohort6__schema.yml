@@ -289,8 +289,9 @@ models:
     the 139 published resources Learn created after 2026-09-19 that had
     events, Learn's view_count equalled this rule's count on 130, and on the
     other 9 it was lower by at most 16 events. It was higher on none.
-    drawer_view_count counts only lrd_view. Which of the two Learn should show
-    is undecided; view_count follows Learn until then.
+    drawer_view_count counts only lrd_view. Learn is to move to
+    drawer_view_count once its team agrees; until then view_count keeps
+    Learn's numbers unchanged.
 
     Counts cover what stg__posthog__learn__s3__learning_resource_events holds,
     which starts on 2026-09-18. Until the older export hours are loaded these
