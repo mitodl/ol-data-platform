@@ -1106,7 +1106,7 @@ class TestChangedOnlyWithNoChangedModel:
     def test_ci_skip_list_still_runs_yaml_integrity_as_json(
         self, repo: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """The changed-models step in dbt PR CI skips eleven global checks and leaves yaml_integrity on."""
+        """The changed-models step in dbt PR CI skips twelve global checks and leaves yaml_integrity on."""
         (repo / "src" / "ol_dbt" / "models" / "_models.yml").write_text(
             yaml.safe_dump({"version": 2, "models": [{"name": "model_without_sql"}]})
         )
@@ -1115,7 +1115,7 @@ class TestChangedOnlyWithNoChangedModel:
                 repo,
                 skip_checks=(
                     "dimensional_layering,qa_branch_contract,data_contract,metric_registry,pipe_concat,null_ordering,"
-                    "distinct_from,cohort_policy,raw_json_calls,exposure_contract,glossary_terms"
+                    "distinct_from,starrocks_reserved_words,cohort_policy,raw_json_calls,exposure_contract,glossary_terms"
                 ),
                 output_format="json",
             )
