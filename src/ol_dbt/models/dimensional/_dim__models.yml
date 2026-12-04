@@ -60,11 +60,11 @@ models:
     description: timestamp, date and time of the last video activity for this learner
       on this video
   - name: video_played_count
-    description: integer, will be 1 if the learner played the video otherwise it will
-      be 0
+    description: integer, number of play_video events the learner emitted for this
+      video. 0 if they never played it.
   - name: video_completed_count
-    description: integer, will be 1 if the learner completed the video otherwise it
-      will be 0
+    description: integer, number of complete_video events the learner emitted for
+      this video. 0 if they never completed it.
 
 - name: dim_platform
   description: Platform information about the technical system that a given event
@@ -138,7 +138,9 @@ models:
   - name: due_date
     description: timestamp, due date
   - name: edx_video_id
-    description: string, internal edx video ID on the open edX platform
+    description: string, the video block's edx_video_id, the key of the video in the
+      platform's edx-val service. A UUID for most videos, a course-coded ID (e.g.
+      MIT201X2T214-V019700) for older ones. Null when the block's metadata has none.
   - name: html5_sources
     description: array, html5 video sources
   - name: transcripts
@@ -146,7 +148,8 @@ models:
   - name: video_duration
     description: float, duration of video in seconds
   - name: video_edx_uuid
-    description: string, edX UUID of the video
+    description: string, the same value as edx_video_id, under the name the edx-val
+      staging models give it (video_edx_uuid). It is the join key to those models.
   tests:
   - dbt_expectations.expect_compound_columns_to_be_unique:
       arguments:
@@ -242,7 +245,13 @@ models:
     description: string, topic category name
   - name: discussion_type
     description: string, indicates whether the topic is a course-wide discussion or
-      a component-specific discussion. Possible values are course-wide and component-specific.
+      a discussion component in the courseware. Possible values are 'course-wide discussion'
+      and 'discussion component'.
+    tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values: ['course-wide discussion', 'discussion component']
   - name: discussion_block_pk
     description: string, primary key for discussion block
 
@@ -401,7 +410,7 @@ models:
           glossary:
           - open-learning.identifiability.direct-identifier
   - name: mitlearn_openedx_user_id
-    description: string, user id on the MIT Learn open edX platform
+    description: bigint, user id on the MIT Learn open edX platform
     config:
       meta:
         openmetadata:
@@ -409,7 +418,7 @@ models:
           - open-learning.identifiability.direct-identifier
   - name: mitxonline_openedx_user_id
     data_type: bigint
-    description: string, openedx user id. This is deprecated in favor of mitlearn_openedx_user_id.
+    description: bigint, openedx user id. This is deprecated in favor of mitlearn_openedx_user_id.
     config:
       meta:
         openmetadata:
@@ -660,8 +669,9 @@ models:
   - name: goals
     description: array, learning goals or objectives set by MIT Learn users
   - name: certificate_desired
-    description: boolean, indicating whether the MIT Learn user wants to receive certificates
-      upon course completion
+    description: string, the MIT Learn user's answer to whether they want a certificate
+      on course completion. One of 'yes', 'no', 'not-sure-yet', or an empty string
+      when they have not answered. Null for users with no MIT Learn profile.
   - name: completed_onboarding
     description: boolean, indicating whether the user has completed the platform onboarding
       process on MIT Learn
@@ -852,8 +862,8 @@ models:
   - name: event_type
     description: string, type of the navigation event, e.g. edx.ui.lms.jump_nav.selected,
       edx.ui.lms.link_clicked, edx.ui.lms.outline.selected, edx.ui.lms.sequence.next_selected,
-      edx.ui.lms.sequence.previous_selected, edx.ui.lms.sequence.tab_selected, edx.ui.lms.video.played.
-      The open edx doc - https://edx.readthedocs.io/projects/devdata/en/latest/internal_data_formats/tracking_logs/
+      edx.ui.lms.sequence.previous_selected, edx.ui.lms.sequence.tab_selected. The
+      open edx doc - https://edx.readthedocs.io/projects/devdata/en/latest/internal_data_formats/tracking_logs/
       student_event_types.html#course-navigation-events
     tests:
     - not_null
@@ -937,7 +947,8 @@ models:
     - not_null
   - name: event_type
     description: string, type of the video event. Possible values are load_video,
-      pause_video, play_video, seek_video, speed_change_video, stop_video, and video_hide_transcript.
+      play_video, seek_video, pause_video, stop_video, complete_video, speed_change_video,
+      show_transcript, hide_transcript, edx.video.closed_captions.hidden and edx.video.closed_captions.shown.
       The open edx doc - https://edx.readthedocs.io/projects/devdata/en/latest/internal_data_formats/
       tracking_logs/student_event_types.html#video-interaction-events
     tests:
@@ -1487,17 +1498,23 @@ models:
   - name: post_title
     description: string, title to identify the post.
   - name: post_created
-    description: integer, indicating if learner created this post/thread
+    description: integer, number of edx.forum.thread.created events the learner emitted
+      for this post/thread
   - name: post_viewed
-    description: integer, indicating if learner viewed this post/thread
+    description: integer, number of edx.forum.thread.viewed events the learner emitted
+      for this post/thread
   - name: post_voted
-    description: integer, indicating if learner voted for this post/thread
+    description: integer, number of edx.forum.thread.voted events the learner emitted
+      for this post/thread
   - name: post_replied
-    description: integer, indicating if learner replied to this post/thread
+    description: integer, number of edx.forum.response.created events the learner
+      emitted for this post/thread
   - name: response_voted
-    description: integer, indicating if learner voted for the response to this post/thread
+    description: integer, number of edx.forum.response.voted events the learner emitted
+      for responses to this post/thread
   - name: post_commented
-    description: integer, indicating if learner commented on this post/thread
+    description: integer, number of edx.forum.comment.created events the learner emitted
+      for this post/thread
   - name: discussion_topic_fk
     description: string, foreign key to dim_discussion_topic.
   - name: content_block_fk
@@ -1804,6 +1821,7 @@ models:
       - mitx/mysql
       - mitx/tracking_logs
       - mitxonline/app_postgres
+      - mitxonline/course_structure
       - mitxonline/mysql
       - mitxonline/tracking_logs
       - ocw/app_postgres
@@ -1878,9 +1896,7 @@ models:
       video_block_fk (the event's video id), so replaying one video the same day
       counts once and playing it on two days counts twice when summed. Day:
       activity_date_key. Learner: user_fk. Platforms: mitxonline, mitxpro,
-      residential, edxorg. organization_administration_report's videos_watched
-      uses the same event and distinct key but buckets by
-      cast(event_timestamp as date) and keys learners on email.
+      residential, edxorg.
   - name: problems_attempted
     description: >
       int, distinct problems the learner checked that day. Events: problem_check
@@ -1888,8 +1904,7 @@ models:
       plus submissions from courseware studentmodule history (mitxonline,
       mitxpro, residential). The studentmodule rows are dated from the database
       timestamp, not a tracking-log offset. showanswer is viewing a solution and
-      does not count, unlike organization_administration_report's
-      problems_count. Distinct key: problem_block_fk, so several checks of one
+      does not count. Distinct key: problem_block_fk, so several checks of one
       problem the same day count once. Day:
       activity_date_key. Learner: user_fk. Platforms: mitxonline, mitxpro,
       residential, edxorg.
@@ -1918,7 +1933,7 @@ models:
       events have other event types (ol_openedx_chat_xblock.OLChat.*), so they
       never count. Distinct key: (session_id, block_id), with a
       missing block_id read as '' so submits with no block count, unlike
-      organization_administration_report's session_id || block_id. Day:
+      instructor_module_report's session_id || block_id. Day:
       activity_date_key. Learner: user_fk. Platform: mitxonline only.
 
 - name: afact_learner_courserun_progress

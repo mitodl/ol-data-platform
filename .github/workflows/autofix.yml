@@ -32,9 +32,9 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
       with:
         persist-credentials: false
-    - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2   # v10.3.3
+    - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d   # v10.4.0
       with:
-        version: "0.13.8"
+        version: "0.13.10"
     - name: Install prek from uv.lock
       run: |
         uv sync --frozen --only-group prek
@@ -45,10 +45,14 @@ jobs:
         key: prek-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml')
           }}
     # The sqlfluff hooks compile the dbt project, so they need its packages, but not
-    # a warehouse connection.
+    # a warehouse connection. On a Renovate bump of packages.yml, dbt deps also
+    # rewrites the stale package-lock.yml; the dbt-package-lock hook makes that
+    # change for autofix.ci to commit, so setup restores the file.
     - name: Install dbt packages
       working-directory: src/ol_dbt
-      run: uv run --frozen --only-group sqlfluff dbt deps
+      run: |
+        uv run --frozen --only-group sqlfluff dbt deps
+        git checkout -- package-lock.yml
     - name: Tree is clean before hooks run
       id: clean-tree
       run: |

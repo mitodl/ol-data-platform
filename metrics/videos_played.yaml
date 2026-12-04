@@ -15,13 +15,14 @@ metric:
     total_videos_watched, and mv_b2b_learner_enrollment publishes the all-time
     sum per enrollment as videos_played. Both cover MITx Online enrollments under
     a contract; the views count activity in active enrollments only, the
-    enrollment view every enrollment. organization_administration_report's
-    videos_watched uses the same events and distinct key but keys learners on
-    email and days on cast(event_timestamp as date). The other models that count
-    video plays (video_play_events, video_played_count, videos_user_watched,
-    distinct_video_titles_played, video_watched_count) are different measures.
-    num_video_played is a deprecated name for video_play_events, and
-    user_watched_video_count for distinct_video_titles_played.
+    enrollment view every enrollment. organization_administration_report
+    publishes the daily count per learner email as videos_played, and under its
+    deprecated name videos_watched. The other models that count video plays
+    (video_play_events, video_played_count, videos_user_watched,
+    distinct_video_titles_played, video_play_days) are different measures.
+    num_video_played is a deprecated name for video_play_events,
+    user_watched_video_count for distinct_video_titles_played, and
+    video_watched_count for video_play_days.
   metricType: COUNT
   unitOfMeasurement: COUNT
   granularity: DAY
@@ -37,6 +38,8 @@ implemented_by:
 - dbt_model: afact_learner_courserun_daily_activity
   columns: [videos_played]
 - dbt_model: mv_b2b_learner_enrollment
+  columns: [videos_played]
+- dbt_model: organization_administration_report
   columns: [videos_played]
 - dbt_model: mv_b2b_monthly_engagement_trend
   columns: [total_videos_watched]

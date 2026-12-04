@@ -282,8 +282,8 @@ def om_fqn(binding: EntityBinding, manifest: ManifestRegistry, service: str) -> 
     so the manifest must come from the target OpenMetadata catalogs (production).
     The relation is lowercased because the lake's Glue catalog stores names
     lowercase and Trino folds identifiers, so OpenMetadata catalogs a model
-    named ``Enrollment_Activity_Counts_Dataset`` as
-    ``enrollment_activity_counts_dataset``, and its name lookup is case-sensitive.
+    named ``Example_Report`` as ``example_report``, and its name lookup is
+    case-sensitive.
 
     :raises ValueError: when a dbt binding names a node the manifest lacks.
     """
@@ -296,8 +296,15 @@ def om_fqn(binding: EntityBinding, manifest: ManifestRegistry, service: str) -> 
     return relation_fqn(service, node.database, node.schema, node.identifier or node.name)
 
 
-def relation_fqn(service: str, database: str, schema: str, name: str) -> str:
-    """Return OpenMetadata's FQN for a relation, lowercased as :func:`om_fqn` explains."""
+def relation_fqn(service: str, database: str | None, schema: str, name: str) -> str:
+    """Return OpenMetadata's FQN for a relation, lowercased as :func:`om_fqn` explains.
+
+    :raises ValueError: when the relation has no database, as on a StarRocks
+        lake manifest read without ``--database``.
+    """
+    if not database:
+        msg = f"{schema}.{name} names no database (a StarRocks manifest); pass --database, e.g. ol_data_lake_production"
+        raise ValueError(msg)
     return ".".join((service, *(part.lower() for part in (database, schema, name))))
 
 

@@ -1,0 +1,276 @@
+---
+unit_tests:
+- name: test_dim_exam_run_keeps_legacy_runs_and_adds_embedded_exams
+  description: >
+    A Pearson-era exam run has no edx_exam_course_key, so it keeps its row with a
+    null courserun_fk. A run whose key is a MITx Online course run links to that
+    run's newest current dim_course_run row, even while an SCD2 gap leaves two
+    current rows, and never to an edX.org run with the same id. A MITx Online run
+    with a semester that no exam run names is an embedded exam and gets its own
+    mitxonline row, and so does a dedicated exam run that no exam run names,
+    with a null semester. A run with neither holds no exam and gets none.
+  model: dim_exam_run
+  given:
+  - input: ref('stg__micromasters__app__postgres__exams_examrun')
+    rows:
+    - examrun_id: 1
+      course_id: 10
+      exam_series_code: "MIT_14.100x"
+      examrun_readable_id:
+      examrun_semester: "Spring 2018"
+      examrun_passing_grade: 0.6
+    - examrun_id: 2
+      course_id: 10
+      exam_series_code: "MIT_14.100x"
+      examrun_readable_id: "course-v1:MITxT+14.100PEx+2T2022"
+      examrun_semester: "2T2022"
+      examrun_passing_grade: 0.5
+  - input: ref('stg__micromasters__app__postgres__courses_course')
+    rows:
+    - course_id: 10
+      course_number: "14.100x"
+  - input: ref('dim_course')
+    rows:
+    - course_pk: "course-mitxonline"
+      course_number: "14.100x"
+      course_readable_id: "course-v1:MITxT+14.100x"
+      primary_platform: "mitxonline"
+      is_current: true
+      effective_date: "2026-01-01 00:00:00"
+  - input: ref('dim_course_run')
+    rows:
+    - courserun_pk: "run-old"
+      courserun_readable_id: "course-v1:MITxT+14.100PEx+2T2022"
+      source_id: 500
+      course_fk: "course-exam"
+      platform: "mitxonline"
+      semester: "2T2022"
+      is_current: true
+      effective_date: "2026-01-01 00:00:00"
+    - courserun_pk: "run-new"
+      courserun_readable_id: "course-v1:MITxT+14.100PEx+2T2022"
+      source_id: 500
+      course_fk: "course-exam"
+      platform: "mitxonline"
+      semester: "2T2022"
+      is_current: true
+      effective_date: "2026-02-01 00:00:00"
+    - courserun_pk: "run-edxorg"
+      courserun_readable_id: "course-v1:MITxT+14.100PEx+2T2022"
+      source_id:
+      course_fk: "course-edxorg"
+      platform: "edxorg"
+      semester:
+      is_current: true
+      effective_date: "2026-03-01 00:00:00"
+    - courserun_pk: "run-embedded"
+      courserun_readable_id: "course-v1:MITxT+14.100x+1T2024"
+      source_id: 600
+      course_fk: "course-mitxonline"
+      platform: "mitxonline"
+      semester: "1T2024"
+      is_current: true
+      effective_date: "2026-01-01 00:00:00"
+    - courserun_pk: "run-no-exam"
+      courserun_readable_id: "course-v1:MITxT+14.100x+3T2024"
+      courserun_title: "Microeconomics"
+      source_id: 700
+      course_fk: "course-mitxonline"
+      platform: "mitxonline"
+      semester:
+      is_current: true
+      effective_date: "2026-01-01 00:00:00"
+    - courserun_pk: "run-dedicated"
+      courserun_readable_id: "course-v1:MITxT+14.100PEx+3T2026"
+      courserun_title: "Microeconomics Proctored Exam"
+      source_id: 800
+      course_fk: "course-exam"
+      platform: "mitxonline"
+      semester:
+      is_current: true
+      effective_date: "2026-01-01 00:00:00"
+  expect:
+    rows:
+    - exam_run_source: "micromasters"
+      source_id: "1"
+      examrun_readable_id:
+      semester: "Spring 2018"
+      passing_grade: 0.6
+      course_fk: "course-mitxonline"
+      courserun_fk:
+    - exam_run_source: "micromasters"
+      source_id: "2"
+      examrun_readable_id: "course-v1:MITxT+14.100PEx+2T2022"
+      semester: "2T2022"
+      passing_grade: 0.5
+      course_fk: "course-mitxonline"
+      courserun_fk: "run-new"
+    - exam_run_source: "mitxonline"
+      source_id: "600"
+      examrun_readable_id: "course-v1:MITxT+14.100x+1T2024"
+      semester: "1T2024"
+      passing_grade:
+      course_fk: "course-mitxonline"
+      courserun_fk: "run-embedded"
+    - exam_run_source: "mitxonline"
+      source_id: "800"
+      examrun_readable_id: "course-v1:MITxT+14.100PEx+3T2026"
+      semester:
+      passing_grade:
+      course_fk: "course-exam"
+      courserun_fk: "run-dedicated"
+- name: test_tfact_exam_grade_resolves_exam_runs_and_users_per_platform
+  description: >
+    A MicroMasters grade finds its exam run by exam run id, legacy runs included,
+    and
+    its learner by MicroMasters user id. A MITx Online grade finds its offering by
+    course run: the newest MicroMasters exam run naming that run when there are two,
+    else the run's own mitxonline offering, and its learner by MITx Online user id.
+    The intermediate repeats a dedicated-run grade once per exam run naming its
+    course run, and the fact keeps one copy.
+  model: tfact_exam_grade
+  given:
+  - input: ref('stg__micromasters__app__postgres__grades_proctoredexamgrade')
+    rows:
+    - proctoredexamgrade_id: 11
+      user_id: 900
+      examrun_id: 1
+      proctoredexamgrade_percentage_grade: 0.71
+      proctoredexamgrade_created_on: "2018-06-01T00:00:00"
+  - input: ref('int__mitxonline__proctored_exam_grades')
+    rows:
+    - courserun_readable_id: "course-v1:MITxT+14.100PEx+2T2022"
+      user_id: 55
+      proctoredexamgrade_grade: 0.8
+      proctoredexamgrade_created_on: "2022-07-01T00:00:00"
+    - courserun_readable_id: "course-v1:MITxT+14.100PEx+2T2022"
+      user_id: 55
+      proctoredexamgrade_grade: 0.8
+      proctoredexamgrade_created_on: "2022-07-01T00:00:00"
+    - courserun_readable_id: "course-v1:MITxT+14.100x+1T2024"
+      user_id: 55
+      proctoredexamgrade_grade: 0.9
+      proctoredexamgrade_created_on: "2024-05-01T00:00:00"
+  - input: ref('dim_exam_run')
+    rows:
+    - exam_run_pk: "er-legacy"
+      exam_run_source: "micromasters"
+      source_id: "1"
+      examrun_readable_id:
+      examrun_updated_on: "2018-01-01T00:00:00"
+    - exam_run_pk: "er-2022-old"
+      exam_run_source: "micromasters"
+      source_id: "2"
+      examrun_readable_id: "course-v1:MITxT+14.100PEx+2T2022"
+      examrun_updated_on: "2022-01-01T00:00:00"
+    - exam_run_pk: "er-2022-new"
+      exam_run_source: "micromasters"
+      source_id: "3"
+      examrun_readable_id: "course-v1:MITxT+14.100PEx+2T2022"
+      examrun_updated_on: "2022-02-01T00:00:00"
+    - exam_run_pk: "er-embedded"
+      exam_run_source: "mitxonline"
+      source_id: "600"
+      examrun_readable_id: "course-v1:MITxT+14.100x+1T2024"
+      examrun_updated_on:
+  - input: ref('int__micromasters__users')
+    rows: []
+  - input: ref('dim_user')
+    rows:
+    - user_pk: "u-mm"
+      micromasters_user_id: 900
+      mitxonline_application_user_id:
+    - user_pk: "u-mxo"
+      micromasters_user_id:
+      mitxonline_application_user_id: 55
+  - input: ref('dim_platform')
+    rows:
+    - platform_pk: "p-mm"
+      platform_readable_id: "micromasters"
+    - platform_pk: "p-mxo"
+      platform_readable_id: "mitxonline"
+  expect:
+    rows:
+    - platform: "micromasters"
+      exam_run_fk: "er-legacy"
+      user_fk: "u-mm"
+      platform_fk: "p-mm"
+      grade_value: 0.71
+    - platform: "mitxonline"
+      exam_run_fk: "er-2022-new"
+      user_fk: "u-mxo"
+      platform_fk: "p-mxo"
+      grade_value: 0.8
+    - platform: "mitxonline"
+      exam_run_fk: "er-embedded"
+      user_fk: "u-mxo"
+      platform_fk: "p-mxo"
+      grade_value: 0.9
+- name: test_tfact_exam_grade_falls_back_to_mitxonline_username
+  description: >
+    dim_user keeps one MicroMasters id per person. A grade on the learner's other
+    MicroMasters account (901) finds them through the MITx Online username
+    MicroMasters links that account to. A grade whose account matches neither way
+    keeps a null user_fk, and a username two dim_user rows share is not used.
+  model: tfact_exam_grade
+  given:
+  - input: ref('stg__micromasters__app__postgres__grades_proctoredexamgrade')
+    rows:
+    - proctoredexamgrade_id: 21
+      user_id: 900
+      examrun_id: 1
+      proctoredexamgrade_percentage_grade: 0.7
+    - proctoredexamgrade_id: 22
+      user_id: 901
+      examrun_id: 1
+      proctoredexamgrade_percentage_grade: 0.8
+    - proctoredexamgrade_id: 23
+      user_id: 902
+      examrun_id: 1
+      proctoredexamgrade_percentage_grade: 0.9
+    - proctoredexamgrade_id: 24
+      user_id: 903
+      examrun_id: 1
+      proctoredexamgrade_percentage_grade: 0.6
+  - input: ref('int__mitxonline__proctored_exam_grades')
+    rows: []
+  - input: ref('int__micromasters__users')
+    rows:
+    - user_id: 900
+      user_mitxonline_username: "learner"
+    - user_id: 901
+      user_mitxonline_username: "learner"
+    - user_id: 902
+      user_mitxonline_username:
+    - user_id: 903
+      user_mitxonline_username: "shared"
+  - input: ref('dim_exam_run')
+    rows:
+    - exam_run_pk: "er-1"
+      exam_run_source: "micromasters"
+      source_id: "1"
+      examrun_readable_id:
+      examrun_updated_on:
+  - input: ref('dim_user')
+    rows:
+    - user_pk: "u-learner"
+      micromasters_user_id: 900
+      user_mitxonline_username: "learner"
+    - user_pk: "u-shared-a"
+      micromasters_user_id:
+      user_mitxonline_username: "shared"
+    - user_pk: "u-shared-b"
+      micromasters_user_id:
+      user_mitxonline_username: "shared"
+  - input: ref('dim_platform')
+    rows: []
+  expect:
+    rows:
+    - grade_id: "21"
+      user_fk: "u-learner"
+    - grade_id: "22"
+      user_fk: "u-learner"
+    - grade_id: "23"
+      user_fk:
+    - grade_id: "24"
+      user_fk:

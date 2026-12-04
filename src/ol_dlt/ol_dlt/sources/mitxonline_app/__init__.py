@@ -47,9 +47,9 @@ The Wagtail page subclasses (``b2b_contractpage``, ``b2b_organizationpage``,
 are multi-table-inheritance children joined to ``wagtailcore_page`` on
 ``page_ptr_id`` and carry no timestamp of their own.
 
-``users_user.password`` is excluded. It is a Django PBKDF2 hash, it is landing
-in the production warehouse today, and no dbt model selects it -- only the
-source YAML declares it, and that declaration goes at cutover.
+``users_user.password`` is excluded. It is a Django PBKDF2 hash that Airbyte
+landed in the production warehouse, and no dbt model selected it. The source
+YAML declaration went with the production cutover.
 
 Run standalone against local-dev (port-forward the CNPG cluster first):
     kubectl port-forward -n local-infra svc/local-pg-rw 5432:5432

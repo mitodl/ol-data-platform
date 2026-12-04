@@ -66,6 +66,7 @@ def test_every_source_package_is_covered() -> None:
         "search_console",
         "search_console_api",
         "see",
+        "superset_app",
         "tracking_logs",
         "xpro_app",
         "youtube",

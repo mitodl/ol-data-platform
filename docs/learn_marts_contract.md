@@ -71,7 +71,7 @@ MIT Learn matches an OCW course on `url`, not `readable_id`; both are unique her
 | Column | Type | Description |
 |--------|------|-------------|
 | `readable_id` | string | Primary course number, `+` slugified term, `_` year, e.g. `6.1810+fall_2023` |
-| `last_modified` | string | When the platform last read the course from the bucket. A course is read again when one of its objects changes, or to retry a file Tika failed on. MIT Learn's ETL stores the S3 modification time of `data.json` |
+| `last_modified` | string | When ocw-studio last published the course live (its `publish_date`), from Studio or the `mass_publish` command. MIT Learn's ETL stores the S3 modification time of `data.json`, which every Concourse mass build moves |
 | `description` | string | Rendered HTML (`course_description_html`) |
 | `url` | string | Course URL on ocw.mit.edu, with a trailing slash |
 | `image_url`, `image_alt`, `image_description` | string | The course image; `image_url` is absolute |
@@ -170,7 +170,7 @@ courses titled "Proctored Exam", which the ETL drops. Beyond the required column
 | `departments` | array(string) | Department names, sorted. MIT Learn maps names to department ids and drops a name it does not know |
 | `course_numbers` | array(string) | Course numbers of the runs, latest run first; the first is primary |
 | `certification` | boolean | Whether a published, current run offers the verified mode |
-| `certification_type` | string | `MicroMasters Credential` or `Certificate of Completion`; used only when `certification` is true |
+| `certification_type` | string | Always `Certificate of Completion`: only a program awards the MicroMasters credential; used only when `certification` is true |
 | `availability` | string | `dated` when any run is enrollable and not self-paced, else `anytime` |
 | `pace` | array(string) | Distinct `pace` of the course's runs |
 | `duration`, `time_commitment` | string | Free text from the page |
@@ -295,12 +295,12 @@ pull filters and prunes on; see
 | `edx_module_id` | string | Same value as `key` |
 | `title` | string | Display name, video name for a transcript, or a title made from the file name |
 | `url` | string | Jump URL in the LMS, or the asset URL; null where Learn has none |
-| `content` | string | Extracted text; null when extraction failed |
+| `content` | string | Extracted text; null when extraction failed. Tika OCRs each PDF page with no text layer (scans, image-only slides) and Learn sends `no_ocr`, so a PDF's text can differ from Learn's `ContentFile` |
 | `content_title` | string | Always `''`, as in Learn's production content files (Learn's lookup of Tika's metadata title finds none) |
 | `content_type` | string | Always `file` |
 | `source_path` | string | Path within the course export, e.g. `course/static/handout.pdf` |
 | `file_extension` | string | File extension with its dot, e.g. `.pdf` |
-| `checksum` | string | MD5 of `content` |
+| `checksum` | string | MD5 of `content`, so it differs from Learn's for a PDF whose text differs |
 | `extraction_status` | string | `extracted`, or `failed` for a file whose text could not be read |
 | `published` | boolean | Always true |
 | `last_modified` | string | ISO 8601 time the file's text was extracted |
@@ -344,11 +344,11 @@ from the `data.json` files of the OCW live bucket as Learn's OCW ETL reads them:
 | `description` | string | A page's description, or a resource's HTML body. Not sanitized: Learn passes it through `clean_data` |
 | `url` | string | `https://ocw.mit.edu/` followed by `key` |
 | `file_type` | string | MIME type of a resource's file; null for a page |
-| `content` | string | A page's HTML, or the text Tika extracts from a resource's file |
+| `content` | string | A page's HTML, or the text Tika extracts from a resource's file. Tika OCRs each PDF page with no text layer and Learn sends `no_ocr`, so a PDF's text can differ from Learn's `ContentFile` |
 | `content_type` | string | `page`, `video`, `pdf` or `file` |
 | `image_src` | string | Thumbnail of a video resource |
 | `file_extension` | string | Extension of a resource's file with its dot |
-| `checksum` | string | MD5 of `content`, null when it is null or empty; equals `ContentFile.checksum` |
+| `checksum` | string | MD5 of `content`, null when it is null or empty; equals `ContentFile.checksum` except for a PDF whose OCR text differs |
 | `extraction_status` | string | `extracted`, `empty` or `failed`; null for a page and for a file Learn reads no text from |
 | `published` | boolean | Always true |
 | `last_modified` | string | ISO 8601 time the course was last read from the bucket |
@@ -453,3 +453,5 @@ The `etl_source` column must match one of the following `ETLSource` enum values 
 | 2026-11-04 | Matt Bertrand | Drop MIT edX programs. MIT Learn removed its `mit_edx` program ETL (mit-learn#4193), so `integrations__learn__mit_edx_programs` and `integrations__learn__mit_edx_program_instructors` are gone, along with the MIT edX programs columns and `mit_edx` from the source values. |
 | 2026-11-09 | Tobias Macey | Added `integrations__learn__content_file_units`, the units of the MITx Online and xPRO runs in `integrations__learn__content_files` (mit-learn#4095). |
 | 2026-11-30 | Tobias Macey | `integrations__learn__canvas_content_files` and `integrations__learn__canvas_courses` rebuilt on the member-level `stg__canvas__s3__course_content`, which lands every member of a course's export; the Learn rules the load no longer applies (text types, the `draft` folder test, unreadable PDFs, one file per key, the run id) move into these models. A key's file is the one with the best outcome of the read, then the last by path. A course with no title is `canvas course <id>`, and a missing course code, domain or Canvas id reads `None`, as Learn writes them. No column changes. |
+| 2026-12-03 | Tobias Macey | `integrations__learn__mitxonline_courses.certification_type` is always `Certificate of Completion`. MITx Online stopped giving a course its program's certificate type (mitxonline#4213), so the course of a MicroMasters program no longer reads `MicroMasters Credential`. |
+| 2026-12-03 | Tobias Macey | `integrations__learn__ocw_courses.last_modified` is ocw-studio's `publish_date`, not the time the platform last read the course from the bucket. |

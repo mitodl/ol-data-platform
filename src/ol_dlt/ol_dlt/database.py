@@ -28,11 +28,12 @@ database connection is opened until a resource is extracted.
 
 import ipaddress
 import os
-from collections.abc import Generator, Iterator, Sequence
+from collections.abc import Callable, Generator, Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 import dlt
+import pyarrow as pa
 from dlt.sources.credentials import ConnectionStringCredentials
 from dlt.sources.sql_database import (
     TableLoader,
@@ -40,7 +41,7 @@ from dlt.sources.sql_database import (
     sql_table,
 )
 from dlt.sources.sql_database.arrow_helpers import row_tuples_to_arrow
-from sqlalchemy import Boolean, Numeric, Table, event
+from sqlalchemy import JSON, Boolean, Numeric, Select, Table, Text, cast, event
 from sqlalchemy.dialects import mysql
 from sqlalchemy.engine import URL, Engine
 from sqlalchemy.types import TypeEngine
@@ -112,6 +113,21 @@ class DatabaseTable:
         chunk_size: Rows per batch for a table whose rows are too wide for
             ``DEFAULT_CHUNK_SIZE``. A batch is held in memory whole, so the run
             pod's limit bounds rows times average row width.
+        transform: Rewrites each batch before it is written, for a column that
+            has to land with part of its value removed, e.g. free text inside a
+            JSON document. It must keep the batch's columns and their types.
+        insert_only: The source inserts rows and never updates them, so an
+            incremental load appends instead of merging. An Iceberg merge
+            upserts 1,000 rows per commit, which a large first load cannot
+            afford. Needs ``cursor_column``.
+        max_rows_per_run: Stop a run after about this many rows (the last batch
+            is not trimmed), reading in cursor order so the next run resumes
+            where this one stopped. A load holds all of its rows in memory, so
+            this bounds a large first load; it takes several runs. Needs
+            ``cursor_column``.
+        query_adapter: Narrows the SELECT for this table, as dlt's
+            ``query_adapter_callback``: called with the query and the reflected
+            table, it returns the query to run, e.g. with a WHERE clause added.
     """
 
     name: str
@@ -120,15 +136,32 @@ class DatabaseTable:
     excluded_columns: Sequence[str] = ()
     db_schema: str | None = None
     chunk_size: int = DEFAULT_CHUNK_SIZE
+    transform: Callable[[pa.Table], pa.Table] | None = None
+    insert_only: bool = False
+    max_rows_per_run: int | None = None
+    query_adapter: Callable[[Any, Any], Any] | None = None
 
     def __post_init__(self) -> None:
-        """Reject an incremental table that has no key to merge on."""
+        """Reject incremental options on a table with no cursor or key."""
         if self.cursor_column and not self.primary_key:
             msg = (
                 f"{self.name}: primary_key is required when cursor_column is set "
                 "(incremental loads merge on the primary key)"
             )
             raise ValueError(msg)
+        if (self.insert_only or self.max_rows_per_run) and not self.cursor_column:
+            msg = (
+                f"{self.name}: insert_only and max_rows_per_run need a "
+                "cursor_column (both apply to incremental loads)"
+            )
+            raise ValueError(msg)
+
+    @property
+    def write_disposition(self) -> str:
+        """``append`` or ``merge`` for an incremental table, else ``replace``."""
+        if not self.cursor_column:
+            return "replace"
+        return "append" if self.insert_only else "merge"
 
 
 @dataclass(frozen=True)
@@ -367,6 +400,49 @@ def mysql_table_adapter(table: Table) -> Table:
     return remove_nullability_adapter(table)
 
 
+def json_as_text_query_adapter(query: Select[Any], table: Table) -> Select[Any]:
+    """Select JSON columns as their stored text.
+
+    The drivers hand a JSON value to dlt parsed (psycopg2 decodes ``jsonb``,
+    SQLAlchemy's MySQL and SQLite JSON types ``json.loads`` theirs), and
+    dlt 1.32's pyarrow backend reads a chunk of dicts as one Arrow struct. Every
+    row then carries every key any row of the chunk has, with null for its own
+    missing ones, e.g. a zero-payment MITx Online ``ecommerce_transaction``
+    gained ``"req_amount": null``. Trino's ``json_query(... omit quotes)``
+    reads that as the string ``'null'`` where a missing key gave SQL NULL, so
+    the staging models' casts and coalesces change meaning. The text is what
+    Airbyte landed, and the column keeps dlt's ``json`` type, which the
+    reflected table supplies.
+
+    :param query: dlt's select over ``table``.
+    :param table: The reflected table.
+
+    :returns: The select, with each JSON column cast to text under its own name.
+    :rtype: Select
+    """
+    return query.with_only_columns(
+        *(
+            cast(column, Text).label(column.name)
+            if isinstance(column.type, JSON)
+            else column
+            for column in query.selected_columns
+        )
+    )
+
+
+def _query_adapter_for(
+    table: DatabaseTable,
+) -> Callable[[Select[Any], Table], Select[Any]]:
+    """Return the table's own query adapter, if any, followed by the JSON cast."""
+
+    def adapt(query: Select[Any], reflected: Table) -> Select[Any]:
+        if table.query_adapter:
+            query = table.query_adapter(query, reflected)
+        return json_as_text_query_adapter(query, reflected)
+
+    return adapt
+
+
 def build_table_resource(
     spec: DatabaseSourceSpec,
     table: DatabaseTable,
@@ -377,7 +453,14 @@ def build_table_resource(
     resolved_profile = profile or config.active_profile()
     raw_name = spec.raw_table_name(table)
     incremental = (
-        dlt.sources.incremental(table.cursor_column) if table.cursor_column else None
+        dlt.sources.incremental(
+            table.cursor_column,
+            # A capped run must read in cursor order, or it would stop with
+            # rows below the cursor it saves still unread.
+            row_order="asc" if table.max_rows_per_run else None,
+        )
+        if table.cursor_column
+        else None
     )
     resource = sql_table(
         credentials=_credentials_for(spec, resolved_profile),
@@ -405,7 +488,8 @@ def build_table_resource(
             mysql_boolean_adapter if spec.drivername == MYSQL_DRIVER else None
         ),
         excluded_columns=list(table.excluded_columns) or None,
-        write_disposition="merge" if table.cursor_column else "replace",
+        query_adapter_callback=_query_adapter_for(table),
+        write_disposition=table.write_disposition,
         primary_key=table.primary_key,
         engine_adapter_callback=(
             _vault_credential_injector(spec, resolved_profile)
@@ -413,6 +497,10 @@ def build_table_resource(
             else None
         ),
     )
+    if table.max_rows_per_run:
+        resource.add_limit(max_items=table.max_rows_per_run, count_rows=True)
+    if table.transform:
+        resource.add_map(table.transform)
     return resource.with_name(raw_name).apply_hints(
         table_name=raw_name,
         table_format=config.active_table_format(resolved_profile),

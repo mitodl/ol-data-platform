@@ -4,12 +4,18 @@ Shared by all ol-dbt commands that need Vault-issued credentials.
 Tokens are cached at ~/.cache/starrocks-auth/vault-token-{env}.json so that
 ``bin/starrocks-auth --mode vault`` and ``ol-dbt starrocks`` share the same
 authenticated session.
+
+A job with no browser (Concourse) sets ``VAULT_AWS_AUTH_ROLE`` instead, and
+logs in with the AWS credentials it already has. That token is kept in this
+process only, and :func:`revoke_aws_tokens` revokes it, and with it every
+database credential issued under it.
 """
 
 from __future__ import annotations
 
 import http.server
 import json
+import os
 import sys
 import threading
 import urllib.parse
@@ -22,7 +28,12 @@ import hvac
 _VAULT_CALLBACK_PORT = 8250
 _VAULT_REDIRECT_URI = f"http://localhost:{_VAULT_CALLBACK_PORT}/oidc/callback"
 _VAULT_OIDC_ROLE = "developer"
-_CACHE_DIR = Path(__import__("os").environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))) / "starrocks-auth"
+_CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))) / "starrocks-auth"
+AWS_AUTH_ROLE_ENV_VAR = "VAULT_AWS_AUTH_ROLE"
+# The generic AWS auth mount, where ol-infrastructure's Concourse worker roles live.
+_AWS_AUTH_MOUNT = "aws"
+# Vault address to the token AWS auth issued there, for this process's lifetime.
+_aws_tokens: dict[tuple[str, str], str] = {}
 
 
 def _vault_client(vault_addr: str, token: str | None = None) -> hvac.Client:
@@ -75,8 +86,43 @@ def _oidc_callback(expected_state: str) -> str:
     return code
 
 
+def _aws_login(vault_addr: str, role: str) -> str:
+    """Log in to Vault's AWS IAM auth as *role* with the ambient AWS credentials."""
+    import boto3  # noqa: PLC0415
+
+    if (vault_addr, role) not in _aws_tokens:
+        credentials = boto3.Session().get_credentials()
+        if credentials is None:
+            msg = f"{AWS_AUTH_ROLE_ENV_VAR} is set but no AWS credentials were found to log in to {vault_addr}"
+            raise RuntimeError(msg)
+        frozen = credentials.get_frozen_credentials()
+        response = _vault_client(vault_addr).auth.aws.iam_login(
+            frozen.access_key,
+            frozen.secret_key,
+            frozen.token,
+            role=role,
+            use_token=False,
+            mount_point=_AWS_AUTH_MOUNT,
+        )
+        _aws_tokens[vault_addr, role] = str(response["auth"]["client_token"])
+    return _aws_tokens[vault_addr, role]
+
+
+def revoke_aws_tokens() -> None:
+    """Revoke the tokens AWS auth issued to this process.
+
+    Vault revokes a token's leases with it, so the StarRocks users created for
+    its database credentials are dropped now rather than at their TTL.
+    """
+    while _aws_tokens:
+        (vault_addr, _), token = _aws_tokens.popitem()
+        _vault_client(vault_addr, token).auth.token.revoke_self()
+
+
 def load_vault_token(vault_addr: str, env_name: str, oidc_role: str = _VAULT_OIDC_ROLE) -> str:
-    """Return a valid Vault token, triggering OIDC browser login if needed."""
+    """Return a valid Vault token: AWS IAM auth when ``VAULT_AWS_AUTH_ROLE`` is set, else OIDC in a browser."""
+    if aws_role := os.environ.get(AWS_AUTH_ROLE_ENV_VAR):
+        return _aws_login(vault_addr, aws_role)
     cache_path = _CACHE_DIR / f"vault-token-{env_name}-{oidc_role}.json"
     if cache_path.exists():
         try:

@@ -7,44 +7,6 @@ sources:
   database: '{{ target.database | default(none) }}'
   schema: '{{ target.schema.replace(var("schema_suffix", ""), "").rstrip("_") }}_raw'
   tables:
-  - name: raw__edxorg__discovery__api__programs
-    description: >
-      MIT-authored edX.org programs ingested from the edX Programs API via
-      the mit_edx_programs dlt pipeline. Merge on uuid every run; filtered to
-      active, non-MicroMasters programs authored by a known MIT organization
-      key. A program that becomes inactive/withdrawn stops being yielded but
-      its row is NOT deleted (merge never deletes) -- consumers should use
-      _dlt_load_id to tell reconfirmed-active rows from stale ones. One row
-      per program, keyed by uuid.
-    columns:
-    - name: uuid
-      description: >
-        str, unique program UUID from edX.org (used as primary key by dlt)
-    - name: title
-      description: str, program title
-    - name: subtitle
-      description: str, optional short subtitle for the program
-    - name: overview
-      description: str, optional longer overview/description text
-    - name: marketing_url
-      description: str, full marketing URL for the program on edX.org
-    - name: status
-      description: >
-        str, program status — always "active" after pipeline filtering
-    - name: type
-      description: >
-        str, program type (e.g. "Professional Certificate",
-        "MicroBachelors")
-    - name: card_image_url
-      description: str, URL for the program card image
-    - name: subjects
-      description: >
-        str, JSON array of subject objects
-        (e.g. '[{"name": "Engineering"}]')
-    - name: courses
-      description: >
-        str, JSON array of course objects
-        (e.g. '[{"key": "MITx/6.00.1x"}]')
 
   - name: raw__edxorg__discovery__api__program
     description: >

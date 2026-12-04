@@ -3,8 +3,7 @@ with source as (
 )
 
 select
-    readable_id                                 as podcast_dlt_readable_id
-    , rss_url                                   as podcast_rss_url
+    rss_url                                     as podcast_rss_url
     , website                                   as podcast_website
     , title                                     as podcast_title
     , description                               as podcast_description
@@ -23,4 +22,3 @@ select
     -- integrations__learn__podcasts.
     , _dlt_load_id                              as podcast_dlt_load_id
 from source
-where rss_url is not null

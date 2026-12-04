@@ -45,6 +45,10 @@ INGEST_STRATEGY = "ingest"
 LOCAL_INGEST_STRATEGY = INGEST_STRATEGY
 AIRBYTE_LOADER = "airbyte"
 DLT_LOADER = "dlt"
+# `dlt.staging`: build the unit's staging after each load (lakehouse
+# dlt_staging_automation_sensor) instead of once a day.
+DLT_STAGING_AFTER_LOAD = "after_load"
+HOURS_PER_DAY = 24
 DAGSTER_LOADER = "dagster"
 
 # The raw-metadata column a staging model can order by to pick the newest copy
@@ -278,6 +282,39 @@ def _check_loader_block(unit: Unit, report: ValidationReport) -> None:
                 unit.key,
                 f"loader is {loader!r} but there is no `{name}:` block",
             )
+
+
+def _check_staging_cadence(unit: Unit, report: ValidationReport) -> None:
+    """Require after-load staging of a dlt-built unit Airbyte syncs more often than daily.
+
+    Once a unit is ``loader: dlt``, nothing builds its staging but
+    ``non_airbyte_staging_daily`` (once a day) unless ``dlt.staging:
+    after_load`` hands it to lakehouse's dlt_staging_automation_sensor. The
+    cutover change removes the ``airbyte:`` block that records the sync
+    interval, so the setting has to be in place while the interval is still
+    here to check it against.
+    """
+    dlt = unit.data.get("dlt")
+    if not isinstance(dlt, dict) or dlt.get("staging") == DLT_STAGING_AFTER_LOAD:
+        return
+    # A paused connection counts: its interval is the cadence the unit returns
+    # to, and step 1 of the cutover recipe pauses every connection before the
+    # change that removes the block.
+    faster = sorted(
+        connection["name"]
+        for connection in unit.connections
+        if connection.get("environment", DEFAULT_ENVIRONMENT) == "production"
+        and isinstance(connection.get("sync_interval_hours"), int)
+        and connection["sync_interval_hours"] < HOURS_PER_DAY
+    )
+    if faster:
+        report.add(
+            CHECK,
+            Severity.ERROR,
+            unit.key,
+            f"production syncs more often than daily ({', '.join(faster)}) but `dlt.staging` is not "
+            f"`{DLT_STAGING_AFTER_LOAD}`, so its staging would drop to daily at the dlt cutover",
+        )
 
 
 def local_ingest_sources(units: list[Unit]) -> dict[str, str]:
@@ -523,16 +560,19 @@ def _check_cross_unit(units: list[Unit], report: ValidationReport) -> None:
 
 def _check_history(unit: Unit, report: ValidationReport) -> None:
     """Check the raw history settings the snapshot generator reads (§11)."""
-    in_scope = [table for table in unit.tables if history_in_scope(table)]
-    if in_scope and history_absence(unit) is None:
+    undeclared = [
+        table for table in unit.tables if history_in_scope(table) and "absence" not in (table.get("history") or {})
+    ]
+    if undeclared and history_absence(unit) is None:
         report.add(
             CHECK,
             Severity.ERROR,
             unit.key,
-            f"{len(in_scope)} table(s) are in history scope but the unit states no history.absence",
+            f"{len(undeclared)} table(s) are in history scope but neither they nor the unit "
+            "state a history.absence (the unit states no history.absence)",
             "Only a database unit defaults to `deleted`. Say whether a record that stops "
             "appearing in this source was deleted (`deleted`) or only aged out of what the "
-            "source returns (`aged_out`).",
+            "source returns (`aged_out`), on the unit or on each table.",
         )
 
     names = {str(table.get("name")) for table in unit.tables}
@@ -618,6 +658,7 @@ def validate_inventory(inventory_dir: Path, report: ValidationReport) -> list[Un
         _check_vocabulary(unit, vocabulary, report)
         _check_strategies(unit, report)
         _check_loader_block(unit, report)
+        _check_staging_cadence(unit, report)
         _check_tables(unit, report)
         _check_mirror(unit, report)
         _check_connections(unit, report)

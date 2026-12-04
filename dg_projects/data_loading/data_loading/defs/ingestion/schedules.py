@@ -13,12 +13,14 @@ from ol_dlt.sources import (
 from ol_orchestrate.lib.constants import DAGSTER_ENV
 
 from data_loading.defs.ingestion.assets import (
+    OCW_CONTENT_RUN_TAGS,
     TRACKING_LOGS_DEPLOYMENTS,
     ga4_events_assets,
     google_ads_assets,
     mitxonline_app_assets,
     qa_first_app_database_assets,
     search_console_assets,
+    superset_app_assets,
     tracking_logs_table,
     xpro_app_assets,
 )
@@ -54,7 +56,6 @@ mit_climate_ingest_schedule = dg.ScheduleDefinition(
 mit_edx_programs_ingest_schedule = dg.ScheduleDefinition(
     name="mit_edx_programs_ingest_daily_schedule",
     target=dg.AssetSelection.keys(
-        ["ol_warehouse_raw_data", "raw__edxorg__discovery__api__programs"],
         ["ol_warehouse_raw_data", "raw__edxorg__discovery__api__program"],
         ["ol_warehouse_raw_data", "raw__edxorg__discovery__api__program_course"],
         ["ol_warehouse_raw_data", "raw__edxorg__discovery__api__mitx_course"],
@@ -201,10 +202,10 @@ mitxonline_app_ingest_schedule = (
         # not by the "mitxonline" group, which the MITx Online course structure
         # blocks share.
         target=dg.AssetSelection.assets(mitxonline_app_assets),
-        # Every six hours, matching the cadence of the Airbyte connection this
-        # replaces (inventory unit mitxonline/app_postgres,
-        # sync_interval_hours: 6). Offset off the hour so it does not start
-        # alongside the lakehouse dbt runs.
+        # Every six hours, the cadence of the Airbyte connection this replaced.
+        # Offset off the hour so it does not start alongside the lakehouse dbt
+        # runs. No default_status: it deploys stopped, and the production
+        # cutover starts it after the first hand-run load is compared.
         cron_schedule="20 */6 * * *",
         execution_timezone="Etc/UTC",
     )
@@ -291,6 +292,31 @@ def no_run_in_flight(
 # A backlog (the first run, or catching up after the schedule was off) can
 # outlast an hour.
 no_posthog_run_in_flight = no_run_in_flight(POSTHOG_SCHEDULE_NAME)
+
+
+# Superset has no read replica, so this reads its primary. 08:15 UTC is 03:15 or
+# 04:15 in Cambridge, when nobody is using it. RUNNING by default in production,
+# where the usage monitoring reads from. Defined only where the assets are: a
+# schedule whose selection matches no asset fails the tick.
+SUPERSET_APP_SCHEDULE_NAME = "superset_app_ingest_daily_schedule"
+superset_app_ingest_schedule = (
+    dg.ScheduleDefinition(
+        name=SUPERSET_APP_SCHEDULE_NAME,
+        target=dg.AssetSelection.assets(superset_app_assets),
+        cron_schedule="15 8 * * *",
+        execution_timezone="Etc/UTC",
+        # The backfill appends from the saved cursor, so a second run started
+        # while one is still loading would append the same rows again.
+        should_execute=no_run_in_flight(SUPERSET_APP_SCHEDULE_NAME),
+        default_status=(
+            dg.DefaultScheduleStatus.RUNNING
+            if DAGSTER_ENV == "production"
+            else dg.DefaultScheduleStatus.STOPPED
+        ),
+    )
+    if superset_app_assets
+    else None
+)
 
 
 posthog_events_ingest_schedule = dg.ScheduleDefinition(
@@ -468,14 +494,6 @@ tracking_logs_ingest_schedules = {
 OCW_CONTENT_SCHEDULE_NAME = "ocw_content_ingest_daily_schedule"
 # Defined in ocw_content_sensor, named here so the schedule can wait for its runs.
 OCW_CONTENT_SENSOR_NAME = "ocw_content_publish_sensor"
-# Carried by the sweep and by every course load. The run coordinator's
-# tag_concurrency_limits in ol-infrastructure (dagster_instance.yaml) caps runs
-# with this key at one, so a load requested while another is starting waits in
-# the queue. Loads no longer lose each other's state, so the cap is now what
-# keeps them from contending to commit to one Iceberg table. The in-flight checks
-# below only keep the sensor and schedule from requesting runs that would sit
-# there.
-OCW_CONTENT_RUN_TAGS = {"ocw/content_load": "true"}
 
 
 def ocw_content_run_in_flight(instance: dg.DagsterInstance) -> bool:
@@ -574,6 +592,7 @@ defs = dg.Definitions(
         see_ingest_schedule,
         news_events_ingest_schedule,
         keycloak_ingest_schedule,
+        *([superset_app_ingest_schedule] if superset_app_ingest_schedule else []),
         *([mitxonline_app_ingest_schedule] if mitxonline_app_ingest_schedule else []),
         *([xpro_app_ingest_schedule] if xpro_app_ingest_schedule else []),
         *qa_first_app_database_schedules,

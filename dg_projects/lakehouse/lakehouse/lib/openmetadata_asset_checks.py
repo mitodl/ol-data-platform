@@ -28,15 +28,20 @@ from urllib.parse import quote
 import httpx2 as httpx
 from dagster import AssetCheckEvaluation, AssetKey
 from dagster_dbt import DagsterDbtTranslator
+from ol_dbt_cli.lib.data_contracts import relation_fqn
 from ol_orchestrate.resources.openmetadata import OpenMetadataApiClient
 from ol_orchestrate.sensors.failure_notification import (
     DBT_PROVENANCE_KEYS,
     format_check_metadata,
 )
 
-# The service OpenMetadata files the Trino warehouse under. The StarRocks
-# migration renames it, which changes every table FQN pushed here.
-TRINO_SERVICE = "Starburst Galaxy"
+# The OpenMetadata service and database the lake's tables are filed under, the
+# defaults for the OPENMETADATA_LAKE_SERVICE and OPENMETADATA_LAKE_DATABASE
+# environment variables (definitions.py). Moving the lake to another service
+# (the Glue "Data Lake" service replacing Starburst Galaxy's) changes every
+# table FQN pushed here.
+DEFAULT_LAKE_SERVICE = "Starburst Galaxy"
+DEFAULT_LAKE_DATABASE = "ol_data_lake_production"
 
 TEST_DEFINITION_NAME = "dagsterAssetCheck"
 
@@ -70,6 +75,7 @@ def table_fqns_by_asset_key(
     translator: DagsterDbtTranslator,
     asset_keys: set[AssetKey],
     service: str,
+    database: str,
 ) -> dict[AssetKey, str]:
     """OpenMetadata table FQN for each dbt asset in *asset_keys*.
 
@@ -81,7 +87,13 @@ def table_fqns_by_asset_key(
         keys. Nodes outside it (StarRocks models, which live under another
         OpenMetadata service) are left out.
     :param service: the OpenMetadata database service the relations live under.
-    :returns: ``service.database.schema.table`` by asset key.
+    :param database: the OpenMetadata database for a node that names none.
+        dbt-starrocks leaves ``database`` null on external-catalog relations;
+        dbt-trino names the catalog, which is used as it is.
+    :returns: ``service.database.schema.table`` by asset key, with the relation
+        lowercased because the Glue catalog stores names lowercase and
+        OpenMetadata's name lookup is case-sensitive (a model aliased
+        ``Example_Report`` is catalogued lowercase).
     :rtype: dict[AssetKey, str]
     """
     fqns = {}
@@ -90,8 +102,8 @@ def table_fqns_by_asset_key(
             continue
         key = translator.get_asset_key(node)
         if key in asset_keys:
-            fqns[key] = ".".join(
-                (service, node["database"], node["schema"], node["alias"])
+            fqns[key] = relation_fqn(
+                service, node["database"] or database, node["schema"], node["alias"]
             )
     return fqns
 

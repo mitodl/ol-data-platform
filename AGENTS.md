@@ -153,8 +153,9 @@ ol-dbt run --full-refresh
 # Explicit model selection
 ol-dbt run --select my_model+
 
-# Run against QA Trino instead of local DuckDB
-ol-dbt run --target dev_qa
+# Your own copy of the QA warehouse on StarRocks instead of local DuckDB
+bin/starrocks-auth --env qa --output exec -- \
+  ol-dbt starrocks build --env qa --target starrocks_dev_qa --select my_model
 ```
 
 **Run uv commands in every project that has its own lockfile** (see `README.md`, "uv lockfiles"):
@@ -266,12 +267,13 @@ analysis, and validation. It is installed as part of `uv sync`.
 | `ol-dbt generate all` | Scaffold sources + staging models for a new data source |
 | `ol-dbt impact` | Column-level lineage impact analysis for in-progress changes |
 | `ol-dbt validate` | SQL/YAML consistency checks across model definitions |
-| `ol-dbt pii report` / `sync` | Resolve the PII tags declared on sources through compiled-SQL column lineage, and write them to OpenMetadata (see `src/ol_dbt/docs/staging_guidelines.md`, "Declaring PII on sources") |
+| `ol-dbt pii report` / `sync` | Resolve the PII tags declared on sources through compiled-SQL column lineage, and write them to OpenMetadata; `--upstream-manifest/--upstream-catalog` (with `--without-catalog --compiled-only` for the StarRocks build's manifest) resolves models read back from another target's build, e.g. the StarRocks b2b views (see `src/ol_dbt/docs/staging_guidelines.md`, "Declaring PII on sources") |
 | `ol-dbt exposures export` | Regenerate `exposures/*.json` (what each application exposure reads) after changing a model it depends on |
 | `ol-dbt unit-test` | Run dbt unit tests on DuckDB with no warehouse credentials (also runs in dbt PR CI) |
 | `ol-dbt local setup` | Set up local DuckDB + Iceberg development environment |
 | `ol-dbt local register` | Register AWS Glue Iceberg tables as DuckDB views |
-| `ol-dbt starrocks build` | Run dbt against StarRocks (`--env dev` is the local-dev cluster; `qa`/`production`/`ci` fetch Vault credentials). Your own copy of a lake is `--target starrocks_dev_qa` / `starrocks_dev_production`, built as you and named after your StarRocks login (add `--vars '{schema_label: <label>}'` for a second copy); run it under `bin/starrocks-auth --env <env> --output exec --` |
+| `ol-dbt starrocks build` | Run dbt against StarRocks (`--env dev` is the local-dev cluster; `qa`/`production`/`ci` fetch Vault credentials). Your own copy of a lake is `--target starrocks_dev_qa` / `starrocks_dev_production`, built as you and named after your Keycloak username (your MIT username for a plain `@mit.edu` address, otherwise the whole address with other characters as `_` and the start of your Keycloak user id appended) (add `--vars '{schema_label: <label>}'` for a second copy); run it under `bin/starrocks-auth --env <env> --output exec --`. `ol-dbt starrocks cleanup --env <env> [--label <label>]` lists that copy, and drops it with `--execute` |
+| `ol-dbt ci plan` / `build` / `teardown` | The credentialed PR build Concourse runs: the changed models, everything downstream and every parent, built from the CI raw fixtures into `ol_data_lake_ci.ol_warehouse_ci_pr_<n>_*` and dropped afterwards. Nodes that read a source with no fixture are reported, not built. `plan` needs no credentials; from a laptop pass `--port-forward` to `build` (see `docs/specs/DBT_WAREHOUSE_CI_QA_SPEC.md`, "Phase 2 — Slim data CI") |
 | `ol-dbt fixtures load` | Create the local lake's raw tables from `ingestion/inventory/fixtures/` and each unit's factory package (see `docs/LOCAL_LAKE.md`) |
 | `ol-dbt fixtures generate` | Write the rows `fixtures load` would insert as JSON lines, with no StarRocks connection |
 | `ol-dbt fixtures scaffold` | Write a unit's base factories from a dump of its Django app's models (`bin/django-model-dump.py`), or for a unit with no dump draft them from its staging models' dbt tests |
@@ -288,8 +290,10 @@ only changed or previously errored nodes are re-executed on each iteration.
 - `manifest.json` — enables `state:modified+` (content-hash comparison)
 - `run_results.json` — enables `result:error+ result:fail+` (re-run failures)
 
-**Default target is `dev_local`** (DuckDB, no credentials required). Pass
-`--target dev_qa` or `--target dev_production` to run against Trino clusters.
+**Default target is `dev_local`** (DuckDB, no credentials required). For a build
+on StarRocks against real data use `ol-dbt starrocks build --target starrocks_dev_<env>`.
+The Trino targets `dev_qa` / `dev_production` still work until Galaxy access is
+revoked (2027-01-29).
 
 **Key flags:**
 ```bash
@@ -298,7 +302,7 @@ ol-dbt run --full-refresh            # full rebuild; resets state for next run
 ol-dbt run -s my_model+              # explicit selection + upstream defer
 ol-dbt run run                       # models only (no tests)
 ol-dbt run test                      # tests only
-ol-dbt run --target dev_qa           # run against QA Trino
+ol-dbt run --target dev_qa           # run against QA Trino (until Galaxy access is revoked)
 ol-dbt run --no-defer                # disable upstream deferral
 ol-dbt run --no-save-state           # skip writing state artifacts after run
 ol-dbt run --indirect-selection buildable  # skip tests that also read an unselected model

@@ -54,7 +54,7 @@ vars:
       "ol_business_analyst", "ol_data_analyst", "ol_data_engineer", "ol_platform_admin",
       "production_analyst", "read_only_production"]
     starrocks: ["ol_data_analyst", "ol_business_analyst", "ol_commerce_operations",
-      "ol_researcher", "ol_instructor"]
+      "ol_researcher", "ol_instructor", "ol_learner_support"]
 
   open_learning:
     platforms: ["Bootcamps", "xPro", "xPRO Emeritus", "xPRO Global Alumni", "MITx\
