@@ -20,7 +20,8 @@ from ml.lib.embed import (
     resolve_embedding_model,
     resolve_embedding_text,
 )
-from ml.lib.warehouse import warehouse_database
+from ml.lib.iceberg_helpers import log_pruned
+from ml.lib.warehouse import delete_conversations_gone_upstream, warehouse_database
 from ol_llm import BatchFailed
 from ol_orchestrate.lib.automation_policies import upstream_or_code_changes
 from ol_orchestrate.lib.glue_helper import (
@@ -34,6 +35,15 @@ database_name = warehouse_database("intermediate")
 
 
 class FeedbackEmbeddingsConfig(Config):
+    prune_unbounded: bool = Field(
+        default=False,
+        description=(
+            "Delete every stored conversation a learner left upstream, even past "
+            "the per-source bound that holds back a source missing many at once. "
+            "Set it for one run after checking that the held-back source's "
+            "upstream is complete (the run's warning names the source)."
+        ),
+    )
     full_refresh: bool = Field(
         default=False,
         description="Re-embed every eligible conversation, not only new ones.",
@@ -88,7 +98,7 @@ class FeedbackEmbeddingsConfig(Config):
 
 
 @asset(
-    code_version="feedback_embeddings_v6",
+    code_version="feedback_embeddings_v7",
     group_name="feedback",
     key=AssetKey(["intermediate", "feedback_embeddings"]),
     deps=[
@@ -119,6 +129,10 @@ def feedback_embeddings(
     still processing) is simply absent here and picked up next run. A conversation
     whose text changed since it was embedded is embedded again.
     """
+    pruned = delete_conversations_gone_upstream(
+        get_glue_catalog(), "feedback_embeddings", unbounded=config.prune_unbounded
+    )
+    log_pruned(context.log, "feedback_embeddings", pruned)
     summaries_lazy = get_dbt_model_as_dataframe(
         database_name=database_name,
         table_name="feedback_summaries",
@@ -257,6 +271,8 @@ def feedback_embeddings(
             "no_text_count": MetadataValue.int(no_text_count),
             "input_tokens": MetadataValue.int(report.input_tokens),
             "already_embedded_count": MetadataValue.int(already_embedded_count),
+            "deleted_count": MetadataValue.int(pruned.deleted),
+            "held_back_count": MetadataValue.int(sum(pruned.held_back.values())),
             "previously_rejected_count": MetadataValue.int(previously_rejected),
             "total_upstream_count": MetadataValue.int(resolved_df.height),
         }

@@ -1,3 +1,4 @@
+import polars as pl
 import pyarrow as pa
 import pytest
 from dagster import Failure
@@ -117,3 +118,97 @@ def test_load_rows_by_key_with_no_match_returns_the_columns_and_no_rows():
 
     assert rows.columns == ["key", "content"]
     assert rows.is_empty()
+
+
+def _conversation_catalog(tmp_path, monkeypatch, tables) -> InMemoryCatalog:
+    """Build intermediate tables from {name: [(pk, source_slug, turn_count)]}."""
+    catalog = InMemoryCatalog("test", warehouse=f"file://{tmp_path}")
+    catalog.create_namespace("ol_warehouse_production_test_intermediate")
+    for name, conversations in tables.items():
+        pks, slugs, turn_counts = zip(*conversations, strict=True)
+        rows = pa.table(
+            {
+                "feedback_conversation_pk": list(pks),
+                "source_slug": list(slugs),
+                "turn_count": pa.array(turn_counts, pa.int64()),
+                "summary": ["s"] * len(pks),
+            }
+        )
+        catalog.create_table(
+            f"ol_warehouse_production_test_intermediate.{name}", rows.schema
+        ).append(rows)
+
+    def scan(database_name: str, table_name: str) -> pl.LazyFrame:
+        identifier = f"{database_name}.{table_name}"
+        return catalog.load_table(identifier).scan().to_polars().lazy()
+
+    monkeypatch.setattr(warehouse, "get_dbt_model_as_dataframe", scan)
+    return catalog
+
+
+def _stored_pks(catalog: InMemoryCatalog) -> list[str]:
+    table = catalog.load_table(
+        "ol_warehouse_production_test_intermediate.feedback_summaries"
+    )
+    return sorted(table.scan().to_arrow()["feedback_conversation_pk"].to_pylist())
+
+
+def test_delete_conversations_gone_upstream_deletes_missing_and_shrunk_conversations(
+    tmp_path, monkeypatch
+):
+    """Conversation a is unchanged and d gained a reply; b is gone and c lost its
+    opener, so the summaries of both carry text no longer upstream.
+    """
+    catalog = _conversation_catalog(
+        tmp_path,
+        monkeypatch,
+        {
+            "feedback_summaries": [
+                ("a", "forum", 2),
+                ("b", "forum", 1),
+                ("c", "forum", 3),
+                ("d", "forum", 1),
+            ],
+            "int__feedback__conversation": [
+                ("a", "forum", 2),
+                ("c", "forum", 2),
+                ("d", "forum", 2),
+            ],
+        },
+    )
+
+    result = warehouse.delete_conversations_gone_upstream(catalog, "feedback_summaries")
+
+    assert result.deleted == 2
+    assert _stored_pks(catalog) == ["a", "d"]
+
+
+def test_delete_conversations_gone_upstream_keeps_a_source_with_no_upstream(
+    tmp_path, monkeypatch
+):
+    catalog = _conversation_catalog(
+        tmp_path,
+        monkeypatch,
+        {
+            "feedback_summaries": [("a", "forum", 1), ("z", "zendesk", 1)],
+            "int__feedback__conversation": [("a", "forum", 1)],
+        },
+    )
+
+    result = warehouse.delete_conversations_gone_upstream(catalog, "feedback_summaries")
+
+    assert result.deleted == 0
+    assert _stored_pks(catalog) == ["a", "z"]
+
+
+def test_delete_conversations_gone_upstream_without_upstream_deletes_nothing(
+    tmp_path, monkeypatch
+):
+    catalog = _conversation_catalog(
+        tmp_path, monkeypatch, {"feedback_summaries": [("a", "forum", 1)]}
+    )
+
+    result = warehouse.delete_conversations_gone_upstream(catalog, "feedback_summaries")
+
+    assert result.deleted == 0
+    assert _stored_pks(catalog) == ["a"]
