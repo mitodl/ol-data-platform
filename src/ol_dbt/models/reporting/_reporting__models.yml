@@ -824,10 +824,10 @@ models:
       code}+{run_tag} for MITxOnline, xPro, Residential courses, {org}/{course}/{run_tag}
       for edX.org courses.
   - name: activity_date
-    data_type: date
-    description: date, the day of the activity the row counts. Enrollment created
-      on for enrollment_count, unenrolled_count and audit_count, certificate created
-      on for certificate_count, and coalesce(receipt_payment_timestamp, order_created_on,
+    data_type: varchar
+    description: str, the day (YYYY-MM-DD) of the activity the row counts. Enrollment
+      created on for enrollment_count, unenrolled_count and audit_count, certificate
+      created on for certificate_count, and coalesce(receipt_payment_timestamp, order_created_on,
       courserunenrollment_created_on) for verified_count.
   - name: certificate_count
     data_type: bigint

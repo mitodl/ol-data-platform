@@ -118,7 +118,7 @@ select
     , platform
     , course_readable_id
     , courserun_readable_id
-    , cast(activity_date as date) as activity_date
+    , activity_date
     , sum(certificate_count) as certificate_count
     , sum(enrollment_count) as enrollment_count
     , sum(unenrolled_count) as unenrolled_count

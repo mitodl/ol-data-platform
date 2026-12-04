@@ -64,8 +64,8 @@ columns:
   groupby: true
   is_active: true
   is_dttm: true
-  python_date_format: null
-  type: DATE
+  python_date_format: '%Y-%m-%d'
+  type: VARCHAR(1073741824)
   verbose_name: null
 - advanced_data_type: null
   column_name: user_email
