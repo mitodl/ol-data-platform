@@ -2676,10 +2676,14 @@ unit_tests:
       is_verified: true
   expect:
     rows:
-    - {user_email: "a@example.com", enrollment_count: 1, unenrolled_count: 0, verified_count: 1}
-    - {user_email: "b@example.com", enrollment_count: 1, unenrolled_count: 0, verified_count: 0}
-    - {user_email: "c@example.com", enrollment_count: 0, unenrolled_count: 1, verified_count: 0}
-    - {user_email: "d@example.com", enrollment_count: 1, unenrolled_count: 0, verified_count: 1}
+    - {user_email: "a@example.com", activity_date: "2024-01-01", enrollment_count: 1,
+      unenrolled_count: 0, verified_count: 1}
+    - {user_email: "b@example.com", activity_date: "2024-01-01", enrollment_count: 1,
+      unenrolled_count: 0, verified_count: 0}
+    - {user_email: "c@example.com", activity_date: "2024-01-01", enrollment_count: 0,
+      unenrolled_count: 1, verified_count: 0}
+    - {user_email: "d@example.com", activity_date: "2024-01-01", enrollment_count: 1,
+      unenrolled_count: 0, verified_count: 1}
 - name: test_program_summary_report_groups_on_mart_program_key
   description: >
     The report groups on the program_report_key both marts carry. Rows from two
