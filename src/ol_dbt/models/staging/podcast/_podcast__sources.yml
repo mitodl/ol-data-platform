@@ -88,3 +88,19 @@ sources:
         str, the RSS <item> element serialized as XML, with the Podcasting 2.0
         namespace written as the "podcast" prefix. NULL for rows last loaded
         before the source captured it.
+
+  - name: raw__podcast__rss__feed_checks
+    description: >
+      One row per podcast config file in mitodl/open-podcast-data per load of
+      the podcast_rss dlt pipeline, with what the load found for it. Appended,
+      so the rows of one _dlt_load_id are the config files that load read.
+    columns:
+    - name: config_file
+      description: str, the YAML config file's name in open-podcast-data
+    - name: rss_url
+      description: str, the config's rss_url; null when the config can't be read
+    - name: outcome
+      description: >
+        str, fetched, config_unreadable (the YAML doesn't parse or names no
+        rss_url), fetch_failed, feed_unparseable or no_channel. Only a fetched
+        feed upserts its channel and episodes.

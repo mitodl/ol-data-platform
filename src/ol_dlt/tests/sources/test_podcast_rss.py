@@ -230,7 +230,8 @@ def test_configs_and_feed_fetched_once_across_both_tables(
     source = podcast_rss.podcast_rss_source()
     items = list(source)
 
-    assert len(items) == 3  # one channel record, two episode records
+    # One channel record, two episode records and one feed check.
+    assert len(items) == 4  # noqa: PLR2004
     assert feed_fetches == 1
     # 1 listing call + 1 per-file fetch for the single configured podcast.
     assert config_fetches == 2
@@ -281,11 +282,19 @@ def test_malicious_feed_is_skipped_not_fatal(monkeypatch: pytest.MonkeyPatch) ->
     items = list(source)
 
     # Only the good feed's channel + episode records survive; the malicious
-    # feed is logged and skipped rather than raising out of the whole run.
-    assert len(items) == 3
-    assert {i.get("rss_url") or i.get("channel_rss_url") for i in items} == {
+    # feed is logged and recorded as a failed check rather than raising out of
+    # the whole run.
+    loaded = [i for i in items if "outcome" not in i]
+    assert len(loaded) == 3  # noqa: PLR2004
+    assert {i.get("rss_url") or i.get("channel_rss_url") for i in loaded} == {
         "https://example.com/feed.xml"
     }
+    assert sorted(
+        (i["config_file"], i["outcome"]) for i in items if "outcome" in i
+    ) == [
+        ("evil.yaml", "feed_unparseable"),
+        ("good.yaml", "fetched"),
+    ]
 
 
 def test_config_without_website_loads_and_without_rss_url_is_skipped(
@@ -329,6 +338,53 @@ def test_config_without_website_loads_and_without_rss_url_is_skipped(
     ]
 
 
+def test_every_config_file_gets_a_feed_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A config file the source can't load still gets a row, so the Learn views
+    can tell a failing podcast from one removed from open-podcast-data."""
+    configs = {
+        "ok.yaml": b"rss_url: https://example.com/feed.xml\n",
+        "broken.yaml": b"rss_url: [unclosed\n",
+        "no-rss.yaml": b"website: https://example.org\n",
+        "down.yaml": b"rss_url: https://down.example.com/feed.xml\n",
+        "empty.yaml": b"rss_url: https://empty.example.com/feed.xml\n",
+    }
+
+    def _get(url: str, **_kwargs: object) -> FakeResponse:
+        if "contents" in url:
+            return FakeResponse(
+                json_data=[
+                    {"name": name, "url": f"https://api/file/{name}"}
+                    for name in [*configs, "README.md"]
+                ]
+            )
+        name = url.rsplit("/", 1)[-1]
+        if name in configs:
+            return FakeResponse(
+                json_data={"content": base64.b64encode(configs[name]).decode("ascii")}
+            )
+        host = urlparse(url).hostname
+        if host == "down.example.com":
+            raise podcast_rss.requests.ConnectionError(url)
+        if host == "empty.example.com":
+            return FakeResponse(content=b"<rss/>")
+        return FakeResponse(content=_RSS_XML)
+
+    monkeypatch.setattr(podcast_rss.requests, "get", _get)
+    source = podcast_rss.podcast_rss_source()
+    checks = list(source.resources["raw__podcast__rss__feed_checks"])
+
+    assert sorted((c["config_file"], c["rss_url"], c["outcome"]) for c in checks) == [
+        ("broken.yaml", None, "config_unreadable"),
+        ("down.yaml", "https://down.example.com/feed.xml", "fetch_failed"),
+        ("empty.yaml", "https://empty.example.com/feed.xml", "no_channel"),
+        ("no-rss.yaml", None, "config_unreadable"),
+        ("ok.yaml", "https://example.com/feed.xml", "fetched"),
+    ]
+    assert (
+        source.resources["raw__podcast__rss__feed_checks"].write_disposition == "append"
+    )
+
+
 @pytest.mark.integration
 def test_podcast_rss_materialization(
     test_profile: Path, monkeypatch: pytest.MonkeyPatch
@@ -341,3 +397,4 @@ def test_podcast_rss_materialization(
     dataset = pipeline.dataset()
     assert dataset["raw__podcast__rss__channels"].arrow().num_rows == 1
     assert dataset["raw__podcast__rss__episodes"].arrow().num_rows == 2  # noqa: PLR2004
+    assert dataset["raw__podcast__rss__feed_checks"].arrow().num_rows == 1
