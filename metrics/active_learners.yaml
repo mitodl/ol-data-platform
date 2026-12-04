@@ -21,8 +21,8 @@ metric:
     mv_b2b_enrollment_completion_funnel, mv_b2b_contract_utilization and
     mv_b2b_mit_admin_contract_health, which counts active enrollments (metric
     actively_enrolled_learners, the column that replaces it).
-    organization_administration_report's active_count also counts the day a
-    certificate is issued.
+    organization_administration_report's active_count is 1 on a learner's day
+    with such a row, keyed on email.
   metricType: COUNT
   unitOfMeasurement: COUNT
   owners: [{type: team, name: data-platform}]
@@ -38,6 +38,8 @@ status: Draft
 implemented_by:
 - dbt_model: afact_learner_courserun_daily_activity
   columns: [user_fk, activity_date_key]
+- dbt_model: organization_administration_report
+  columns: [user_email, activity_date, active_count]
 - dbt_model: mv_b2b_monthly_engagement_trend
   columns: [monthly_active_learners]
 - dbt_model: mv_b2b_contract_monthly_engagement_trend
