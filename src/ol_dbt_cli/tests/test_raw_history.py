@@ -196,14 +196,16 @@ class TestCommittedFiles:
         assert len(raw_tables) == 339  # noqa: PLR2004
         assert not raw_tables & LEARNER_ACTIVITY_TABLES
 
-    def test_live_snapshots_are_the_pilots_mitxonline_and_podcasts(self) -> None:
+    def test_live_snapshots_are_mitxonline_xpro_and_podcasts(self) -> None:
         """Renaming a pilot snapshot would orphan its production table."""
         selected = history_tables(load_units(REAL_INVENTORY))
         live = {table.snapshot_name for rows in selected.values() for table in rows if table.live}
         pilots = {f"snapshot_raw__xpro__app__postgres__{name}" for name in PILOT_TABLES}
+        xpro = {table.snapshot_name for table in selected["xpro/app_postgres"]}
         mitxonline = {table.snapshot_name for table in selected["mitxonline/app_postgres"]}
         podcasts = {table.snapshot_name for table in selected["podcast/rss"]}
-        assert live == pilots | mitxonline | podcasts
+        assert pilots <= xpro
+        assert live == xpro | mitxonline | podcasts
 
 
 class TestScope:

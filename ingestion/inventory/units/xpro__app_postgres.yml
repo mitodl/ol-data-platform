@@ -25,6 +25,12 @@ loader: airbyte
 # column.
 raw_metadata_column:
 table_prefix: raw__xpro__app__postgres__
+# Live in production on the Airbyte tables ahead of the dlt cutover, which needs
+# at least one load cycle of history first (INGESTION_INVENTORY_SPEC.md, "10.4
+# Keeping history across a production cutover"). Eight of the tables were the
+# raw history pilot (#2902), live since 2026-10-08.
+history:
+  live: true
 # Loads QA. Production is still the Airbyte connection below.
 dlt:
   source_module: ol_dlt.sources.xpro_app
@@ -333,10 +339,6 @@ tables:
   primary_key:
   - - page_ptr_id
   modeled: true
-  # One of the eight raw history pilot tables (#2902), built in production
-  # since 2026-10-08 ahead of the rest of the unit.
-  history:
-    live: true
 - name: cms_commoncomponentindexpage
   raw_table: raw__xpro__app__postgres__cms_commoncomponentindexpage
   sync_mode: incremental_deduped_history
@@ -400,8 +402,6 @@ tables:
   primary_key:
   - - page_ptr_id
   modeled: true
-  history:
-    live: true
 - name: cms_externalcoursepage_topics
   raw_table: raw__xpro__app__postgres__cms_externalcoursepage_topics
   sync_mode: full_refresh_overwrite
@@ -409,8 +409,6 @@ tables:
   primary_key:
   - - id
   modeled: true
-  history:
-    live: true
 - name: cms_externalprogrampage
   raw_table: raw__xpro__app__postgres__cms_externalprogrampage
   sync_mode: incremental_deduped_history
@@ -635,8 +633,6 @@ tables:
   primary_key:
   - - id
   modeled: true
-  history:
-    live: true
 - name: courses_courseruncertificate
   raw_table: raw__xpro__app__postgres__courses_courseruncertificate
   sync_mode: incremental_deduped_history
@@ -679,8 +675,6 @@ tables:
   primary_key:
   - - id
   modeled: true
-  history:
-    live: true
 - name: courses_platform
   raw_table: raw__xpro__app__postgres__courses_platform
   sync_mode: incremental_deduped_history
@@ -940,8 +934,6 @@ tables:
   primary_key:
   - - id
   modeled: true
-  history:
-    live: true
 - name: ecommerce_productcouponassignment
   raw_table: raw__xpro__app__postgres__ecommerce_productcouponassignment
   sync_mode: incremental_deduped_history
@@ -956,8 +948,6 @@ tables:
   primary_key:
   - - id
   modeled: true
-  history:
-    live: true
 - name: ecommerce_programrunline
   raw_table: raw__xpro__app__postgres__ecommerce_programrunline
   sync_mode: incremental_deduped_history
@@ -1329,8 +1319,6 @@ tables:
   primary_key:
   - - id
   modeled: true
-  history:
-    live: true
 - name: wagtailcore_pagelogentry
   raw_table: raw__xpro__app__postgres__wagtailcore_pagelogentry
   sync_mode: incremental_deduped_history
