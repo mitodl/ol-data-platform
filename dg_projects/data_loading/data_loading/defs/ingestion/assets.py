@@ -36,6 +36,7 @@ from ol_dlt.sources import (
     edxapp,
     edxorg_program_reports,
     edxorg_s3,
+    ga4_events,
     google_ads,
     keycloak,
     learn_ai_app,
@@ -52,6 +53,8 @@ from ol_dlt.sources import (
     openlearning,
     podcast_rss,
     posthog_events,
+    search_console,
+    search_console_api,
     see,
     superset_app,
     tracking_logs,
@@ -848,6 +851,36 @@ posthog_events_assets = build_batched_assets(
 )
 
 
+# The GA4 and Search Console exports in mitol01's BigQuery, read as
+# dagster-loading-<tier>@mitol01 through the federated credential
+# ol-infrastructure mounts into this code location. Each load reads a bounded
+# number of days and saves which it read, so a run drains the backlog a load at
+# a time (the first run after a link reads every day exported so far).
+ga4_events_assets = build_batched_assets(
+    name="ga4_events_ingest",
+    build_source=ga4_events.build_source,
+    pipeline=ga4_events.ga4_events_pipeline,
+    translator=RawDataDltTranslator(),
+)
+search_console_assets = [
+    build_batched_assets(
+        name=f"search_console_{table}_ingest",
+        build_source=partial(search_console.build_source, table),
+        pipeline=search_console.search_console_pipeline_for(table),
+        translator=RawDataDltTranslator(),
+    )
+    for table in search_console.EXPORT_TABLES
+]
+# The days before the bulk export started, read once from the Search Analytics
+# API and launched by hand: it has no schedule.
+search_console_api_assets = build_batched_assets(
+    name="search_console_api_ingest",
+    build_source=search_console_api.build_source,
+    pipeline=search_console_api.search_console_api_pipeline,
+    translator=RawDataDltTranslator(),
+)
+
+
 # One load covers at most ocw_content.BUDGET_BYTES of course files, and each
 # load saves which courses it finished, so a run cut off mid-backlog resumes
 # there. The first run extracts every course (~70,000 files through Tika);
@@ -985,6 +1018,9 @@ defs = Definitions(
             openlearning_assets,
             medium_assets,
             posthog_events_assets,
+            ga4_events_assets,
+            *search_console_assets,
+            search_console_api_assets,
             ocw_content_assets,
             canvas_content_assets,
             ocw_course_load_assets,

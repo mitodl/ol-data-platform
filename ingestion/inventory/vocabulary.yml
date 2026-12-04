@@ -71,6 +71,12 @@ deployments:
 - github
   # Google Ads Search campaigns under the MIT Open Learning manager account.
 - google_ads
+  # Google Analytics 4. The MIT Learn property's raw events, read from its
+  # BigQuery export in mitol01.
+- ga4
+  # Google Search Console, read from its bulk export in mitol01's BigQuery and,
+  # for the days before the export, from the Search Analytics API.
+- search_console
 - hubspot
 - mailgun
 - salesforce
