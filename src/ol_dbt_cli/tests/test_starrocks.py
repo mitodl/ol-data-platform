@@ -1582,3 +1582,146 @@ def test_cleanup_needs_a_live_token(mock_port_forward, mock_connect) -> None:
         cleanup(env="production")
 
     mock_connect.assert_not_called()
+
+
+_ANALYST_GRANTS = [
+    (
+        "ol_data_analyst",
+        "ol_data_lake_qa",
+        "GRANT SELECT ON TABLE ol_warehouse_qa_alice_zendesk.t1 TO ROLE 'ol_data_analyst'",
+    ),
+    (
+        "ol_data_analyst",
+        "ol_data_lake_qa",
+        "GRANT SELECT ON TABLE ol_warehouse_qa_alice_zendesk_staging.gone TO ROLE 'ol_data_analyst' WITH GRANT OPTION",
+    ),
+    # A copy's schema, but in another catalog.
+    (
+        "ol_data_analyst",
+        "ol_data_lake_production",
+        "GRANT SELECT ON TABLE ol_warehouse_qa_alice_zendesk.t1 TO ROLE 'ol_data_analyst'",
+    ),
+    # The canonical staging schema, alice's unlabelled copy, and alicia's copy.
+    (
+        "ol_data_analyst",
+        "ol_data_lake_qa",
+        "GRANT SELECT ON TABLE ol_warehouse_qa_staging.t1 TO ROLE 'ol_data_analyst'",
+    ),
+    ("ol_data_analyst", "ol_data_lake_qa", "GRANT SELECT ON TABLE ol_warehouse_qa_alice.t1 TO ROLE 'ol_data_analyst'"),
+    (
+        "ol_data_analyst",
+        "ol_data_lake_qa",
+        "GRANT SELECT ON TABLE ol_warehouse_qa_alicia_staging.t1 TO ROLE 'ol_data_analyst'",
+    ),
+]
+_RESEARCHER_GRANTS = [
+    (
+        "ol_researcher",
+        "ol_data_lake_qa",
+        "GRANT USAGE ON DATABASE ol_warehouse_qa_alice_zendesk TO ROLE 'ol_researcher'",
+    ),
+    ("ol_researcher", None, "GRANT OPERATE ON SYSTEM TO ROLE 'ol_researcher'"),
+]
+
+
+def _fake_admin(mock_connect: MagicMock, revoked_already: frozenset[str] = frozenset()) -> list[str]:
+    """Make the second connect() an admin login answering SHOW ROLES / SHOW GRANTS; record every statement.
+
+    A REVOKE in *revoked_already* fails the way StarRocks rejects a grant that doesn't exist.
+    """
+    calls: list[str] = []
+    admin = MagicMock()
+    cursor = admin.cursor.return_value
+    result: list[list[tuple[Any, ...]]] = [[]]
+    grants: dict[str, list[tuple[Any, ...]]] = {
+        "ol_data_analyst": _ANALYST_GRANTS,
+        "ol_researcher": _RESEARCHER_GRANTS,
+    }
+
+    def execute(sql: str) -> None:
+        from mysql.connector import errors  # noqa: PLC0415
+
+        calls.append(sql)
+        if sql == "SHOW ROLES":
+            result[0] = [(role, "false", None) for role in grants]
+        elif sql.startswith("SHOW GRANTS FOR ROLE"):
+            result[0] = grants[sql.split("`")[1]]
+        elif sql in revoked_already:
+            raise errors.ProgrammingError(msg="There is no such grant defined on TABLE x.y")
+
+    cursor.execute.side_effect = execute
+    cursor.fetchall.side_effect = lambda: result[0]
+    mock_connect.side_effect = [mock_connect.return_value, admin]
+    return calls
+
+
+_COPY_REVOKES = [
+    "REVOKE SELECT ON TABLE ol_warehouse_qa_alice_zendesk.t1 FROM ROLE 'ol_data_analyst'",
+    "REVOKE SELECT ON TABLE ol_warehouse_qa_alice_zendesk_staging.gone FROM ROLE 'ol_data_analyst'",
+    "REVOKE USAGE ON DATABASE ol_warehouse_qa_alice_zendesk FROM ROLE 'ol_researcher'",
+]
+
+
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials", return_value=("v-admin", "secret"))
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
+def test_cleanup_revokes_the_copys_grants_with_vault_admin(mock_port_forward, mock_connect, mock_vault, alice) -> None:
+    """Every grant naming one of the copy's schemas goes, including one on a table already dropped."""
+    _fake_lake(mock_connect)
+    calls = _fake_admin(mock_connect, revoked_already=frozenset({_COPY_REVOKES[1]}))
+
+    cleanup(env="qa", label="zendesk", execute=True, yes=True, vault_admin=True)
+
+    mock_vault.assert_called_once_with("https://vault-qa.odl.mit.edu", "database-starrocks", "qa", "admin", "admin")
+    _, admin_kwargs = mock_connect.call_args
+    assert (admin_kwargs["user"], admin_kwargs["password"]) == ("v-admin", "secret")
+    assert calls[0] == "SET CATALOG `ol_data_lake_qa`"
+    assert [sql for sql in calls if sql.startswith("REVOKE")] == _COPY_REVOKES
+
+
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials", return_value=("v-admin", "secret"))
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
+def test_cleanup_lists_grants_without_revoking(mock_port_forward, mock_connect, mock_vault, alice) -> None:
+    _fake_lake(mock_connect)
+    calls = _fake_admin(mock_connect)
+
+    cleanup(env="qa", label="zendesk", vault_admin=True)
+
+    assert [sql for sql in calls if sql.startswith("SHOW GRANTS")]
+    assert not [sql for sql in calls if sql.startswith("REVOKE")]
+
+
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials", return_value=("v-admin", "secret"))
+@patch("builtins.input", return_value="ol_warehouse_qa_alice_zendesk")
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
+def test_cleanup_revokes_the_grants_of_a_copy_already_dropped(
+    mock_port_forward, mock_connect, mock_input, mock_vault, alice
+) -> None:
+    """An admin finishing a developer's cleanup: no schema is left, only grants."""
+    lake = _fake_lake(mock_connect)
+    left = [name for name in _QA_DATABASES if "zendesk" not in name]
+    with patch(f"{__name__}._QA_DATABASES", left):
+        calls = _fake_admin(mock_connect)
+        cleanup(env="qa", suffix="alice_zendesk", execute=True, vault_admin=True)
+
+    assert not [sql for sql in lake if sql.startswith("DROP")]
+    assert [sql for sql in calls if sql.startswith("REVOKE")] == _COPY_REVOKES
+
+
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials")
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
+def test_cleanup_without_vault_admin_names_the_admin_command(
+    mock_port_forward, mock_connect, mock_vault, alice, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls = _fake_lake(mock_connect)
+
+    cleanup(env="qa", label="zendesk", execute=True, yes=True)
+
+    mock_vault.assert_not_called()
+    assert mock_connect.call_count == 1
+    assert not [sql for sql in calls if sql.startswith(("SHOW GRANTS", "REVOKE"))]
+    out = " ".join(capsys.readouterr().out.split())
+    assert "ol-dbt starrocks cleanup --env qa --suffix alice_zendesk --vault-admin --execute" in out
