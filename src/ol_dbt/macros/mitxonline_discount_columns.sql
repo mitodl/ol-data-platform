@@ -1,10 +1,10 @@
 {#-
-    The staging columns of a MITx Online ecommerce_discount or
-    ecommerce_discountredemption row, selected from raw-shaped rows. Staging
-    applies them to the live raw table, and the intermediate models to the
-    records the raw history snapshot recorded as deleted at the source, so a
-    discount an order redeemed keeps its staging shape after MITx Online deletes
-    it.
+    The staging columns of a MITx Online ecommerce_discount,
+    ecommerce_discountredemption or ecommerce_discountproduct row, selected
+    from raw-shaped rows. Staging applies them to the live raw table, and the
+    intermediate models to the records the raw history snapshot recorded as
+    deleted at the source, so a discount an order redeemed keeps its staging
+    shape after MITx Online deletes it.
 -#}
 {% macro mitxonline_discount_columns() %}
     id as discount_id
@@ -39,4 +39,13 @@
     , redeemed_order_id as order_id
     , redeemed_discount_id as discount_id
     ,{{ cast_timestamp_to_iso8601('redemption_date') }} as discountredemption_timestamp
+{% endmacro %}
+
+
+{% macro mitxonline_discountproduct_columns() %}
+    id as discountproduct_id
+    , product_id
+    , discount_id
+    ,{{ cast_timestamp_to_iso8601('created_on') }} as discountproduct_created_on
+    ,{{ cast_timestamp_to_iso8601('updated_on') }} as discountproduct_updated_on
 {% endmacro %}

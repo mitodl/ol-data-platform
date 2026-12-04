@@ -355,10 +355,19 @@ models:
     - not_null
   - name: product_id
     description: int, foreign key for ecommerce_product
+  - name: discountproduct_is_deleted_at_source
+    description: boolean, true for a product link MITx Online deleted along with its
+      discount, back from the raw history so the deleted discount keeps its products.
+      A link removed from a discount that is still live is not brought back.
+    tests:
+    - not_null
   tests:
   - dbt_expectations.expect_table_row_count_to_equal_other_table:
       arguments:
         compare_model: ref('stg__mitxonline__app__postgres__ecommerce_discountproduct')
+        row_condition: "not discountproduct_is_deleted_at_source"
+        # Staging has no such flag, and an empty compare_row_condition falls back to row_condition.
+        compare_row_condition: "1 = 1"
 - name: int__mitxonline__ecommerce_discount
   columns:
   - name: discount_id
@@ -3234,6 +3243,41 @@ unit_tests:
     - {discount_id: 1, discount_code: LIVE, discount_amount_text: null, discount_is_deleted_at_source: false}
     - {discount_id: 2, discount_code: GONE, discount_amount_text: '$20.00', discount_is_deleted_at_source: true}
     - {discount_id: 3, discount_code: RESTORED, discount_amount_text: null, discount_is_deleted_at_source: false}
+
+- name: test_int_mitxonline__ecommerce_discountproduct_keeps_links_of_deleted_discounts
+  description: >
+    Discount 20 was deleted in MITx Online with its product link 2, which comes back
+    flagged. Link 3 was removed from discount 10, which is still live, so it stays
+    removed. Link 1 is live.
+  model: int__mitxonline__ecommerce_discountproduct
+  given:
+  - input: ref('stg__mitxonline__app__postgres__ecommerce_discountproduct')
+    rows:
+    - {discountproduct_id: 1, discount_id: 10, product_id: 100}
+  - input: ref('int__mitxonline__ecommerce_discount')
+    rows:
+    - {discount_id: 10, discount_is_deleted_at_source: false}
+    - {discount_id: 20, discount_is_deleted_at_source: true}
+  - input: ref('snapshot_raw__mitxonline__app__postgres__ecommerce_discountproduct')
+    format: sql
+    rows: |
+      select
+          cast(id as bigint) as id
+          , cast(product_id as bigint) as product_id
+          , cast(discount_id as bigint) as discount_id
+          , '2025-08-01 00:00:00' as created_on
+          , '2025-08-01 00:00:00' as updated_on
+          , 'True' as dbt_is_deleted
+          , cast(null as varchar) as dbt_valid_to
+      from (
+          select 2 as id, 200 as product_id, 20 as discount_id
+          union all
+          select 3, 300, 10
+      ) as history
+  expect:
+    rows:
+    - {discountproduct_id: 1, discount_id: 10, product_id: 100, discountproduct_is_deleted_at_source: false}
+    - {discountproduct_id: 2, discount_id: 20, product_id: 200, discountproduct_is_deleted_at_source: true}
 
 - name: test_int_mitxonline__ecommerce_discountredemption_keeps_redemptions_deleted_at_source
   description: >
