@@ -8,6 +8,8 @@ from typing import Any
 
 import yaml
 
+from ol_dbt_cli.lib.yaml_load import load_yaml
+
 
 @dataclass(frozen=True)
 class DataTest:
@@ -176,7 +178,7 @@ def _parse_columns(raw_columns: list[Any]) -> dict[str, YamlColumn]:
 def _parse_yaml_file(path: Path) -> tuple[list[YamlModel], list[YamlSource]]:
     """Parse a single _*.yml file and return ``(models, sources)``."""
     try:
-        raw: dict[str, Any] = yaml.safe_load(path.read_text()) or {}
+        raw: dict[str, Any] = load_yaml(path.read_text()) or {}
     except yaml.YAMLError:
         return [], []
 
