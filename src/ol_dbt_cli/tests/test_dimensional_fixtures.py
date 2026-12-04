@@ -273,16 +273,32 @@ class _Connection:
         pass
 
 
-def test_load_dimensional_writes_the_dimensional_schema(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("env", "connector", "catalog", "schema"),
+    [
+        ("dev", "connect_local_lake", "ol_data_lake_local", LOCAL_DIMENSIONAL_SCHEMA),
+        # Where the b2b views' `dimensional` source resolves under --env ci.
+        ("ci", "connect_ci_lake", "ol_data_lake_ci", "ol_warehouse_ci_dimensional"),
+    ],
+)
+def test_load_dimensional_writes_each_env_s_dimensional_schema(  # noqa: PLR0913
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, env: str, connector: str, catalog: str, schema: str
+) -> None:
     _write(tmp_path, _document([{"thing_pk": "a", "external_id": "$external_id"}], {"external_id": "string"}))
     connection = _Connection()
-    monkeypatch.setattr(fixtures_command, "connect_local_lake", lambda *_: connection)
+    other = "connect_ci_lake" if connector == "connect_local_lake" else "connect_local_lake"
 
-    fixtures_command.load_dimensional("demo", set_=["external_id=x-1"], fixtures_dir=tmp_path)
+    def refuse(*_: Any, **__: Any) -> None:
+        pytest.fail(f"--env {env} opened the other lake")
 
-    table = f"`ol_data_lake_local`.`{LOCAL_DIMENSIONAL_SCHEMA}`.`dim_thing`"
+    monkeypatch.setattr(fixtures_command, connector, lambda *_, **__: connection)
+    monkeypatch.setattr(fixtures_command, other, refuse)
+
+    fixtures_command.load_dimensional("demo", set_=["external_id=x-1"], fixtures_dir=tmp_path, env=env)
+
+    table = f"`{catalog}`.`{schema}`.`dim_thing`"
     assert [sql for sql, _ in connection.statements] == [
-        f"CREATE DATABASE IF NOT EXISTS `ol_data_lake_local`.`{LOCAL_DIMENSIONAL_SCHEMA}`",
+        f"CREATE DATABASE IF NOT EXISTS `{catalog}`.`{schema}`",
         f"DROP TABLE IF EXISTS {table} FORCE",
         f"CREATE TABLE {table} (`thing_pk` STRING, `external_id` STRING)",
         f"INSERT INTO {table} (`thing_pk`, `external_id`) VALUES (%s, %s)",  # noqa: S608
