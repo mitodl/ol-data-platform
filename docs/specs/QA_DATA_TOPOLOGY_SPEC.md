@@ -498,7 +498,7 @@ youtube/api.
 
 The three mongodb forum units moved to `retired.yml` on 2026-10-07, and
 open_discussions/app_postgres on 2026-12-04. QA still holds converted
-forum data for them (3 non-empty tables each). Nothing reads it. Scope for mailgun, posthog,
+forum data for the mongodb units (3 non-empty tables each). Nothing reads it. Scope for mailgun, posthog,
 podcast, oll, mit_climate and mitpe is still unaudited. It doesn't affect
 anything until a model declares one of them.
 
