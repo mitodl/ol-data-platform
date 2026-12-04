@@ -297,7 +297,8 @@ def _snapshot_columns(table: HistoryTable, source: YamlSourceTable) -> list[dict
     The macro reads the raw table's columns when it runs, so the source columns
     come from the raw table's dbt source YAML. A model reading the snapshot is
     checked against these by ol-dbt validate. An ignored column the source YAML
-    lacks is listed too, since the macro fails a run that does not store one.
+    lacks is listed too, since the macro fails a run that does not store one;
+    one the macro's rules drop is not, since no run of it succeeds.
     """
     keys = {key.lower() for key in table.keys}
     columns = [
@@ -312,7 +313,7 @@ def _snapshot_columns(table: HistoryTable, source: YamlSourceTable) -> list[dict
     columns += [
         {"name": name, "description": "stored but not versioned (history.ignore_columns)."}
         for name in table.ignore_columns
-        if name.lower() not in documented
+        if name.lower() not in documented and _is_stored(name, table)
     ]
     columns += [
         {"name": "dbt_scd_id", "description": "key of this version (hash of the primary key and dbt_updated_at)."},
@@ -437,7 +438,8 @@ def _render_snapshot_yaml(
     header = [
         "GENERATED FILE - DO NOT EDIT.",
         f"Regenerate with `{GENERATED_BY}`; CI fails if this file and",
-        f"ingestion/inventory/units/{_unit_basename(unit_key)}.yml disagree.",
+        f"ingestion/inventory/units/{_unit_basename(unit_key)}.yml disagree, or the",
+        "columns of a raw table's dbt source YAML changed.",
     ]
     return _dump_yaml({"version": 2, "snapshots": snapshots}, header)
 
