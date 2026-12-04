@@ -11,6 +11,9 @@
   carries the newest load id among its own feed's episodes. A feed that fails to
   load updates none of its episodes and so keeps them all, and a feed removed
   from the config loses them through the join to integrations__learn__podcasts.
+  A feed that loads but lists no usable items also updates none, so its old
+  episodes stay until it lists one again: an empty response is treated like a
+  failure rather than as every episode being withdrawn.
 
   Channel attributes come from integrations__learn__podcasts rather than from
   stg__podcast__rss__channels, and that is deliberate. Joining to the
@@ -24,6 +27,7 @@
 with episodes as (
     select
         *
+        , {{ regexp_replace_all('podcast_rss_url', "'^.*//'", "''") }} as feed_readable_id
         , {{ dlt_load_id_timestamp('episode_dlt_load_id') }} as episode_loaded_at
     from {{ ref('stg__podcast__rss__episodes') }}
 )
@@ -33,13 +37,15 @@ with episodes as (
 )
 
 -- The newest load that upserted any of a feed's episodes: the last time it was
--- fetched with the episodes table loading.
+-- fetched with the episodes table loading. Keyed like the podcasts model, on
+-- Learn's readable_id, so the episodes of a feed whose config changed only its
+-- scheme are retired once the new URL loads.
 , feed_loads as (
     select
-        podcast_rss_url
+        feed_readable_id
         , max(episode_loaded_at) as feed_loaded_at
     from episodes
-    group by podcast_rss_url
+    group by feed_readable_id
 )
 
 -- MIT Learn's PodcastEpisode needs an audio file, so items without one, which
@@ -49,7 +55,7 @@ with episodes as (
     from episodes
     inner join feed_loads
         on
-            episodes.podcast_rss_url = feed_loads.podcast_rss_url
+            episodes.feed_readable_id = feed_loads.feed_readable_id
             and episodes.episode_loaded_at = feed_loads.feed_loaded_at
     where episodes.episode_audio_url is not null
 )
@@ -96,8 +102,7 @@ from current_episodes
 -- same way integrations__learn__podcasts derives its own readable_id, keeping
 -- the two in lockstep by construction.
 inner join podcasts
-    on {{ regexp_replace_all('current_episodes.podcast_rss_url', "'^.*//'", "''") }}
-    = podcasts.readable_id
+    on current_episodes.feed_readable_id = podcasts.readable_id
 )
 
 -- Raw keeps the same guid in two feeds as two episodes, but Learn keys an

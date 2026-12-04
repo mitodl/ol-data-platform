@@ -502,6 +502,52 @@ unit_tests:
     - {readable_id: example.com/d.xml}
     - {readable_id: example.com/g.xml}
 
+- name: test_integrations__learn__podcasts_keeps_one_row_when_a_config_changes_scheme
+  description: >
+    A config that moves its feed from http to https is the same Learn podcast.
+    While the https URL has never loaded, the http channel row stands in for
+    it; the podcast is delivered once either way.
+  model: integrations__learn__podcasts
+  given:
+  - input: ref('stg__podcast__rss__channels')
+    rows:
+    - {podcast_rss_url: "http://example.com/feed.xml", podcast_title: Old, podcast_dlt_load_id: '1796086400.1'}
+    - {podcast_rss_url: "https://example.com/other.xml", podcast_title: Other, podcast_dlt_load_id: '1796172800.1'}
+  - input: ref('stg__podcast__rss__feed_checks')
+    rows:
+    - {podcast_config_file: a.yaml, podcast_rss_url: "http://example.com/feed.xml",
+      feed_check_outcome: fetched, feed_check_dlt_load_id: '1796086400.1'}
+    - {podcast_config_file: a.yaml, podcast_rss_url: "https://example.com/feed.xml",
+      feed_check_outcome: fetch_failed, feed_check_dlt_load_id: '1796172800.1'}
+    - {podcast_config_file: b.yaml, podcast_rss_url: "https://example.com/other.xml",
+      feed_check_outcome: fetched, feed_check_dlt_load_id: '1796172800.1'}
+  expect:
+    rows:
+    - {readable_id: example.com/feed.xml, title: Old}
+    - {readable_id: example.com/other.xml, title: Other}
+
+- name: test_integrations__learn__podcast_episodes_retires_the_old_scheme_once_the_new_one_loads
+  description: >
+    After a config moves its feed from http to https and the https URL loads,
+    the episodes loaded under http are behind the feed's newest load and are
+    dropped, so a guid both list is delivered once.
+  model: integrations__learn__podcast_episodes
+  given:
+  - input: ref('stg__podcast__rss__episodes')
+    rows:
+    - {podcast_rss_url: "http://example.com/feed.xml", episode_key: shared, episode_guid: shared,
+      episode_title: old, episode_audio_url: "https://cdn.example.com/s.mp3", episode_dlt_load_id: '1796086400.1'}
+    - {podcast_rss_url: "http://example.com/feed.xml", episode_key: gone, episode_guid: gone,
+      episode_audio_url: "https://cdn.example.com/g.mp3", episode_dlt_load_id: '1796086400.1'}
+    - {podcast_rss_url: "https://example.com/feed.xml", episode_key: shared, episode_guid: shared,
+      episode_title: new, episode_audio_url: "https://cdn.example.com/s.mp3", episode_dlt_load_id: '1796172800.1'}
+  - input: ref('integrations__learn__podcasts')
+    rows:
+    - {readable_id: example.com/feed.xml}
+  expect:
+    rows:
+    - {readable_id: shared, title: new}
+
 - name: test_integrations__learn__podcast_episodes_drops_an_episode_left_behind_months_ago
   description: >
     An episode its feed stopped listing in September is behind the newest load

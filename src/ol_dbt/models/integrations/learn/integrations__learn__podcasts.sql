@@ -22,8 +22,16 @@
   length changes nothing.
 #}
 
+-- Feeds are matched on Learn's readable_id (the URL from its last "//") rather
+-- than rss_url, so a config that only changes a feed's scheme is still the same
+-- podcast: its old channel row stands in while the new URL has never loaded,
+-- and the newer row wins once it has.
 with channels as (
-    select * from {{ ref('stg__podcast__rss__channels') }}
+    select
+        *
+        , {{ regexp_replace_all('podcast_rss_url', "'^.*//'", "''") }} as feed_readable_id
+        , {{ dlt_load_id_timestamp('podcast_dlt_load_id') }} as channel_loaded_at
+    from {{ ref('stg__podcast__rss__channels') }}
 )
 
 , checks as (
@@ -83,7 +91,8 @@ with channels as (
 )
 
 , current_feeds as (
-    select distinct config_feeds.podcast_rss_url
+    select distinct
+        {{ regexp_replace_all('config_feeds.podcast_rss_url', "'^.*//'", "''") }} as feed_readable_id
     from configured
     inner join config_feeds
         on configured.podcast_config_file = config_feeds.podcast_config_file
@@ -93,10 +102,19 @@ with channels as (
 )
 
 , current_channels as (
-    select channels.*
-    from channels
-    inner join current_feeds
-        on channels.podcast_rss_url = current_feeds.podcast_rss_url
+    select *
+    from (
+        select
+            channels.*
+            , row_number() over (
+                partition by channels.feed_readable_id
+                order by channels.channel_loaded_at desc
+            ) as recency
+        from channels
+        inner join current_feeds
+            on channels.feed_readable_id = current_feeds.feed_readable_id
+    ) as matched
+    where recency = 1
 )
 
 select
