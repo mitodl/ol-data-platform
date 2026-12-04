@@ -22,6 +22,22 @@ snapshots:
   - name: channel_id
     description: >-
       primary key of the youtube/api raw__youtube__api__channels record.
+  - name: offered_by
+    description: str, MIT Learn offeror code from the channel config, e.g. ocw
+  - name: config_file
+    description: >
+      str, the mitodl/open-video-data youtube/ file the channel is configured in,
+      e.g. channels.yaml
+  - name: snippet__title
+    description: str, channel title
+  - name: snippet__description
+    description: str, channel description
+  - name: snippet__custom_url
+    description: str, the channel's @handle
+  - name: snippet__published_at
+    description: timestamp, when the channel was created
+  - name: snippet__thumbnails__high__url
+    description: str, URL of the channel's high-resolution thumbnail
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -58,6 +74,10 @@ snapshots:
   - name: video_id
     description: >-
       primary key of the youtube/api raw__youtube__api__playlist_items record.
+  - name: position
+    description: >
+      bigint, zero-based index of the entry in the playlist listing, counting entries
+      whose video the videos endpoint does not return
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -91,6 +111,26 @@ snapshots:
   - name: playlist_id
     description: >-
       primary key of the youtube/api raw__youtube__api__playlists record.
+  - name: channel_id
+    description: >-
+      str, id of the configured channel the playlist was ingested under
+  - name: offered_by
+    description: str, the channel config's offered_by
+  - name: create_videos
+    description: >
+      boolean, MIT Learn's create_videos for the playlist: its own config entry's
+      value, else the channel's, else true. False means Learn matches the videos to
+      existing OCW content files instead of creating videos.
+  - name: snippet__title
+    description: str, playlist title
+  - name: snippet__description
+    description: str, playlist description
+  - name: snippet__thumbnails__high__url
+    description: str, URL of the playlist's high-resolution thumbnail
+  - name: snippet__published_at
+    description: timestamp, when the playlist was created
+  - name: content_details__item_count
+    description: bigint, number of items YouTube reports in the playlist
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -130,6 +170,25 @@ snapshots:
   - name: is_generated
     description: >-
       primary key of the youtube/api raw__youtube__api__transcripts record.
+  - name: etl_source
+    description: >-
+      str, youtube on rows last written before the source stopped writing it (2026-12);
+      null on every row written since. Nothing reads it.
+  - name: caption_id
+    description: str, YouTube's id of the caption track
+  - name: track_name
+    description: str, the track's name as its uploader gave it
+  - name: track_last_updated
+    description: timestamp, when the track last changed on YouTube
+  - name: fetch_status
+    description: >-
+      str, fetched on a track row; on a status row fetched, none (no track), unavailable
+      (the video went private or was deleted), forbidden (the token can't edit the
+      video) or failed
+  - name: listed_tracks
+    description: str, JSON list of every track captions.list gave on a status row
+  - name: fetched_at
+    description: timestamp, when the run that wrote the row started
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -162,6 +221,26 @@ snapshots:
   columns:
   - name: video_id
     description: primary key of the youtube/api raw__youtube__api__videos record.
+  - name: snippet__channel_id
+    description: str, id of the channel that uploaded the video
+  - name: snippet__title
+    description: str, video title in its default language
+  - name: snippet__localized__title
+    description: str, localized video title; the one MIT Learn uses
+  - name: snippet__description
+    description: str, video description, plain text
+  - name: snippet__thumbnails__high__url
+    description: str, URL of the video's high-resolution thumbnail
+  - name: snippet__published_at
+    description: timestamp, when the video was published
+  - name: content_details__duration
+    description: str, ISO 8601 duration, e.g. PT1H2M3S
+  - name: snippet__default_audio_language
+    description: >-
+      str, language of the video's default audio track, e.g. en-US; null when the
+      uploader didn't set it
+  - name: snippet__default_language
+    description: str, language of the video's title and description
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).

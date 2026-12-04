@@ -22,6 +22,16 @@ snapshots:
     description: primary key of the mitpe/api raw__mitpe__api__courses record.
   - name: url
     description: primary key of the mitpe/api raw__mitpe__api__courses record.
+  - name: description
+    description: str, short course description
+  - name: image__src
+    description: >-
+      str, relative URL path to the course image (dlt-flattened from image.src)
+  - name: image__alt
+    description: >-
+      str, alt text for the course image (dlt-flattened from image.alt)
+  - name: topics
+    description: str, pipe-separated topic labels
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).

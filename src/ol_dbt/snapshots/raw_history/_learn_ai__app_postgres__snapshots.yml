@@ -25,6 +25,15 @@ snapshots:
   - name: checkpoint_id
     description: >-
       primary key of the learn_ai/app_postgres ai_chatbots_chatresponserating record.
+  - name: rating
+    description: >-
+      user rating for the chatbot response. E.g., like, dislike, '' for no rating.
+  - name: rating_reason
+    description: user provided reason for the rating.
+  - name: created_at
+    description: date and time when the rating was created.
+  - name: updated_at
+    description: date and time when the rating was last updated.
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
