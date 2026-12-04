@@ -44,6 +44,7 @@ params:
   - user_country_code
   - organization_name
   - redeemed_email
+  - b2b_indicator
   allow_rearrange_columns: false
   allow_render_html: true
   color_pn: false
@@ -89,13 +90,13 @@ params:
   matrixify_topn_value_columns: 10
   matrixify_topn_value_rows: 10
   order_by_cols: []
-  percent_metric_calculation: row_limit
+  order_desc: true
   percent_metrics: []
   query_mode: raw
   row_limit: 100000
+  server_page_length: 10
   server_pagination: false
   show_cell_bars: true
-  show_totals: false
   table_timestamp_format: smart_date
   temporal_columns_lookup: {}
   viz_type: table
