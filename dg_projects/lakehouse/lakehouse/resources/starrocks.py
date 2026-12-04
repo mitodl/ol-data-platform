@@ -369,4 +369,4 @@ class StarRocksResource(ConfigurableResource["StarRocksResource"]):
             finally:
                 conn.close()
 
-        raise last_exc  # type: ignore[misc]  # loop always sets last_exc before falling through
+        raise last_exc  # loop always sets last_exc before falling through

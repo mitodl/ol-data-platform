@@ -993,7 +993,7 @@ def test_a_failed_patch_after_a_put_is_repaired_by_the_next_sync(server: FakeOpe
             raise OpenMetadataError(f"{method} {path} -> 503: unavailable", 503)
         return request(method, path, *args, **kwargs)
 
-    server.request = failing_patch  # type: ignore[method-assign]
+    server.request = failing_patch
     assert _sync(metrics_dir, names=("certified_learners",)) is True
     del server.request
     metric = server.metrics["certified_learners"]

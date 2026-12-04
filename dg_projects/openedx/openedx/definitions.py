@@ -246,7 +246,7 @@ shared_resources = {
 normalize_jobs = [
     normalize_tracking_logs.to_job(
         config=daily_partitioned_config(
-            start_date=earliest_log_date(dagster_env, deployment)  # type: ignore  # noqa: PGH003
+            start_date=earliest_log_date(dagster_env, deployment)
         )(partial(daily_tracking_log_config, deployment, "valid")),
         name=f"normalize_{deployment}_{dagster_env}_tracking_logs",
     )
@@ -256,7 +256,7 @@ normalize_jobs = [
 jsonify_jobs = [
     jsonify_tracking_logs.to_job(
         config=daily_partitioned_config(
-            start_date=earliest_log_date(dagster_env, deployment)  # type: ignore  # noqa: PGH003
+            start_date=earliest_log_date(dagster_env, deployment)
         )(partial(daily_tracking_log_config, deployment, "logs")),
         name=f"jsonify_{deployment}_{dagster_env}_tracking_logs",
     )
