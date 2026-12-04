@@ -57,7 +57,7 @@ app = cyclopts.App(
          $ ol-dbt diff --old dim_user_old --new dim_user --primary-key user_pk
 
       7c. Publish OpenMetadata data contracts from contracts/:
-         $ ol-dbt contracts sync --service "Starburst Galaxy" --manifest prod-manifest.json
+         $ ol-dbt contracts sync --service "Data Lake" --manifest prod-manifest.json
 
       7d. Run dbt unit tests without warehouse credentials:
          $ ol-dbt unit-test
