@@ -300,7 +300,7 @@ with mitxonline_enrollments as (
         , bootcamps_application_user_id
         , emeritus_user_id
         , global_alumni_user_id
-        , email
+        , platform_email as email
     from {{ ref('dim_user') }}
     where user_pk is not null
 )

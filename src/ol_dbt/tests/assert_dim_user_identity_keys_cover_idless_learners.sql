@@ -56,7 +56,7 @@ with emeritus as (
         , emeritus.email
     from emeritus
     left join {{ ref('dim_user') }} as dim_user
-        on emeritus.email = dim_user.email
+        on emeritus.email = dim_user.platform_email
     where
         emeritus.user_id is null
         and dim_user.emeritus_identity_key is null
@@ -65,15 +65,15 @@ with emeritus as (
 , emeritus_key_not_a_sent_email as (
     select
         'emeritus' as platform
-        , dim_user.email
+        , dim_user.platform_email
     from {{ ref('dim_user') }} as dim_user
     inner join emeritus_emails_without_id
-        on dim_user.email = emeritus_emails_without_id.email
+        on dim_user.platform_email = emeritus_emails_without_id.email
     where not exists (
         select 1
         from emeritus
         where
-            emeritus.email = dim_user.email
+            emeritus.email = dim_user.platform_email
             and emeritus.user_email = dim_user.emeritus_identity_key
     )
 )
@@ -84,7 +84,7 @@ with emeritus as (
         , global_alumni.email
     from global_alumni
     left join {{ ref('dim_user') }} as dim_user
-        on global_alumni.email = dim_user.email
+        on global_alumni.email = dim_user.platform_email
     where not exists (
         select 1
         from global_alumni as sent

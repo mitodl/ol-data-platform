@@ -356,6 +356,7 @@ models:
       - emeritus/bigquery
       - global_alumni/bigquery
       - irx/bigquery
+      - keycloak/app_postgres
       - micromasters/app_postgres
       - mitlearn/app_postgres
       - mitx/mysql
@@ -577,8 +578,31 @@ models:
           - open-learning.identifiability.direct-identifier
   - name: email
     data_type: varchar
-    description: string, user email on the corresponding platform including xpro,
-      bootcamps, edX.org, MITx Online, and Residential MITx.
+    description: string, lowercased user email. The email on the user's Keycloak account
+      when user_global_id matches an enabled one, otherwise the email from the platform
+      accounts (MIT Learn, MITx Online, edX.org, MicroMasters, MITx Pro, Bootcamps,
+      Residential MITx, Emeritus, Global Alumni) that rows are grouped on. The Keycloak
+      email is not used for a user deactivated on MITx Online or MIT Learn (a retired
+      learner, whose Keycloak account keeps the real email). A row keeps its platform
+      email where another row is grouped under its Keycloak email, so the column stays
+      unique.
+    tests:
+    - not_null
+    - unique:
+        config:
+          error_if: ">0"
+    config:
+      meta:
+        openmetadata:
+          glossary:
+          - open-learning.identifiability.direct-identifier
+          - open-learning.ferpa-classification.directory-information
+  - name: platform_email
+    data_type: varchar
+    description: string, lowercased email from the platform accounts that rows are
+      grouped on, picked by platform precedence (the value email held before it came
+      from Keycloak). Join on this, not email, to match the emails the platforms and
+      the combined marts hold.
     tests:
     - not_null
     - unique:
@@ -1815,6 +1839,7 @@ models:
       - emeritus/bigquery
       - global_alumni/bigquery
       - irx/bigquery
+      - keycloak/app_postgres
       - learn_ai/app_postgres
       - micromasters/app_postgres
       - mitlearn/app_postgres
@@ -1984,6 +2009,7 @@ models:
       - emeritus/bigquery
       - global_alumni/bigquery
       - irx/bigquery
+      - keycloak/app_postgres
       - learn_ai/app_postgres
       - micromasters/app_postgres
       - mitlearn/app_postgres
@@ -2430,6 +2456,8 @@ unit_tests:
     rows: []
   - input: ref('stg__mitxresidential__openedx__auth_userprofile')
     rows: []
+  - input: ref('stg__keycloak__app__postgres__user_entity')
+    rows: []
   expect:
     rows:
     - user_pk: 14ad7bc9bcef70fc636e037934751877  # pragma: allowlist secret
@@ -2513,6 +2541,8 @@ unit_tests:
   - input: ref('stg__mitxresidential__openedx__auth_user')
     rows: []
   - input: ref('stg__mitxresidential__openedx__auth_userprofile')
+    rows: []
+  - input: ref('stg__keycloak__app__postgres__user_entity')
     rows: []
   expect:
     rows:
@@ -2622,6 +2652,8 @@ unit_tests:
     rows:
     - user_id: 9
       user_address_city: Cambridge
+  - input: ref('stg__keycloak__app__postgres__user_entity')
+    rows: []
   expect:
     rows:
     - email: alan@example.com
@@ -2644,6 +2676,114 @@ unit_tests:
       user_street_address: 1 Tied Street
       user_address_city:
       user_address_postal_code:
+- name: test_dim_user_email_comes_from_the_keycloak_account
+  description: >
+    A user whose global id is a Keycloak account gets that account's email,
+    lowercased. Grouping still runs on the platform emails, so a Keycloak email
+    that another row is grouped under is not used, and the row keeps its
+    platform email rather than share one. A user with no Keycloak account, a
+    disabled account, or deactivated on the platform (a retired learner, whose
+    Keycloak account stays enabled with the real email) keeps the platform email.
+    platform_email is always the platform email.
+  model: dim_user
+  given:
+  - input: ref('stg__mitlearn__app__postgres__users_user')
+    rows:
+    - user_id: 201
+      user_global_id: gid-changed
+      user_email: old@example.com
+      user_is_active: true
+      user_joined_on: '2024-01-01T00:00:00'
+      user_created_on: '2024-01-01T00:00:00'
+    - user_id: 202
+      user_global_id: gid-taken
+      user_email: kept@example.com
+      user_is_active: true
+      user_joined_on: '2024-01-01T00:00:00'
+      user_created_on: '2024-01-01T00:00:00'
+    - user_id: 203
+      user_global_id: gid-no-account
+      user_email: plain@example.com
+      user_is_active: true
+      user_joined_on: '2024-01-01T00:00:00'
+      user_created_on: '2024-01-01T00:00:00'
+    - user_id: 204
+      user_global_id: gid-disabled
+      user_email: disabled@example.com
+      user_is_active: true
+      user_joined_on: '2024-01-01T00:00:00'
+      user_created_on: '2024-01-01T00:00:00'
+    - user_id: 205
+      user_global_id: gid-retired
+      user_email: retired@retired.invalid
+      user_is_active: false
+      user_joined_on: '2024-01-01T00:00:00'
+      user_created_on: '2024-01-01T00:00:00'
+  - input: ref('stg__mitxpro__app__postgres__users_user')
+    rows:
+    - user_id: 42
+      user_username: taken
+      user_email: taken@example.com
+      user_is_active: true
+      user_joined_on: '2023-01-01T00:00:00'
+  - input: ref('stg__keycloak__app__postgres__user_entity')
+    rows:
+    - user_id: gid-changed
+      user_email: New@Example.com
+      user_is_enabled: true
+    - user_id: gid-taken
+      user_email: taken@example.com
+      user_is_enabled: true
+    - user_id: gid-disabled
+      user_email: other@example.com
+      user_is_enabled: false
+    - user_id: gid-retired
+      user_email: real@example.com
+      user_is_enabled: true
+  - input: ref('int__bootcamps__users')
+    rows: []
+  - input: ref('int__mitx__users')
+    rows: []
+  - input: ref('int__mitxonline__flexiblepricing_flexiblepriceapplication')
+    rows: []
+  - input: ref('stg__emeritus__api__bigquery__user_enrollments')
+    rows: []
+  - input: ref('stg__global_alumni__api__bigquery__user_enrollments')
+    rows: []
+  - input: ref('stg__mitlearn__app__postgres__learning_resources_learningresourcetopic')
+    rows: []
+  - input: ref('stg__mitlearn__app__postgres__profiles_profile')
+    rows: []
+  - input: ref('stg__mitlearn__app__postgres__profiles_profile_topic_interests')
+    rows: []
+  - input: ref('stg__mitxonline__app__postgres__openedx_openedxuser')
+    rows: []
+  - input: ref('stg__mitxonline__openedx__mysql__auth_user')
+    rows: []
+  - input: ref('stg__mitxpro__app__postgres__users_legaladdress')
+    rows: []
+  - input: ref('stg__mitxpro__app__postgres__users_profile')
+    rows: []
+  - input: ref('stg__mitxpro__openedx__mysql__auth_user')
+    rows: []
+  - input: ref('stg__mitxresidential__openedx__auth_user')
+    rows: []
+  - input: ref('stg__mitxresidential__openedx__auth_userprofile')
+    rows: []
+  expect:
+    rows:
+    - {email: new@example.com, platform_email: old@example.com, mitlearn_user_id: 201,
+      mitxpro_application_user_id: null}
+    - {email: kept@example.com, platform_email: kept@example.com, mitlearn_user_id: 202,
+      mitxpro_application_user_id: null}
+    - {email: plain@example.com, platform_email: plain@example.com, mitlearn_user_id: 203,
+      mitxpro_application_user_id: null}
+    - {email: disabled@example.com, platform_email: disabled@example.com, mitlearn_user_id: 204,
+      mitxpro_application_user_id: null}
+    - {email: retired@retired.invalid, platform_email: retired@retired.invalid, mitlearn_user_id: 205,
+      mitxpro_application_user_id: null}
+    - {email: taken@example.com, platform_email: taken@example.com, mitlearn_user_id: null,
+      mitxpro_application_user_id: 42}
 - name: test_afact_learner_courserun_progress_status_and_needs_attention
   description: >
     Pins completion_status and needs_attention_since, one learner per case.

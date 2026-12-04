@@ -10,6 +10,9 @@ strategies:
   # local-dev always runs Keycloak, so the source has a database to read.
   local: ingest
 loader: dlt
+# dlt replaces every table, so raw has one row per primary key and staging
+# passes rows through without reading the loader's metadata columns.
+raw_metadata_column:
 table_prefix: raw__keycloak__app__postgres__
 dlt:
   source_module: ol_dlt.sources.keycloak
@@ -20,7 +23,7 @@ tables:
   sync_mode: full_refresh_overwrite
   primary_key:
   - - id
-  modeled: false
+  modeled: true
 - name: raw__keycloak__app__postgres__user_attribute
   raw_table: raw__keycloak__app__postgres__user_attribute
   sync_mode: full_refresh_overwrite
