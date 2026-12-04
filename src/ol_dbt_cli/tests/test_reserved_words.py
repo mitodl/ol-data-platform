@@ -49,6 +49,11 @@ def _model(dbt_dir: Path, sql: str) -> list[str]:
         ("select a key from t", "models/m.sql:1 uses the reserved word key as an alias without as"),
         ("select coalesce(b, c) key, d from t", "models/m.sql:1 uses the reserved word key as an alias without as"),
         ("select a from t files where true", "models/m.sql:1 uses the reserved word files as an alias without as"),
+        (
+            "with c as (select 'body' as text)\nselect * from c",
+            "models/m.sql:1 uses the reserved word text as an alias",
+        ),
+        ("select cast(a as varchar) as text from t", "models/m.sql:1 uses the reserved word text as an alias"),
     ],
 )
 def test_reports_a_reserved_word_used_as_an_identifier(dbt_dir: Path, sql: str, message: str) -> None:
@@ -88,6 +93,8 @@ def test_ignores_quoted_names_comments_and_one_word_jinja_strings(dbt_dir: Path,
         '{% set pattern = "\'answer keys?|with (solutions|answers)" %}\nselect 1',
         "{{ config(post_hook='drop table if exists x force') }}\nselect 1",
         "select {{ adapter.quote('partner key') }} as partner_key from t",
+        "select {{ adapter.quote('key metrics') }} as key_metrics from t",
+        "{{ config(post_hook='select 1; drop table if exists x force') }}\nselect 1",
         "{% macro m() %}create table t (id int, primary key (id)) as select 1{% endmacro %}",
         "{{ config(post_hook='grant select on table {{ this }} to role r') }}\nselect 1",
         "select {{ dbt_utils.generate_surrogate_key(['cast(' ~ a ~ '.user_id as varchar)', b]) }}",
@@ -103,6 +110,7 @@ def test_ignores_keywords_used_as_keywords(dbt_dir: Path, sql: str) -> None:
     [
         """{{ config(post_hook="update {{ this }} set t.key = 1") }}\nselect 1""",
         """{% set where = "where key = 1" %}\nselect 1""",
+        """{% set q = "select a from t, e.g. key" %}\nselect 1""",
     ],
 )
 def test_reports_sql_passed_as_a_jinja_string(dbt_dir: Path, sql: str) -> None:

@@ -42,6 +42,9 @@ _MACRO = re.compile(
 )
 _MESSAGE_CALL = re.compile(r"\b(?:raise_compiler_error|warn|log|print)\s*\(")
 _SENTENCE_END = re.compile(r"[a-z][.!?](?:\s|$)", re.IGNORECASE)
+_SELECT = re.compile(r"\bselect\b", re.IGNORECASE)
+# The open call a string is the first argument of: `adapter.quote('key metrics')`.
+_QUOTE_ARGUMENT = re.compile(r"\bquote\s*\(\s*$")
 _WHITESPACE = re.compile(r"\s")
 _OTHER_ENGINE_PREFIXES = ("trino__", "duckdb__")
 # YAML keys whose values are prose or fixture data, never SQL.
@@ -90,8 +93,9 @@ def sql_terms(source: str) -> tuple[str, list[tuple[int, str]]]:
     offset in *source*, since it is SQL a macro renders
     (``post_hook="update {{ this }} set k = a"``). One without whitespace is a
     name, a config value or a single column, which reads the same in any context.
-    Messages are not returned: the strings of a block that raises, warns or logs,
-    and a string with a sentence end in it.
+    Neither are names passed to ``adapter.quote`` (``'key metrics'``) or
+    messages: the strings of a block that raises, warns or logs, and a string
+    with a sentence end in it and no ``select``.
 
     :param source: The text of a SQL file, or a SQL string from YAML.
     :returns: The filled text, and ``(offset, text)`` for each SQL string inside Jinja.
@@ -108,7 +112,9 @@ def sql_terms(source: str) -> tuple[str, list[tuple[int, str]]]:
             for string in _JINJA_STRING.finditer(text):
                 group = "single" if string.group("single") is not None else "double"
                 value = string.group(group)
-                if _WHITESPACE.search(value) and not _SENTENCE_END.search(value):
+                prose = _SENTENCE_END.search(value) and not _SELECT.search(value)
+                quoted_name = _QUOTE_ARGUMENT.search(text, 0, string.start())
+                if _WHITESPACE.search(value) and not prose and not quoted_name:
                     fragments.append((start + string.start(group), value))
     return "".join(chars), fragments
 

@@ -133,10 +133,12 @@ _COLUMN_DETAIL = (
 )
 
 
-def _reserved_uses(text: str) -> Iterator[tuple[int, str, str]]:
+def _reserved_uses(text: str, *, fragment: bool) -> Iterator[tuple[int, str, str]]:
     """Yield ``(offset, word, how)`` for each reserved word *text* uses as an identifier.
 
     :param text: SQL with its comments blanked and its literals and values filled, as from ``sql_terms``.
+    :param fragment: Whether *text* is a string from inside Jinja, which may hold
+        part of a cast built by concatenation (``' as varchar)'``).
     :returns: The offset of the word, the word, and how it is used.
     :rtype: Iterator[tuple[int, str, str]]
     """
@@ -146,7 +148,7 @@ def _reserved_uses(text: str) -> Iterator[tuple[int, str, str]]:
     parens: list[str] = []
     in_query = False
     for index, (offset, term) in enumerate(tokens):
-        in_query = in_query or term == "select"
+        in_query = (in_query or term == "select") and term != ";"
         previous = tokens[index - 1][1] if index else None
         following = tokens[index + 1][1] if index + 1 < len(tokens) else None
         if term == "(":
@@ -161,7 +163,7 @@ def _reserved_uses(text: str) -> Iterator[tuple[int, str, str]]:
         elif previous == "as":
             in_cast = parens and parens[-1] in _CAST_FUNCTIONS
             # A cast built from Jinja strings reaches here without its `cast(`: "' as varchar)'".
-            split_cast = term in _TYPE_WORDS and following in {"(", ")", "<"}
+            split_cast = fragment and term in _TYPE_WORDS and following in {"(", ")", "<"}
             if not (in_cast or split_cast or term in _QUERY_STARTS):
                 yield offset, term, "as an alias"
         elif (
@@ -184,7 +186,7 @@ def _reserved_uses(text: str) -> Iterator[tuple[int, str, str]]:
             yield offset, term, "as an alias without as"
 
 
-def _sql_uses(source: str) -> Iterator[tuple[int, str, str]]:
+def _sql_uses(source: str, *, fragment: bool = False) -> Iterator[tuple[int, str, str]]:
     """Yield ``(offset, word, how)`` for each reserved identifier in *source* and the SQL strings its Jinja holds.
 
     :param source: The text of a SQL file, or a SQL string from YAML.
@@ -192,9 +194,9 @@ def _sql_uses(source: str) -> Iterator[tuple[int, str, str]]:
     :rtype: Iterator[tuple[int, str, str]]
     """
     text, fragments = sql_terms(source)
-    yield from _reserved_uses(text)
-    for start, fragment in fragments:
-        for offset, word, how in _sql_uses(fragment):
+    yield from _reserved_uses(text, fragment=fragment)
+    for start, string in fragments:
+        for offset, word, how in _sql_uses(string, fragment=True):
             yield start + offset, word, how
 
 
