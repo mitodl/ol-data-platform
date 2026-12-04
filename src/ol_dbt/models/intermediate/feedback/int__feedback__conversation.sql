@@ -42,6 +42,11 @@ select
     , max(platform.platform_readable_id) as platform
     , min(feedback.feedback_occurred_at) as conversation_opened_at
     , count(*) as turn_count
+    -- The ML assets store this with each summary and vector, so a turn a retired
+    -- learner's deletion removed is caught even when a new reply keeps turn_count.
+    , {{ array_join(
+        "array_agg(feedback.feedback_pk order by feedback.feedback_pk)", ","
+    ) }} as turn_pks
     , sum(feedback.feedback_text_chars) as conversation_text_chars
     , max(nullif(feedback.explicit_rating, '')) as explicit_rating
     -- nullif because array_join drops null elements: with the redaction stub in place

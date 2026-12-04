@@ -53,6 +53,7 @@ def _upstream(stored: pl.DataFrame | None = None):
             {
                 "feedback_conversation_pk": [f"pk-{ref}" for ref in refs],
                 "turn_count": [3] * 5,
+                "turn_pks": [f"{ref}-1,{ref}-2,{ref}-3" for ref in refs],
                 "conversation_text": ["turns"] * 5,
             }
         ).lazy()
@@ -183,12 +184,13 @@ def test_a_table_without_idempotency_key_reembeds_only_changed_conversations(
                     "turn_count": turn_count,
                     "embedding_input": "summary",
                     "idempotency_key": None,
+                    "turn_pks": None,
                 },
                 [0.0] * 3,
             )
             for ref, turn_count in (("1", 3), ("5", 2))
         ],
-    ).drop("idempotency_key")
+    ).drop("idempotency_key", "turn_pks")
     identifier = f"{database_name}.feedback_embeddings"
     catalog.create_table(identifier, schema=old_rows.to_arrow().schema).append(
         old_rows.to_arrow()

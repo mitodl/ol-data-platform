@@ -50,6 +50,7 @@ def _conversation_row(**overrides: object) -> dict[str, object]:
         "source_slug": "zendesk",
         "conversation_ref": conversation_ref,
         "turn_count": 2,
+        "turn_pks": f"{conversation_ref}-1,{conversation_ref}-2",
         "conversation_text": TEXT,
         "conversation_text_chars": 600,
     }

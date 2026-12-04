@@ -182,6 +182,11 @@ sources:
         succeeded, for a row with no text, and for a row written before the column
         existed. A failure the asset retries next run is not recorded. A conversation
         summarized before the failure keeps its earlier summary alongside it.
+    - name: turn_pks
+      description: str, int__feedback__conversation.turn_pks when this row was written,
+        i.e. the turns its summary came from. The asset deletes the row once any of
+        them is gone upstream. Null for a row written before the column existed, which
+        is checked by turn_count instead.
   - name: feedback_embeddings
     config:
       meta:
@@ -216,6 +221,12 @@ sources:
         before the rejection keeps its earlier vector alongside it. Null when the
         latest attempt succeeded, and for a row written before the column existed.
         A failure the asset retries next run is not recorded.
+    - name: turn_pks
+      description: str, the int__feedback__conversation turns this row's text came
+        from (its summary's turn_pks on the summary arm, the conversation's own on
+        the concatenated_turns arm). The asset deletes the row once any of them is
+        gone upstream. Null for a row written before the column existed, which is
+        checked by turn_count instead.
   - name: feedback_sentiment_assignments
     config:
       meta:

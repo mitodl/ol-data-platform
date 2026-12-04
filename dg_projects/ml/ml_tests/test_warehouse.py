@@ -122,19 +122,34 @@ def test_load_rows_by_key_with_no_match_returns_the_columns_and_no_rows():
 
 
 def _conversation_catalog(tmp_path, monkeypatch, tables) -> InMemoryCatalog:
-    """Build intermediate tables from {name: [(pk, source_slug, turn_count)]}."""
+    """Build intermediate tables from {name: [(pk, source_slug, turn_count)]}.
+
+    A row may add its turn_pks as a fourth item. A stored table whose rows don't
+    has no turn_pks column, as before the column existed; upstream rows that don't
+    get turn_count turns named "<pk>1", "<pk>2", ...
+    """
     catalog = InMemoryCatalog("test", warehouse=f"file://{tmp_path}")
     catalog.create_namespace("ol_warehouse_production_test_intermediate")
     for name, conversations in tables.items():
-        pks, slugs, turn_counts = zip(*conversations, strict=True)
-        rows = pa.table(
-            {
-                "feedback_conversation_pk": list(pks),
-                "source_slug": list(slugs),
-                "turn_count": pa.array(turn_counts, pa.int64()),
-                "summary": ["s"] * len(pks),
-            }
+        pks, slugs, turn_counts = (
+            [row[index] for row in conversations] for index in range(3)
         )
+        columns = {
+            "feedback_conversation_pk": pks,
+            "source_slug": slugs,
+            "turn_count": pa.array(turn_counts, pa.int64()),
+            "summary": ["s"] * len(pks),
+        }
+        if name == "int__feedback__conversation" or any(
+            len(row) == 4 for row in conversations
+        ):
+            columns["turn_pks"] = [
+                row[3]
+                if len(row) == 4
+                else ",".join(f"{row[0]}{turn}" for turn in range(1, row[2] + 1))
+                for row in conversations
+            ]
+        rows = pa.table(columns)
         catalog.create_table(
             f"ol_warehouse_production_test_intermediate.{name}", rows.schema
         ).append(rows)
@@ -251,3 +266,34 @@ def test_delete_conversations_gone_upstream_skips_a_dev_redirect(tmp_path, monke
 
     assert result.deleted == 0
     assert _stored_pks(catalog) == ["a", "b"]
+
+
+def test_delete_conversations_gone_upstream_checks_turns_not_only_their_count(
+    tmp_path, monkeypatch
+):
+    """B's second turn was replaced by a new reply, so its count is unchanged; c only
+    gained a reply. d was stored before turn_pks and keeps the turn_count rule.
+    """
+    catalog = _conversation_catalog(
+        tmp_path,
+        monkeypatch,
+        {
+            "feedback_summaries": [
+                ("a", "forum", 2, "a1,a2"),
+                ("b", "forum", 2, "b1,b2"),
+                ("c", "forum", 2, "c1,c2"),
+                ("d", "forum", 2, None),
+            ],
+            "int__feedback__conversation": [
+                ("a", "forum", 2, "a1,a2"),
+                ("b", "forum", 2, "b1,b3"),
+                ("c", "forum", 3, "c1,c2,c3"),
+                ("d", "forum", 2, "d1,d3"),
+            ],
+        },
+    )
+
+    result = warehouse.delete_conversations_gone_upstream(catalog, "feedback_summaries")
+
+    assert result.deleted == 1
+    assert _stored_pks(catalog) == ["a", "c", "d"]

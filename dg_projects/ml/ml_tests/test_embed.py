@@ -139,8 +139,10 @@ def _rows(*texts: str | None) -> pl.DataFrame:
             "turn_count": [2] * len(texts),
             "embedding_input": ["summary"] * len(texts),
             "resolved_text": list(texts),
+            # null: summaries written before turn_pks existed
+            "turn_pks": [None] * len(texts),
         },
-        schema_overrides={"resolved_text": pl.String},
+        schema_overrides={"resolved_text": pl.String, "turn_pks": pl.String},
     )
 
 
@@ -161,6 +163,7 @@ def test_resolve_embedding_text_picks_summary_or_concatenated_turns() -> None:
             "source_slug": ["zendesk", "zendesk"],
             "conversation_ref": ["1", "2"],
             "turn_count": [3, 1],
+            "turn_pks": ["t1,t2,t3", "t4"],
             "conversation_text": ["full turn 1\n---\nfull turn 2", "one turn"],
         }
     )
@@ -189,6 +192,7 @@ def test_resolve_embedding_text_skips_summaries_of_conversations_that_lost_turns
         {
             "feedback_conversation_pk": ["pk-shrunk", "pk-grown"],
             "turn_count": [2, 3],
+            "turn_pks": ["s1,s2", "g1,g2,g3"],
             "conversation_text": ["t", "t"],
         }
     )
@@ -196,6 +200,35 @@ def test_resolve_embedding_text_skips_summaries_of_conversations_that_lost_turns
     resolved = embed.resolve_embedding_text(summaries_df, conversation_df)
 
     assert resolved["conversation_ref"].to_list() == ["grown"]
+
+
+def test_resolve_embedding_text_checks_the_turns_a_summary_came_from() -> None:
+    """Swapped lost a turn to a new reply, so its count is unchanged."""
+    summaries_df = pl.DataFrame(
+        {
+            "feedback_conversation_pk": ["pk-swapped", "pk-grown", "pk-short"],
+            "source_slug": ["discussion_forum"] * 3,
+            "conversation_ref": ["swapped", "grown", "short"],
+            "turn_count": [2, 2, 1],
+            "conversation_summary": ["s", "s", None],
+            "embedding_input": ["summary", "summary", "concatenated_turns"],
+            "turn_pks": ["w1,w2", "g1,g2", "c1"],
+        }
+    )
+    conversation_df = pl.DataFrame(
+        {
+            "feedback_conversation_pk": ["pk-swapped", "pk-grown", "pk-short"],
+            "turn_count": [2, 3, 2],
+            "turn_pks": ["w1,w3", "g1,g2,g3", "c1,c2"],
+            "conversation_text": ["t", "t", "both turns"],
+        }
+    )
+
+    resolved = embed.resolve_embedding_text(summaries_df, conversation_df)
+
+    turns_by_ref = dict(resolved.select("conversation_ref", "turn_pks").iter_rows())
+    # A summary keeps the turns it came from; concatenated turns are today's.
+    assert turns_by_ref == {"grown": "g1,g2", "short": "c1,c2"}
 
 
 @pytest.mark.parametrize(
@@ -329,6 +362,7 @@ def _stored(
     *,
     turn_count: int = 2,
     embedding_input: str = "summary",
+    turn_pks: str | None = None,
 ) -> pl.DataFrame:
     return pl.DataFrame(
         {
@@ -336,12 +370,14 @@ def _stored(
             "turn_count": [turn_count] * len(keys),
             "embedding_input": [embedding_input] * len(keys),
             "idempotency_key": list(keys.values()),
+            "turn_pks": [turn_pks] * len(keys),
         },
         schema={
             "feedback_conversation_pk": pl.String,
             "turn_count": pl.Int64,
             "embedding_input": pl.String,
             "idempotency_key": pl.String,
+            "turn_pks": pl.String,
         },
     )
 
@@ -386,6 +422,17 @@ def test_filter_unembedded_keeps_a_keyless_row_with_the_same_turns_and_arm() -> 
     result = embed.filter_unembedded(_rows("text"), _stored({"pk-0": None}), OPENAI)
 
     assert result.height == 0
+
+
+def test_filter_unembedded_reembeds_a_keyless_row_once_its_summary_has_turn_pks() -> (
+    None
+):
+    """Its summary was rebuilt since the vector was made, e.g. by the forum backfill."""
+    rebuilt = _rows("text").with_columns(pl.lit("t1,t2").alias("turn_pks"))
+
+    result = embed.filter_unembedded(rebuilt, _stored({"pk-0": None}), OPENAI)
+
+    assert result["conversation_ref"].to_list() == ["0"]
 
 
 @pytest.mark.parametrize(
@@ -484,7 +531,12 @@ def test_embed_and_checkpoint_updates_a_table_from_before_idempotency_key(
     table_columns = [
         field.name for field in catalog.load_table(identifier).schema().fields
     ]
-    assert table_columns == [*old_columns, "idempotency_key", "embedding_failure"]
+    assert table_columns == [
+        *old_columns,
+        "idempotency_key",
+        "embedding_failure",
+        "turn_pks",
+    ]
     assert result.columns == table_columns
     stored = _stored_rows(catalog)
     assert stored["conversation_ref"].to_list() == ["0", "1", "2"]
@@ -661,7 +713,13 @@ def _slot(catalog: SqlCatalog) -> pl.DataFrame:
     return (
         _stored_rows(catalog)
         .filter(OPENAI.matches())
-        .select(*embed.JOIN_COLS, "turn_count", "embedding_input", "idempotency_key")
+        .select(
+            *embed.JOIN_COLS,
+            "turn_count",
+            "embedding_input",
+            "idempotency_key",
+            "turn_pks",
+        )
     )
 
 

@@ -170,6 +170,7 @@ def feedback_embeddings(
             "embedding_input": pl.String,
             "idempotency_key": pl.String,
             "embedding_failure": pl.String,
+            "turn_pks": pl.String,
         }
     )
     if not config.full_refresh:
@@ -178,15 +179,15 @@ def feedback_embeddings(
                 database_name=database_name,
                 table_name="feedback_embeddings",
             )
-            # idempotency_key is a newer column -- a table upserted before it
-            # existed won't have it until upsert_chunk's schema evolution next
-            # runs, and filter_unembedded keeps main's rule for those rows.
+            # These are newer columns -- a table upserted before one existed
+            # won't have it until upsert_chunk's schema evolution next runs, and
+            # filter_unembedded keeps main's rule for those rows.
             stored_columns = embedded_lazy.collect_schema().names()
-            stored_key, stored_failure = (
+            stored_key, stored_failure, stored_turn_pks = (
                 pl.col(name)
                 if name in stored_columns
                 else pl.lit(None, dtype=pl.String).alias(name)
-                for name in ("idempotency_key", "embedding_failure")
+                for name in ("idempotency_key", "embedding_failure", "turn_pks")
             )
             # Scoped to this model/dim, so a conversation with more than one
             # model's vector doesn't fan out the pk-only join in filter_unembedded.
@@ -200,6 +201,7 @@ def feedback_embeddings(
                     "embedding_input",
                     stored_key,
                     stored_failure,
+                    stored_turn_pks,
                 )
                 .collect()
             )
