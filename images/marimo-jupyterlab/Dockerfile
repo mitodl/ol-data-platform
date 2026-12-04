@@ -35,6 +35,12 @@ COPY templates/ /usr/local/share/marimo/templates/
 COPY --from=ol-notebook-wheel /wheels /opt/ol-notebook/wheels
 COPY --from=ol-notebook image-uv.toml /etc/uv/uv.toml
 
+# The `ol-notebook` command that publishes notebooks, from the same wheel, in
+# its own environment so its dependencies stay out of the server's.
+USER root
+RUN UV_TOOL_DIR=/opt/uv-tools UV_TOOL_BIN_DIR=/usr/local/bin \
+    uv tool install --no-cache "ol-notebook[cli]"
+
 # Build each template's sandbox environment now, so a user's first open of a
 # template doesn't download and byte-compile its dependencies.
 #
@@ -48,7 +54,6 @@ COPY --from=ol-notebook image-uv.toml /etc/uv/uv.toml
 ENV UV_CACHE_DIR=/var/cache/uv \
     UV_CACHE_SEED_DIR=/opt/uv-cache-seed
 COPY --chmod=0755 prewarm_uv_cache.sh /usr/local/bin/prewarm-uv-cache
-USER root
 RUN install -d -o "${NB_UID}" -g "${NB_GID}" "${UV_CACHE_DIR}" "${UV_CACHE_SEED_DIR}"
 USER ${NB_UID}
 RUN prewarm-uv-cache
