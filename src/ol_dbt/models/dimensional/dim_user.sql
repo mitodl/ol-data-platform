@@ -981,8 +981,10 @@ with mitx_users as (
 -- The email on the person's Keycloak account, matched on user_global_id. Rows are still
 -- grouped on the platform emails above, so where another row is grouped under this
 -- email the row keeps its platform email, or the two rows would share one. A disabled
--- account (e.g. a retired learner's, whose MITx Online email is replaced with a retired
--- one) is skipped, so the row keeps its platform email as if it had no account.
+-- account is skipped, and so is a learner deactivated on MITx Online or MIT Learn: their
+-- retire commands set is_active false and replace or clear the email but leave the Keycloak
+-- account enabled with the real email on it. Either way the row keeps its platform email
+-- as if it had no account.
 , keycloak_email as (
     select
         agg_view.user_pk
@@ -994,6 +996,8 @@ with mitx_users as (
         on lower(keycloak_users.user_email) = email_owner.email
     where
         keycloak_users.user_is_enabled
+        and (agg_view.user_is_active_on_mitxonline or agg_view.user_is_active_on_mitxonline is null)
+        and (agg_view.user_is_active_on_mitlearn or agg_view.user_is_active_on_mitlearn is null)
         and keycloak_users.user_email is not null
         and (email_owner.user_pk is null or email_owner.user_pk = agg_view.user_pk)
 )

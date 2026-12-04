@@ -572,9 +572,11 @@ models:
     description: string, lowercased user email. The email on the user's Keycloak account
       when user_global_id matches an enabled one, otherwise the email from the platform
       accounts (MIT Learn, MITx Online, edX.org, MicroMasters, MITx Pro, Bootcamps,
-      Residential MITx, Emeritus, Global Alumni) that rows are grouped on. A disabled
-      account (e.g. a retired learner's) is not used. A row keeps its platform email
-      where another row is grouped under its Keycloak email, so the column stays unique.
+      Residential MITx, Emeritus, Global Alumni) that rows are grouped on. The Keycloak
+      email is not used for a user deactivated on MITx Online or MIT Learn (a retired
+      learner, whose Keycloak account keeps the real email). A row keeps its platform
+      email where another row is grouped under its Keycloak email, so the column stays
+      unique.
     tests:
     - not_null
     - unique:
@@ -2662,8 +2664,9 @@ unit_tests:
     A user whose global id is a Keycloak account gets that account's email,
     lowercased. Grouping still runs on the platform emails, so a Keycloak email
     that another row is grouped under is not used, and the row keeps its
-    platform email rather than share one. A user with no Keycloak account, or
-    whose account is disabled (e.g. a retired learner), keeps the platform email.
+    platform email rather than share one. A user with no Keycloak account, a
+    disabled account, or deactivated on the platform (a retired learner, whose
+    Keycloak account stays enabled with the real email) keeps the platform email.
     platform_email is always the platform email.
   model: dim_user
   given:
@@ -2689,6 +2692,12 @@ unit_tests:
       user_created_on: '2024-01-01T00:00:00'
     - user_id: 204
       user_global_id: gid-disabled
+      user_email: disabled@example.com
+      user_is_active: true
+      user_joined_on: '2024-01-01T00:00:00'
+      user_created_on: '2024-01-01T00:00:00'
+    - user_id: 205
+      user_global_id: gid-retired
       user_email: retired@retired.invalid
       user_is_active: false
       user_joined_on: '2024-01-01T00:00:00'
@@ -2709,8 +2718,11 @@ unit_tests:
       user_email: taken@example.com
       user_is_enabled: true
     - user_id: gid-disabled
-      user_email: real@example.com
+      user_email: other@example.com
       user_is_enabled: false
+    - user_id: gid-retired
+      user_email: real@example.com
+      user_is_enabled: true
   - input: ref('int__bootcamps__users')
     rows: []
   - input: ref('int__mitx__users')
@@ -2749,7 +2761,9 @@ unit_tests:
       mitxpro_application_user_id: null}
     - {email: plain@example.com, platform_email: plain@example.com, mitlearn_user_id: 203,
       mitxpro_application_user_id: null}
-    - {email: retired@retired.invalid, platform_email: retired@retired.invalid, mitlearn_user_id: 204,
+    - {email: disabled@example.com, platform_email: disabled@example.com, mitlearn_user_id: 204,
+      mitxpro_application_user_id: null}
+    - {email: retired@retired.invalid, platform_email: retired@retired.invalid, mitlearn_user_id: 205,
       mitxpro_application_user_id: null}
     - {email: taken@example.com, platform_email: taken@example.com, mitlearn_user_id: null,
       mitxpro_application_user_id: 42}

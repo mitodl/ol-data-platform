@@ -26,7 +26,7 @@ contract:
     dataType: VARCHAR
     constraint: NOT_NULL
     description: User email, from the Keycloak account when the user has an enabled
-      one.
+      one and is not deactivated on MITx Online or MIT Learn.
   - name: platform_email
     dataType: VARCHAR
     constraint: NOT_NULL
