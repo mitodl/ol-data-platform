@@ -7,6 +7,8 @@ unit_tests:
     time
     and redeemed email are read from the bought run, so the deferred enrollment keeps
     them. An order that was not deferred still matches on the enrollment's own run.
+    user_email and receipt_payer_email are the platform email the order was made
+    with, not the Keycloak email.
   model: enrollment_detail_report
   given:
   - input: ref('tfact_enrollment')
@@ -44,7 +46,9 @@ unit_tests:
   - input: ref('dim_discount')
     rows: []
   - input: ref('tfact_payment')
-    rows: []
+    rows:
+    - {payment_id: 1, order_id: 9001, platform_fk: "P_MXO", user_fk: "U1", transaction_type: "payment",
+      is_successful: true, transaction_created_on: "2024-01-05T00:00:00"}
   - input: ref('dim_payment_method')
     rows: []
   - input: ref('dim_program')
@@ -68,6 +72,6 @@ unit_tests:
   expect:
     rows:
     - {enrollment_key: "DEFERRED", order_id: 9001, courserunenrollment_upgraded_on: "2024-01-05",
-      redeemed_email: "redeemed-one@example.com"}
+      redeemed_email: "redeemed-one@example.com", user_email: "one@example.com", receipt_payer_email: "one@example.com"}
     - {enrollment_key: "NOT_DEFERRED", order_id: 9002, courserunenrollment_upgraded_on: "2024-01-06",
-      redeemed_email: "redeemed-two@example.com"}
+      redeemed_email: "redeemed-two@example.com", user_email: "two@example.com", receipt_payer_email: null}
