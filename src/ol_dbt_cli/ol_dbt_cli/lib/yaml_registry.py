@@ -270,7 +270,7 @@ def build_yaml_registry(models_dir: Path) -> YamlRegistry:
     return registry
 
 
-def collect_source_tables(models_dir: Path, source_name: str) -> set[str]:
+def collect_source_table_definitions(models_dir: Path, source_name: str) -> dict[str, YamlSourceTable]:
     """Every table declared under *source_name*, unioned across all schema files.
 
     :func:`build_yaml_registry` keys sources by name, so the last file declaring
@@ -278,10 +278,23 @@ def collect_source_tables(models_dir: Path, source_name: str) -> set[str]:
     model's source reference at a time, but wrong for enumeration:
     ``ol_warehouse_raw_data`` is re-declared in each staging directory's sources
     file, so reading its tables off the registry yields the last directory's
-    handful instead of all 374.
+    handful instead of all 374. A table declared in two files takes the last
+    file's definition, in path order; its columns are not merged.
+
+    :param models_dir: the dbt project's models directory.
+    :param source_name: the source whose tables to collect.
+    :returns: each table's definition, keyed by table name.
+    :rtype: dict[str, YamlSourceTable]
     """
-    tables: set[str] = set()
+    tables: dict[str, YamlSourceTable] = {}
     for yaml_path in sorted({*models_dir.rglob("*.yml"), *models_dir.rglob("*.yaml")}):
         _, sources = _parse_yaml_file(yaml_path)
-        tables.update(*(source.tables for source in sources if source.name == source_name), set())
+        for source in sources:
+            if source.name == source_name:
+                tables.update(source.tables)
     return tables
+
+
+def collect_source_tables(models_dir: Path, source_name: str) -> set[str]:
+    """Return the names of the tables :func:`collect_source_table_definitions` collects."""
+    return set(collect_source_table_definitions(models_dir, source_name))
