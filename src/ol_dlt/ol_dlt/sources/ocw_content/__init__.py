@@ -82,7 +82,7 @@ from dlt.common.libs.pyarrow import py_arrow_to_table_schema_columns
 from dlt.common.schema.utils import new_table
 from pyiceberg.exceptions import NoSuchTableError
 
-from ol_dlt import config, tika
+from ol_dlt import config, s3, tika
 from ol_dlt.extraction import (
     STATUS_FAILED,
     STATUS_MISSING,
@@ -783,7 +783,7 @@ def ocw_content_source(  # noqa: PLR0913
         recorded = recorded_courses()
         now = datetime.now(tz=UTC)
         known = len(recorded)
-        fs = s3fs.S3FileSystem(anon=True, use_listings_cache=False)
+        fs = s3.filesystem(anon=True)
         live = list_courses(fs, bucket)
         scope = courses if courses is not None or force is None else sorted(force)
 

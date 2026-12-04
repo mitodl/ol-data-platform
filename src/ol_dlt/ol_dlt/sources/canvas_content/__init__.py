@@ -94,7 +94,7 @@ import pyarrow as pa
 import pypdf
 import s3fs
 
-from ol_dlt import config, tika
+from ol_dlt import config, s3, tika
 from ol_dlt.extraction import (
     STATUS_EMPTY,
     STATUS_UNREADABLE,
@@ -710,7 +710,7 @@ def canvas_content_source(
         state = dlt.current.resource_state()
         versions: dict[str, str] = state.setdefault("course_versions", {})
         now = datetime.now(tz=UTC)
-        fs = s3fs.S3FileSystem(use_listings_cache=False)
+        fs = s3.filesystem()
         archives = latest_archives(fs, bucket)
         if not archives:
             # Every course would look gone.
