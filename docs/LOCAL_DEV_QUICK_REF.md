@@ -96,8 +96,9 @@ labelled copy needs `--label <label>`):
 # List
 bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa
 
-# Drop (requires typing the copy's name)
-bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa --execute
+# Drop (requires typing the copy's name). --vault-admin also revokes the grants
+# naming the copy, which outlive the drop (needs Vault's admin OIDC role)
+bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa --execute --vault-admin
 ```
 
 ## Cleanup Trino Dev Schemas

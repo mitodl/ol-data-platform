@@ -1052,7 +1052,10 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
         ),
     ] = None,
     execute: Annotated[
-        bool, Parameter(help="Drop the tables and schemas, and revoke the grants (default: list them only).")
+        bool,
+        Parameter(
+            help="Drop the tables and schemas, and with --vault-admin revoke the grants (default: list them only)."
+        ),
     ] = False,
     yes: Annotated[bool, Parameter(help="Skip the typed confirmation (not with --suffix).")] = False,
     vault_admin: Annotated[
@@ -1149,10 +1152,18 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
                 console.print("Aborted; nothing dropped.")
                 sys.exit(1)
         dropped = drop_copy(cursor, lake, tables)
-        # Read back, so a grant the REVOKEs missed fails the run rather than passing unseen.
-        revoked = admin is None or (
-            revoke_grants(admin.cursor(), revokes) and not list_copy_grants(admin.cursor(), lake, prefix, layers)
-        )
+        revoked = True
+        if admin is not None:
+            if not dropped:
+                # What failed to drop keeps its grants, so its readers keep access until a
+                # rerun drops it. The rest go: a schema still holding a Trino view fails to
+                # drop on every run, and its tables' grants would otherwise never be revoked.
+                left = _objects_left(cursor, lake, tables)
+                revokes = [revoke for revoke in revokes if _granted_object(revoke) not in left]
+            revoked = revoke_grants(admin.cursor(), revokes)
+            # Read back, so a grant the REVOKEs missed fails the run rather than passing unseen.
+            if dropped:
+                revoked = revoked and not list_copy_grants(admin.cursor(), lake, prefix, layers)
         if admin is None:
             _print_grants_left(env, prefix)
         if not (dropped and revoked):
@@ -1161,6 +1172,24 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
         connection.close()
         if admin is not None:
             admin.close()
+
+
+def _objects_left(cursor: Any, lake: _LakeTarget, tables: dict[str, list[str]]) -> set[str]:  # noqa: ANN401
+    """Return the schemas of *tables* still in *lake*, and their tables as ``schema.table``."""
+    cursor.execute(f"SHOW DATABASES FROM `{lake.catalog}`")
+    existing = {str(name) for (name,) in cursor.fetchall()}
+    left: set[str] = set()
+    for schema in tables:
+        if schema in existing:
+            left.add(schema)
+            cursor.execute(f"SHOW TABLES FROM {qualified_name(lake.catalog, schema)}")
+            left |= {f"{schema}.{name}" for (name,) in cursor.fetchall()}
+    return left
+
+
+def _granted_object(revoke: str) -> str:
+    """Return the object a REVOKE from :func:`list_copy_grants` names: ``schema.table``, or a schema."""
+    return revoke.rsplit(" FROM ROLE ", 1)[0].rsplit(" ", 1)[-1].replace("`", "")
 
 
 def _print_grants_left(env: str, prefix: str) -> None:

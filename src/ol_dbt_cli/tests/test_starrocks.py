@@ -1442,22 +1442,29 @@ _QA_DATABASES = [
 
 
 def _fake_lake(mock_connect: MagicMock, failing: frozenset[str] = frozenset()) -> list[str]:
-    """Answer SHOW DATABASES / SHOW TABLES from _QA_DATABASES, fail the *failing* statements, record every one."""
+    """Answer SHOW DATABASES / SHOW TABLES from _QA_DATABASES, fail the *failing* statements, record every one.
+
+    A DROP that doesn't fail removes what it names from later SHOW answers.
+    """
     calls: list[str] = []
     cursor = mock_connect.return_value.cursor.return_value
     result: list[list[tuple[str]]] = [[]]
+    dropped: set[str] = set()
 
     def execute(sql: str) -> None:
         from mysql.connector import errors  # noqa: PLC0415
 
         calls.append(sql)
         if sql.startswith("SHOW DATABASES"):
-            result[0] = [(name,) for name in _QA_DATABASES]
+            result[0] = [(name,) for name in _QA_DATABASES if name not in dropped]
         elif sql.startswith("SHOW TABLES"):
             schema = sql.split("`.`")[1].rstrip("`")
-            result[0] = [(f"{schema}_t1",), (f"{schema}_t2",)]
+            names = [f"{schema}_t1", f"{schema}_t2"]
+            result[0] = [(name,) for name in names if f"{schema}.{name}" not in dropped]
         elif sql in failing:
             raise errors.ProgrammingError(msg="Database still contains non-Iceberg tables")
+        elif sql.startswith("DROP"):
+            dropped.add(".".join(part.strip("`") for part in sql.split()[4].split("`.`")[1:]))
 
     cursor.execute.side_effect = execute
     cursor.fetchall.side_effect = lambda: result[0]
@@ -1832,3 +1839,51 @@ def test_cleanup_ignores_an_odd_grant_on_another_copy(mock_port_forward, mock_co
     assert [sql for sql in calls if sql.startswith("REVOKE")] == [
         "REVOKE SELECT ON TABLE ol_warehouse_qa_alice.t1 FROM ROLE 'ol_data_analyst'"
     ]
+
+
+_SURVIVING_REVOKE = (
+    "REVOKE SELECT ON TABLE ol_warehouse_qa_alice_zendesk.ol_warehouse_qa_alice_zendesk_t1 FROM ROLE 'ol_data_analyst'"
+)
+
+
+@pytest.mark.parametrize(
+    ("failing", "kept"),
+    [
+        pytest.param(
+            "DROP TABLE IF EXISTS `ol_data_lake_qa`.`ol_warehouse_qa_alice_zendesk`."
+            "`ol_warehouse_qa_alice_zendesk_t1` FORCE",
+            [
+                _SURVIVING_REVOKE,
+                "REVOKE USAGE ON DATABASE ol_warehouse_qa_alice_zendesk FROM ROLE 'ol_researcher'",
+            ],
+            id="a-table",
+        ),
+        pytest.param(
+            "DROP DATABASE IF EXISTS `ol_data_lake_qa`.`ol_warehouse_qa_alice_zendesk`",
+            ["REVOKE USAGE ON DATABASE ol_warehouse_qa_alice_zendesk FROM ROLE 'ol_researcher'"],
+            id="a-schema-holding-a-trino-view",
+        ),
+    ],
+)
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials", return_value=("v-admin", "secret"))
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
+def test_cleanup_keeps_the_grants_of_what_it_failed_to_drop(
+    mock_port_forward, mock_connect, mock_vault, alice, failing: str, kept: list[str]
+) -> None:
+    """Readers keep access to what survives; every other grant naming the copy still goes."""
+    _fake_lake(mock_connect, failing=frozenset({failing}))
+    on_surviving_table = (
+        "ol_data_analyst",
+        "ol_data_lake_qa",
+        "GRANT SELECT ON TABLE ol_warehouse_qa_alice_zendesk.ol_warehouse_qa_alice_zendesk_t1 "
+        "TO ROLE 'ol_data_analyst'",
+    )
+    calls = _fake_admin(mock_connect, extra_grants=(on_surviving_table,))
+
+    with pytest.raises(SystemExit) as exc:
+        cleanup(env="qa", label="zendesk", execute=True, yes=True, vault_admin=True)
+
+    assert exc.value.code == 1
+    listed = [*_COPY_REVOKES, _SURVIVING_REVOKE]
+    assert [sql for sql in calls if sql.startswith("REVOKE")] == [r for r in listed if r not in kept]
