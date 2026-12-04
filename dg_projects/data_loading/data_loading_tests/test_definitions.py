@@ -32,6 +32,7 @@ from ol_dlt.sources import (
     mitlearn_app,
     mitxonline_app,
     ocw_studio_app,
+    ovs_app,
     xpro_app,
 )
 from sqlalchemy.engine import URL
@@ -284,6 +285,7 @@ _QA_FIRST_SPECS = {
     "learn_ai_app": learn_ai_app.LEARN_AI_APP_SPEC,
     "ocw_studio_app": ocw_studio_app.OCW_STUDIO_APP_SPEC,
     "micromasters_app": micromasters_app.MICROMASTERS_APP_SPEC,
+    "ovs_app": ovs_app.OVS_APP_SPEC,
     **{spec.name: spec for spec in edxapp.EDXAPP_SPECS.values()},
 }
 

@@ -51,6 +51,7 @@ from ol_dlt.sources import (
     ocw_studio_app,
     oll,
     openlearning,
+    ovs_app,
     podcast_rss,
     posthog_events,
     search_console,
@@ -375,6 +376,7 @@ QA_FIRST_APP_DATABASES: dict[str, tuple[Callable[[], Any], Any]] = {
         micromasters_app.build_source,
         micromasters_app.micromasters_app_pipeline,
     ),
+    "ovs_app": (ovs_app.build_source, ovs_app.ovs_app_pipeline),
     **{
         spec.name: (
             edxapp.source_builder(deployment),

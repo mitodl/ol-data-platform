@@ -61,6 +61,7 @@ def test_every_source_package_is_covered() -> None:
         "ocw_studio_app",
         "oll",
         "openlearning",
+        "ovs_app",
         "podcast_rss",
         "posthog_events",
         "search_console",
