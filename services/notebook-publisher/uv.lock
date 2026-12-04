@@ -621,23 +621,6 @@ wheels = [
 ]
 
 [[package]]
-name = "loro"
-version = "1.19.0"
-source = { registry = "https://pypi.org/simple" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/73/5c/e60e2c95cae424ffb3ced16a1939099e07e73ee57d2b1a8e5b0cc46f2228/loro-1.19.0-cp313-cp313-macosx_10_12_x86_64.whl", hash = "sha256:8e659c3837a614fd098610432d236fd3c7052b006561568066f800888faf349b", size = 4251650, upload-time = "2026-11-23T16:21:59.46Z" },
-    { url = "https://files.pythonhosted.org/packages/d4/58/73c8bc37a1c797d66ab068178958693b519cb55bd4930354a407153f42b4/loro-1.19.0-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:f8a221254ac4c6b1b4b5f93dc54b486145f52fafa9ac3f94509406504e7909f9", size = 4003671, upload-time = "2026-11-23T16:21:48.516Z" },
-    { url = "https://files.pythonhosted.org/packages/6e/81/1c7f0362b979dc01558faf7a9865812ad247c4ad361b08033dfcb110fc2d/loro-1.19.0-cp313-cp313-manylinux1_i686.manylinux_2_5_i686.whl", hash = "sha256:48716a940025c203c1a2f2b058a82ae28606d4a462d18da4c90c4587d2c278dd", size = 4924493, upload-time = "2026-11-23T16:21:24.894Z" },
-    { url = "https://files.pythonhosted.org/packages/b8/96/1fb6b2923303a6d5533bc044d9cd3fc3487a9040e9532732710edbaed1ca/loro-1.19.0-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:9cd4f920c604917b3d9e23e11a91afbddfcab59b7885f79caa7e6b6e700ae011", size = 4413515, upload-time = "2026-11-23T16:20:37.926Z" },
-    { url = "https://files.pythonhosted.org/packages/a5/db/25bbe16c594753d3f5199835493b71a4748b66d7a8d83ba524785c24ab8d/loro-1.19.0-cp313-cp313-manylinux2014_armv7l.manylinux_2_17_armv7l.whl", hash = "sha256:66a1b88c88d530fc6ca99c7e86451444ccf0b1c5578b40216fa496725139e5a7", size = 4519125, upload-time = "2026-11-23T16:20:49.892Z" },
-    { url = "https://files.pythonhosted.org/packages/8b/9c/841765a8e10130606f3a0123f9bea7588f9fa6e388bb841574e58e5292d2/loro-1.19.0-cp313-cp313-manylinux2014_ppc64le.manylinux_2_17_ppc64le.whl", hash = "sha256:1d84f65869d82b97ed92172eeeda45a4012ed9794a3bbde88eae942c171572b7", size = 4989810, upload-time = "2026-11-23T16:21:01.286Z" },
-    { url = "https://files.pythonhosted.org/packages/9b/04/abbabc893c00b736d39959a047c6616e9304ff81a40317cd43c672b70005/loro-1.19.0-cp313-cp313-manylinux2014_s390x.manylinux_2_17_s390x.whl", hash = "sha256:9b968bf6d154acacf56b9d01dca98d605f69c1b63bf7208bcf869b24863c5ef0", size = 4692322, upload-time = "2026-11-23T16:21:13.086Z" },
-    { url = "https://files.pythonhosted.org/packages/2d/27/0f6736dd39b1ad45cc98f8b4f58d9e4c070f954441b9fef6cd0eeb2f21a5/loro-1.19.0-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:57a880d4d78b216630fe15a01107317306e6fc9d69143f2bd434fea7d3995caa", size = 4436591, upload-time = "2026-11-23T16:21:36.962Z" },
-    { url = "https://files.pythonhosted.org/packages/d3/63/1dc92fd037f354ba3e1afe3cd3d27c0d3124a4a8200bcfa2ec133b15e813/loro-1.19.0-cp313-cp313-musllinux_1_2_aarch64.whl", hash = "sha256:05992cd433976224242884a841c4e31158bfdb9e01cbd04064f4ccf51dd05491", size = 4587445, upload-time = "2026-11-23T16:22:11.641Z" },
-    { url = "https://files.pythonhosted.org/packages/08/84/71dabc9c3c61a5917576bd2f230002cc28d24415be633f657c70c20daa99/loro-1.19.0-cp313-cp313-musllinux_1_2_armv7l.whl", hash = "sha256:3584f16fcbee3c180129e03493ea60f18e0e477b5e3cb278235c0793565ca7cc", size = 4791109, upload-time = "2026-11-23T16:22:23.386Z" },
-]
-
-[[package]]
 name = "mako"
 version = "1.4.3"
 source = { registry = "https://pypi.org/simple" }
@@ -651,14 +634,13 @@ wheels = [
 
 [[package]]
 name = "marimo"
-version = "0.25.2"
+version = "0.26.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click", marker = "sys_platform != 'emscripten'" },
     { name = "docutils" },
     { name = "itsdangerous" },
     { name = "jedi" },
-    { name = "loro", marker = "sys_platform != 'android' and sys_platform != 'emscripten'" },
     { name = "markdown" },
     { name = "msgspec" },
     { name = "narwhals" },
@@ -674,9 +656,9 @@ dependencies = [
     { name = "uvicorn", marker = "sys_platform != 'emscripten'" },
     { name = "websockets", marker = "sys_platform != 'emscripten'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/5a/d6/f4aae3466a41d34952ac84a4b9bcd83744da592b496c98e34ccd2a0f20d9/marimo-0.25.2.tar.gz", hash = "sha256:3cfa38ac84c66625e1f7cb7dc81a41ebd592244000ffe37effb28a91765056b0", size = 38844392, upload-time = "2026-10-19T20:10:30.145Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/30/92/2c76c36c966b1dd0a66f86186cb4190458944e2eda2c4bc9fe0bfbd3c7a5/marimo-0.26.0.tar.gz", hash = "sha256:5b84aadab56724c4da86ec21f88e6fc7b5f40507ef486a1cac71d6518fca2e3c", size = 37932349, upload-time = "2026-11-24T23:53:12.311Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/06/5c/c26a57aefe28fceab762ad104744c1af18a4b62809629897722c866bbd2f/marimo-0.25.2-py3-none-any.whl", hash = "sha256:7acb7a433755c6d965c03e07725477ab63804f6667ba9e37e4da582f358018c7", size = 39465510, upload-time = "2026-10-19T20:10:25.147Z" },
+    { url = "https://files.pythonhosted.org/packages/d6/df/f54fb8ca074936141eb3f9684abc0ec8ba3f6bd2d63befefc935bc9ce166/marimo-0.26.0-py3-none-any.whl", hash = "sha256:ae87e8c7ba7dfb36148f94bdaf2febf3e22816723d3cca97c3aa0e28b75450e3", size = 38526235, upload-time = "2026-11-24T23:53:08.812Z" },
 ]
 
 [[package]]
@@ -800,7 +782,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
     { name = "jupyterhub", specifier = ">=5.3,<6" },
     { name = "kubernetes", specifier = ">=31" },
-    { name = "marimo", specifier = "==0.25.2" },
+    { name = "marimo", specifier = "==0.26.0" },
     { name = "pydantic", specifier = ">=2.10" },
     { name = "pydantic-settings", specifier = ">=2.7" },
     { name = "uvicorn", specifier = ">=0.34" },
