@@ -5,50 +5,98 @@
   Episodes live in integrations__learn__podcast_episodes, joined on readable_id.
 
   STALENESS: raw__podcast__rss__channels is loaded with write_disposition=
-  "merge", so a podcast removed from mitodl/open-podcast-data is never deleted
-  -- it is left un-upserted, and its _dlt_load_id stays behind at the last load
-  that saw it. A plain full-table read would therefore keep delivering removed
-  podcasts forever, and MIT Learn (which unpublishes only what is ABSENT from
-  the rows it pulls) could never retire one.
+  "merge", so a podcast that stops loading keeps its last row. That happens for
+  two reasons, which MIT Learn (it unpublishes only what is ABSENT from the rows
+  it pulls) needs told apart: the podcast was removed from
+  mitodl/open-podcast-data and should go, or its feed failed to fetch or parse
+  (or its config file stopped parsing), and a transient failure must not
+  unpublish a live podcast and all its episodes.
 
-  Rows are kept while the load that last saw them is less than
-  {{ var('podcast_absence_grace_hours', 60) }} hours older than the newest
-  podcast load, rather than only the newest load. The grace period exists
-  because the dlt source SKIPS a feed it cannot fetch or parse: with a strict
-  most-recent-load filter, one transient RSS outage would drop that podcast
-  from the model and unpublish a live podcast and all its episodes. At the
-  daily 04:00 UTC load, a podcast missing two loads in a row (48h) is kept and
-  one missing three (72h) is dropped; 60h sits between them, so a few minutes
-  of start-time jitter can't decide it. While the loader itself is stopped
-  nothing ages out, because the window is measured from the newest load, not
-  from now.
-
-  The window is time, not a count of distinct load ids: the table holds only
-  the load ids its rows still carry, so a row left behind would stay "two
-  loads ago" until two more loads also left rows behind. The cost: on the
-  first load after the loader was down 60h or more, a feed that fails that
-  one time is dropped with no grace, since its row's load is as old as the
-  outage. Telling those apart needs a record of the loads that ran, which
-  raw doesn't have (dlt's _dlt_loads isn't in Glue).
+  raw__podcast__rss__feed_checks records, for every load, each config file it
+  read and whether that feed loaded. A podcast is kept while a config file in
+  the newest load names its feed, unless that config's last N checks all failed
+  (var podcast_failed_checks_before_drop, default 7: a week of the daily
+  04:00 UTC load). A config that can't be read keeps naming the feed
+  it last named, so a broken YAML edit counts as a failing feed rather than a
+  removal. Neither rule reads how long ago a load ran, so a loader outage of any
+  length changes nothing.
 #}
 
 with channels as (
     select * from {{ ref('stg__podcast__rss__channels') }}
 )
 
--- A dlt load id is the load's start time in epoch seconds. The episodes
--- view measures from this same instant (podcast_newest_load).
-, newest_load as (
-    select {{ podcast_newest_load() }} as loaded_at
+, checks as (
+    select
+        podcast_config_file
+        , podcast_rss_url
+        , feed_check_outcome
+        , {{ dlt_load_id_timestamp('feed_check_dlt_load_id') }} as checked_at
+    from {{ ref('stg__podcast__rss__feed_checks') }}
+)
+
+, newest_check as (
+    select max(checked_at) as checked_at from checks
+)
+
+-- The config files open-podcast-data holds now: the ones the newest load read.
+, configured as (
+    select distinct checks.podcast_config_file
+    from checks
+    inner join newest_check on checks.checked_at = newest_check.checked_at
+)
+
+-- The feed each config file names, as of the newest load that could read it.
+, config_feeds as (
+    select
+        podcast_config_file
+        , podcast_rss_url
+    from (
+        select
+            podcast_config_file
+            , podcast_rss_url
+            , row_number() over (
+                partition by podcast_config_file order by checked_at desc
+            ) as recency
+        from checks
+        where podcast_rss_url is not null
+    ) as named
+    where recency = 1
+)
+
+, failing as (
+    select podcast_config_file
+    from (
+        select
+            podcast_config_file
+            , feed_check_outcome
+            , row_number() over (
+                partition by podcast_config_file order by checked_at desc
+            ) as recency
+        from checks
+    ) as recent
+    where recency <= {{ var('podcast_failed_checks_before_drop', 7) }}
+    group by podcast_config_file
+    having
+        count(*) = {{ var('podcast_failed_checks_before_drop', 7) }}
+        and sum(case when feed_check_outcome = 'fetched' then 1 else 0 end) = 0
+)
+
+, current_feeds as (
+    select distinct config_feeds.podcast_rss_url
+    from configured
+    inner join config_feeds
+        on configured.podcast_config_file = config_feeds.podcast_config_file
+    left join failing
+        on configured.podcast_config_file = failing.podcast_config_file
+    where failing.podcast_config_file is null
 )
 
 , current_channels as (
     select channels.*
     from channels
-    cross join newest_load
-    where
-        {{ dlt_load_id_timestamp('channels.podcast_dlt_load_id') }}
-        > {{ dbt.dateadd('hour', -var('podcast_absence_grace_hours', 60), 'newest_load.loaded_at') }}
+    inner join current_feeds
+        on channels.podcast_rss_url = current_feeds.podcast_rss_url
 )
 
 select
