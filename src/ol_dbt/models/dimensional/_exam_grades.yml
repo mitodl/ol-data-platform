@@ -1,0 +1,239 @@
+---
+version: 2
+
+models:
+- name: dim_exam_run
+  description: >
+    Proctored exam offering dimension. Grain: one row per sitting of a DEDP
+    proctored exam for one course in one term. exam_run_source says where the row
+    comes from. micromasters rows are the MicroMasters exam runs (exams_examrun),
+    including the Pearson-era runs that have no course run. mitxonline rows are
+    MITx Online course runs that host an exam and that no exam run names: runs
+    holding an embedded 'proctored exam' unit, which dim_course_run gives a semester
+    from the run tag, and dedicated exam runs (title ending 'proctored exam'), whose
+    semester may be null. Built as a table: a few hundred rows, set when the
+    exam is scheduled, and nothing reads their history.
+  tests:
+  - dbt_utils.unique_combination_of_columns:
+      arguments:
+        combination_of_columns:
+        - exam_run_source
+        - source_id
+  config:
+    meta:
+      qa_branches:
+      - micromasters/app_postgres
+      - mitxonline/app_postgres
+      - mitxonline/course_structure
+  columns:
+  - name: exam_run_pk
+    data_type: varchar
+    description: >
+      str, surrogate primary key, dbt_utils.generate_surrogate_key over
+      exam_run_source and source_id
+    tests:
+    - not_null
+    - unique
+  - name: exam_run_source
+    data_type: varchar
+    description: >
+      str, where the offering is defined. micromasters for a MicroMasters exam run,
+      mitxonline for a MITx Online course run hosting an exam that no exam run names
+    tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values: ['micromasters', 'mitxonline']
+  - name: source_id
+    data_type: varchar
+    description: >
+      str, the offering's id in its source: the MicroMasters exam run id
+      (exams_examrun.id), or the MITx Online course run id for mitxonline rows
+    tests:
+    - not_null
+  - name: examrun_readable_id
+    data_type: varchar
+    description: >
+      str, the MITx Online course run that hosts the exam, e.g.,
+      course-v1:MITxT+14.100PEx+2T2022 for a dedicated exam run or
+      course-v1:MITxT+14.100x+1T2024 for an embedded exam unit. Null for
+      Pearson-era MicroMasters exam runs, which were not run on an Open edX course.
+  - name: exam_series_code
+    data_type: varchar
+    description: >
+      str, MicroMasters exam series code for the course's exam, e.g., MIT_14.100x.
+      Null for mitxonline rows.
+  - name: semester
+    data_type: varchar
+    description: >
+      str, the term the exam ran in, e.g., 2T2022. From the exam run for
+      micromasters rows and from the course run tag for mitxonline rows, which can
+      carry a suffix, e.g., 1T2022a. Null for a dedicated MITx Online exam run with
+      no embedded exam unit, which dim_course_run gives no semester.
+  - name: passing_grade
+    data_type: double
+    description: >
+      float, score needed to pass the exam, from 0.0 to 1.0. Null for mitxonline
+      rows, whose source records no threshold.
+  - name: examrun_description
+    data_type: varchar
+    description: str, the exam run description in MicroMasters. Null for mitxonline
+      rows.
+  - name: examrun_is_authorized
+    data_type: boolean
+    description: >
+      boolean, whether MicroMasters authorizes learners to take this exam run. Null
+      for mitxonline rows.
+  - name: course_fk
+    data_type: varchar
+    description: >
+      str, foreign key to dim_course. For micromasters rows, the current dim_course
+      row with the MicroMasters course's course_number, preferring MITx Online, then
+      edX.org, then the newest row: each DEDP course number has several dim_course
+      rows, and the MITx Online one is the course the exams run on. Titles therefore
+      come from MITx Online, not MicroMasters (e.g., "The Challenges of Global
+      Poverty", not "... (Intro)"): MicroMasters has no course environment of its
+      own, and DEDP courses now run on MITx Online. For mitxonline rows, the course
+      run's own course_fk.
+    tests:
+    - not_null
+    - relationships:
+        to: ref('dim_course')
+        field: course_pk
+  - name: courserun_fk
+    data_type: varchar
+    description: >
+      str, foreign key to dim_course_run for the MITx Online course run named by
+      examrun_readable_id. Null for Pearson-era exam runs, which have no course run.
+    tests:
+    - not_null:
+        config:
+          where: examrun_readable_id is not null
+    - relationships:
+        to: ref('dim_course_run')
+        field: courserun_pk
+        where: courserun_fk is not null
+  - name: examrun_created_on
+    data_type: varchar
+    description: >
+      timestamp, when the exam run was created in MicroMasters. Null for mitxonline
+      rows.
+  - name: examrun_updated_on
+    data_type: varchar
+    description: >
+      timestamp, when the exam run was last updated in MicroMasters. Null for
+      mitxonline rows.
+
+- name: tfact_exam_grade
+  description: >
+    Transaction fact table for proctored exam grades. Grain: one row per grade
+    record in the source, keyed on the exam offering (dim_exam_run). micromasters
+    rows are MicroMasters grades (grades_proctoredexamgrade), one per learner per
+    exam run. mitxonline rows come from int__mitxonline__proctored_exam_grades:
+    grades on a dedicated exam course run (which tfact_grade also holds, as plain
+    course run grades) and scores on an embedded 'proctored exam' unit. A learner
+    can have both a micromasters and a mitxonline row for one exam; consumers
+    decide which to keep. Built as a table: about 21k rows, so a full rebuild is
+    cheap and picks up dim_user re-keys without tfact_grade's stale-user_fk
+    reselect.
+  tests:
+  - dbt_utils.unique_combination_of_columns:
+      arguments:
+        combination_of_columns:
+        - grade_id
+        - platform
+  config:
+    meta:
+      qa_branches:
+      - micromasters/app_postgres
+      - mitxonline/app_postgres
+      - mitxonline/course_structure
+      - mitxonline/mysql
+  columns:
+  - name: exam_grade_pk
+    data_type: varchar
+    description: >
+      str, surrogate primary key, dbt_utils.generate_surrogate_key over grade_id and
+      platform
+    tests:
+    - not_null
+    - unique
+  - name: grade_id
+    data_type: varchar
+    description: >
+      str, the grade's id in its source system. MITx Online has no id spanning its
+      two exam forms, so mitxonline rows use a hash of the course run, the MITx
+      Online user id and grade_created_on.
+    tests:
+    - not_null
+  - name: exam_run_fk
+    data_type: varchar
+    description: str, foreign key to dim_exam_run
+    tests:
+    - not_null
+    - relationships:
+        to: ref('dim_exam_run')
+        field: exam_run_pk
+  - name: user_fk
+    data_type: varchar
+    description: >
+      str, foreign key to dim_user. micromasters rows resolve on
+      dim_user.micromasters_user_id. dim_user keeps one MicroMasters id per person,
+      so a learner with two MicroMasters accounts misses on the other; those rows
+      fall back to the MITx Online username MicroMasters links the account to
+      (social auth), matched to dim_user.user_mitxonline_username. mitxonline rows
+      resolve on dim_user.mitxonline_application_user_id. Null for a MicroMasters
+      account with neither match.
+    tests:
+    - not_null:
+        config:
+          severity: warn
+    - relationships:
+        to: ref('dim_user')
+        field: user_pk
+        where: user_fk is not null
+  - name: platform_fk
+    data_type: varchar
+    description: str, foreign key to dim_platform for the system the grade came from
+    tests:
+    - not_null
+    - relationships:
+        to: ref('dim_platform')
+        field: platform_pk
+  - name: platform
+    data_type: varchar
+    description: str, the system the grade came from, micromasters or mitxonline
+    tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values: ['micromasters', 'mitxonline']
+  - name: grade_value
+    data_type: double
+    description: float, the learner's exam grade, from 0.0 to 1.0
+    tests:
+    - not_null
+  - name: is_passing
+    data_type: boolean
+    description: >
+      boolean, whether the grade passed the exam, as MicroMasters recorded it. Null
+      for mitxonline rows.
+  - name: letter_grade
+    data_type: varchar
+    description: str, letter grade recorded in MicroMasters. Null for mitxonline rows.
+  - name: exam_taken_on
+    data_type: varchar
+    description: timestamp, when the learner sat the exam. Null for mitxonline rows.
+  - name: grade_created_on
+    data_type: varchar
+    description: timestamp, when the grade was first recorded in the source system
+    tests:
+    - not_null
+  - name: grade_updated_on
+    data_type: varchar
+    description: >
+      timestamp, when the grade was last updated in the source system. Null for
+      mitxonline rows.
+  - name: grade_date_key
+    data_type: integer
+    description: int, foreign key to dim_date for grade_created_on (YYYYMMDD)

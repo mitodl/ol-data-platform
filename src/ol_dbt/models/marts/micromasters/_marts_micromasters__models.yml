@@ -13,7 +13,12 @@ models:
       - mitxonline/mysql
   columns:
   - name: course_title
-    description: str, title of the course associated with the exam grade
+    description: >
+      str, title of the course associated with the exam grade, from the course's
+      MITx Online dim_course row for every row, MicroMasters grades included.
+      MicroMasters has no course environment of its own and DEDP courses now run on
+      MITx Online, so its own titles (e.g., "The Challenges of Global Poverty
+      (Intro)") are not used.
   - name: course_number
     description: str, course number, for example, 14.73x or JPAL102x
     tests:
@@ -23,15 +28,16 @@ models:
       or the courserun that contains the proctored exam unit, e.g., course-v1:MITxT+14.100x+1T2024.
       May be null for exam runs before 2022.
   - name: user_edxorg_username
-    description: str, username on edX.org
+    description: str, the learner's edX.org username, from dim_user
   - name: user_mitxonline_username
-    description: str, username on MITx Online
+    description: str, the learner's MITx Online username, from dim_user
   - name: user_full_name
-    description: str, user full name on MicroMasters or MITx Online
-  - name: user_micromasters_email
-    description: str, current user email on MicroMasters
-  - name: user_mitxonline_email
-    description: str, current user email on MITx Online
+    description: str, the learner's full name, from dim_user.full_name
+  - name: user_email
+    description: >
+      str, the learner's email, from dim_user.email (lowercased, and taken from the
+      account they used most recently). Null, as are the other user columns, for
+      the few MicroMasters grades whose account dim_user does not hold.
   - name: proctoredexamgrade_passing_grade
     description: float, passing grade for the exam run, range between 0 to 1. Null
       for MITx Online courses after 2T2022.
@@ -52,7 +58,7 @@ models:
   tests:
   - dbt_expectations.expect_compound_columns_to_be_unique:
       arguments:
-        column_list: ["user_micromasters_email", "user_mitxonline_email", "proctoredexamgrade_created_on"]
+        column_list: ["user_email", "proctoredexamgrade_created_on"]
 
 - name: marts__micromasters_course_certificates
   description: course certificates earned for MicroMasters programs. This include
