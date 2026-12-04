@@ -33,7 +33,8 @@ class HealthchecksIO(ConfigurableResource):
         return self.ping_host
 
     def send_update(self, method: Literal["start", "fail"] | None = None):
-        httpx.post(urllib.parse.urljoin(self.host, self.check_id, method))  # type: ignore[arg-type]
+        url = urllib.parse.urljoin(self.host, self.check_id)
+        httpx.post(f"{url}/{method}" if method else url)
 
     def setup_for_execution(self, context: InitResourceContext) -> None:  # noqa: ARG002
         if self.measure_time:
