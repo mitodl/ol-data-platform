@@ -43,7 +43,7 @@ from dagster import (
 from dagster._core.definitions.data_version import DATA_VERSION_TAG
 from google.cloud import storage
 from ol_orchestrate.lib.dagster_helpers import sanitize_mapping_key
-from ol_orchestrate.lib.openedx import un_nest_course_structure
+from ol_orchestrate.lib.openedx import read_tar_member, un_nest_course_structure
 from ol_orchestrate.lib.utils import flatten_nested_dict
 from ol_orchestrate.partitions.edxorg import course_and_source_partitions
 from pydantic import Field
@@ -59,6 +59,18 @@ edxorg_archive_partitions = DynamicPartitionsDefinition(name="edxorg_archive")
 edxorg_tracking_log_partitions = DynamicPartitionsDefinition(name="edxorg_tracking_log")
 raw_archive_asset_key = AssetKey(("edxorg", "raw_data_archive"))
 raw_tracking_log_asset_key = AssetKey(("edxorg", "raw_tracking_logs"))
+
+
+def _file_date(name: str) -> str:
+    """Return the YYYY-MM-DD date in an export's file name.
+
+    :raises ValueError: when the name holds no date
+    """
+    match = re.search(r"(\d{4}-\d{2}-\d{2})", name)
+    if match is None:
+        msg = f"{name} holds no YYYY-MM-DD date"
+        raise ValueError(msg)
+    return match.group(1)
 
 
 @sensor(
@@ -99,7 +111,7 @@ def gcs_edxorg_archive_sensor(context: SensorEvaluationContext):
                     "source": "edxorg",
                     "path": MetadataValue.path(f"gs://{bucket_name}/{file_.name}"),
                     "creation_date": datetime.strptime(
-                        re.search(r"(\d{4}-\d{2}-\d{2})", file_.name).groups()[0],  # type: ignore[union-attr]
+                        _file_date(file_.name),
                         "%Y-%m-%d",
                     )
                     .replace(tzinfo=UTC)
@@ -349,7 +361,7 @@ def process_edxorg_archive_bundle(  # noqa: PLR0915
                     archive_file.unlink()
                     continue
             else:
-                archive_file.write_bytes(archive.extractfile(tinfo).read())  # type: ignore[union-attr]
+                archive_file.write_bytes(read_tar_member(archive, tinfo))
             data_version = hashlib.file_digest(
                 archive_file.open("rb"), "sha256"
             ).hexdigest()
@@ -563,7 +575,7 @@ def gcs_edxorg_tracking_log_sensor(context: SensorEvaluationContext):
                     "source": "edxorg",
                     "path": MetadataValue.path(f"gs://{bucket_name}/{file_.name}"),
                     "creation_date": datetime.strptime(
-                        re.search(r"(\d{4}-\d{2}-\d{2})", file_.name).groups()[0],  # type: ignore[union-attr]
+                        _file_date(file_.name),
                         "%Y-%m-%d",
                     )
                     .replace(tzinfo=UTC)
