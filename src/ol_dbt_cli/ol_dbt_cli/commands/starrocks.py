@@ -117,12 +117,12 @@ _PORT_FORWARD_TIMEOUT = 15
 _VAULT_MOUNT = "database-starrocks"
 
 # `dbt_target` names a CLUSTER and its auth; `data_lake_env` names the external
-# catalog the b2b models READ. They are separate axes, and `ci` shows all three
-# coming apart at once: the target is *called* starrocks_production, it connects
-# to the CI cluster's own FE, and it reads the QA lake. Inferring any one of
-# those from another -- which `'qa' in target.name` did -- is what RFC 12711
-# step 1 exists to undo. Both are stated per environment rather than derived,
-# so adding an environment forces both answers.
+# catalog the b2b models READ. They are separate axes, and `ci` shows them
+# coming apart: the target is *called* starrocks_production, but it connects to
+# the CI cluster's own FE and reads the CI lake. Inferring one from the other --
+# which `'qa' in target.name` did -- is what RFC 12711 step 1 exists to undo.
+# Both are stated per environment rather than derived, so adding an environment
+# forces both answers.
 #
 # Mirrors STARROCKS_DBT_TARGET_MAP / DATA_LAKE_ENV_MAP in
 # lakehouse.lib.dbt_environment; keep the two in step. The `dev` targets differ
@@ -175,8 +175,8 @@ _ENVS: dict[str, dict[str, Any]] = {
         "dbt_target": "starrocks_production",
         "data_lake_env": "production",
     },
-    # The b2b default stays starrocks_production, reading the QA lake. CI's own
-    # lake, ol_data_lake_ci, is the `ci` target in _LAKE_TARGETS.
+    # The b2b default stays starrocks_production. CI's own lake,
+    # ol_data_lake_ci, is the `ci` target in _LAKE_TARGETS.
     "ci": {
         "host": "lakehouse.ci.starrocks.ol.mit.edu",
         "eks_context": "data-ci",
@@ -185,8 +185,10 @@ _ENVS: dict[str, dict[str, Any]] = {
         "vault_addr": "https://vault-ci.odl.mit.edu",
         "vault_mount": _VAULT_MOUNT,
         "dbt_target": "starrocks_production",
-        # Matches trino_catalog_map["ci"] in the lakehouse definitions.
-        "data_lake_env": "qa",
+        # Not QA: vault-ci issues no logins for QA's cluster, and a CI build
+        # that read QA would test against data the QA environment is still
+        # changing.
+        "data_lake_env": "ci",
         "port_forward": False,
     },
 }
@@ -804,7 +806,7 @@ def run(  # noqa: PLR0913
         err_console.print("[red]--local-port needs --port-forward[/]: without a tunnel dbt connects to the FE's 9030.")
         sys.exit(1)
     # Print the lake alongside the cluster. Which data you are reading is not
-    # inferable from the env name (`ci` is the CI cluster on the QA lake),
+    # inferable from the target name (`ci` builds starrocks_production on the CI lake),
     # and "you cannot tell which mode you are in" is the specific failure this
     # separation exists to fix -- so say it, every run.
     uses_vault = env_cfg["vault_addr"] is not None

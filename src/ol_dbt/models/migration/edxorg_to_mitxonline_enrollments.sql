@@ -121,7 +121,7 @@ with combined_enrollments as (
         , row_number() over (
             partition by certificate_page_id, signatory_ids
             order by wagtailcore_revision_id desc
-        ) as row_number
+        ) as revision_rank
     from mitxonline_certificate_revision
 )
 
@@ -148,7 +148,7 @@ with combined_enrollments as (
     inner join ranked_revisions
         on mitxonline_certificate_page.certificate_page_id = ranked_revisions.certificate_page_id
         and edx_signatories.signatory_ids = ranked_revisions.signatory_ids
-        and ranked_revisions.row_number = 1
+        and ranked_revisions.revision_rank = 1
 
     union all
 

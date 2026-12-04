@@ -100,9 +100,9 @@ checks).
 ol-dbt validate --only data_contract
 
 # Needs OM_SERVER_URL (e.g. https://data.ol.mit.edu/api) and OM_BOT_JWT_TOKEN
-ol-dbt contracts sync --service "Starburst Galaxy" --manifest <production manifest.json> --dry-run
-ol-dbt contracts sync --service "Starburst Galaxy" --manifest <production manifest.json>
-ol-dbt contracts validate --service "Starburst Galaxy" --manifest <production manifest.json>
+ol-dbt contracts sync --service "Data Lake" --manifest <production manifest.json> --dry-run
+ol-dbt contracts sync --service "Data Lake" --manifest <production manifest.json>
+ol-dbt contracts validate --service "Data Lake" --manifest <production manifest.json>
 ```
 
 `--service` is the OpenMetadata database service the warehouse tables are

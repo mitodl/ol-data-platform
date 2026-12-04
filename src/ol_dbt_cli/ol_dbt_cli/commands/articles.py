@@ -94,7 +94,7 @@ def sync(  # noqa: PLR0913
         str,
         Parameter(
             name=["--service"],
-            help='OpenMetadata database service that dbt relations live under, e.g. "Starburst Galaxy".',
+            help='OpenMetadata database service that dbt relations live under, e.g. "Data Lake".',
         ),
     ],
     starrocks_service: Annotated[

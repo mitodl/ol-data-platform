@@ -686,21 +686,29 @@ qa_observation_drift_schedules = (
     else []
 )
 
-# The PostHog staging model is fed by a dlt source rather than an Airbyte
-# connection, so no `sync_and_stage_*` job covers it (see non_airbyte_staging).
-# It gets its own hourly schedule because the source lands an hour at a time;
+# The PostHog staging models are fed by a dlt source rather than an Airbyte
+# connection, so no `sync_and_stage_*` job covers them (see non_airbyte_staging).
+# They get their own hourly schedule because the source lands an hour at a time;
 # the rest of that class is built daily below.
 #
 # data_loading lands the closed hour at :20 (see its posthog_events_ingest
 # schedule for the measured export lag); :35 leaves the load room to finish.
-POSTHOG_STAGING_MODEL = "stg__posthog__learn__s3__search_update_events"
+POSTHOG_STAGING_MODELS = (
+    "stg__posthog__learn__s3__search_update_events",
+    "stg__posthog__learn__s3__learning_resource_events",
+)
 posthog_staging_schedule = ScheduleDefinition(
     name="posthog_staging_hourly",
     job=define_asset_job(
         name="posthog_staging_job",
+        # Staging only: dbt_automation_sensor targets their children, so
+        # selecting those here would build them twice.
         selection=AssetSelection.keys(
-            get_asset_key_for_model([full_dbt_project], POSTHOG_STAGING_MODEL)
-        ).downstream(depth=1, include_self=True),
+            *(
+                get_asset_key_for_model([full_dbt_project], model)
+                for model in POSTHOG_STAGING_MODELS
+            )
+        ),
     ),
     cron_schedule="35 * * * *",
     execution_timezone="UTC",
@@ -729,7 +737,7 @@ staged_after_load_models = sorted(
     staging_models_reading(
         dbt_manifest,
         staged_after_load_raw_tables(inventory_units),
-        excluded={POSTHOG_STAGING_MODEL, *OCW_LEARN_MODELS},
+        excluded={*POSTHOG_STAGING_MODELS, *OCW_LEARN_MODELS},
     )
 )
 non_airbyte_tables = non_airbyte_raw_tables(inventory_units)
@@ -738,7 +746,7 @@ non_airbyte_staging_models = sorted(
         dbt_manifest,
         non_airbyte_tables,
         excluded={
-            POSTHOG_STAGING_MODEL,
+            *POSTHOG_STAGING_MODELS,
             # Where ocw_learn_automation_sensor or dlt_staging_automation_sensor
             # builds one, a daily build here would rebuild it a second time for
             # the same load.
