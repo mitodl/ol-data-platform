@@ -385,7 +385,7 @@ def _etag(info: dict[str, Any]) -> str:
 
 def _extract_text(
     fs: s3fs.S3FileSystem,
-    client: tika.TikaClient,
+    client: tika.TextExtractor,
     bucket: str,
     key: str,
     size: int,
@@ -421,7 +421,7 @@ def read_course(  # noqa: PLR0913
     *,
     fs: s3fs.S3FileSystem,
     pool: ThreadPoolExecutor,
-    client: tika.TikaClient,
+    client: tika.TextExtractor,
     bucket: str,
     slug: str,
     objects: CourseObjects,
@@ -716,7 +716,7 @@ def count_unpublished(
     Counted in dlt state over ``WAIT_BETWEEN_READS`` and not per load, because
     one sweep is split across loads wherever the byte budget falls.
     """
-    window = state.get("unpublish_window")
+    window: dict[str, Any] | None = state.get("unpublish_window")
     if window is None or waited(window["since"], now):
         window = {"since": now.isoformat(timespec="seconds"), "count": 0}
     count = window["count"] + added

@@ -1,5 +1,5 @@
 import shutil
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 from dagster import ConfigurableResource, InitResourceContext
@@ -80,5 +80,5 @@ class DailyResultsDir(BaseResultsDir):
                 self.date_override, self.date_format
             )
         else:
-            dir_date = datetime.utcnow()  # noqa: DTZ003
+            dir_date = datetime.now(tz=UTC)
         return dir_date.strftime(self.date_format)

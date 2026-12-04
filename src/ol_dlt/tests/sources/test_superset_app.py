@@ -91,6 +91,7 @@ def test_unparseable_and_non_object_documents_become_null() -> None:
 
 def test_an_overflowing_number_is_dropped_not_written_as_infinity() -> None:
     kept = superset_app.sanitize_log_json('{"duration": 1e400, "pk": 3}')
+    assert kept is not None
     assert json.loads(kept) == {"pk": 3}
 
 
@@ -99,6 +100,7 @@ def test_an_allow_listed_string_longer_than_the_cap_is_dropped() -> None:
     kept = superset_app.sanitize_log_json(
         json.dumps({"schema": long_value, "source": "dashboard"})
     )
+    assert kept is not None
     assert json.loads(kept) == {"source": "dashboard"}
 
 

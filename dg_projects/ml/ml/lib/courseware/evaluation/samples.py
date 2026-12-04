@@ -20,7 +20,7 @@ import json
 import math
 import re
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from itertools import combinations
 from pathlib import Path
@@ -722,7 +722,7 @@ def _source_texts(sources: pl.DataFrame) -> dict[tuple[str, str], tuple[str, str
 def _claim_window(
     claim: dict[str, Any],
     evidence: list[dict[str, Any]],
-    texts: dict[tuple[str, str], tuple[str, str]],
+    texts: Mapping[tuple[str, str], tuple[str, str]],
 ) -> tuple[str, list[dict[str, Any]]]:
     """Source excerpts around a claim's evidence, with the evidence spans in them.
 

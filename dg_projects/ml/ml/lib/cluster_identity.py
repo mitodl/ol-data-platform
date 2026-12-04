@@ -140,16 +140,17 @@ def _continued_matches(
     return matches
 
 
-def _majority_target(
+def _majority_target[K: (str, int)](
     members: frozenset[str],
-    candidates: dict[str, frozenset[str]] | dict[int, frozenset[str]],
-) -> tuple[str | int | None, float]:
+    candidates: dict[K, frozenset[str]],
+) -> tuple[K | None, float]:
     """Return the candidate key/id holding the largest share of members, and that
     share. (None, 0.0) if members is empty or nothing overlaps.
     """
     if not members:
         return None, 0.0
-    best_id, best_fraction = None, 0.0
+    best_id: K | None = None
+    best_fraction = 0.0
     for candidate_id, candidate_members in candidates.items():
         fraction = len(members & candidate_members) / len(members)
         if fraction > best_fraction:
@@ -171,7 +172,7 @@ def _merge_targets(
             active_cluster_members[old_key], new_cluster_members
         )
         if best_new_id is not None and best_fraction > 0.5:  # noqa: PLR2004
-            merge_target_of[old_key] = best_new_id  # type: ignore[assignment]
+            merge_target_of[old_key] = best_new_id
     return merge_target_of
 
 
@@ -261,7 +262,7 @@ def match_clusters(
         )
         if best_old_key is not None and best_fraction > 0.5:  # noqa: PLR2004
             key = new_cluster_key()
-            matches.append(ClusterMatch(new_id, key, "split", best_old_key, None))  # type: ignore[arg-type]
+            matches.append(ClusterMatch(new_id, key, "split", best_old_key, None))
             lineage_rows.append(
                 {
                     "prior_cluster_key": best_old_key,

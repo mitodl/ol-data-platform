@@ -17,6 +17,7 @@ from ol_orchestrate.lib.openedx import (
     course_export_task_id,
     generate_block_indexes,
     process_course_xml_blocks,
+    read_tar_member,
     un_nest_course_structure,
 )
 
@@ -36,8 +37,7 @@ def bundle_members(bundle: CourseStaticAssetsBundle) -> list[tuple[str, bytes]]:
     """Read back the (path, bytes) pairs the bundle actually wrote."""
     with tarfile.open(bundle.archive_path, "r:gz") as tar:
         return [
-            (member.name, tar.extractfile(member).read())  # type: ignore[union-attr]
-            for member in tar.getmembers()
+            (member.name, read_tar_member(tar, member)) for member in tar.getmembers()
         ]
 
 

@@ -1056,7 +1056,7 @@ def render(  # noqa: C901, PLR0912, PLR0915
     for key, tagged_connections in grouped.items():
         deployment, layer = key
         todos: list[str] = []
-        actors = []
+        actors: list[dict[str, Any]] = []
         for environment, connection in tagged_connections:
             source = sources_by_id.get(connection["sourceId"], {})
             group = dagster_group_name(connection["name"])

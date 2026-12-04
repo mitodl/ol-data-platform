@@ -18,11 +18,15 @@ from openai import OpenAI
 class _FakeLLM:
     """Stands in for LLMClientFactory: a real one needs a Vault resource to build."""
 
-    def __init__(self, client: object, client_class: str = "openai") -> None:
+    def __init__(
+        self,
+        client: Anthropic | AnthropicBedrock | OpenAI,
+        client_class: str = "openai",
+    ) -> None:
         self._client = client
         self.client_class = client_class
 
-    def get_client(self) -> object:
+    def get_client(self) -> Anthropic | AnthropicBedrock | OpenAI:
         return self._client
 
 

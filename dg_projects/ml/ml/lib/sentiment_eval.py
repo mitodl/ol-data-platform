@@ -19,13 +19,13 @@ from anthropic import Anthropic, AnthropicBedrock
 from dagster import get_dagster_logger
 from ml.lib.courseware.extract import Effort
 from ml.lib.llm_client_adapters import (
+    LLMClientSource,
     build_llm_client,
     call_anthropic,
     call_openai,
     message_text,
     raise_if_claude_model_on_openai,
 )
-from ml.resources.llm import LLMClientFactory
 from ml.resources.opik_auth import render_prompt, traced
 from openai import OpenAI
 from sklearn.linear_model import LogisticRegression
@@ -335,7 +335,7 @@ class OpenAISentimentClient:
 
 
 def build_sentiment_client(
-    llm: LLMClientFactory,
+    llm: LLMClientSource,
     model_version: str | None = None,
     bedrock_model_version: str | None = None,
 ) -> AnthropicSentimentClient | OpenAISentimentClient:

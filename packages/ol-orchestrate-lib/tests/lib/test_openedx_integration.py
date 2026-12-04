@@ -17,6 +17,7 @@ from ol_orchestrate.lib.openedx import (
     CourseStaticAssetsBundle,
     CourseXmlBlock,
     process_course_xml_blocks,
+    read_tar_member,
 )
 
 DOWNLOADS = Path.home() / "Downloads"
@@ -227,7 +228,7 @@ def test_real_archive_static_assets_are_bytes(
         with tarfile.open(bundle.archive_path, "r:gz") as tar:
             for member in tar.getmembers():
                 assert len(member.name) > 0
-                assert isinstance(tar.extractfile(member).read(), bytes)  # type: ignore[union-attr]
+                assert isinstance(read_tar_member(tar, member), bytes)
     finally:
         bundle.archive_path.unlink(missing_ok=True)
 

@@ -2,6 +2,7 @@
 
 import os
 import re
+from typing import overload
 
 import polars as pl
 from dagster import (
@@ -178,6 +179,10 @@ def _get_anonymizer() -> AnonymizerEngine:
     return _anonymizer
 
 
+@overload
+def _redact_text(value: str) -> str: ...
+@overload
+def _redact_text(value: None) -> None: ...
 def _redact_text(value: str | None) -> str | None:
     if value is None:
         return None

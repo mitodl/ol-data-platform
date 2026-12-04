@@ -59,7 +59,7 @@ def operator_pod(notebook: dict[str, Any]) -> dict[str, Any]:
     overrides = copy.deepcopy(spec.get("podOverrides", {}))
     name = notebook["metadata"]["name"]
     secret = spec["auth"]["password"]["secretKeyRef"]["name"]
-    containers = {
+    containers: dict[str, dict[str, Any]] = {
         "marimo": {
             "name": "marimo",
             "image": spec["image"],

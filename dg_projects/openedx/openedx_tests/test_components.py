@@ -1,5 +1,7 @@
 """Tests for OpenEdxDeploymentComponent's definition wiring."""
 
+from typing import Literal
+
 import pytest
 from dagster import (
     AssetsDefinition,
@@ -53,7 +55,9 @@ def _asset_graph(component: OpenEdxDeploymentComponent) -> AssetGraph:
 
 
 @pytest.mark.parametrize("deployment", ["mitx", "mitxonline", "xpro"])
-def test_the_deployment_repository_loads(deployment: str) -> None:
+def test_the_deployment_repository_loads(
+    deployment: Literal["mitx", "mitxonline", "xpro"],
+) -> None:
     """Load every job, schedule and sensor the way the code server does.
 
     Building the Definitions does not validate them. Name collisions between an

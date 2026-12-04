@@ -49,10 +49,8 @@ except Exception as e:  # noqa: BLE001 (resilient loading)
     vault = unauthenticated_vault(VAULT_ADDRESS)
     vault_authenticated = False
 
-# cast rather than `# type: ignore`: mypy resolves this assignment differently
-# depending on how many files are in the check set, so a blanket ignore reads as
-# "unused" when the hook runs on changed files only and as "required" when it
-# runs over the whole repo. The cast is correct under both.
+# os.environ yields a plain str. Unlike DAGSTER_ENV, the default, this override
+# is not checked against the Literal.
 dagster_env: Literal["dev", "ci", "qa", "production"] = cast(
     'Literal["dev", "ci", "qa", "production"]',
     os.environ.get("DAGSTER_ENVIRONMENT", DAGSTER_ENV),
@@ -133,7 +131,7 @@ def s3_uploads_bucket(
 
 def earliest_log_date(
     dagster_env: Literal["dev", "ci", "qa", "production"],
-    deployment_name: Literal["mitx", "mitxonline", "xpro"],
+    deployment_name: Literal["mitx", "mitxonline", "xpro", "edxorg"],
 ) -> datetime:
     if dagster_env in ("dev", "ci"):
         dagster_env = "qa"

@@ -9,7 +9,7 @@ blocking the rest of the run behind it.
 
 import logging
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Generator, Iterable, Iterator
 from contextlib import contextmanager
 from functools import partial
 from typing import Any
@@ -194,7 +194,9 @@ _GOOGLE_ADS_OTHER_TABLES = tuple(
 
 
 @contextmanager
-def _source_logs_in_run_log(context: AssetExecutionContext) -> Iterator[None]:
+def _source_logs_in_run_log(
+    context: AssetExecutionContext,
+) -> Generator[None, None, None]:
     class Handler(logging.Handler):
         def emit(self, record: logging.LogRecord) -> None:
             context.log.log(record.levelno, self.format(record))
