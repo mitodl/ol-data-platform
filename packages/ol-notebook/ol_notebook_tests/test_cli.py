@@ -1,8 +1,10 @@
 import json
 import os
 import shutil
+import socket
 import subprocess
 import threading
+import urllib.request
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -528,3 +530,38 @@ def test_list_status_logs_unpublish(
     assert "[marimo] serving" in out
     assert "Unpublished report." in out
     assert [r["method"] for r in publisher.requests] == ["GET", "GET", "GET", "DELETE"]
+
+
+def test_requests_keep_the_connection_alive_while_waiting(
+    publisher: FakePublisher, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A publish waits minutes on a silent connection, which AWS NAT gateways
+    and NLBs drop after 350s idle unless keepalive probes restart their timer.
+    """
+    options: list[tuple[int, int, int]] = []
+    enable = cli._enable_keepalive
+
+    def recording(sock: socket.socket) -> None:
+        enable(sock)
+        options.append(
+            (
+                sock.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE),
+                sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE),
+                sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL),
+            )
+        )
+
+    monkeypatch.setattr(cli, "_enable_keepalive", recording)
+    publisher.respond("GET", API, 200, [])
+
+    cli.app(["list"], result_action="return_value")
+
+    assert options == [(1, cli.KEEPALIVE_SECONDS, cli.KEEPALIVE_SECONDS)]
+    assert cli.KEEPALIVE_SECONDS < 350  # AWS's idle timeout
+
+
+def test_https_requests_use_the_keepalive_connection() -> None:
+    # OpenerDirector.handlers is set at runtime but missing from typeshed.
+    handlers = {type(handler) for handler in vars(cli._opener)["handlers"]}
+    assert cli._KeepaliveHTTPSHandler in handlers
+    assert urllib.request.HTTPSHandler not in handlers

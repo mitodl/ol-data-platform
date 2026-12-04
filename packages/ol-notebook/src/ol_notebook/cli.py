@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import urllib.error
 import urllib.parse
@@ -32,6 +33,9 @@ REQUEST_TIMEOUT_SECONDS = 30
 # The publisher's marimo_check_timeout_seconds, so a check that would time out
 # there fails here first.
 MARIMO_CHECK_TIMEOUT_SECONDS = 60
+# Idle time before the first TCP keepalive probe, and between probes: well
+# under the 350s after which AWS NAT gateways and NLBs drop an idle flow.
+KEEPALIVE_SECONDS = 60
 # The publisher's NotebookName and RESERVED_NAMES (validation.py), checked here
 # so a bad name fails before the notebook is sent.
 NAME_PATTERN = re.compile(r"^[a-z]([-a-z0-9]{0,38}[a-z0-9])?$")
@@ -70,7 +74,42 @@ class _NoRedirects(urllib.request.HTTPRedirectHandler):
         return None
 
 
-_opener = urllib.request.build_opener(_NoRedirects)
+def _enable_keepalive(sock: socket.socket) -> None:
+    # A publish holds the connection silent for minutes. The NAT gateway and
+    # the hub's NLB drop a TCP flow idle for 350s; a keepalive probe restarts
+    # both timers.
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, KEEPALIVE_SECONDS)
+    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, KEEPALIVE_SECONDS)
+
+
+class _KeepaliveHTTPConnection(http.client.HTTPConnection):
+    def connect(self) -> None:
+        super().connect()
+        _enable_keepalive(self.sock)
+
+
+class _KeepaliveHTTPSConnection(http.client.HTTPSConnection):
+    def connect(self) -> None:
+        super().connect()
+        _enable_keepalive(self.sock)
+
+
+class _KeepaliveHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req: urllib.request.Request) -> http.client.HTTPResponse:
+        return self.do_open(_KeepaliveHTTPConnection, req)
+
+
+class _KeepaliveHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req: urllib.request.Request) -> http.client.HTTPResponse:
+        # No context, so HTTPSConnection builds its default one, as it does for
+        # a stock HTTPSHandler: system CAs and hostname checking.
+        return self.do_open(_KeepaliveHTTPSConnection, req)
+
+
+_opener = urllib.request.build_opener(
+    _NoRedirects, _KeepaliveHTTPHandler, _KeepaliveHTTPSHandler
+)
 # Markup, emoji codes and highlighting off: notebook logs and publisher
 # messages are printed as they are, brackets and colons included.
 _out = Console(markup=False, emoji=False, highlight=False, soft_wrap=True)
