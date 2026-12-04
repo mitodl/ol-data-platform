@@ -45,7 +45,7 @@ select
     -- The ML assets store this with each summary and vector, so a turn a retired
     -- learner's deletion removed is caught even when a new reply keeps turn_count.
     , {{ array_join(
-        "array_agg(feedback.feedback_pk order by feedback.feedback_pk)", ","
+        "array_agg(feedback.feedback_pk order by feedback.feedback_pk nulls last)", ","
     ) }} as turn_pks
     , sum(feedback.feedback_text_chars) as conversation_text_chars
     , max(nullif(feedback.explicit_rating, '')) as explicit_rating
