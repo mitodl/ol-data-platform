@@ -20,16 +20,26 @@
   prefix is removed, and never while the removal is pending or has errored, so
   the site is left out here from the first sync of ocw-studio's database after
   the request.
+
+  course_published_on is ocw-studio's publish_date: when the site was last
+  published live from Studio or by the mass_publish command. The Concourse mass
+  build rewrites every data.json without changing it, so the S3 time of
+  data.json, which MIT Learn's OCW ETL stores, moves with every theme release.
 #}
 
 with published_paths as (
-    select distinct website_url_path
+    select
+        website_url_path
+        , max(website_publish_date_updated_on) as website_published_on
     from {{ ref('stg__ocw__studio__postgres__websites_website') }}
     where website_unpublish_status is null
+    group by website_url_path
 )
 
 , content as (
-    select course_content.*
+    select
+        course_content.*
+        , published_paths.website_published_on
     from {{ ref('stg__ocw__s3__course_content') }} as course_content
     inner join published_paths
         on concat('courses/', course_content.course_slug) = published_paths.website_url_path
@@ -40,7 +50,7 @@ with published_paths as (
     select
         course_slug
         , course_data_json
-        , coursecontent_retrieved_on as course_retrieved_on
+        , website_published_on as course_published_on
         , nullif(course_site_uid, '') as course_site_uid
         , nullif(course_legacy_uid, '') as course_legacy_uid
         , {{ json_extract_scalar('course_data_json', "'$.course_title'") }} as course_title
@@ -108,5 +118,5 @@ select
     -- OCW publishes a JSON boolean. Learn reads it for its Python truth, so the
     -- string "false" would hide the download there; here only true or "true" does.
     , coalesce(lower(hide_download_json) in ('true', '"true"'), false) as course_hides_download
-    , course_retrieved_on
+    , course_published_on
 from parsed
