@@ -297,13 +297,12 @@ def test_om_fqn_and_request(tmp_path: Path) -> None:
 
 
 def test_om_fqn_lowercases_the_relation(tmp_path: Path) -> None:
-    _write(tmp_path, "c", _contract({"type": "table", "dbt_model": "Enrollment_Activity_Counts_Dataset"}))
+    _write(tmp_path, "c", _contract({"type": "table", "dbt_model": "Example_Report"}))
     [contract] = load_contracts(tmp_path)
-    registry = _registry(_node("Enrollment_Activity_Counts_Dataset", {}))
+    registry = _registry(_node("Example_Report", {}))
     assert (
         om_fqn(contract.entity, registry, "Starburst Galaxy")
-        == "Starburst Galaxy.ol_data_lake_production.ol_warehouse_production_dimensional."
-        "enrollment_activity_counts_dataset"
+        == "Starburst Galaxy.ol_data_lake_production.ol_warehouse_production_dimensional.example_report"
     )
 
 
