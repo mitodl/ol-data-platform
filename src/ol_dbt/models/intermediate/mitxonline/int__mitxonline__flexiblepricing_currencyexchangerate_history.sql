@@ -22,7 +22,7 @@ with versions as (
         , description
         , exchange_rate
         , created_on as effective_from
-        , lead(created_on) over (partition by currency_code order by created_on) as effective_to
+        , lead(created_on) over (partition by currency_code order by created_on nulls last) as effective_to
     from versions
     where version_rank = 1
 )
