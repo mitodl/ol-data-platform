@@ -36,9 +36,8 @@ from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import yaml
-
 from ol_dbt_cli.lib.validation import Severity, ValidationReport
+from ol_dbt_cli.lib.yaml_load import load_yaml
 
 if TYPE_CHECKING:
     from ol_dbt_cli.lib.manifest import ManifestModel, ManifestRegistry
@@ -185,7 +184,7 @@ def load_contracts(contracts_dir: Path) -> list[DataContract]:
         return []
     contracts = []
     for path in sorted(p for p in contracts_dir.iterdir() if p.suffix in {".yaml", ".yml"}):
-        raw = yaml.safe_load(path.read_text())
+        raw = load_yaml(path.read_text())
         if not isinstance(raw, dict) or not isinstance(raw.get("contract"), dict):
             msg = f"{path}: a contract file needs top-level `entity` and `contract` mappings"
             raise ValueError(msg)

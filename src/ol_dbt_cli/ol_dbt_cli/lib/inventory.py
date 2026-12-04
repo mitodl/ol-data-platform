@@ -25,6 +25,7 @@ from jsonschema import Draft202012Validator
 
 from ol_dbt_cli.lib import git_utils
 from ol_dbt_cli.lib.validation import Severity, ValidationReport
+from ol_dbt_cli.lib.yaml_load import load_yaml
 
 CHECK = "inventory"
 REMOVAL_CHECK = "inventory_removal"
@@ -142,7 +143,7 @@ def load_vocabulary(inventory_dir: Path) -> Vocabulary:
     if not path.exists():
         msg = f"No vocabulary at {path}"
         raise FileNotFoundError(msg)
-    raw = yaml.safe_load(path.read_text()) or {}
+    raw = load_yaml(path.read_text()) or {}
     return Vocabulary(
         deployments=set(raw.get("deployments") or []),
         layers=set(raw.get("layers") or []),
@@ -156,7 +157,7 @@ def load_units(inventory_dir: Path) -> list[Unit]:
         return []
     units = []
     for path in sorted(units_dir.glob("*.yml")):
-        parsed = yaml.safe_load(path.read_text())
+        parsed = load_yaml(path.read_text())
         units.append(Unit(path=path, data=parsed if isinstance(parsed, dict) else {}))
     return units
 
@@ -818,7 +819,7 @@ def load_retired(inventory_dir: Path) -> list[dict[str, Any]]:
     path = inventory_dir / RETIRED_FILENAME
     if not path.exists():
         return []
-    raw = yaml.safe_load(path.read_text())
+    raw = load_yaml(path.read_text())
     if not isinstance(raw, dict):
         return []
     entries = raw.get("retired")
@@ -860,7 +861,7 @@ def _check_retired(inventory_dir: Path, units: list[Unit], report: ValidationRep
     if not path.exists():
         return
     schema_path = inventory_dir / RETIRED_SCHEMA_PATH
-    raw = yaml.safe_load(path.read_text())
+    raw = load_yaml(path.read_text())
     validator = Draft202012Validator(json.loads(schema_path.read_text()))
     for error in sorted(
         validator.iter_errors(raw),
@@ -915,7 +916,7 @@ def load_snapshot_at_ref(inventory_dir: Path, ref: str, repo_root: Path | None =
         if content is None:
             continue
         try:
-            parsed = yaml.safe_load(content)
+            parsed = load_yaml(content)
         except yaml.YAMLError:
             continue
         units.append(Unit(path=path, data=parsed if isinstance(parsed, dict) else {}))
@@ -924,7 +925,7 @@ def load_snapshot_at_ref(inventory_dir: Path, ref: str, repo_root: Path | None =
     content = git_utils.get_file_at_ref(inventory_dir / RETIRED_FILENAME, ref, repo_root)
     if content:
         try:
-            raw = yaml.safe_load(content)
+            raw = load_yaml(content)
         except yaml.YAMLError:
             raw = None
         if isinstance(raw, dict) and isinstance(raw.get("retired"), list):
