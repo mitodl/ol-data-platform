@@ -104,7 +104,7 @@ columns:
   is_active: true
   is_dttm: true
   python_date_format: null
-  type: VARCHAR
+  type: DATE
   verbose_name: null
 - advanced_data_type: null
   column_name: courserun_is_current

@@ -31,7 +31,7 @@ contract:
   - name: courserun_readable_id
     dataType: VARCHAR
   - name: activity_date
-    dataType: VARCHAR
+    dataType: DATE
   - name: certificate_count
     dataType: BIGINT
   - name: enrollment_count

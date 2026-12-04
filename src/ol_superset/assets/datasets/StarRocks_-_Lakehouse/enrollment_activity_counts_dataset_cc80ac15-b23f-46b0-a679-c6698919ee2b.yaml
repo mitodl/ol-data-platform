@@ -65,7 +65,7 @@ columns:
   is_active: true
   is_dttm: true
   python_date_format: null
-  type: VARCHAR(1073741824)
+  type: DATE
   verbose_name: null
 - advanced_data_type: null
   column_name: user_email
