@@ -1240,6 +1240,7 @@ def drop_copy(cursor: Any, lake: _LakeTarget, tables: dict[str, list[str]]) -> b
 # A row of SHOW GRANTS FOR ROLE, e.g. GRANT SELECT ON TABLE db.t TO ROLE 'r'.
 # The object's name is the last word of `grant`.
 _GRANT_STATEMENT = re.compile(r"GRANT (?P<grant>.+) TO ROLE (?P<role>'[^']+')(?: WITH GRANT OPTION)?")
+_IDENTIFIER = re.compile(r"[A-Za-z0-9_]+")
 
 
 def list_copy_grants(cursor: Any, lake: _LakeTarget, prefix: str, layers: set[str]) -> list[str]:  # noqa: ANN401
@@ -1249,13 +1250,15 @@ def list_copy_grants(cursor: Any, lake: _LakeTarget, prefix: str, layers: set[st
     a dropped table's grants stay behind: a copy dropped earlier still has its
     grants found.
 
-    A row in *lake*'s catalog that names the copy but doesn't parse exits
-    cleanup, since a grant it can't revoke would otherwise be left unreported.
+    A row in *lake*'s catalog that names one of the copy's schemas anywhere in
+    its statement but doesn't parse to a REVOKE on that schema (output in an
+    unexpected form, e.g. a three-part name) exits cleanup, since a grant it
+    can't revoke would otherwise be left unreported.
 
     :param cursor: a cursor of a login with GRANT on SYSTEM
     :returns: the REVOKE statements, to run in *lake*'s catalog
     :rtype: list[str]
-    :raises SystemExit: when a row naming the copy doesn't parse
+    :raises SystemExit: when a row naming the copy doesn't parse to a REVOKE on it
     """
     cursor.execute(f"SET CATALOG `{lake.catalog}`")
     cursor.execute("SHOW ROLES")
@@ -1267,14 +1270,16 @@ def list_copy_grants(cursor: Any, lake: _LakeTarget, prefix: str, layers: set[st
         for _, catalog, statement in cursor.fetchall():
             if catalog != lake.catalog:
                 continue
-            match = _GRANT_STATEMENT.fullmatch(str(statement))
-            if match is None:
-                if f"{lake.schema}_{prefix}" in str(statement):
-                    unparsed.append(str(statement))
+            # Whole names only, so a grant on alice_zendesk doesn't count as alice's.
+            names = _IDENTIFIER.findall(str(statement))
+            if not _developer_schemas(names, lake, prefix, layers)[0]:
                 continue
-            schema = match["grant"].rsplit(" ", 1)[-1].replace("`", "").split(".")[0]
-            if _developer_schemas([schema], lake, prefix, layers)[0]:
+            match = _GRANT_STATEMENT.fullmatch(str(statement))
+            schema = match["grant"].rsplit(" ", 1)[-1].replace("`", "").split(".")[0] if match else ""
+            if match and _developer_schemas([schema], lake, prefix, layers)[0]:
                 revokes.append(f"REVOKE {match['grant']} FROM ROLE {match['role']}")
+            else:
+                unparsed.append(str(statement))
     if unparsed:
         err_console.print(f"[red]{len(unparsed)} grant(s) name the copy in a form cleanup can't revoke:[/]")
         for statement in unparsed:

@@ -1759,14 +1759,25 @@ def test_cleanup_fails_when_a_grant_survives_its_revoke(mock_port_forward, mock_
     assert exc.value.code == 1
 
 
+@pytest.mark.parametrize(
+    "statement",
+    [
+        pytest.param("GRANT SELECT ON TABLE ol_warehouse_qa_alice_zendesk.t1 TO USER x", id="no-role"),
+        pytest.param(
+            "GRANT SELECT ON TABLE ol_data_lake_qa.ol_warehouse_qa_alice_zendesk.t1 TO ROLE 'ol_data_analyst'",
+            id="three-part-name",
+        ),
+    ],
+)
 @patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials", return_value=("v-admin", "secret"))
 @patch("mysql.connector.connect")
 @patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
-def test_cleanup_stops_on_a_grant_it_cannot_parse(mock_port_forward, mock_connect, mock_vault, alice) -> None:
+def test_cleanup_stops_on_a_grant_it_cannot_parse(
+    mock_port_forward, mock_connect, mock_vault, alice, statement: str
+) -> None:
     """A row naming the copy in an unexpected form stops cleanup before it drops anything."""
     lake = _fake_lake(mock_connect)
-    odd = ("ol_data_analyst", "ol_data_lake_qa", "GRANT SELECT ON TABLE ol_warehouse_qa_alice_zendesk.t1 TO USER x")
-    calls = _fake_admin(mock_connect, extra_grants=(odd,))
+    calls = _fake_admin(mock_connect, extra_grants=(("ol_data_analyst", "ol_data_lake_qa", statement),))
 
     with pytest.raises(SystemExit) as exc:
         cleanup(env="qa", label="zendesk", execute=True, yes=True, vault_admin=True)
@@ -1805,3 +1816,19 @@ def test_cleanup_closes_its_login_when_the_admin_connect_fails(
         cleanup(env="qa", label="zendesk", vault_admin=True)
 
     own.close.assert_called_once()
+
+
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials", return_value=("v-admin", "secret"))
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
+def test_cleanup_ignores_an_odd_grant_on_another_copy(mock_port_forward, mock_connect, mock_vault, alice) -> None:
+    """alice_zendesk is not alice's unlabelled copy, so its grants neither block nor get revoked."""
+    _fake_lake(mock_connect)
+    odd = ("ol_data_analyst", "ol_data_lake_qa", "GRANT SELECT ON TABLE ol_warehouse_qa_alice_zendesk.t1 TO USER x")
+    calls = _fake_admin(mock_connect, extra_grants=(odd,))
+
+    cleanup(env="qa", execute=True, yes=True, vault_admin=True)
+
+    assert [sql for sql in calls if sql.startswith("REVOKE")] == [
+        "REVOKE SELECT ON TABLE ol_warehouse_qa_alice.t1 FROM ROLE 'ol_data_analyst'"
+    ]
