@@ -235,6 +235,7 @@ select
     , combined_data.video_watched_count
     , case when enroll_activity.user_email is not null then true else false end as enrolled_ind
     , case when any_activity.user_email is not null then true else false end as ever_active_ind
+    , combined_data.video_watched_count as video_play_days
 from combined_data
 left join enroll_activity
     on

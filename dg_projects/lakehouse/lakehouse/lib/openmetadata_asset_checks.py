@@ -93,7 +93,7 @@ def table_fqns_by_asset_key(
     :returns: ``service.database.schema.table`` by asset key, with the relation
         lowercased because the Glue catalog stores names lowercase and
         OpenMetadata's name lookup is case-sensitive (a model aliased
-        ``Enrollment_Activity_Counts_Dataset`` is catalogued lowercase).
+        ``Example_Report`` is catalogued lowercase).
     :rtype: dict[AssetKey, str]
     """
     fqns = {}

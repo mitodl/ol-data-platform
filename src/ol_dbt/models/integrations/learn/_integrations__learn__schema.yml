@@ -30,8 +30,9 @@ models:
     tests: [not_null]
   - name: last_modified
     description: >
-      When the platform last read the course from the bucket. A course is read
-      again when one of its objects changes, or to retry a file Tika failed on.
+      When ocw-studio last published the course live (its publish_date), from
+      Studio or the mass_publish command. MIT Learn's OCW ETL stores the S3
+      modification time of data.json, which every Concourse mass build moves.
     tests: [not_null]
   - name: etl_source
     description: Always 'ocw'.
