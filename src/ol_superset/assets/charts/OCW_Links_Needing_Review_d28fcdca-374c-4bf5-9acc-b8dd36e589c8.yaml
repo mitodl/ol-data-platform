@@ -1,0 +1,18 @@
+cache_timeout: null
+certification_details: null
+certified_by: null
+dataset_uuid: d988d658-7a73-40e7-ba31-883e810a4224  # ocw_external_resource_link_report
+description: null
+params:
+  adhoc_filters: []
+  extra_form_data: {}
+  header_font_size: 0.4
+  metric: links_needing_review
+  subtitle: external links need review
+  subtitle_font_size: 0.15
+  viz_type: big_number_total
+  y_axis_format: SMART_NUMBER
+slice_name: OCW Links Needing Review
+uuid: d28fcdca-374c-4bf5-9acc-b8dd36e589c8
+version: 1.0.0
+viz_type: big_number_total
