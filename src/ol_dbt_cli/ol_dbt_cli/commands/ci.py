@@ -107,6 +107,8 @@ def _parse(dbt_dir: Path) -> None:
     env = dict(os.environ)
     for name in ("DBT_STARROCKS_USERNAME", "DBT_STARROCKS_PASSWORD"):
         env.setdefault(name, "parse")
+    # Unset, the b2b sources fall back to the production lake.
+    env["DBT_DATA_LAKE_ENV"] = starrocks._ENVS[CI_TARGET]["data_lake_env"]  # noqa: SLF001
     # stderr, so `plan --format json` writes nothing but the JSON to stdout.
     err_console.print("[dim]dbt parse --target ci[/]")
     result = subprocess.run(  # noqa: S603
