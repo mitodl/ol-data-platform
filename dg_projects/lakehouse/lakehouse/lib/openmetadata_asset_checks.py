@@ -38,9 +38,9 @@ from ol_orchestrate.sensors.failure_notification import (
 # The OpenMetadata service and database the lake's tables are filed under, the
 # defaults for the OPENMETADATA_LAKE_SERVICE and OPENMETADATA_LAKE_DATABASE
 # environment variables (definitions.py). Moving the lake to another service
-# (the Glue "Data Lake" service replacing Starburst Galaxy's) changes every
-# table FQN pushed here.
-DEFAULT_LAKE_SERVICE = "Starburst Galaxy"
+# changes every table FQN pushed here; a table that has no freshness test case
+# under the new service gets one from reconcile_freshness_test_cases.
+DEFAULT_LAKE_SERVICE = "Data Lake"
 DEFAULT_LAKE_DATABASE = "ol_data_lake_production"
 
 TEST_DEFINITION_NAME = "dagsterAssetCheck"
