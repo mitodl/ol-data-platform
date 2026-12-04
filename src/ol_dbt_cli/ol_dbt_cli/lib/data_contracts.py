@@ -282,8 +282,8 @@ def om_fqn(binding: EntityBinding, manifest: ManifestRegistry, service: str) -> 
     so the manifest must come from the target OpenMetadata catalogs (production).
     The relation is lowercased because the lake's Glue catalog stores names
     lowercase and Trino folds identifiers, so OpenMetadata catalogs a model
-    named ``Enrollment_Activity_Counts_Dataset`` as
-    ``enrollment_activity_counts_dataset``, and its name lookup is case-sensitive.
+    named ``Example_Report`` as ``example_report``, and its name lookup is
+    case-sensitive.
 
     :raises ValueError: when a dbt binding names a node the manifest lacks.
     """

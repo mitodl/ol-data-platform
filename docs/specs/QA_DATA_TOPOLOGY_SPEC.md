@@ -698,8 +698,8 @@ and are kept, because `tfact_discussion_events` reads them. That text is copied 
 
 Not declared, so not mirrored:
 
-- Tables absent from production raw: `raw__edxorg__discovery__api__programs` and
-  `raw__edxorg__s3__course_xml_blocks`.
+- Tables absent from production raw: `raw__edxorg__s3__course_xml_blocks`
+  (`raw__edxorg__discovery__api__programs`, also absent, has since been retired).
 - Unmodeled tables (most of zendesk, salesforce `Account`), which nothing reads.
 
 The salesforce `Opportunity` and `OpportunityLineItem` tables declared `_airbyte_emitted_at`

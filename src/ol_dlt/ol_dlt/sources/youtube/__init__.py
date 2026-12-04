@@ -782,7 +782,6 @@ def _transcript_row(
 ) -> dict[str, Any]:
     return {
         "video_id": video_id,
-        "etl_source": "youtube",
         "language_code": "",
         "is_generated": False,
         "caption_id": None,
@@ -1199,7 +1198,6 @@ def youtube_source(  # noqa: C901
                 # MIT Learn's YouTube ETL reads one file (YOUTUBE_CONFIG_URL),
                 # so the integrations models select channels by it.
                 "config_file": channel_config["config_file"],
-                "etl_source": "youtube",
                 **items[0],
             }
 
@@ -1229,7 +1227,6 @@ def youtube_source(  # noqa: C901
                 "channel_id": channel_config["channel_id"],
                 "offered_by": channel_config.get("offered_by"),
                 "create_videos": _playlist_create_videos(channel_config, playlist_id),
-                "etl_source": "youtube",
                 **items[0],
             }
 
@@ -1254,7 +1251,6 @@ def youtube_source(  # noqa: C901
                     "playlist_id": playlist["playlist_id"],
                     "video_id": video_id,
                     "position": position,
-                    "etl_source": "youtube",
                 }
 
     @dlt.transformer(
@@ -1269,7 +1265,6 @@ def youtube_source(  # noqa: C901
         ):
             yield {
                 "video_id": video["id"],
-                "etl_source": "youtube",
                 **video,
             }
 

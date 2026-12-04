@@ -53,6 +53,7 @@ from ol_dlt.sources import (
     podcast_rss,
     posthog_events,
     see,
+    superset_app,
     tracking_logs,
     xpro_app,
     youtube,
@@ -65,6 +66,43 @@ from data_loading.defs.ingestion.translators import (
     EdxorgDltTranslator,
     RawDataDltTranslator,
 )
+
+# A run tagged ol/dlt_refresh=<loader name> (e.g. podcast_rss_ingest) drops the
+# tables that loader loads in the run, with their dlt schema and state, before
+# loading them again. That's how a table changes its primary key: dlt keeps the
+# old key columns' hints in its stored schema, so the next load fails on them.
+# Raw history should have run on the table first, since the drop loses the rows
+# the source no longer returns. The tag names the loader, and the run may select
+# nothing but that loader's assets: each step checks the whole run before it
+# drops anything, so a mixed run fails in every tagged step whatever order the
+# steps run in. Only build_ingest_assets loaders read the tag.
+DLT_REFRESH_TAG = "ol/dlt_refresh"
+
+
+def dlt_refresh(context: AssetExecutionContext, loader: str) -> dict[str, str]:
+    """Return the ``refresh`` argument a run's tag asks dlt for, if any.
+
+    :param loader: The name of the loader running in this step.
+    :raises ValueError: The tag names a different loader, or the run selects
+        assets outside this loader.
+    """
+    value = context.run.tags.get(DLT_REFRESH_TAG)
+    if value is None:
+        return {}
+    if value != loader:
+        msg = f"{DLT_REFRESH_TAG}={value!r} names another loader, not {loader!r}"
+        raise ValueError(msg)
+    others = (
+        set(context.job_def.asset_layer.executable_asset_keys) - context.assets_def.keys
+    )
+    if others:
+        names = sorted(key.to_user_string() for key in others)
+        msg = f"{DLT_REFRESH_TAG}={value!r} run also selects {names}"
+        raise ValueError(msg)
+    context.log.warning(
+        "%s=%s: dropping this run's tables first", DLT_REFRESH_TAG, value
+    )
+    return {"refresh": "drop_resources"}
 
 
 def build_ingest_assets(
@@ -86,7 +124,9 @@ def build_ingest_assets(
     def _assets(
         context: AssetExecutionContext, dlt: DagsterDltResource
     ) -> Iterable[Any]:
-        yield from dlt.run(context=context, dlt_source=source)
+        yield from dlt.run(
+            context=context, dlt_source=source, **dlt_refresh(context, name)
+        )
 
     return _assets
 
@@ -240,6 +280,22 @@ keycloak_assets = build_ingest_assets(
     name="keycloak_ingest",
     source=keycloak.build_source(),
     pipeline=keycloak.keycloak_pipeline,
+)
+# Environments that read their own Superset's metadata database. The source
+# reads SUPERSET_APP_DB_HOST when the code location loads, and a deployed profile
+# raises without it, so ol-infrastructure sets the host (the Dagster stack's
+# data_loading_superset_stack) before an image with this source deploys. `dev` is
+# absent because local-dev runs no Superset.
+SUPERSET_APP_DLT_ENVIRONMENTS = frozenset({"ci", "qa", "production"})
+
+superset_app_assets = (
+    build_ingest_assets(
+        name="superset_app_ingest",
+        source=superset_app.build_source(),
+        pipeline=superset_app.superset_app_pipeline,
+    )
+    if DAGSTER_ENV in SUPERSET_APP_DLT_ENVIRONMENTS
+    else None
 )
 # Environments where dlt owns the MITx Online app-database load: all of them
 # since the production cutover (INGESTION_INVENTORY_SPEC.md "10.5 The per-unit
@@ -920,6 +976,7 @@ defs = Definitions(
             mit_edx_programs_assets,
             podcast_rss_assets,
             keycloak_assets,
+            *([superset_app_assets] if superset_app_assets else []),
             *([mitxonline_app_assets] if mitxonline_app_assets else []),
             *([xpro_app_assets] if xpro_app_assets else []),
             *qa_first_app_database_assets.values(),

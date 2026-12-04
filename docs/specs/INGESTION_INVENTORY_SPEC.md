@@ -1191,8 +1191,10 @@ Two kinds of data that Airbyte has accrued would go with them:
   snapshot keeps one version per key, and append tables are outside the snapshot scope until
   their cutover makes them replaced tables, so only a copy of the raw table keeps these. The
   `mysql` units (the two studentmodule history tables each), tracking logs, the S3 and API
-  units and Zendesk append too. Where their dlt source goes on appending to the same table,
-  that table is already the record and needs no copy.
+  units and Zendesk append too. A dlt source that appends still cannot write into a table
+  Airbyte created (§10.5 step 4), so it loads tables of its own. Where those keep the Airbyte
+  table's name, the copy is what keeps the rows Airbyte appended. Where they take a new name,
+  the Airbyte table stays registered as the archive (below).
 
 Neither is backfill in the sense the history design ruled out (rebuilding history from expired
 Iceberg snapshots). Both are rows that exist today, and the cutover is what would delete them.
@@ -1219,8 +1221,9 @@ Each unit therefore takes these steps, in this order:
    became an archive, since with the connections paused the source cannot change. A table archived by an earlier
    run is checked against its source's columns and row count and otherwise left alone, so
    a run that failed part way is repeated as is. Archive tables are never rebuilt or
-   dropped. A unit whose dlt source appends (`dlt.write_disposition: append`)
-   copies nothing, because its tables stay the record. Without `--execute` the command
+   dropped. A unit whose dlt source appends (`dlt.write_disposition: append`) is copied
+   the same way when its dlt tables keep the Airbyte names. The command does not know about a
+   rename, so a unit whose dlt tables take new names does not run it. Without `--execute` the command
    lists what it would copy. A `dev_production` target with `--schema-suffix` rehearses it
    into `ol_warehouse_production_<suffix>_history` (done for `learn_ai/app_postgres` on
    2026-11-19: 28 tables, `ai_chatbots_djangocheckpoint` 3,346,864 rows over 2,978,642
@@ -1255,7 +1258,8 @@ them as part of each unit's cutover, and unit 1 is the first that has to pass it
 
 This is the production cutover of one database unit (`ol_dlt.database`, `write_disposition:
 replace`), in order. It folds in §10.4's history steps. Unit 1, `mitxonline/app_postgres`, is
-the first to run it.
+the first to run it. A unit whose dlt source appends runs it too when its dlt tables keep the
+Airbyte names; step 4 says what differs.
 
 There is no shadow load. Nothing loads the dlt source into production before the cutover.
 The archive (§10.4 step 3) already holds every Airbyte table as it was when the connections
@@ -1280,9 +1284,10 @@ Before the cutover, in any order:
   after the cutover sees only deletes since the last keyset run.
 - The dlt source's column names and types (from QA raw, which dlt loads) are compared with
   the production Airbyte table's, through each lake's `information_schema.columns`. dlt
-  writes into the Airbyte table's Iceberg schema, so a type it cannot promote that schema to
-  fails the first load. A renamed or retyped column is listed in the cutover change, since each
-  one writes one new version of every row (§10.4 step 4).
+  writes a table of its own (step 4 removes the Airbyte table's catalog entry), so a column
+  the dlt source does not load is missing from raw, not null. A renamed or retyped column is
+  listed in the cutover change, since each one writes one new version of every row (§10.4
+  step 4).
 - A unit Airbyte synced more often than daily (unit 1 every 6 hours) sets
   `dlt.staging: after_load`. Once a unit is not `loader: airbyte`, no `sync_and_stage_*` job
   covers its staging, and `dbt_automation_sensor` leaves staging out, so by default only
@@ -1327,6 +1332,57 @@ The cutover:
    about a key materialized in two code locations ("Only one MATERIALIZATION node is allowed
    per asset key") and does not refuse it. The archive is the record of what those
    connections loaded.
+
+   Then take the unit's tables out of the raw Glue catalog:
+   `ol-dbt inventory unregister-airbyte <unit> --environment production --backup <file>`,
+   and again with `--execute`. dlt cannot load into a table Airbyte created. Airbyte declares
+   `_airbyte_raw_id`, `_airbyte_extracted_at`, `_airbyte_meta` and `_airbyte_generation_id`
+   required, and dlt's replace load overwrites through pyiceberg, which refuses data
+   missing a required column. Unit 1's first load failed this way on 2026-12-02, after adding
+   an empty `_dlt_load_id` column to about 25 of the tables. With no entry under the name,
+   dlt creates its own table at `s3://ol-data-lake-raw-production/<source>/<dataset>/<raw
+   table>`. The command removes only the entry, and only for an entry at Airbyte's location
+   (`s3://ol-data-lake-raw-production/<raw table>`), so a repeated run or one after the load
+   leaves dlt's tables alone. The Iceberg metadata and data stay in S3. Before removing
+   anything, it adds each table's location and metadata location to the backup file, under
+   the Glue database. pyiceberg puts a table back from it:
+   `GlueCatalog("glue").register_table((<database>, <raw table>), <metadata location>)`, once
+   no entry holds the name. Only the modeled tables go, because a database dlt source loads
+   exactly those (ol_dlt's `test_spec_matches_the_modeled_tables_of_the_inventory_unit`;
+   unit 1's source, which also loads its unmodeled tables, is the exception and was cut over
+   by hand). The command refuses any other layer, whose sources nothing holds to that, and a
+   unit with no `dlt:` block, whose tables nothing would recreate. An
+   unmodeled Airbyte table keeps its entry and stays readable as the archive left it. Nothing
+   reads the unit's raw tables between here and step 6, since step 2 stopped automation.
+   Delete the Airbyte files once a week of dlt loads has run cleanly.
+
+   An appending dlt source gets tables of its own too (decided 2026-12-03). pyiceberg's
+   append runs the same required-column check as its overwrite
+   (`_check_pyarrow_schema_compatible` in `Transaction.append`, pyiceberg 0.12), so a unit
+   with `dlt.write_disposition: append` cannot append to its Airbyte tables either. Making the
+   four `_airbyte_*` columns optional would let dlt append, but the table would then hold rows
+   from two loaders that record their metadata in different columns (Airbyte's tracking-log
+   table has `_ab_source_file_url` and `_ab_source_file_last_modified`, dlt's has
+   `_source_file`, `_file_modified_at` and `_dlt_load_id`), so staging would have to order
+   each row by whichever loader wrote it, and Airbyte's files could never be deleted. Every
+   append unit already on dlt works this way: on 2026-12-03 none of the 25 production tables
+   the 13 append units load had an `_airbyte_*` column, and each was at dlt's location. Two
+   cases follow from what the source can re-read:
+
+   - A source that can re-read everything it ever served (the S3 tracking logs) loads its
+     full history under a new table name. Once a per-file comparison shows the dlt table
+     holds the same files and events, the Airbyte table is retired in `retired.yml` and stays
+     registered, read-only, as the archive (#3172 for xPRO). Nothing is copied or
+     unregistered, since the names differ.
+   - A source that cannot re-read what Airbyte appended (an API that returns each record's
+     current state only, or keeps records for a limited time) keeps the table name and runs
+     this recipe: archive, unregister, comparison. The archive is the only
+     record of what Airbyte appended. The comparison reads both sides at their latest row per
+     key (`_airbyte_extracted_at` in the archive, `_dlt_load_id` in raw). For a source that
+     returns recent records only, most keys found only in the archive are records it no longer
+     serves, not deletes. `unregister-airbyte` refuses a layer other than a database's, so for
+     such a unit the Glue entries are removed by hand, after saving each one's location and
+     metadata location to a backup file as the command does.
 5. Merge the cutover change: `production` added to the unit's `<NAME>_DLT_ENVIRONMENTS` in
    data_loading. The unit file gets `loader: dlt`, loses its `airbyte:` block (§3.3 rule 7) and
    gains a `loader_cutover` marker. The dbt source drops the columns the dlt source does not
@@ -1358,10 +1414,10 @@ The cutover:
    `queryset.update()` does not stamp, while Airbyte's `xmin` replication saw those writes.
    Check those keys against the source. A difference in most keys of a column is a loader
    difference (e.g. float text `1.0` vs `1` on the edX.org course structure), fixed in
-   staging or in the dlt source before step 10. A column null in every raw row while archived
-   rows hold values is most likely one the dlt source does not load: dlt wrote into the
-   Airbyte table's schema, which keeps it. Check the source's column list before relying on
-   that.
+   staging or in the dlt source before step 10. A column in the archive only is most likely
+   one the dlt source does not load, since dlt wrote a table of its own (step 4). Check the
+   source's column list before relying on that. A column null in every raw row while
+   archived rows hold values is a loader difference to check at the source.
 8. If the load-side check `history_load_not_short` failed on the load, run it again with
    `allow_short` naming the tables, once step 7 accounts for the missing keys (§11.3).
 9. Run the unit's history snapshots by hand. If the missing-key guard trips, run them again
@@ -1431,8 +1487,12 @@ On the unit:
   version. Markers are copied into each snapshot's `meta.raw_history.markers`.
 
 On a table, under `history`: `live` (overrides the unit; the eight xPRO pilot tables use it),
-`exclude_columns` (not stored) and `ignore_columns` (stored, not compared, so a change to them
-alone writes no version). Settings on a table out of scope, and a key column excluded or
+`absence` (overrides the unit), `exclude_columns` (not stored) and `ignore_columns` (stored,
+not compared, so a change to them alone writes no version). MITx Online's
+`flexiblepricing_currencyexchangerate` sets `absence: aged_out`: the application replaces
+every rate daily under new ids, so as `deleted` each replacement leaves every current key
+missing, which the delete guard always refuses. Its superseded rates keep an open version, so
+read the current rates from staging, not from the snapshot's open rows. Settings on a table out of scope, and a key column excluded or
 ignored, fail `validate`.
 
 ### 11.3 What the macro does

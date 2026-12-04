@@ -6,20 +6,13 @@ models:
   description: >
     One row per podcast channel configured in mitodl/open-podcast-data, as
     parsed from that podcast's RSS <channel> element by the podcast_rss dlt
-    pipeline. Rows with no rss_url are dropped -- the feed URL is the podcast's
-    identity, and the ingest cannot have produced a channel without one.
+    pipeline.
   columns:
-  - name: podcast_dlt_readable_id
-    description: >
-      str, the dlt-side channel identifier (rss_url with the scheme stripped
-      and any trailing slash removed). Used only to join episodes to channels.
-      NOT the identifier delivered to MIT Learn -- see
-      integrations__learn__podcasts, which recomputes it from rss_url because
-      MIT Learn's convention preserves the trailing slash.
-    tests: [not_null, unique]
   - name: podcast_rss_url
-    description: str, the podcast's RSS feed URL, from its YAML config
-    tests: [not_null]
+    description: >
+      str, the podcast's RSS feed URL, from its YAML config. The channel's key,
+      and what episodes join on.
+    tests: [not_null, unique]
   - name: podcast_website
     description: str, the podcast's website URL, from its YAML config, or null when
       the config has none
@@ -60,23 +53,31 @@ models:
 - name: stg__podcast__rss__episodes
   description: >
     One row per episode across all configured podcasts, as parsed from each
-    feed's RSS <item> elements by the podcast_rss dlt pipeline. Items with no
-    <enclosure> are already dropped at ingest; the audio_url filter here is a
-    second guard, because MIT Learn's PodcastEpisode.audio_url is NOT NULL.
+    feed's RSS <item> elements by the podcast_rss dlt pipeline, keyed on
+    (podcast_rss_url, episode_key). Items with no audio file are kept, with
+    episode_has_enclosure false.
+  tests:
+  - dbt_utils.unique_combination_of_columns:
+      arguments:
+        combination_of_columns:
+        - podcast_rss_url
+        - episode_key
   columns:
-  - name: episode_readable_id
+  - name: podcast_rss_url
     description: >
-      str, the episode <guid> when present, otherwise the episode link (or
-      audio URL) with the scheme stripped. Matches MIT Learn's convention and
-      passes through to the integrations layer unchanged.
-    tests: [not_null, unique]
-  - name: podcast_dlt_readable_id
-    description: >
-      str, the dlt-side readable_id of the parent channel. Joins to
+      str, the parent channel's RSS feed URL. Joins to
       stg__podcast__rss__channels.
     tests: [not_null]
-  - name: podcast_rss_url
-    description: str, the parent channel's RSS feed URL
+  - name: episode_key
+    description: >
+      str, the episode's id within its feed: the <guid> when present, otherwise
+      the <link>, otherwise the audio URL, unchanged.
+    tests: [not_null]
+  - name: episode_guid
+    description: str, RSS <item><guid>; null when the item has none
+  - name: episode_has_enclosure
+    description: bool, whether the item has an audio file (<enclosure> with a URL)
+    tests: [not_null]
   - name: episode_title
     description: str, RSS <item><title>
   - name: episode_description
@@ -84,8 +85,8 @@ models:
   - name: episode_url
     description: str, the episode link when present, otherwise the audio URL
   - name: episode_audio_url
-    description: str, RSS <item><enclosure>/@url -- the audio file
-    tests: [not_null]
+    description: str, RSS <item><enclosure>/@url -- the audio file; null when the
+      item has none
   - name: episode_link
     description: str, RSS <item><link>
   - name: episode_duration_raw

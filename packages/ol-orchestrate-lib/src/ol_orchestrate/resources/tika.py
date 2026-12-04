@@ -63,8 +63,9 @@ RETRY_DELAYS_SECONDS = (5, 15, 45)
 # first and gets a read timeout, which falls back to no_ocr. If Tika stopped the
 # parse first, its watchdog restart would answer with a 502 that is retried with
 # OCR instead. src/ol_dlt/ol_dlt/tika.py keeps its own copy of this timeout, the
-# keepalive options and the no_ocr fallback (ol_dlt doesn't depend on this
-# package), so change both together.
+# keepalive options and the no_ocr fallback on a timeout (ol_dlt doesn't depend on
+# this package), so change both together. That client does not check Tika's parse
+# error, so it has no parse-error fallback to keep in step.
 PARSE_TIMEOUT_SECONDS = 900
 
 # The AWS NLB in front of APISIX drops a TCP flow after 350 s with no packets.
@@ -233,10 +234,11 @@ class TikaResource(ConfigurableResource[None]):
                 sent as a hint; ``None`` sends none and Tika detects the type.
             ocr_strategy: Optional ``X-Tika-PDFOcrStrategy`` header value
                 (e.g. ``"auto"``, ``"no_ocr"``, ``"ocr_and_text_extraction"``).
-                Passed through to Tika when provided. A PDF that times out
-                under any strategy but ``no_ocr`` is read once more with
-                ``no_ocr``, so a long scan comes back with its text layer
-                (often none) rather than failing.
+                Passed through to Tika when provided. A PDF that times out or
+                fails to parse under any strategy but ``no_ocr`` is read once
+                more with ``no_ocr``, so a long scan comes back with its text
+                layer (often none) rather than failing, and so does a PDF whose
+                pages PDFBox cannot render for OCR ("Unable to end a page").
 
         Returns:
             Extracted text as a string, or ``None`` if no text was produced.
@@ -249,22 +251,27 @@ class TikaResource(ConfigurableResource[None]):
         try:
             return self._extract_text(file_bytes, content_type, ocr_strategy)
         # A read timeout or the gateway's 504 is the parse running long. A
-        # connect or pool timeout is the network, which no_ocr doesn't help.
-        except (httpx.ReadTimeout, httpx.HTTPStatusError) as error:
-            timed_out = isinstance(error, httpx.ReadTimeout) or (
-                error.response.status_code == _GATEWAY_TIMEOUT_STATUS
-            )
+        # connect or pool timeout is the network, which no_ocr doesn't help. A
+        # parse error can be the OCR page render: 34 MITx PDFs that had text
+        # failed under auto with "Unable to end a page" (2026-12-02), some on
+        # every read and some on one read of bytes auto had read before.
+        except (httpx.ReadTimeout, httpx.HTTPStatusError, TikaParseError) as error:
+            retry_without_ocr = isinstance(
+                error, (httpx.ReadTimeout, TikaParseError)
+            ) or (error.response.status_code == _GATEWAY_TIMEOUT_STATUS)
             if not (
-                timed_out
+                retry_without_ocr
                 and ocr_strategy
                 and ocr_strategy != NO_OCR
                 and _is_pdf(file_bytes)
             ):
                 raise
-        log.warning(
-            "Tika timed out on a PDF with OCR strategy %s; reading it without OCR",
-            ocr_strategy,
-        )
+            log.warning(
+                "Tika could not read a PDF with OCR strategy %s (%s); "
+                "reading it without OCR",
+                ocr_strategy,
+                error,
+            )
         return self._extract_text(file_bytes, content_type, NO_OCR)
 
     def _extract_text(

@@ -208,7 +208,7 @@ offset: 0
 params: null
 schema: ol_warehouse_production_reporting
 sql: ''
-table_name: Enrollment_Activity_Counts_Dataset
+table_name: enrollment_activity_counts_dataset
 template_params: null
 uuid: f33af055-8200-464d-bd40-fee6194e0fd4
 version: 1.0.0

@@ -463,6 +463,12 @@ tables:
   primary_key:
   - - id
   modeled: true
+  # MITx Online deletes every rate daily at 03:00 UTC and inserts the new set
+  # under new ids (167 rows, measured 2026-12-02). An id is never reused, so a
+  # vanished id was superseded, not deleted. As `deleted`, each replacement
+  # makes every current key go missing, which the delete guard always refuses.
+  history:
+    absence: aged_out
 - name: flexiblepricing_flexibleprice
   raw_table: raw__mitxonline__app__postgres__flexiblepricing_flexibleprice
   sync_mode: full_refresh_overwrite

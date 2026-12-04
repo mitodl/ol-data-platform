@@ -1,14 +1,13 @@
 """Tests for shaping MIT PE integration rows into MIT Learn's webhook payload."""
 
 from decimal import Decimal
-from types import SimpleNamespace
 from typing import Any
 
-import polars as pl
 import pytest
-from dagster import build_asset_context
 from delivery.assets import mitpe
 from delivery.assets.mitpe import build_resources, mitpe_webhook
+
+from delivery_tests.webhook_asset import FakeLearnClient, deliver
 
 
 def course_row(**overrides: Any) -> dict[str, Any]:
@@ -110,30 +109,10 @@ def test_program_courses_are_references_and_courses_get_course_data() -> None:
     assert program["courses"] == [{"readable_id": "course-1", "platform": "mitpe"}]
 
 
-class _FakeLearnClient:
-    def __init__(self) -> None:
-        self.batches: list[dict[str, Any]] = []
-
-    def notify_learning_resources(self, resources, **kwargs):
-        self.batches.append({"resources": resources, **kwargs})
-        return {"status": "success"}
-
-
 def _deliver(
     monkeypatch: pytest.MonkeyPatch, tables: dict[str, list[dict[str, Any]]]
-) -> _FakeLearnClient:
-    monkeypatch.setattr(
-        mitpe,
-        "_read_table",
-        lambda _context, table: pl.DataFrame(tables[table], infer_schema_length=None),
-    )
-    # A directly invoked asset has no run to tag.
-    monkeypatch.setattr(mitpe, "skip_run_retries", lambda _context: None)
-    client = _FakeLearnClient()
-    mitpe_webhook(
-        context=build_asset_context(), learn_api=SimpleNamespace(client=client)
-    )
-    return client
+) -> FakeLearnClient:
+    return deliver(monkeypatch, mitpe, mitpe_webhook, tables)
 
 
 def test_programs_are_declared_synced_when_none_are_listed(

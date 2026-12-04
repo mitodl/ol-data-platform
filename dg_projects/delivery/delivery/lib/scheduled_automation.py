@@ -82,14 +82,16 @@ INSTIGATOR_ENVIRONMENTS: Mapping[str, frozenset[str]] = {
     # below, so a tick here is what fans out webhook delivery. RUNNING in
     # production.
     "ovs_videos_api_schedule": frozenset({"production"}),
-    # Cohort 2 delivery. Merged and registered but never executed anywhere (see
-    # above). Registered in production so the enable stays a UI toggle; absent
-    # elsewhere so a fresh instance cannot start delivering on its own. These
+    # Learn webhook delivery, one sensor per source, each started from the UI
+    # when its source cuts over. Registered in production so the enable stays a
+    # UI toggle; absent elsewhere so a fresh instance cannot start delivering
+    # on its own. These
     # were cron schedules until they were found to fire before the models they
     # read had been rebuilt -- see deliver_after_upstream.
     "mit_climate_delivery_sensor": frozenset({"production"}),
     "mitpe_delivery_sensor": frozenset({"production"}),
     "oll_delivery_sensor": frozenset({"production"}),
+    "sloan_delivery_sensor": frozenset({"production"}),
     # Tells MIT Learn which integrations__learn__* views it pulls were rebuilt,
     # so its warehouse Sync tasks run then and not at their daily beat. Learn's
     # receiver is production only in practice (RC has no StarRocks, so the Sync
