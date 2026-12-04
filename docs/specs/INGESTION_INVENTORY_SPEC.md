@@ -1495,8 +1495,8 @@ On the unit:
   when the unit's Airbyte tables were copied before its cutover (§10.4 step 3) and writes no
   version. Markers are copied into each snapshot's `meta.raw_history.markers`.
 
-On a table, under `history`: `live` (overrides the unit; the eight xPRO pilot tables use it),
-`absence` (overrides the unit), `exclude_columns` (not stored) and `ignore_columns` (stored,
+On a table, under `history`: `live` (overrides the unit; the eight xPRO pilot tables used
+it until the unit went live), `absence` (overrides the unit), `exclude_columns` (not stored) and `ignore_columns` (stored,
 not compared, so a change to them alone writes no version). MITx Online's
 `flexiblepricing_currencyexchangerate` sets `absence: aged_out`: the application replaces
 every rate daily under new ids, so as `deleted` each replacement leaves every current key
