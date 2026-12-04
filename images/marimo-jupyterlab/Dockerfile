@@ -20,10 +20,10 @@ FROM quay.io/jupyter/minimal-notebook:latest@sha256:a03102ca3d8ebd96984821404d76
 RUN --mount=type=bind,source=requirements.txt,target=/tmp/requirements.txt \
     pip install --no-cache-dir -r /tmp/requirements.txt
 
-# Seed notebooks and the environment README. The JupyterHub singleuser
-# postStart hook copies these into ~/notebooks/ with `cp -n`, so a user's
-# edited copy on the persistent home volume is never overwritten. See
-# ol-infrastructure applications/jupyterhub_data/deployment.py.
+# Seed notebooks and the environment README. On every server start the
+# JupyterHub singleuser postStart hook makes the copies in ~/notebooks/ match
+# these, moving a copy that differs to ~/notebooks/template-backups/ first. See
+# ol-infrastructure applications/jupyterhub_data/seed_notebook_templates.py.
 COPY templates/ /usr/local/share/marimo/templates/
 
 # ol_notebook (packages/ol-notebook), found by uv when a notebook names
