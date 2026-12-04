@@ -1078,8 +1078,8 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
     lists only the Iceberg tables of a Glue database, so a schema that also
     holds a Trino view fails to drop; it is reported and left in place.
 
-    StarRocks keeps a table's grants on an Iceberg catalog after DROP TABLE, and
-    a table created later under the same name inherits them. Only a login with
+    StarRocks keeps a table's grants on an Iceberg catalog after DROP TABLE,
+    still naming the table. Only a login with
     GRANT on SYSTEM can read or revoke them, which a developer's own login
     lacks, so ``--vault-admin`` fetches an admin credential from Vault and
     revokes every grant naming one of the copy's schemas, including the grants
@@ -1165,8 +1165,8 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
 
 def _print_grants_left(env: str, prefix: str) -> None:
     console.print(
-        "Grants naming this copy's tables outlive the drop, and a table created later under the same name "
-        "inherits them. Your login can't read or revoke them, so rerun with --vault-admin (Vault's admin "
+        "Grants naming this copy's tables outlive the drop. Your login can't read or revoke them, "
+        "so rerun with --vault-admin (Vault's admin "
         "OIDC role), or ask an admin to run "
         f"`ol-dbt starrocks cleanup --env {env} --suffix {prefix} --vault-admin --execute`.",
         markup=False,
