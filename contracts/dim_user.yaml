@@ -25,7 +25,8 @@ contract:
   - name: email
     dataType: VARCHAR
     constraint: NOT_NULL
-    description: User email, from the Keycloak account when the user has one.
+    description: User email, from the Keycloak account when the user has an enabled
+      one.
   - name: platform_email
     dataType: VARCHAR
     constraint: NOT_NULL

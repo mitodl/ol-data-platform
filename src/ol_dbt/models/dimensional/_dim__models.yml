@@ -570,11 +570,11 @@ models:
   - name: email
     data_type: varchar
     description: string, lowercased user email. The email on the user's Keycloak account
-      when user_global_id matches one, otherwise the email from the platform accounts
-      (MIT Learn, MITx Online, edX.org, MicroMasters, MITx Pro, Bootcamps, Residential
-      MITx, Emeritus, Global Alumni) that rows are grouped on. A row keeps its platform
-      email where another row is grouped under its Keycloak email, so the column stays
-      unique.
+      when user_global_id matches an enabled one, otherwise the email from the platform
+      accounts (MIT Learn, MITx Online, edX.org, MicroMasters, MITx Pro, Bootcamps,
+      Residential MITx, Emeritus, Global Alumni) that rows are grouped on. A disabled
+      account (e.g. a retired learner's) is not used. A row keeps its platform email
+      where another row is grouped under its Keycloak email, so the column stays unique.
     tests:
     - not_null
     - unique:
@@ -2662,8 +2662,9 @@ unit_tests:
     A user whose global id is a Keycloak account gets that account's email,
     lowercased. Grouping still runs on the platform emails, so a Keycloak email
     that another row is grouped under is not used, and the row keeps its
-    platform email rather than share one. A user with no Keycloak account keeps
-    the platform email. platform_email is always the platform email.
+    platform email rather than share one. A user with no Keycloak account, or
+    whose account is disabled (e.g. a retired learner), keeps the platform email.
+    platform_email is always the platform email.
   model: dim_user
   given:
   - input: ref('stg__mitlearn__app__postgres__users_user')
@@ -2686,6 +2687,12 @@ unit_tests:
       user_is_active: true
       user_joined_on: '2024-01-01T00:00:00'
       user_created_on: '2024-01-01T00:00:00'
+    - user_id: 204
+      user_global_id: gid-disabled
+      user_email: retired@retired.invalid
+      user_is_active: false
+      user_joined_on: '2024-01-01T00:00:00'
+      user_created_on: '2024-01-01T00:00:00'
   - input: ref('stg__mitxpro__app__postgres__users_user')
     rows:
     - user_id: 42
@@ -2697,8 +2704,13 @@ unit_tests:
     rows:
     - user_id: gid-changed
       user_email: New@Example.com
+      user_is_enabled: true
     - user_id: gid-taken
       user_email: taken@example.com
+      user_is_enabled: true
+    - user_id: gid-disabled
+      user_email: real@example.com
+      user_is_enabled: false
   - input: ref('int__bootcamps__users')
     rows: []
   - input: ref('int__mitx__users')
@@ -2736,6 +2748,8 @@ unit_tests:
     - {email: kept@example.com, platform_email: kept@example.com, mitlearn_user_id: 202,
       mitxpro_application_user_id: null}
     - {email: plain@example.com, platform_email: plain@example.com, mitlearn_user_id: 203,
+      mitxpro_application_user_id: null}
+    - {email: retired@retired.invalid, platform_email: retired@retired.invalid, mitlearn_user_id: 204,
       mitxpro_application_user_id: null}
     - {email: taken@example.com, platform_email: taken@example.com, mitlearn_user_id: null,
       mitxpro_application_user_id: 42}
