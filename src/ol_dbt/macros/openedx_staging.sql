@@ -293,3 +293,105 @@ with source as (
 
 select * from cleaned
 {% endmacro %}
+
+
+{#
+  The learner events in a platform's tracking log, one row per event. edX.org's
+  model is not a call to this: it reads a frozen Airbyte table, with an
+  event-time watermark and its own dedup ordering.
+
+  Args:
+    raw_table: the platform's dlt-loaded tracking-log raw table
+    user_id_column: the name for the Open edX user id, as in
+      stg_openedx_courseware_studentmodule
+    api_enrollments: also keep enrollment events with an empty username, which
+      carry the learner only in event.user_id. MITx Online enrolls learners
+      through the edX API. An incremental build also loads the ones from before
+      the model kept them, in a separate scan.
+    event_type_from_name: write coalesce(name, event_type) to
+      useractivity_event_type, with no useractivity_event_name. MITx
+      Residential's models read it that way.
+#}
+{% macro stg_openedx_tracking_logs_user_activity(
+    raw_table
+    , user_id_column='openedx_user_id'
+    , api_enrollments=false
+    , event_type_from_name=false
+) %}
+with source as (
+    select * from {{ source('ol_warehouse_raw_data', raw_table) }}
+    where
+        {% if api_enrollments -%}
+        (
+            (username != '' and {{ json_query_string('context', "'$.user_id'") }} != 'null')
+            or (username = '' and event_type like 'edx.course.enrollment.%')
+        )
+        {%- else -%}
+        username != ''
+        and {{ json_query_string('context', "'$.user_id'") }} is not null
+        {%- endif %}
+        and {{ json_query_string('event', "'$.exception'") }} is null
+
+    {% if is_incremental() %}
+        and {{ tracking_log_load_watermark() }}
+
+        {% if api_enrollments %}
+        -- a separate scan with a literal bound is fast; an "or" in the filter above made each run 4x slower
+        {% set api_enrollment_start = run_query(
+            "select coalesce(min(useractivity_timestamp), '9999') from " ~ this ~ " where user_username = ''"
+        ).columns[0].values()[0] %}
+        union all
+        select * from {{ source('ol_warehouse_raw_data', raw_table) }}
+        where
+            username = '' and event_type like 'edx.course.enrollment.%'
+            and {{ json_query_string('event', "'$.exception'") }} is null
+            and {{ adapter.quote('time') }} < '{{ api_enrollment_start }}'
+        {% endif %}
+    {% endif %}
+)
+
+{{ deduplicate_raw_table(
+    raw_table=raw_table
+    , partition_columns = 'username, context, event_source, event_type, event, ' ~ adapter.quote('time')
+) }}
+, cleaned as (
+    select
+        username as user_username
+        , context as useractivity_context_object
+        , event as useractivity_event_object
+        , event_source as useractivity_event_source
+        , page as useractivity_page_url
+        , session as useractivity_session_id
+        , ip as useractivity_ip
+        , host as useractivity_http_host
+        , agent as useractivity_http_user_agent
+        , accept_language as useractivity_http_accept_language
+        , referer as useractivity_http_referer
+        {% if event_type_from_name -%}
+        , coalesce(name, event_type) as useractivity_event_type
+        {%- else -%}
+        , name as useractivity_event_name
+        , event_type as useractivity_event_type
+        {%- endif %}
+        , {{ extract_course_id_from_tracking_log() }} as courserun_readable_id
+        {% if api_enrollments -%}
+        , coalesce(
+            {{ try_cast(json_query_string('context', "'$.user_id'"), 'integer') }}
+            , {{ try_cast(json_query_string('event', "'$.user_id'"), 'integer') }}
+        ) as {{ user_id_column }}
+        {%- else -%}
+        , cast({{ json_query_string('context', "'$.user_id'") }} as integer) as {{ user_id_column }}
+        {%- endif %}
+        , {{ json_query_string('context', "'$.org_id'") }} as org_id
+        , {{ json_query_string('context', "'$.path'") }} as useractivity_path
+        {#- Log collector changes left `time` with either a T or a space before the
+            clock. The T form is already ISO 8601, so the replacement leaves it as is. #}
+        , {{ format_timestamp_as_iso8601(from_iso8601_timestamp_nanos(
+            regexp_replace_with_backreferences(adapter.quote('time'), "'(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2}\.\d+)(.*?)'", "'$1T$2$3'")
+        ), fractional_digits=9) }} as useractivity_timestamp
+        , _dlt_load_id as useractivity_load_id
+    from most_recent_source
+)
+
+select * from cleaned
+{% endmacro %}
