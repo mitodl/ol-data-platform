@@ -22,7 +22,7 @@ RUN --mount=type=bind,source=requirements.txt,target=/tmp/requirements.txt \
 
 # Seed notebooks and the environment README. On every server start the
 # JupyterHub singleuser postStart hook makes the copies in ~/notebooks/ match
-# these, moving a copy that differs to ~/notebooks/template-backups/ first. See
+# these, moving a copy the user edited to ~/notebooks/template-backups/ first. See
 # ol-infrastructure applications/jupyterhub_data/seed_notebook_templates.py.
 COPY templates/ /usr/local/share/marimo/templates/
 
