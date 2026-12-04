@@ -78,10 +78,9 @@ from urllib.parse import unquote
 
 import dlt
 import pyarrow as pa
-import s3fs
 from dlt.sources.filesystem import FileItemDict
 
-from ol_dlt import config
+from ol_dlt import config, s3
 from ol_dlt.file_metadata import FILE_METADATA_COLUMNS, add_file_metadata
 from ol_dlt.json_text import as_text
 from ol_dlt.sources.edxorg_s3 import edxorg_files
@@ -491,16 +490,10 @@ def course_xml_blocks_source(
         budget_bytes: How much source JSON one load may cover.
     """
     table = TABLES[raw_table]
-    # No explicit credentials, so s3fs refreshes IRSA credentials itself (see
-    # ol_dlt.sources.edxorg_s3 for why dlt's own credentials expire mid-run).
-    # Without the listing cache: fsspec hands every batch of a run the same
-    # instance, and s3fs keeps the first listing of each directory. A file
-    # written into it after that batch is listed by a later one, then fails to
-    # open with FileNotFoundError (Dagster run ca8480f7, 2026-12-03).
     files = edxorg_files(
         bucket_url=bucket_url or table.bucket_url_for(config.active_profile()),
         file_globs=table.file_globs,
-        credentials=s3fs.S3FileSystem(use_listings_cache=False),
+        credentials=s3.filesystem(),
         budget_bytes=budget_bytes,
     )
     yield (

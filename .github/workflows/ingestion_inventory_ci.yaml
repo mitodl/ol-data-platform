@@ -76,8 +76,9 @@ jobs:
       run: uv run ol-dbt inventory reconcile
 
     # The raw history snapshots, their docs, the keyset sources and the delete
-    # filter map are generated from the inventory and committed. A hand edit, or
-    # an inventory change that was not regenerated, fails here.
+    # filter map are generated from the inventory and committed; the docs take each
+    # snapshot's columns from its raw table's dbt source YAML. A hand edit, or an
+    # inventory or source YAML change that was not regenerated, fails here.
     - name: Check the generated raw history files
       run: uv run ol-dbt inventory history
 

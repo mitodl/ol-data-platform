@@ -41,7 +41,21 @@ PR CI) fails on it instead.
 StarRocks reserves words Trino accepts as bare identifiers, e.g. `key` and `text`
 (`1064 Unexpected input 'key'`, even after a table alias as in `t.text`). Quote them
 with `{{ adapter.quote('key') }}`, which renders `"key"` on Trino and DuckDB and
-`` `key` `` on StarRocks.
+`` `key` `` on StarRocks. For a table or CTE alias, pick a name that isn't reserved
+(`files` and `row_number` are). A YAML column with one of these names and data tests
+sets `quote: true`, since generic tests render the column name bare.
+
+The `starrocks_reserved_words` check of `ol-dbt validate` (run in dbt PR CI) fails on a
+reserved word after a qualifier (`t.key`), as an alias with or without `as`
+(`as text`, `select a key from t`), as a column where an expression starts
+(`select key`, `, text`, `by key`), or as a CTE or table name (`with files as`,
+`join files`), and on such a YAML column without `quote: true`. Its list is every
+keyword StarRocks' grammar leaves out of `nonReserved` (StarRocks 4.1.8,
+`ol_dbt_cli/lib/reserved_words.py`). It reads source files, so it misses a column
+passed to a macro or a YAML test argument as a one-word string, e.g.
+`generate_surrogate_key(['key'])` or `field: key`. Double quotes are not a fix on
+StarRocks: it reads `"key"` as a string literal, which works only as an alias
+(`as "key"`).
 
 ## A literal union's first branch sets nullability
 

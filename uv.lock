@@ -30,7 +30,7 @@ overrides = [
     { name = "jinja2", specifier = ">=3.1.6,<3.7" },
     { name = "litellm", specifier = ">=1.108.3,<2" },
     { name = "openai", specifier = ">=3.31.0,<4" },
-    { name = "orjson", marker = "(python_full_version >= '3.11' and platform_machine in 'x86_64 AMD64 aarch64 arm64 ARM64 i686 x86' and platform_python_implementation == 'CPython') or (platform_machine != 'ARM64' and platform_machine in 'x86_64 AMD64 aarch64 arm64 ARM64 i686 x86' and platform_python_implementation == 'CPython') or (platform_machine in 'x86_64 AMD64 aarch64 arm64 ARM64 i686 x86' and platform_python_implementation == 'CPython' and sys_platform != 'win32')", specifier = ">=3.11.0" },
+    { name = "orjson", marker = "(python_full_version >= '3.11' or platform_machine != 'ARM64') and platform_machine in 'x86_64 AMD64 aarch64 arm64 ARM64 i686 x86' and platform_python_implementation == 'CPython' or platform_machine in 'x86_64 AMD64 aarch64 arm64 ARM64 i686 x86' and platform_python_implementation == 'CPython' and sys_platform != 'win32'", specifier = ">=3.11.0" },
     { name = "pydantic", specifier = ">=2.14.1,<2.15" },
     { name = "pydantic-settings", specifier = ">=2.14.1,<3" },
     { name = "pytest", specifier = ">=9.0.1,<10" },
@@ -3215,7 +3215,7 @@ openai = [
 
 [[package]]
 name = "ol-notebook"
-version = "0.2.0"
+version = "0.3.0"
 source = { editable = "packages/ol-notebook" }
 dependencies = [
     { name = "mysql-connector-python" },
@@ -3223,20 +3223,35 @@ dependencies = [
     { name = "starrocks" },
 ]
 
+[package.optional-dependencies]
+cli = [
+    { name = "cyclopts" },
+    { name = "rich" },
+]
+
 [package.dev-dependencies]
 dev = [
+    { name = "cyclopts" },
     { name = "pytest" },
+    { name = "rich" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "cyclopts", marker = "extra == 'cli'", specifier = ">=5.5" },
     { name = "mysql-connector-python", specifier = ">=9.1" },
+    { name = "rich", marker = "extra == 'cli'", specifier = ">=14" },
     { name = "sqlalchemy", specifier = ">=2.0.40" },
     { name = "starrocks", specifier = ">=1.2" },
 ]
+provides-extras = ["cli"]
 
 [package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = ">=8" }]
+dev = [
+    { name = "cyclopts", specifier = ">=5.5" },
+    { name = "pytest", specifier = ">=8" },
+    { name = "rich", specifier = ">=14" },
+]
 
 [[package]]
 name = "ol-orchestrate-lib"

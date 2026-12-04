@@ -24,6 +24,34 @@ snapshots:
   - name: Program Title
     description: >-
       primary key of the edxorg/google_sheets raw__edxorg__program_entitlement record.
+  - name: entitlements
+    description: >-
+      number of courses in the program that the learner has access to using the program
+      bundle entitlement.
+  - name: expiration date
+    description: the date that the entitlement expires
+  - name: first name
+    description: first name of the learner who purchased the program bundle
+  - name: last name
+    description: last name of the learner who purchased the program bundle
+  - name: partner key
+    description: the organization that offers the program. e.g., MITx
+  - name: program type
+    description: type of the program. e.g., MicroMasters, XSeries
+  - name: purchase date
+    description: the date that the learner purchased the program bundle
+  - name: redeemed entitlements
+    description: >-
+      number of courses in the program that the learner has redeemed access to using
+      the program bundle entitlement
+  - name: unredeemed entitlements
+    description: >-
+      number of courses in the program that the learner has not redeemed access to
+      using the program bundle entitlement
+  - name: user id
+    description: user ID on edX.org
+  - name: username
+    description: username of the learner on edX.org
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).

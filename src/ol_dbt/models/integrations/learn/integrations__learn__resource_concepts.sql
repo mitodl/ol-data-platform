@@ -17,7 +17,7 @@ with published as (
 )
 
 , resource_concepts as (
-    select * from {{ source('courseware_intermediate', 'courseware_release_resource_concept') }}
+    {{ courseware_ml_source('courseware_release_resource_concept') }}
 )
 
 select
