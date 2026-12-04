@@ -13,6 +13,11 @@
     )
 {% endmacro %}
 
+{% macro duckdb__generate_hash_id(string) %}
+    {# DuckDB's sha256 already returns lowercase hex, so the default body's to_hex would hex-encode that hex #}
+    sha256(cast({{ string }} as varchar))
+{% endmacro %}
+
 {% macro starrocks__generate_hash_id(string) %}
     {# sha2 takes the string and returns lowercase hex, the same digest as the default body #}
     sha2(cast({{ string }} as varchar), 256)
