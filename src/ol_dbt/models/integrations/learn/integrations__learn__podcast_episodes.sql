@@ -11,9 +11,9 @@
   carries the newest load id among its own feed's episodes. A feed that fails to
   load updates none of its episodes and so keeps them all, and a feed removed
   from the config loses them through the join to integrations__learn__podcasts.
-  A feed that loads but lists no usable items also updates none, so its old
-  episodes stay until it lists one again: an empty response is treated like a
-  failure rather than as every episode being withdrawn.
+  A feed that loads but lists no item with audio updates none that this model
+  reads, so its old episodes stay until it lists one again: an empty response
+  is treated like a failure rather than as every episode being withdrawn.
 
   Channel attributes come from integrations__learn__podcasts rather than from
   stg__podcast__rss__channels, and that is deliberate. Joining to the
@@ -24,22 +24,26 @@
   podcast ships.
 #}
 
+-- MIT Learn's PodcastEpisode needs an audio file, so items without one, which
+-- raw keeps, stop here, before the newest load is measured: a load whose items
+-- all lack audio then counts as no load, rather than retiring every playable
+-- episode and replacing them with none.
 with episodes as (
     select
         *
         , {{ regexp_replace_all('podcast_rss_url', "'^.*//'", "''") }} as feed_readable_id
         , {{ dlt_load_id_timestamp('episode_dlt_load_id') }} as episode_loaded_at
     from {{ ref('stg__podcast__rss__episodes') }}
+    where episode_audio_url is not null
 )
 
 , podcasts as (
     select * from {{ ref('integrations__learn__podcasts') }}
 )
 
--- The newest load that upserted any of a feed's episodes: the last time it was
--- fetched with the episodes table loading. Keyed like the podcasts model, on
--- Learn's readable_id, so the episodes of a feed whose config changed only its
--- scheme are retired once the new URL loads.
+-- The newest load that upserted any of a feed's playable episodes. Keyed like
+-- the podcasts model, on Learn's readable_id, so the episodes of a feed whose
+-- config changed only its scheme are retired once the new URL loads.
 , feed_loads as (
     select
         feed_readable_id
@@ -48,8 +52,6 @@ with episodes as (
     group by feed_readable_id
 )
 
--- MIT Learn's PodcastEpisode needs an audio file, so items without one, which
--- raw keeps, stop here.
 , current_episodes as (
     select episodes.*
     from episodes
@@ -57,7 +59,6 @@ with episodes as (
         on
             episodes.feed_readable_id = feed_loads.feed_readable_id
             and episodes.episode_loaded_at = feed_loads.feed_loaded_at
-    where episodes.episode_audio_url is not null
 )
 
 , learn_episodes as (

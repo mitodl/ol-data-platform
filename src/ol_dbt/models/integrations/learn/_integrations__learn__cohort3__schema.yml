@@ -589,6 +589,32 @@ unit_tests:
     - {readable_id: fresh}
     - {readable_id: failing}
 
+- name: test_integrations__learn__podcast_episodes_ignores_a_load_with_no_audio
+  description: >
+    A load whose items all lack audio leaves the feed's playable episodes from
+    the load before in place, rather than retiring them for rows Learn can't
+    take. An episode whose audio disappeared in the newest load is dropped.
+  model: integrations__learn__podcast_episodes
+  given:
+  - input: ref('stg__podcast__rss__episodes')
+    rows:
+    - {podcast_rss_url: "https://example.com/feed.xml", episode_key: playable, episode_guid: playable,
+      episode_audio_url: "https://cdn.example.com/p.mp3", episode_dlt_load_id: '1796086400.1'}
+    - {podcast_rss_url: "https://example.com/feed.xml", episode_key: teaser, episode_guid: teaser,
+      episode_audio_url: null, episode_dlt_load_id: '1796172800.1'}
+    - {podcast_rss_url: "https://other.example.com/feed.xml", episode_key: kept, episode_guid: kept,
+      episode_audio_url: "https://cdn.example.com/k.mp3", episode_dlt_load_id: '1796172800.1'}
+    - {podcast_rss_url: "https://other.example.com/feed.xml", episode_key: lost-audio,
+      episode_guid: lost-audio, episode_audio_url: null, episode_dlt_load_id: '1796172800.1'}
+  - input: ref('integrations__learn__podcasts')
+    rows:
+    - {readable_id: example.com/feed.xml}
+    - {readable_id: other.example.com/feed.xml}
+  expect:
+    rows:
+    - {readable_id: playable}
+    - {readable_id: kept}
+
 - name: test_integrations__learn__podcast_episodes_one_row_per_shared_guid
   description: >
     The same guid in two feeds is two episodes in raw, but Learn keys an
