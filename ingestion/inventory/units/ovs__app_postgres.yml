@@ -179,6 +179,11 @@ tables:
   namespace: public
   primary_key:
   - - id
+  # ovs_app (QA) excludes them; production Airbyte still syncs them.
+  excluded_columns:
+  - access_token
+  - client_id
+  - secret_key
   modeled: true
 - name: ui_encodejob
   raw_table: raw__ovs__postgres__ui_encodejob
