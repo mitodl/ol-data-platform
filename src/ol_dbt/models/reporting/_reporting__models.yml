@@ -1435,16 +1435,19 @@ models:
   - name: user_email
     description: string, user email address. May be null for some xPRO Emeritus learners.
   - name: chapter_title
-    description: string, title of the chapter/section within the course. May be null
-      for Residential MITx data.
+    description: string, title of the chapter/section within the course, from the
+      course run's latest course structure. Plays of videos that are not under a chapter
+      in that structure are left out of the report
   - name: courserun_readable_id
     description: string, unique identifier for the course run formatted as course-v1:{org}+{course
       code}+{run_tag}
     tests:
     - not_null
   - name: total_video_count
-    description: int, total number of distinct videos in this chapter for this course
-      run
+    description: int, number of distinct titles among the video blocks under the chapters
+      with this title in the course run's latest course structure (dim_course_content),
+      whether or not anyone played them. Counted by title to match distinct_video_titles_played,
+      so two videos with one title count once and untitled videos do not count
     tests:
     - not_null
   - name: platform
@@ -1471,10 +1474,26 @@ models:
   - name: max_video_index
     description: int, maximum video sequence index number within the chapter that
       the user has watched
+  - name: chapter_video_count
+    description: int, number of distinct video blocks under the chapters with this
+      title in the course run's latest course structure (dim_course_content), whether
+      or not anyone played them. Unlike total_video_count, two videos with one title
+      count twice and untitled videos count. The denominator for distinct_videos_played
+    tests:
+    - not_null
+  - name: distinct_videos_played
+    description: int, number of distinct video blocks the user played (play_video
+      events) under the chapters with this title, over all time. Unlike distinct_video_titles_played,
+      two videos with one title count twice. Never more than chapter_video_count
+    tests:
+    - not_null
   tests:
   - dbt_expectations.expect_compound_columns_to_be_unique:
       arguments:
         column_list: ["user_email", "chapter_title", "courserun_readable_id", "platform"]
+  - dbt_utils.expression_is_true:
+      arguments:
+        expression: distinct_videos_played <= chapter_video_count
 
 - name: course_staff_report
   description: Report of course staff members (instructors, staff, etc.) across all
