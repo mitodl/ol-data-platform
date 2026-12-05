@@ -1,4 +1,4 @@
-FROM --platform=linux/amd64 ghcr.io/astral-sh/uv:debian-slim@sha256:22ab853e1beb3e25bf26e860932b0d224f0c277eda907fa6c690a22b8a1092b2
+FROM --platform=linux/amd64 ghcr.io/astral-sh/uv:debian-slim@sha256:30ec12669a921f9bc865bac187cd8fe402d9ef79f88a9d1c2caec8ab41af1705
 
 ENV UV_LINK_MODE=copy
 # Docker run launcher example
