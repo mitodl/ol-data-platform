@@ -10,7 +10,7 @@ pipeline/destination objects are constructed but nothing connects to S3/Glue.
 import importlib
 import os
 import sys
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -75,7 +75,9 @@ def _is_mitxonline_app_table(key: str) -> bool:
 
 
 @contextmanager
-def _repository_for(environment: str, profile: str = "dev") -> Iterator[Any]:
+def _repository_for(
+    environment: str, profile: str = "dev"
+) -> Generator[Any, None, None]:
     """Build the code location as the gRPC server would under ``environment``.
 
     ``DAGSTER_ENV`` is resolved once, at import of

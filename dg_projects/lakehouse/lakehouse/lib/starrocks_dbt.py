@@ -19,6 +19,7 @@ from collections.abc import (
     Iterable,
     Iterator,
     Mapping,
+    Sequence,
 )
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -504,7 +505,7 @@ def live_column_query(relations: Mapping[str, Any]) -> tuple[str, tuple[str, ...
     return query, tuple(schemas)
 
 
-def live_columns(rows: list[Mapping[str, Any]]) -> dict[str, set[str]]:
+def live_columns(rows: Sequence[Mapping[str, Any]]) -> dict[str, set[str]]:
     """Fold `live_column_query` rows into {relation: {column, ...}}.
 
     Keys are the lowercase labels the query selects; values are lowercased to

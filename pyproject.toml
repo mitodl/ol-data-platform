@@ -101,7 +101,6 @@ dev = [
     {include-group = "prek"},
     "dagster-dg-cli>=1.12.10",
     "dagster-webserver>=1.12.10",
-    "mypy",
     "ol-dbt-cli",
     "ol-orchestrate-lib[embeddings]",
     "pytest>=9.0.1,<10",
@@ -166,23 +165,17 @@ profile = "open_learning"
 # An in-memory DuckDB target, defined in src/ol_dbt/profiles.yml.
 target = "sqlfluff"
 
-[tool.mypy]
-python_version = "3.12"
-plugins = [
-  "pydantic.mypy"
-]
-follow_imports = "normal"
-warn_redundant_casts = true
-warn_unused_ignores = true
-disallow_any_generics = true
-check_untyped_defs = true
-no_implicit_reexport = true
-ignore_missing_imports = true
+[tool.ty.environment]
+python-version = "3.12"
+# ty adds src/ by default, but src/ holds project directories (src/ol_dlt), not
+# packages, so `import ol_dlt` would resolve to the project directory as a
+# namespace package and report its modules as missing.
+root = ["."]
 
-[tool.pydantic-mypy]
-init_forbid_extra = true
-init_typed = true
-warn_required_dynamic_aliases = true
+[tool.ty.rules]
+# The prek hook's environment has only pydantic and a few stub packages, so
+# every other third-party import is unresolved.
+import-not-found = "ignore"
 
 [tool.ruff]
 target-version = "py312"

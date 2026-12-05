@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import signal
+from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -25,11 +26,11 @@ EDXORG = "raw__edxorg__s3__auth_user"
 def _node(
     name: str,
     path: str,
-    parents: list[str] = (),  # type: ignore[assignment]
+    parents: Sequence[str] = (),
     *,
     resource_type: str = "model",
     patch_path: str | None = None,
-    macros: list[str] = (),  # type: ignore[assignment]
+    macros: Sequence[str] = (),
     schema: str = "ol_warehouse_ci_staging",
 ) -> dict[str, Any]:
     return manifest_node(
@@ -232,7 +233,7 @@ def test_render_plan_caps_the_lists() -> None:
 
 
 def test_render_plan_caps_the_changed_nodes_it_cannot_build() -> None:
-    missing = {f"model_{i:02}": (EDXORG,) for i in range(ci.MAX_LISTED + 2)}
+    missing: dict[str, tuple[str, ...]] = {f"model_{i:02}": (EDXORG,) for i in range(ci.MAX_LISTED + 2)}
     lines = ci.render_plan(CiPlan(changed=tuple(missing), build=(), missing=missing))
 
     assert f"- `model_{ci.MAX_LISTED - 1:02}`: {EDXORG}" in lines

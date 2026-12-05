@@ -557,6 +557,7 @@ def test_text_tokens_join_to_the_label_key():
         if not tokens:
             assert tokenized is None, text
             continue
+        assert tokenized is not None, text
         assert tokenized.caseless == f" {'  '.join(t[0] for t in tokens)} ", text
         assert tokenized.exact == f" {'  '.join(t[1] for t in tokens)} ", text
         assert tokenized.starts.tolist() == [t[2] for t in tokens], text

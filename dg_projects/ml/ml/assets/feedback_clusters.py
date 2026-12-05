@@ -1,5 +1,5 @@
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Literal, TypedDict, cast
 
 import polars as pl
 from dagster import (
@@ -119,6 +119,15 @@ def _clear_partial_run(catalog, table_identifier: str, cluster_run_id: str) -> N
     table.delete(EqualTo("cluster_run_id", cluster_run_id))
 
 
+class _StepSettings(TypedDict):
+    """The settings cluster_embeddings and extend_clusters share."""
+
+    min_samples: int | None
+    cluster_selection_method: str
+    cluster_run_id: str
+    is_promoted: bool
+
+
 class FeedbackClustersConfig(Config):
     full_refresh: bool = Field(
         default=False,
@@ -178,7 +187,9 @@ class FeedbackClustersConfig(Config):
         ),
     )
     hdbscan_cluster_selection_method: Literal["eom", "leaf"] = Field(
-        default=HDBSCAN_CLUSTER_SELECTION_METHOD,
+        # An env-sourced str; Dagster rejects a default outside the Literal when
+        # it builds the config schema.
+        default=cast(Literal["eom", "leaf"], HDBSCAN_CLUSTER_SELECTION_METHOD),
         description=(
             "HDBSCAN's cluster_selection_method. 'leaf' keeps fine-grained clusters; "
             "'eom' tends to merge them into one or two very large clusters."
@@ -393,7 +404,7 @@ def feedback_clusters(context: AssetExecutionContext, config: FeedbackClustersCo
     )
     _clear_partial_run(catalog, f"{database_name}.feedback_cluster_run", cluster_run_id)
 
-    step_settings = {
+    step_settings: _StepSettings = {
         "min_samples": config.hdbscan_min_samples,
         "cluster_selection_method": config.hdbscan_cluster_selection_method,
         "cluster_run_id": cluster_run_id,

@@ -329,8 +329,8 @@ def allocate(
     return allocation
 
 
-def bcubed(
-    predicted: Mapping[Hashable, Hashable], truth: Mapping[Hashable, Hashable]
+def bcubed[K: Hashable](
+    predicted: Mapping[K, Hashable], truth: Mapping[K, Hashable]
 ) -> tuple[float, float]:
     """B-cubed precision and recall of a clustering against the true clustering.
 
@@ -448,8 +448,8 @@ def fleiss_kappa(ratings: Sequence[Sequence[Hashable]]) -> float:
     return (observed - expected) / (1 - expected)
 
 
-def mean_pairwise_cohen_kappa(
-    ratings: Mapping[Hashable, Mapping[Hashable, Hashable]],
+def mean_pairwise_cohen_kappa[K: Hashable, R: Hashable](
+    ratings: Mapping[K, Mapping[R, Hashable]],
 ) -> float:
     """Average Cohen's kappa over rater pairs, each on the items both rated.
 

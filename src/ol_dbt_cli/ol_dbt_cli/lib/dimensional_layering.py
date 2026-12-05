@@ -31,6 +31,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from ol_dbt_cli.lib.manifest import ManifestRegistry
     from ol_dbt_cli.lib.sql_parser import ParsedModel
 
@@ -116,7 +118,7 @@ def find_violations_from_manifest(manifest: ManifestRegistry) -> list[LayeringVi
 
 def find_violations_from_sql(
     parsed_by_name: dict[str, ParsedModel],
-    layer_by_name: dict[str, str | None],
+    layer_by_name: Mapping[str, str | None],
 ) -> list[LayeringViolation]:
     """Find layering violations from statically parsed ``ref()`` edges.
 

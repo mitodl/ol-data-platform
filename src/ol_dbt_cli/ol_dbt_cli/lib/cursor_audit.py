@@ -249,7 +249,7 @@ def classify_table(
     return finding(Verdict.REPLACE)
 
 
-def select_units(units: Iterable[object], wanted: Iterable[str]) -> tuple[list[object], list[str]]:
+def select_units[U](units: Iterable[U], wanted: Iterable[str]) -> tuple[list[U], list[str]]:
     """Pick the requested units by ``deployment/layer``, reporting any that miss.
 
     Returns ``(selected, missing)``. Missing keys are returned rather than

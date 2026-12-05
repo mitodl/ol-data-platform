@@ -22,7 +22,7 @@ import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, cast
+from typing import Annotated
 
 from cyclopts import Parameter
 from rich.console import Console
@@ -1587,16 +1587,15 @@ def validate(
     for name in target_names:
         parsed = sql_models_by_name.get(name)
         # Skip SQL-dependent checks when the model failed to parse.
-        # Use cast() to narrow the type for type checkers without assert (S101).
         sql_ok = parsed is not None and not parsed.parse_error
 
         if "yaml_sql_sync" not in skipped and sql_ok:
-            _check_yaml_sql_sync(name, yaml_registry, cast("ParsedModel", parsed), report)
+            _check_yaml_sql_sync(name, yaml_registry, parsed, report)
 
         if "upstream_refs" not in skipped and sql_ok:
             _check_upstream_refs(
                 name,
-                cast("ParsedModel", parsed),
+                parsed,
                 yaml_registry,
                 manifest,
                 sql_models_by_name,
@@ -1606,12 +1605,10 @@ def validate(
             )
 
         if "dangling_refs" not in skipped and sql_ok:
-            _check_dangling_refs(name, cast("ParsedModel", parsed), known_refable_names, manifest, report)
+            _check_dangling_refs(name, parsed, known_refable_names, manifest, report)
 
         if "broken_ref_columns" not in skipped and sql_ok:
-            _check_broken_ref_columns(
-                name, cast("ParsedModel", parsed), yaml_registry, manifest, sql_models_by_name, report
-            )
+            _check_broken_ref_columns(name, parsed, yaml_registry, manifest, sql_models_by_name, report)
 
         if "docs_coverage" not in skipped:
             _check_docs_coverage(name, yaml_registry, report)
@@ -1620,7 +1617,7 @@ def validate(
             _check_pk_test_coverage(name, yaml_registry, report)
 
         if "select_star" not in skipped and sql_ok:
-            _check_select_star(name, cast("ParsedModel", parsed), report)
+            _check_select_star(name, parsed, report)
 
     # YAML integrity is a global check — run once
     if "yaml_integrity" not in skipped:

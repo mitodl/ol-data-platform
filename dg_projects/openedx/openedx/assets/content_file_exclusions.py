@@ -793,8 +793,8 @@ class OlxArchive:
             files.update(
                 path
                 for transcript in element.iter("transcript")
-                if transcript.get("src")
-                and (path := self.root / "static" / transcript.get("src")).is_file()  # type: ignore[operator]
+                if (src := transcript.get("src"))
+                and (path := self.root / "static" / src).is_file()
             )
         return files
 
@@ -845,10 +845,11 @@ class OlxArchive:
     def _course_policy(self) -> dict[str, Any] | None:
         """The course's policy.json entry, or None when it can't be read"""
         url_name = self._course.get("url_name") if self._course is not None else None
+        if url_name is None:
+            return None
         try:
             policy = json.loads(
-                # A missing url_name raises TypeError here, caught below, as in Learn.
-                (self.root / "policies" / url_name / "policy.json").read_text(  # type: ignore[operator]
+                (self.root / "policies" / url_name / "policy.json").read_text(
                     errors="ignore"
                 )
             )

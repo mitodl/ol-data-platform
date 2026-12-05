@@ -197,7 +197,7 @@ class VaultMySQLClientFactory(ConfigurableResource["VaultMySQLClientFactory"]):
         )["data"]
         return creds["username"], creds["password"]
 
-    def _connect(self) -> None:
+    def _connect(self) -> MySQLClient:
         """Open a new database connection using freshly generated Vault credentials.
 
         After generating credentials Vault writes them to the primary; the replica
@@ -211,7 +211,7 @@ class VaultMySQLClientFactory(ConfigurableResource["VaultMySQLClientFactory"]):
         username, password = self._generate_credentials()
         for attempt in range(_CONNECT_RETRIES):
             try:
-                self._client = MySQLClient(
+                client = MySQLClient(
                     hostname=self.mysql_hostname,
                     username=username,
                     password=password,
@@ -236,7 +236,11 @@ class VaultMySQLClientFactory(ConfigurableResource["VaultMySQLClientFactory"]):
                 else:
                     raise
             else:
-                return
+                self._client = client
+                return client
+        # The last attempt returns or raises, so only _CONNECT_RETRIES == 0 gets here.
+        msg = f"No MySQL connection after {_CONNECT_RETRIES} attempts"
+        raise RuntimeError(msg)
 
     def run_query(self, query: str) -> tuple[list[str], list[dict[Any, Any]]]:
         """Execute *query*, regenerating Vault credentials on auth/connection failure.
@@ -251,9 +255,8 @@ class VaultMySQLClientFactory(ConfigurableResource["VaultMySQLClientFactory"]):
             code is not retriable.
         """
         try:
-            if self._client is None:
-                self._connect()
-            return self._client.run_query(query)  # type: ignore[union-attr]
+            client = self._client if self._client is not None else self._connect()
+            return client.run_query(query)
         except pymysql.err.OperationalError as exc:
             if exc.args[0] in _RETRIABLE_MYSQL_ERRORS:
                 log.warning(
@@ -262,8 +265,7 @@ class VaultMySQLClientFactory(ConfigurableResource["VaultMySQLClientFactory"]):
                     exc.args[0],
                     exc.args[1] if len(exc.args) > 1 else "",
                 )
-                self._connect()
-                return self._client.run_query(query)  # type: ignore[union-attr]
+                return self._connect().run_query(query)
             raise
 
     @contextmanager

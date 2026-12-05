@@ -1,7 +1,7 @@
 """Group int__courseware__extraction_sources rows into the scopes sent to the model."""
 
 import hashlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import polars as pl
 
@@ -167,7 +167,7 @@ def build_scopes(rows: pl.DataFrame) -> list[Scope]:
         # ids restart in each part, so a part's prompt depends only on its sources
         parts = [
             tuple(
-                Source(**{**vars(source), "source_id": f"S{index:02d}"})
+                replace(source, source_id=f"S{index:02d}")
                 for index, source in enumerate(part_sources, 1)
             )
             for part_sources in _split(sources)

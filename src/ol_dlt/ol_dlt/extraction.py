@@ -73,7 +73,7 @@ def raise_if_token_rejected(error: requests.RequestException, reading: str) -> N
 
 
 def extract(
-    client: tika.TikaClient,
+    client: tika.TextExtractor,
     body: bytes,
     reading: str,
     content_type: str | None = None,
@@ -118,7 +118,7 @@ def extract_notebook(body: bytes, reading: str) -> Extraction:
     return (text, STATUS_EXTRACTED, False) if text else (None, STATUS_EMPTY, False)
 
 
-def raise_if_tika_is_down(client: tika.TikaClient, course: str, failed: int) -> None:
+def raise_if_tika_is_down(client: tika.TextExtractor, course: str, failed: int) -> None:
     """Fail the load when Tika cannot read a document known to be readable.
 
     Without the probe, a course whose files Tika really cannot read would fail
@@ -141,7 +141,7 @@ def raise_if_tika_is_down(client: tika.TikaClient, course: str, failed: int) -> 
 
 
 def collect(
-    client: tika.TikaClient, course: str, results: Iterable[Extraction]
+    client: tika.TextExtractor, course: str, results: Iterable[Extraction]
 ) -> list[Extraction]:
     """Gather a course's extractions, failing the load if Tika is down.
 

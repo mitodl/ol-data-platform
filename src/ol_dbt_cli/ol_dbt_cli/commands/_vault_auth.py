@@ -51,7 +51,7 @@ def _oidc_callback(expected_state: str) -> str:
     result: dict[str, str] = {}
 
     class _Handler(http.server.BaseHTTPRequestHandler):
-        def log_message(self, *_: Any) -> None:  # noqa: ANN002
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002, ARG002
             pass
 
         def do_GET(self) -> None:

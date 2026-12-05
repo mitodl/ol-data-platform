@@ -17,7 +17,8 @@ neither dbt nor duckdb precisely so a Dagster code location can read the
 inventory (spec §5). This module only fetches and adapts.
 """
 
-from typing import Any
+from collections.abc import Mapping, Sequence
+from typing import Any, Protocol
 
 from dagster import AssetExecutionContext, Failure, MetadataValue, Output, asset
 from ol_dbt_cli.lib.inventory import (
@@ -32,7 +33,24 @@ from lakehouse.lib.inventory import INVENTORY_DIR
 from lakehouse.resources.airbyte import AirbyteOSSWorkspace
 
 
-def _fetch_workspace(workspace: AirbyteOSSWorkspace) -> dict[str, list[dict[str, Any]]]:
+class _AirbyteClient(Protocol):
+    """The calls _fetch_workspace makes on AirbyteOSSWorkspace.get_client()."""
+
+    @property
+    def rest_api_base_url(self) -> str: ...
+
+    def list_collection(
+        self, path: str, id_key: str
+    ) -> Sequence[Mapping[str, Any]]: ...
+
+    def _single_request(self, *, method: str, url: str) -> Mapping[str, Any]: ...
+
+
+class _AirbyteWorkspace(Protocol):
+    def get_client(self) -> _AirbyteClient: ...
+
+
+def _fetch_workspace(workspace: _AirbyteWorkspace) -> dict[str, list[dict[str, Any]]]:
     """Read the connections and sources the drift check compares against.
 
     Deliberately raw API responses rather than `fetch_airbyte_workspace_data`:

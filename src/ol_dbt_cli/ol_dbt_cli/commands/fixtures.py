@@ -225,7 +225,7 @@ def _select(inventory_dir: Path, unit: list[str] | None) -> list[Unit]:
     if missing:
         err_console.print(f"[bold red]No unit matched: {', '.join(missing)}")
         sys.exit(1)
-    return cast("list[Unit]", selected)
+    return selected
 
 
 def _table_rows(
