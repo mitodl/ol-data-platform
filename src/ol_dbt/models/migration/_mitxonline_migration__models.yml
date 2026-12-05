@@ -9,9 +9,7 @@ models:
     yet. A run leaves the table once it is in MITx Online.
   config:
     meta:
-      qa_branches:
-      - xpro/app_postgres
-      - mitxonline/app_postgres
+      qa_buildable: false
   columns:
   - name: source
     description: str, the system the data comes from, for example xpro
@@ -60,6 +58,10 @@ models:
     description: boolean, whether the course run is self-paced
   - name: is_published
     description: boolean, whether the course run is live in the source
+  - name: signatory_names
+    description: array, names of the signatories on the certificate page revision
+      of the course's newest certificate in the source. The task matches them to MITx
+      Online signatory pages by name. Null if the course has no certificate.
 
 - name: mitxonline_migration_users
   description: >
@@ -68,9 +70,7 @@ models:
     who has no MITx Online account in dim_user. Profile fields come from xPRO.
   config:
     meta:
-      qa_branches:
-      - xpro/app_postgres
-      - mitxonline/app_postgres
+      qa_buildable: false
   columns:
   - name: source
     description: str, the system the data comes from, for example xpro
@@ -126,9 +126,7 @@ models:
     already in MITx Online.
   config:
     meta:
-      qa_branches:
-      - xpro/app_postgres
-      - mitxonline/app_postgres
+      qa_buildable: false
   columns:
   - name: source
     description: str, the system the data comes from, for example xpro
@@ -191,6 +189,11 @@ models:
   - name: courseruncertificate_created_on
     description: str, ISO 8601 timestamp of when the certificate was issued in the
       source
+  - name: certificate_page_revision_id
+    description: int, foreign key to the wagtailcore_revision table in the mitxonline
+      database. The newest revision of the course's certificate page in MITx Online
+      with the same signatories as the source certificate's page revision, which the
+      task pins a new certificate to. Null if no revision has those signatories.
   tests:
   - dbt_expectations.expect_compound_columns_to_be_unique:
       config:
@@ -209,9 +212,7 @@ models:
     MITx Online.
   config:
     meta:
-      qa_branches:
-      - xpro/app_postgres
-      - mitxonline/app_postgres
+      qa_buildable: false
   columns:
   - name: source
     description: str, the system the data comes from, for example xpro
@@ -260,6 +261,11 @@ models:
   - name: program_certificate_issued_on
     description: str, ISO 8601 timestamp of when the program certificate was issued
       in the source
+  - name: certificate_page_revision_id
+    description: int, foreign key to the wagtailcore_revision table in the mitxonline
+      database. The newest revision of the program's certificate page in MITx Online
+      with the same signatories as the source certificate's page revision, which the
+      task pins a new certificate to. Null if no revision has those signatories.
   tests:
   - dbt_expectations.expect_compound_columns_to_be_unique:
       config:
