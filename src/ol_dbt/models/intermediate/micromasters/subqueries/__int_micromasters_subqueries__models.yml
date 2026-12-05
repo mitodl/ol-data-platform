@@ -694,7 +694,7 @@ unit_tests:
       is_dedp_program: true}
   expect:
     format: sql
-    # Fixture SQL can't call macros, so this repeats default__generate_hash_id.
+    # Fixture SQL can't call macros, so this repeats duckdb__generate_hash_id.
     rows: |
       select
           'copied' as user_mitxonline_username
@@ -702,9 +702,9 @@ unit_tests:
           , 2 as micromasters_program_id
           , 'DEDP ID' as program_title
           , 1 as mitxonline_program_id
-          , lower(to_hex(sha256(cast('0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d' as varbinary))))
+          , sha256('0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d')
           as program_certificate_hashed_id
-          , lower(to_hex(sha256(cast('0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d' as varbinary))))
+          , sha256('0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d')
           as micromasters_program_certificate_hashed_id
           , '2023-01-01T00:00:00Z' as program_completion_timestamp
           , false as programcertificate_is_revoked

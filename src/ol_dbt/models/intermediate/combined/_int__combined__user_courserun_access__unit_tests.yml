@@ -1,0 +1,284 @@
+---
+unit_tests:
+- name: test_user_courserun_access_expands_each_grant_source
+  description: >
+    Open edX staff and instructor roles keep their run, and other roles and
+    blank emails grant nothing. MicroMasters staff and instructor roles and
+    program grants cover their current courses' runs on MITx Online and
+    edX.org, and a role does not match another platform's program with the
+    same id. A program or course grant covers a run added after the grant.
+    Neither a course grant nor a program's course reaches another platform's
+    course with the same key, and an organization grant matches the org
+    without case on its own platform only. An expired grant or a hash with no
+    user grants nothing. A declared row carries the latest expires_on of the
+    grants giving it, or none when one of them has no end date, and role rows
+    carry none.
+  model: int__combined__user_courserun_access
+  given:
+  - input: ref('int__combined__openedx_user_course_roles')
+    rows:
+    - platform: MITx Online
+      courserun_readable_id: course-v1:MITxT+14.100x+1T2026
+      user_email: instructor@example.edu
+      courseaccess_role: staff
+    - platform: MITx Online
+      courserun_readable_id: course-v1:MITxT+14.100x+1T2026
+      user_email: instructor@example.edu
+      courseaccess_role: instructor
+    - platform: MITx Online
+      courserun_readable_id: course-v1:MITxT+14.100x+1T2026
+      user_email: beta@example.edu
+      courseaccess_role: beta_testers
+    - platform: MITx Online
+      courserun_readable_id: course-v1:MITxT+14.100x+1T2026
+      user_email: ' '
+      courseaccess_role: staff
+  - input: ref('stg__micromasters__app__postgres__roles_role')
+    rows:
+    - programrole_id: 1
+      user_id: 10
+      program_id: 4
+      programrole_role: staff
+    - programrole_id: 2
+      user_id: 11
+      program_id: 4
+      programrole_role: observer
+  - input: ref('stg__micromasters__app__postgres__auth_user')
+    rows:
+    - user_id: 10
+      user_email: mm.admin@example.edu
+    - user_id: 11
+      user_email: observer@example.edu
+  - input: ref('dim_program')
+    rows:
+    - program_pk: p-sds
+      platform_code: micromasters
+      source_id: '4'
+      program_readable_id: program-v1:MITx+SDS
+    - program_pk: p-dedp
+      platform_code: micromasters
+      source_id: '2'
+      program_readable_id: program-v1:MITx+DEADOP
+    # Shares MicroMasters program 4's source_id on another platform.
+    - program_pk: p-xpro
+      platform_code: mitxpro
+      source_id: '4'
+      program_readable_id: program-v1:xPRO+PROG
+    - program_pk: p-aige
+      platform_code: mitxonline
+      source_id: '7'
+      program_readable_id: program-v1:MITx+AIGE
+  - input: ref('bridge_program_course')
+    rows:
+    - program_fk: p-sds
+      course_fk: c-14100x
+    - program_fk: p-dedp
+      course_fk: c-jpal
+    - program_fk: p-xpro
+      course_fk: c-xpro
+    - program_fk: p-aige
+      course_fk: c-aige
+  - input: ref('dim_course')
+    rows:
+    - course_pk: c-14100x
+      course_readable_id: course-v1:MITxT+14.100x
+      primary_platform: mitxonline
+      is_current: true
+    - course_pk: c-jpal
+      course_readable_id: course-v1:MITxT+JPAL102x
+      primary_platform: mitxonline
+      is_current: true
+    - course_pk: c-jpal
+      course_readable_id: course-v1:MITxT+JPAL102x_OLD
+      primary_platform: mitxonline
+      is_current: false
+    - course_pk: c-xpro
+      course_readable_id: course-v1:xPRO+14.100x
+      primary_platform: mitxpro
+      is_current: true
+    # A MITx Online course whose key xPRO also uses.
+    - course_pk: c-aige
+      course_readable_id: course-v1:PRO+AIGE
+      primary_platform: mitxonline
+      is_current: true
+  - input: ref('int__combined__course_runs')
+    rows:
+    - platform: MITx Online
+      courserun_readable_id: course-v1:MITxT+14.100x+1T2026
+      course_readable_id: course-v1:MITxT+14.100x
+    - platform: edX.org
+      courserun_readable_id: MITx/14.100x/1T2017
+      course_readable_id: course-v1:MITxT+14.100x
+    - platform: xPro
+      courserun_readable_id: course-v1:xPRO+14.100x+R1
+      course_readable_id: course-v1:xPRO+14.100x
+    - platform: edX.org
+      courserun_readable_id: MITx/JPAL102x/1T2016
+      course_readable_id: course-v1:MITxT+JPAL102x
+    - platform: MITx Online
+      courserun_readable_id: course-v1:MITxT+JPAL102x+3T2026
+      course_readable_id: course-v1:MITxT+JPAL102x
+    - platform: MITx Online
+      courserun_readable_id: course-v1:MITxT+JPAL102x+1T2099
+      course_readable_id: course-v1:MITxT+JPAL102x
+    - platform: MITx Online
+      courserun_readable_id: course-v1:MITxT+JPAL102x_OLD+1T2015
+      course_readable_id: course-v1:MITxT+JPAL102x_OLD
+    - platform: Residential MITx
+      courserun_readable_id: course-v1:MITx+6.002+2026_Fall
+      course_readable_id: course-v1:MITx+6.002
+    - platform: MITx Online
+      courserun_readable_id: course-v1:PRO+AIGE+1T2026
+      course_readable_id: course-v1:PRO+AIGE
+    - platform: xPro
+      courserun_readable_id: course-v1:PRO+AIGE+R1
+      course_readable_id: course-v1:PRO+AIGE
+  - input: ref('user_courserun_access_grants')
+    rows:
+    # program.manager@example.edu
+    - hashed_user_email: a1934f93bab357ba0a580a4374434fbe2052cc2c605390ece315deb2f750d76b  # pragma: allowlist secret
+      platform: micromasters
+      scope_type: program
+      scope_id: program-v1:MITx+DEADOP
+      owner: Example Owner
+      expires_on: '2099-12-31'
+      reason: example program grant
+    - hashed_user_email: a1934f93bab357ba0a580a4374434fbe2052cc2c605390ece315deb2f750d76b  # pragma: allowlist secret
+      platform: mitxonline
+      scope_type: course
+      scope_id: course-v1:MITxT+JPAL102x
+      owner: Example Owner
+      expires_on: '2098-01-01'
+      reason: example course grant overlapping the program grant
+    - hashed_user_email: a1934f93bab357ba0a580a4374434fbe2052cc2c605390ece315deb2f750d76b  # pragma: allowlist secret
+      platform: mitxonline
+      scope_type: program
+      scope_id: program-v1:MITx+AIGE
+      owner: Example Owner
+      expires_on: '2097-05-01'
+      reason: example program grant with a course key xPRO also uses
+    # course.lead@example.edu
+    - hashed_user_email: 1f930aac9f5544531e42eeba927ea1c8206d9b3804597bfab0bab00c7056abfe  # pragma: allowlist secret
+      platform: mitxonline
+      scope_type: course
+      scope_id: course-v1:MITxT+JPAL102x
+      owner: Example Owner
+      expires_on: '2099-12-31'
+      reason: example course grant
+    - hashed_user_email: 1f930aac9f5544531e42eeba927ea1c8206d9b3804597bfab0bab00c7056abfe  # pragma: allowlist secret
+      platform: micromasters
+      scope_type: program
+      scope_id: program-v1:MITx+DEADOP
+      owner: Example Owner
+      expires_on:
+      reason: example program grant with no end date overlapping a dated course grant
+    - hashed_user_email: 1f930aac9f5544531e42eeba927ea1c8206d9b3804597bfab0bab00c7056abfe  # pragma: allowlist secret
+      platform: mitxonline
+      scope_type: course
+      scope_id: course-v1:PRO+AIGE
+      owner: Example Owner
+      expires_on: '2099-12-31'
+      reason: example course grant on a key xPRO also uses
+    # org.lead@example.edu
+    - hashed_user_email: 3a5f8714479bbf6b7a61e125cd100d75045067fcf6d74dbf6f1778ceb89fa5c4  # pragma: allowlist secret
+      platform: edxorg
+      scope_type: organization
+      scope_id: mitx
+      owner: Example Owner
+      expires_on: '2099-12-31'
+      reason: example organization grant
+    # expired.grantee@example.edu
+    - hashed_user_email: 0901468b1e0843503569b389c4da42d0fb88ab04ca3803632833f74f521519ab  # pragma: allowlist secret
+      platform: mitxonline
+      scope_type: course
+      scope_id: course-v1:MITxT+14.100x
+      owner: Example Owner
+      expires_on: '2020-01-01'
+      reason: example expired grant
+    # unknown@example.edu, in no platform's users
+    - hashed_user_email: e17f5af7308b100823299130b7c8cad348ed677436e83576a267447cfcee2f1b  # pragma: allowlist secret
+      platform: mitxonline
+      scope_type: course
+      scope_id: course-v1:MITxT+14.100x
+      owner: Example Owner
+      expires_on: '2099-12-31'
+      reason: example grant to an unknown user
+  - input: ref('int__combined__users')
+    rows:
+    - platform: MITx Online
+      user_email: program.manager@example.edu
+    - platform: edX.org
+      user_email: program.manager@example.edu
+    - platform: MITx Online
+      user_email: course.lead@example.edu
+    - platform: edX.org
+      user_email: org.lead@example.edu
+    - platform: MITx Online
+      user_email: expired.grantee@example.edu
+  expect:
+    rows:
+    - platform: MITx Online
+      courserun_readable_id: course-v1:MITxT+14.100x+1T2026
+      user_email: instructor@example.edu
+      grant_source: openedx_course_role
+      expires_on:
+    - platform: MITx Online
+      courserun_readable_id: course-v1:MITxT+14.100x+1T2026
+      user_email: mm.admin@example.edu
+      grant_source: micromasters_program_role
+      expires_on:
+    - platform: edX.org
+      courserun_readable_id: MITx/14.100x/1T2017
+      user_email: mm.admin@example.edu
+      grant_source: micromasters_program_role
+      expires_on:
+    - platform: MITx Online
+      courserun_readable_id: course-v1:MITxT+JPAL102x+3T2026
+      user_email: program.manager@example.edu
+      grant_source: declared_grant
+      expires_on: '2099-12-31'
+    - platform: MITx Online
+      courserun_readable_id: course-v1:MITxT+JPAL102x+1T2099
+      user_email: program.manager@example.edu
+      grant_source: declared_grant
+      expires_on: '2099-12-31'
+    - platform: MITx Online
+      courserun_readable_id: course-v1:MITxT+JPAL102x+3T2026
+      user_email: course.lead@example.edu
+      grant_source: declared_grant
+      expires_on:
+    - platform: MITx Online
+      courserun_readable_id: course-v1:MITxT+JPAL102x+1T2099
+      user_email: course.lead@example.edu
+      grant_source: declared_grant
+      expires_on:
+    - platform: edX.org
+      courserun_readable_id: MITx/JPAL102x/1T2016
+      user_email: program.manager@example.edu
+      grant_source: declared_grant
+      expires_on: '2099-12-31'
+    - platform: edX.org
+      courserun_readable_id: MITx/JPAL102x/1T2016
+      user_email: course.lead@example.edu
+      grant_source: declared_grant
+      expires_on:
+    - platform: edX.org
+      courserun_readable_id: MITx/JPAL102x/1T2016
+      user_email: org.lead@example.edu
+      grant_source: declared_grant
+      expires_on: '2099-12-31'
+    - platform: edX.org
+      courserun_readable_id: MITx/14.100x/1T2017
+      user_email: org.lead@example.edu
+      grant_source: declared_grant
+      expires_on: '2099-12-31'
+    - platform: MITx Online
+      courserun_readable_id: course-v1:PRO+AIGE+1T2026
+      user_email: course.lead@example.edu
+      grant_source: declared_grant
+      expires_on: '2099-12-31'
+    - platform: MITx Online
+      courserun_readable_id: course-v1:PRO+AIGE+1T2026
+      user_email: program.manager@example.edu
+      grant_source: declared_grant
+      expires_on: '2097-05-01'
