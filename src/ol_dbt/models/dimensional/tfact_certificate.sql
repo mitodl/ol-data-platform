@@ -183,7 +183,7 @@ with mitxonline_certificates as (
 , user_lookup as (
     select
         user_pk
-        , email
+        , platform_email as email
         , mitxonline_application_user_id
         , mitxpro_application_user_id
         , edxorg_openedx_user_id

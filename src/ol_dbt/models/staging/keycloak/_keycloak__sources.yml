@@ -1,0 +1,77 @@
+---
+version: 2
+
+sources:
+- name: ol_warehouse_raw_data
+  loader: dlt
+  database: '{{ target.database | default(none) }}'
+  schema: '{{ target.schema.replace(var("schema_suffix", ""), "").rstrip("_") }}_raw'
+  tables:
+  - name: raw__keycloak__app__postgres__user_entity
+    description: Keycloak user accounts across every realm, replaced in full on each
+      daily dlt load.
+    columns:
+    - name: id
+      description: str, UUID of the Keycloak user. MITx Online and MIT Learn store
+        it as the user's global_id.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
+    - name: realm_id
+      description: str, id of the realm the user belongs to
+    - name: username
+      description: str, the user's login name in the realm
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
+    - name: email
+      description: str, the user's email address, lowercased by Keycloak
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
+    - name: email_constraint
+      description: str, the email as Keycloak's unique-email index stores it
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
+    - name: email_verified
+      description: boolean, whether the user verified the email address
+    - name: enabled
+      description: boolean, whether the user can log in
+    - name: first_name
+      description: str, the user's first name
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
+    - name: last_name
+      description: str, the user's last name
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
+    - name: federation_link
+      description: str, id of the user storage provider (e.g. LDAP) the account is
+        federated from
+    - name: service_account_client_link
+      description: str, id of the client this account is the service account of
+    - name: created_timestamp
+      description: bigint, when the account was created, in milliseconds since the
+        Unix epoch
+    - name: not_before
+      description: bigint, tokens issued before this time (seconds since the Unix
+        epoch) are rejected
+    - name: last_modified_timestamp
+      description: bigint, milliseconds since the Unix epoch. Keycloak 26.6 and later
+        set it at creation only, so it is null for older accounts and is not a modification
+        time.

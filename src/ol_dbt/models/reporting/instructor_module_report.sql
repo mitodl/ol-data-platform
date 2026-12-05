@@ -7,7 +7,7 @@ with chatbot_events as (
 )
 
 , users as (
-    select * from {{ ref('dim_user') }}
+    select user_pk, platform_email as email from {{ ref('dim_user') }}
 )
 
 , enrollment_detail as (
