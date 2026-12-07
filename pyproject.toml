@@ -34,7 +34,10 @@ members = ["packages/*", "src/ol_dbt_cli"]
 # project so `cd src/ol_dlt && uv sync` produces a scoped, dlt-only venv (no
 # Dagster) for the pure-dlt dev/test loop. It is consumed by the data_loading
 # code location via a path source, not by this root workspace.
-exclude = ["src/ol_dlt"]
+# packages/ol-notebook-jupyterlab is a JupyterLab server extension installed
+# only in images/marimo-jupyterlab; its own lockfile keeps Jupyter Server out of
+# this one.
+exclude = ["src/ol_dlt", "packages/ol-notebook-jupyterlab"]
 
 [tool.uv]
 package = false  # This is a workspace root, not a package
