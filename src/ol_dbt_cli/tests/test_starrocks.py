@@ -2006,3 +2006,16 @@ def test_orphan_grants_only_reports(mock_port_forward, mock_connect, mock_vault)
     assert all(sql.startswith(("SET CATALOG", "SHOW ")) for sql in calls)
     # The Glue catalog's pass, then the Gravitino catalog's, both listed through Glue.
     assert [sql for sql in calls if sql.startswith("SET CATALOG")] == ["SET CATALOG `ol_data_lake_qa`"] * 2
+
+
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials", return_value=("v-admin", "secret"))
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
+def test_orphan_grants_takes_the_port_forward_default_from_the_env(mock_port_forward, mock_connect, mock_vault) -> None:
+    mock_connect.return_value.cursor.return_value = MagicMock()
+
+    with patch("ol_dbt_cli.commands.starrocks.list_orphan_grants"):
+        orphan_grants(env="ci")
+
+    mock_port_forward.assert_not_called()
+    assert mock_connect.call_args.kwargs["host"] == "lakehouse.ci.starrocks.ol.mit.edu"

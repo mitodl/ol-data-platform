@@ -1430,9 +1430,12 @@ def orphan_grants(
         Parameter(name=["--env", "-e"], help="Environment whose cluster to check."),
     ] = "qa",
     port_forward: Annotated[
-        bool,
-        Parameter(name="--port-forward", help="Tunnel the FE's MySQL port with kubectl port-forward."),
-    ] = True,
+        bool | None,
+        Parameter(
+            name="--port-forward",
+            help="Tunnel the FE's MySQL port with kubectl port-forward (default: true; false for ci).",
+        ),
+    ] = None,
     local_port: Annotated[
         int | None,
         Parameter(
@@ -1472,6 +1475,8 @@ def orphan_grants(
     import mysql.connector  # noqa: PLC0415
 
     env_cfg = _ENVS[env]
+    if port_forward is None:
+        port_forward = env_cfg.get("port_forward", True)
     catalog = next(lake.catalog for lake in _LAKE_TARGETS.values() if lake.env == env)
     user, password = fetch_vault_db_credentials(env_cfg["vault_addr"], env_cfg["vault_mount"], env, "admin", "admin")
     host = "127.0.0.1" if port_forward else env_cfg["host"]
