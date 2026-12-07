@@ -30,7 +30,7 @@ whatever lineage gives it, e.g. a value derived in a way the rules above miss.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from graphlib import TopologicalSorter
 from typing import Any
@@ -111,12 +111,17 @@ class ColumnTag:
 
 @dataclass(frozen=True)
 class Conflict:
-    """A declared or glossary tag that differs from what lineage would propagate, for review."""
+    """Two tags for one column, for review: the one kept and the one it overrides.
+
+    Either a declared or glossary tag that differs from what lineage would
+    propagate, or (on a source that reads a model back) the model's tag and a
+    different tag the source declares.
+    """
 
     unique_id: str
     column: str
     kept: ColumnTag
-    propagated: ColumnTag
+    overridden: ColumnTag
 
 
 @dataclass
@@ -128,9 +133,16 @@ class Resolution:
     """unique_id -> why its SQL could not be read, for models with a tagged upstream."""
     incomplete: set[str]
     """The failed models and everything downstream of them, whose propagated tags may be missing some."""
+    aliases: dict[str, str] = field(default_factory=dict)
+    """Source unique_id -> the node in the same manifest it was read as (a model read back through a source)."""
 
 
-def _relation_key(catalog: str, schema: str, name: str) -> str:
+def _relation_key(catalog: str | None, schema: str, name: str) -> str:
+    """Key a relation the way compiled SQL names it.
+
+    A dbt-starrocks lake relation has no database and compiles to
+    ``schema.table``, so its key has two parts where a Trino one has three.
+    """
     return ".".join(part.lower() for part in (catalog, schema, name) if part)
 
 
@@ -280,7 +292,7 @@ def _schemas(catalog: dict[str, Any], manifest: dict[str, Any]) -> dict[str, dic
     """Relation key -> column -> type, from the catalog where it has the relation, else the manifest."""
     schemas: dict[str, dict[str, str]] = {}
     for node in (*manifest["nodes"].values(), *manifest["sources"].values()):
-        if node.get("database") and node.get("columns"):
+        if node.get("schema") and node.get("columns"):
             schemas[_node_relation_key(node)] = {
                 name.lower(): column.get("data_type") or "varchar" for name, column in node["columns"].items()
             }
@@ -297,8 +309,11 @@ def _nested_schema(keys: list[str], schemas: dict[str, dict[str, str]]) -> dict[
     for key in keys:
         if key not in schemas:
             continue
-        catalog_name, schema_name, table = key.split(".")
-        nested.setdefault(catalog_name, {}).setdefault(schema_name, {})[table] = schemas[key]
+        *containers, table = key.split(".")
+        level = nested
+        for container in containers:
+            level = level.setdefault(container, {})
+        level[table] = schemas[key]
     return nested
 
 
@@ -325,7 +340,131 @@ def _propagated(
     return result
 
 
-def resolve(manifest: dict[str, Any], catalog: dict[str, Any]) -> Resolution:
+@dataclass(frozen=True)
+class Upstream:
+    """What another build resolved for the relations it builds, keyed by relation key.
+
+    The StarRocks build that makes the b2b views reads the dimensional tables
+    through sources, but builds them in another invocation (the Trino build),
+    so its own manifest cannot resolve them. :func:`upstream` turns that
+    build's resolution into one these sources can read.
+    """
+
+    tags: dict[str, dict[str, ColumnTag]]
+    incomplete: set[str]
+    schemas: dict[str, dict[str, str]]
+    """Relation key -> column -> type, for qualifying a reader's ``select *``."""
+
+
+def upstream(manifest: dict[str, Any], catalog: dict[str, Any], resolution: Resolution) -> Upstream:
+    """Return the tags *resolution* gives each relation *manifest* builds."""
+    tags: dict[str, dict[str, ColumnTag]] = {}
+    incomplete: set[str] = set()
+    for uid, node in manifest["nodes"].items():
+        if not node.get("schema"):
+            continue
+        key = _node_relation_key(node)
+        if uid in resolution.tags:
+            tags[key] = resolution.tags[uid]
+        if uid in resolution.incomplete:
+            incomplete.add(key)
+    return Upstream(tags=tags, incomplete=incomplete, schemas=_schemas(catalog, manifest))
+
+
+def _source_keys(source: dict[str, Any]) -> tuple[str, str]:
+    """Return the keys a source's relation can be built under: as named, and without its catalog.
+
+    The source names its catalog, but a dbt-starrocks lake model has no
+    database (it builds in the target's catalog).
+    """
+    name = source.get("identifier") or source["name"]
+    return _node_relation_key(source), _relation_key(None, source["schema"], name)
+
+
+def _read_back_aliases(
+    sources: dict[str, dict[str, Any]], built: dict[str, dict[str, Any]], relations: dict[str, str]
+) -> dict[str, str]:
+    """Return source unique_id -> the node in the same manifest that builds the relation the source names.
+
+    A dimensional model is also declared as a source so that downstream models
+    can read it back. Such a source stands for the model: its readers wait for
+    the model, inherit its incompleteness, and read its tags.
+
+    :param built: manifest nodes by unique id.
+    :param relations: relation key -> unique_id, preferring the node that builds it.
+    """
+    aliases: dict[str, str] = {}
+    for uid, source in sources.items():
+        for key in _source_keys(source):
+            if (target := relations.get(key)) in built:
+                aliases[uid] = target
+                break
+    return aliases
+
+
+def _without_cycles(aliases: dict[str, str], sql_nodes: dict[str, dict[str, Any]]) -> dict[str, str]:
+    """Drop the aliases whose source is read by a node the aliased model depends on.
+
+    Reading a model back through a source is how a dbt project breaks a cycle
+    (e.g. an upstream model reading the previous build of a downstream one).
+    Aliasing that source would put the cycle back into the build order.
+    """
+    parents = {uid: {d for d in n["depends_on"]["nodes"] if d in sql_nodes} for uid, n in sql_nodes.items()}
+    kept: dict[str, str] = {}
+    for source, target in sorted(aliases.items()):
+        readers = {uid for uid, n in sql_nodes.items() if source in n["depends_on"]["nodes"] and uid != target}
+        ancestors: set[str] = set()
+        pending = list(parents.get(target, ()))
+        while pending:
+            uid = pending.pop()
+            if uid not in ancestors:
+                ancestors.add(uid)
+                pending.extend(parents.get(uid, ()))
+        if not readers & ancestors:
+            kept[source] = target
+            for reader in readers:
+                parents[reader].add(target)
+    return kept
+
+
+def _fill_from_source(
+    source: str, kept: dict[str, ColumnTag], declared: dict[str, ColumnTag], conflicts: list[Conflict]
+) -> dict[str, ColumnTag]:
+    """Return *kept* plus what *source* declares on columns *kept* leaves untagged, reporting where they differ."""
+    merged = dict(kept)
+    for column, tag in declared.items():
+        if merged.setdefault(column, tag).tag != tag.tag:
+            conflicts.append(Conflict(source, column, merged[column], tag))
+    return merged
+
+
+def _seed_from_upstream(
+    sources: dict[str, dict[str, Any]],
+    built_elsewhere: Upstream,
+    explicit: dict[str, dict[str, ColumnTag]],
+    conflicts: list[Conflict],
+) -> tuple[dict[str, dict[str, ColumnTag]], set[str]]:
+    """Return the tags of each source whose relation *built_elsewhere* builds, and which of them are incomplete."""
+    tags: dict[str, dict[str, ColumnTag]] = {}
+    incomplete: set[str] = set()
+    for uid, source in sources.items():
+        for key in _source_keys(source):
+            if key in built_elsewhere.tags or key in built_elsewhere.incomplete:
+                built = built_elsewhere.tags.get(key, {})
+                if merged := _fill_from_source(uid, built, explicit.get(uid, {}), conflicts):
+                    tags[uid] = merged
+                if key in built_elsewhere.incomplete:
+                    incomplete.add(uid)
+                break
+    return tags, incomplete
+
+
+def read_parents(uid: str, node: dict[str, Any], aliases: dict[str, str]) -> list[str]:
+    """Return what *node* reads: its parents, with a source aliased to a model read as that model."""
+    return [p for d in node["depends_on"]["nodes"] if (p := aliases.get(d, d)) != uid]
+
+
+def resolve(manifest: dict[str, Any], catalog: dict[str, Any], built_elsewhere: Upstream | None = None) -> Resolution:
     """Resolve the PII tag of every column reachable from a declaration.
 
     The compiled SQL is read in the dialect of the adapter that compiled it
@@ -333,14 +472,22 @@ def resolve(manifest: dict[str, Any], catalog: dict[str, Any]) -> Resolution:
     read propagates nothing; it and everything downstream of it are reported
     as incomplete.
 
+    A source that reads a model back resolves as the model: the one in this
+    manifest that builds its relation, else the one *built_elsewhere* resolved.
+    Its declared tags fill columns the model leaves untagged, and one that
+    differs from the model's is reported as a conflict, the model's tag kept.
+
     :param manifest: a dbt manifest with ``compiled_code`` (e.g. production's).
     :param catalog: the matching ``catalog.json``, for the columns ``select *`` expands to.
+    :param built_elsewhere: what the build that makes this manifest's upstream relations resolved.
     :raises ValueError: when a column declares more than one PII tag.
     """
     dialect = manifest["metadata"]["adapter_type"]
     nodes: dict[str, dict[str, Any]] = {**manifest["sources"], **manifest["nodes"]}
-    relations = {_node_relation_key(n): uid for uid, n in nodes.items() if n.get("database")}
+    relations = {_node_relation_key(n): uid for uid, n in nodes.items() if n.get("schema")}
     schemas = _schemas(catalog, manifest)
+    if built_elsewhere is not None:
+        schemas = {**built_elsewhere.schemas, **schemas}
 
     explicit: dict[str, dict[str, ColumnTag]] = {}
     for uid, node in nodes.items():
@@ -350,19 +497,43 @@ def resolve(manifest: dict[str, Any], catalog: dict[str, Any]) -> Resolution:
                 explicit.setdefault(uid, {})[column["name"].lower()] = tag
 
     sql_nodes = {uid: n for uid, n in manifest["nodes"].items() if n["resource_type"] in _SQL_RESOURCE_TYPES}
-    graph = {uid: [d for d in n["depends_on"]["nodes"] if d in sql_nodes] for uid, n in sql_nodes.items()}
+    aliases = _read_back_aliases(manifest["sources"], manifest["nodes"], relations)
+    aliases = _without_cycles(aliases, sql_nodes)
+    # A reader's SQL names the source's relation; read the tags of the node it stands for.
+    relations = {key: aliases.get(uid, uid) for key, uid in relations.items()}
+    sources_of: dict[str, list[str]] = {}
+    for source, target in aliases.items():
+        sources_of.setdefault(target, []).append(source)
+
+    graph = {uid: [p for p in read_parents(uid, n, aliases) if p in sql_nodes] for uid, n in sql_nodes.items()}
+
+    conflicts: list[Conflict] = []
+
+    def with_aliased_sources(uid: str, kept: dict[str, ColumnTag]) -> dict[str, ColumnTag]:
+        for source in sorted(sources_of.get(uid, [])):
+            kept = _fill_from_source(source, kept, explicit.get(source, {}), conflicts)
+        return kept
 
     tags: dict[str, dict[str, ColumnTag]] = {uid: dict(cols) for uid, cols in explicit.items() if uid not in sql_nodes}
-    conflicts: list[Conflict] = []
+    for uid in sources_of:
+        if uid not in sql_nodes and (merged := with_aliased_sources(uid, tags.get(uid, {}))):
+            tags[uid] = merged
+    incomplete_sources: set[str] = set()
+    if built_elsewhere is not None:
+        unaliased = {uid: s for uid, s in manifest["sources"].items() if uid not in aliases}
+        seeded, incomplete_sources = _seed_from_upstream(unaliased, built_elsewhere, explicit, conflicts)
+        tags.update(seeded)
+
     failures: dict[str, str] = {}
     for uid in TopologicalSorter(graph).static_order():
         node = sql_nodes[uid]
         propagated: dict[str, ColumnTag] = {}
-        if any(tags.get(parent) for parent in node["depends_on"]["nodes"]) and not node.get("compiled_code"):
+        tagged_parent = any(tags.get(parent) for parent in read_parents(uid, node, aliases))
+        if tagged_parent and not node.get("compiled_code"):
             # A manifest from `dbt parse` has no compiled SQL; without it lineage
             # can't be read, so this model is unread rather than untagged.
             failures[uid] = "no compiled SQL in the manifest"
-        elif any(tags.get(parent) for parent in node["depends_on"]["nodes"]):
+        elif tagged_parent:
             try:
                 propagated = _propagated(node, relations, schemas, tags, nodes, dialect)
             # sqlglot raises more than SqlglotError (KeyError, ValueError, ...) on
@@ -374,18 +545,18 @@ def resolve(manifest: dict[str, Any], catalog: dict[str, Any]) -> Resolution:
             kept = own.get(column)
             if kept is not None and kept.tag != tag.tag:
                 conflicts.append(Conflict(uid, column, kept, tag))
-        merged = {**propagated, **own}
+        merged = with_aliased_sources(uid, {**propagated, **own})
         if merged:
             tags[uid] = merged
     children: dict[str, list[str]] = {}
-    for uid, parents in graph.items():
-        for parent in parents:
+    for uid, upstream_nodes in graph.items():
+        for parent in upstream_nodes:
             children.setdefault(parent, []).append(uid)
-    incomplete: set[str] = set()
-    pending = list(failures)
+    incomplete: set[str] = set(incomplete_sources)
+    pending = [*failures, *(u for u, n in sql_nodes.items() if incomplete_sources & set(n["depends_on"]["nodes"]))]
     while pending:
         uid = pending.pop()
         if uid not in incomplete:
             incomplete.add(uid)
             pending.extend(children.get(uid, []))
-    return Resolution(tags=tags, conflicts=conflicts, failures=failures, incomplete=incomplete)
+    return Resolution(tags=tags, conflicts=conflicts, failures=failures, incomplete=incomplete, aliases=aliases)

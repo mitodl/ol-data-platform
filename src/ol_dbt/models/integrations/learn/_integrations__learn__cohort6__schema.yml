@@ -27,7 +27,8 @@ models:
     description: str, ISO 8601 time Sloan last modified the course.
     tests: [not_null]
   - name: description
-    description: str, course description (sanitized at delivery).
+    description: str, course description as Sloan gives it. MIT Learn's webhook receiver
+      sanitizes it.
   - name: url
     description: str, absolute URL of the course page on executive.mit.edu.
     tests: [not_null]
@@ -148,6 +149,15 @@ models:
       # Every feed it reads is qa: omit in the inventory; QA raw holds none.
       qa_buildable: false
   columns:
+  - name: feed_name
+    description: str, the feed the item came from, as Learn's news_events pipelines
+      name it in their ETLSourceOwnership key (feed name, "news"). A warehouse sync
+      reads one feed's rows by it.
+    tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values: [medium_mit_news, mitpe_news]
   - name: feed_source_title
     description: str, the feed source's title. Learn matches a FeedSource on (feed_type,
       feed_source_url) and updates the title.
@@ -206,6 +216,15 @@ models:
       # Every feed it reads is qa: omit in the inventory; QA raw holds none.
       qa_buildable: false
   columns:
+  - name: feed_name
+    description: str, the feed the event came from, as Learn's news_events pipelines
+      name it in their ETLSourceOwnership key (feed name, "events"). A warehouse sync
+      reads one feed's rows by it.
+    tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values: [ol_events, mitpe_events]
   - name: feed_source_title
     description: str, the feed source's title. Learn matches a FeedSource on (feed_type,
       feed_source_url) and updates the title.
@@ -255,6 +274,42 @@ models:
   - name: event_end_datetime
     description: str, ISO 8601 UTC end time. Null for openlearning.mit.edu events,
       whose end time Learn does not load.
+- name: integrations__learn__resource_view_counts
+  description: >
+    PostHog view counts per MIT Learn learning resource, one row per resource
+    any PostHog event has named, for the Learn task that writes
+    LearningResource.view_count (today get_learning_resource_views and
+    learning_resources/etl/posthog.py).
+
+    view_count reproduces Learn's rule, which counts every distinct event
+    naming the resource, not only views: feature-flag calls, page views and
+    web-vitals reports captured while the resource's drawer is open count too.
+    Checked on 2026-12-03 against Learn's Airbyte copy of learningresource,
+    counting each resource's events up to its row's _airbyte_extracted_at: of
+    the 139 published resources Learn created after 2026-09-19 that had
+    events, Learn's view_count equalled this rule's count on 130, and on the
+    other 9 it was lower by at most 16 events. It was higher on none.
+    drawer_view_count counts only lrd_view. Learn is to move to
+    drawer_view_count once its team agrees; until then view_count keeps
+    Learn's numbers unchanged.
+
+    Counts cover what stg__posthog__learn__s3__learning_resource_events holds,
+    which starts on 2026-09-18. Until the older export hours are loaded these
+    counts are below Learn's for any resource viewed before then.
+  columns:
+  - name: learning_resource_id
+    description: bigint, MIT Learn's LearningResource primary key.
+    tests: [not_null, unique]
+  - name: view_count
+    description: >
+      bigint, distinct PostHog events naming the resource, of any event name, as
+      MIT Learn counts them.
+    tests: [not_null]
+  - name: drawer_view_count
+    description: >
+      bigint, distinct `lrd_view` events naming the resource: times its drawer
+      showed it.
+    tests: [not_null]
 
 unit_tests:
 - name: test_integrations__learn__news_feed_items_drops_medium_embed_iframe_tags
@@ -402,3 +457,19 @@ unit_tests:
         instructor_paced], format: [synchronous], location: '', currency: USD, duration: '',
       min_weeks: null, max_weeks: null, time_commitment: '', min_weekly_hours: null,
       max_weekly_hours: null}
+- name: test_integrations__learn__resource_view_counts_counts_every_event_and_drawer_views
+  description: >
+    view_count counts every event naming the resource, as Learn does;
+    drawer_view_count counts only lrd_view.
+  model: integrations__learn__resource_view_counts
+  given:
+  - input: ref('stg__posthog__learn__s3__learning_resource_events')
+    rows:
+    - {resource_event_uuid: u1, learning_resource_id: 7, is_learning_resource_drawer_view: true}
+    - {resource_event_uuid: u2, learning_resource_id: 7, is_learning_resource_drawer_view: false}
+    - {resource_event_uuid: u3, learning_resource_id: 7, is_learning_resource_drawer_view: false}
+    - {resource_event_uuid: u4, learning_resource_id: 8, is_learning_resource_drawer_view: false}
+  expect:
+    rows:
+    - {learning_resource_id: 7, view_count: 3, drawer_view_count: 1}
+    - {learning_resource_id: 8, view_count: 1, drawer_view_count: 0}

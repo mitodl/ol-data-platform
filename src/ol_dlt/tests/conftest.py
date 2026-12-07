@@ -12,6 +12,8 @@ from typing import Any
 
 import pytest
 
+from ol_dlt import config
+
 
 class FakeResponse:
     """Minimal stand-in for ``requests.Response`` for mocked HTTP in tests."""
@@ -77,3 +79,11 @@ def sqlite_iceberg_lake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path
         ),
     )
     return lake
+
+
+def resource_state(
+    pipeline_source: str, pipeline_name: str, source: str, resource: str
+) -> dict[str, Any]:
+    """Return the dlt state a pipeline holds for one resource of one source."""
+    pipeline = config.pipeline_for(pipeline_source, pipeline_name=pipeline_name)
+    return pipeline.state["sources"][source]["resources"][resource]

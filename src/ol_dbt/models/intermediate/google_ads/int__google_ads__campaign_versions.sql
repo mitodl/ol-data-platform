@@ -5,7 +5,7 @@
 
 with keyword_days as (
     select course, campaign_name, report_date, keyword_text, keyword_match_type
-    from {{ ref('int__google_ads__keyword_daily') }}
+    from {{ ref('int__google_ads__keyword_clicks_daily') }}
     where course is not null and keyword_text != ''
 )
 

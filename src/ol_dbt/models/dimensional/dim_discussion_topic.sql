@@ -13,7 +13,7 @@ with discussion_component_topics as (
 , course_level_discussion_topics as (
     select
         course.*
-        , t.key as topic_name -- noqa
+        , t.{{ adapter.quote('key') }} as topic_name -- noqa
         , {{ json_query_string('cast(t.value as varchar)', "'$.id'") }} as topic_id -- noqa
         , row_number() over (
             partition by course.block_id, {{ json_query_string('cast(t.value as varchar)', "'$.id'") }} -- noqa

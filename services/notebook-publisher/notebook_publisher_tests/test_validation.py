@@ -1,4 +1,9 @@
+import os
+import subprocess
+from typing import Any
+
 import pytest
+from notebook_publisher import validation
 from notebook_publisher.settings import Settings
 from notebook_publisher.validation import (
     NotebookPublish,
@@ -98,3 +103,20 @@ def test_rejects_plain_scripts(settings: Settings) -> None:
     content = '# /// script\n# dependencies = []\n# ///\nprint("hi")\n'
     with pytest.raises(NotebookRejectedError, match="marimo check"):
         check_notebook(content, settings)
+
+
+def test_marimo_check_gets_none_of_the_publishers_secrets(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("JUPYTERHUB_API_TOKEN", "publisher-api-token")
+    calls: list[dict[str, Any]] = []
+
+    def run(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        calls.append(kwargs)
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    validation.run_marimo_check(NOTEBOOK, settings)
+    [kwargs] = calls
+    assert "JUPYTERHUB_API_TOKEN" not in kwargs["env"]
+    assert kwargs["env"]["PATH"] == os.environ["PATH"]

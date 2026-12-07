@@ -24,32 +24,25 @@ from collections.abc import Iterable, Mapping
 from typing import Any, cast
 
 import httpx2 as httpx
-import polars as pl
 from dagster import (
     AssetExecutionContext,
     AssetKey,
     MetadataValue,
     asset,
 )
-from ol_orchestrate.lib.constants import DAGSTER_ENV
-from ol_orchestrate.lib.glue_helper import get_dbt_model_as_dataframe
 from ol_orchestrate.resources.api_client_factory import ApiClientFactory
 from ol_orchestrate.resources.learn_api import MITLearnApiClient, webhook_status
 
 from delivery.lib.learn_webhook import (
     WEBHOOK_RETRY_POLICY,
     LearnDeliveryConfig,
+    read_integrations_table,
     skip_run_retries,
     webhook_failure,
 )
 
 log = logging.getLogger(__name__)
 
-_GLUE_DB = (
-    f"ol_warehouse_{DAGSTER_ENV}_integrations"
-    if DAGSTER_ENV in ("qa", "production")
-    else "ol_warehouse_production_integrations"
-)
 _TABLE = "integrations__learn__oll_courses"
 
 
@@ -65,8 +58,20 @@ def _course_numbers(course_number: str) -> list[dict[str, Any]]:
 
     Its non-OCW department pattern needs a "+" in the number, which OLL course
     numbers never have, so the department is always None and the sort key is the
-    number itself.
+    number itself. A number with a "+" fails the batch rather than send a
+    department MIT Learn would read differently.
+
+    :param course_number: The row's OLL course number.
+    :returns: The course_numbers list MIT Learn stores.
+    :rtype: list[dict[str, Any]]
+    :raises ValueError: If the number contains a "+".
     """
+    if "+" in course_number:
+        msg = (
+            f"OLL course number {course_number!r} contains '+', so MIT Learn "
+            "would derive a department this delivery does not send"
+        )
+        raise ValueError(msg)
     return [
         {
             "value": course_number,
@@ -149,11 +154,7 @@ def oll_webhook(
 ) -> dict[str, Any]:
     """Deliver OLL courses to MIT Learn via signed webhook."""
     skip_run_retries(context)
-    context.log.info("Reading %s from Glue database %s", _TABLE, _GLUE_DB)
-    df: pl.DataFrame = get_dbt_model_as_dataframe(
-        database_name=_GLUE_DB,
-        table_name=_TABLE,
-    ).collect()
+    df = read_integrations_table(context, _TABLE)
     context.log.info("Loaded %d OLL courses from Iceberg", len(df))
 
     resources = build_resources(df.iter_rows(named=True))

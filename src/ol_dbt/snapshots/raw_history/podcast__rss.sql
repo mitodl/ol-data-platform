@@ -8,17 +8,17 @@
 {% snapshot snapshot_raw__podcast__rss__channels %}
 {{ raw_history_snapshot(
     'raw__podcast__rss__channels',
-    unique_key='readable_id',
+    unique_key='rss_url',
     absence='aged_out',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
 {% snapshot snapshot_raw__podcast__rss__episodes %}
 {{ raw_history_snapshot(
     'raw__podcast__rss__episodes',
-    unique_key='readable_id',
+    unique_key=['channel_rss_url', 'episode_key'],
     absence='aged_out',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
