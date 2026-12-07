@@ -10,6 +10,14 @@ strategies:
   local: fixture
 loader: airbyte
 table_prefix: raw__thirdparty__mailgun__destination_v2__
+# Loads nowhere yet: data_loading builds its assets in CI only. Production is
+# still the Airbyte connection below. Events append (domains are replaced), so
+# the dlt tables keep these names and the cutover archives, unregisters and
+# compares them (INGESTION_INVENTORY_SPEC.md "An appending dlt source gets
+# tables of its own too").
+dlt:
+  source_module: ol_dlt.sources.mailgun
+  write_disposition: append
 airbyte:
   source_kind: source-mailgun
   replication_method: n/a
