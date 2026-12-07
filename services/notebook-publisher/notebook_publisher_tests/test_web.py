@@ -5,6 +5,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
+from kubernetes import client
 from notebook_publisher.auth import build_hub_auth
 
 from notebook_publisher_tests.conftest import (
@@ -260,6 +261,32 @@ def test_every_response_refuses_framing(api: TestClient) -> None:
         assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
     # The page keeps its own policy alongside.
     assert "default-src 'none'" in responses[2].headers["content-security-policy"]
+
+
+def test_page_lists_a_notebook_whose_status_kubernetes_wont_return(
+    api: TestClient, cluster: FakeCluster, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _publish(api, "broken", "alice-token")
+    _publish(api, "q3", "alice-token")
+    pod_logs = cluster.pod_logs
+
+    def logs_unless_broken(name: str, tail_lines: int) -> str:
+        if name == "broken":
+            raise client.ApiException(status=500, reason="Internal Server Error")
+        return pod_logs(name, tail_lines)
+
+    monkeypatch.setattr(cluster, "pod_logs", logs_unless_broken)
+    xsrf = _login(api, "alice-token")
+
+    page = api.get(PAGE, headers=NAVIGATE)
+    assert page.status_code == 200, page.text
+    assert "Status unavailable" in page.text
+    assert 'data-unpublish="broken"' in page.text
+    assert "Running, ready" in page.text
+    response = api.delete(
+        f"{API}/broken", headers={**SCRIPT_FETCH, "X-XSRFToken": xsrf}
+    )
+    assert response.status_code == 204, response.text
 
 
 def test_login_refuses_a_state_this_browser_was_not_given(api: TestClient) -> None:

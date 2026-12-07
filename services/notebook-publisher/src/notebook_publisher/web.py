@@ -9,6 +9,7 @@ with the cookie and the XSRF token rendered into the page.
 """
 
 import hmac
+import logging
 import secrets
 from typing import Annotated
 
@@ -16,6 +17,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from jinja2 import Environment, PackageLoader
 from jupyterhub.services.auth import HubOAuth
+from kubernetes import client
 from starlette.concurrency import run_in_threadpool
 from tornado.httputil import url_concat
 from tornado.web import HTTPError
@@ -30,9 +32,12 @@ from notebook_publisher.auth import (
 from notebook_publisher.service import (
     NotebookNotFoundError,
     NotebookStatus,
+    NotebookSummary,
     NotOwnerError,
     Publisher,
 )
+
+log = logging.getLogger(__name__)
 
 LOG_LINES_SHOWN = 20
 
@@ -99,14 +104,25 @@ def _login_redirect(hub_auth: HubOAuth) -> Response:
     return response
 
 
-def _statuses(publisher: Publisher, user: str) -> list[NotebookStatus]:
-    statuses = []
+def _statuses(
+    publisher: Publisher, user: str
+) -> list[NotebookStatus | NotebookSummary]:
+    """Return the caller's notebooks, each with its status where Kubernetes has it.
+
+    A notebook whose pod, events or log Kubernetes won't return is listed from
+    its summary, so the rest of the page renders and it can still be
+    unpublished.
+    """
+    statuses: list[NotebookStatus | NotebookSummary] = []
     for summary in publisher.list_owned(user):
         try:
             statuses.append(publisher.status(user, summary.name))
         # Unpublished, and perhaps republished by someone else, since listing.
         except (NotebookNotFoundError, NotOwnerError):
             continue
+        except client.ApiException:
+            log.exception("Couldn't get the status of %s", summary.name)
+            statuses.append(summary)
     return statuses
 
 
@@ -160,7 +176,15 @@ async def notebooks_page(request: Request, hub_auth: HubAuthDep) -> Response:
     nonce = secrets.token_urlsafe(16)
     html = _templates.get_template("notebooks.html").render(
         user=user,
-        notebooks=[(notebook, _recent_log(notebook.logs)) for notebook in notebooks],
+        notebooks=[
+            (
+                notebook,
+                _recent_log(notebook.logs)
+                if isinstance(notebook, NotebookStatus)
+                else None,
+            )
+            for notebook in notebooks
+        ],
         log_lines=LOG_LINES_SHOWN,
         xsrf_header=XSRF_HEADER,
         xsrf_token=xsrf_token(hub_auth, token),

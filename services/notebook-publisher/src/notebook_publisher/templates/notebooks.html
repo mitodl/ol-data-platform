@@ -34,11 +34,16 @@
     <tr>
       <td><a href="{{ notebook.url }}">{{ notebook.name }}</a><br><small>{{ notebook.url }}</small></td>
       <td>{{ notebook.access }}</td>
+      {% if log is none %}
+      <td class="failed" colspan="2">Status unavailable; refresh to try again.</td>
+      {% else %}
       <td>{{ notebook.pod_phase or "no pod" }}{% if notebook.pod_phase %}, {{ "ready" if notebook.ready else "not ready" }}{% endif %}</td>
       <td{% if notebook.restarts %} class="failed"{% endif %}>{{ notebook.restarts }}</td>
+      {% endif %}
       <td>{{ notebook.published_at }}<br><small>revision {{ notebook.revision }}{% if notebook.git_commit %}, commit {{ notebook.git_commit[:12] }}{% endif %}</small></td>
       <td><button type="button" data-unpublish="{{ notebook.name }}">Unpublish</button></td>
     </tr>
+    {% if log is not none %}
     <tr>
       <td class="log" colspan="6">
         <details>
@@ -47,6 +52,7 @@
         </details>
       </td>
     </tr>
+    {% endif %}
   {% endfor %}
   </tbody>
 </table>
