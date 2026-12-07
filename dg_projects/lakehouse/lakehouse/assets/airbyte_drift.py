@@ -43,6 +43,8 @@ class _AirbyteClient(Protocol):
         self, path: str, id_key: str
     ) -> Sequence[Mapping[str, Any]]: ...
 
+    # Mirrors dagster-airbyte's private AirbyteClient._single_request, so a
+    # dagster-airbyte upgrade can rename it without this Protocol noticing.
     def _single_request(self, *, method: str, url: str) -> Mapping[str, Any]: ...
 
 

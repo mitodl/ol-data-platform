@@ -93,8 +93,10 @@ def _is_pdf(body: bytes) -> bool:
 class TextExtractor(Protocol):
     """The part of TikaClient the content sources call, so tests can pass a fake."""
 
+    # body is positional-only: every caller passes it that way, and some test
+    # fakes name it _body.
     def extract_text(
-        self, body: bytes, timeout: float = ..., content_type: str | None = None
+        self, body: bytes, /, timeout: float = ..., content_type: str | None = None
     ) -> str | None: ...
 
 
