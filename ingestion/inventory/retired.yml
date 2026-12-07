@@ -1403,9 +1403,8 @@ retired:
     when the last data landed: course_catalog_contentfile's newest Iceberg
     commit, 2026-02-02T16:01Z, is the newest across the 93. 27 last changed
     that day, 3 on 2026-01-27, 4 on 2026-01-20 and 59 on 2026-01-07. 74 hold
-    rows, 182,472,395 in all. Measured in production raw on 2026-12-04. Frozen
-    until someone checks whether they hold anything no other copy holds and
-    signs off on dropping them.
+    rows, 182,472,395 in all. Measured in production raw on 2026-12-04. Kept
+    as raw history by the owner's decision of 2026-12-07.
   frozen: true
   modeled: false
 - deployment: open_discussions
