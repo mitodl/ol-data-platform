@@ -187,7 +187,7 @@ The platform's collection copies the live `content_files` settings (table above)
 
 ### A separate or self-hosted cluster only for a cost or capability gain
 
-A separate cluster, self-hosted or Qdrant Cloud, is an option, not a requirement, and is decided at cutover. On the platform side it is one Vault path (`QdrantResource` reads `host` and `api_key`). On Learn's side it needs the connection settings above. Self-hosting may lose Qdrant Cloud inference for `qdrant/bm25`, which would move BM25 encoding into Learn's query path; check whether open-source Qdrant encodes BM25 on the server before choosing it.
+A separate cluster, self-hosted or Qdrant Cloud, is an option, not a requirement, and is decided at cutover. On the platform side it is one Vault path (`QdrantResource` reads `host` and `api_key`). On Learn's side it needs the connection settings above. Self-hosting may lose Qdrant Cloud inference for `qdrant/bm25`, which would move BM25 encoding into Learn's query path. Cloud inference is only used for the sparse vectors, and Qdrant 1.20.0 added BM25 scoring on a full-text payload index (https://qdrant.tech/blog/qdrant-1.20.x/#how-it-works): Qdrant scores the indexed text itself, with no sparse vector or inference model, and the text query can be combined with a dense query in hybrid search. Moving the sparse side to it would drop the dependence on Cloud inference on any cluster. It needs the cluster on 1.20 or later, a `text` index with `bm25` scoring on the embedded text field, and Learn's hybrid query changed from a sparse-vector prefetch to a text query. None of that is checked against the live clusters here.
 
 The cost model below makes the same cluster the cheaper choice by a wide margin.
 
