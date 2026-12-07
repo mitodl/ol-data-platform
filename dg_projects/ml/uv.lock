@@ -2433,7 +2433,7 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "qdrant-client", marker = "extra == 'embeddings'", specifier = "~=1.20.0" },
     { name = "s3fs", specifier = ">=2026.0.0,<2027.0.0" },
-    { name = "sentry-sdk", specifier = "~=2.66" },
+    { name = "sentry-sdk", specifier = "~=3.0" },
     { name = "slack-sdk", specifier = "~=3.36" },
     { name = "sqlalchemy", specifier = ">=2.0" },
     { name = "tiktoken", marker = "extra == 'embeddings'", specifier = "~=0.14.0" },
