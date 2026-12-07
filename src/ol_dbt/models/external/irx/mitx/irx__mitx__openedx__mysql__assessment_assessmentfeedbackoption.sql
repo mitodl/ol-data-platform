@@ -33,7 +33,7 @@ with aafo as (
 )
 
 select distinct
-    aafo.text
+    aafo.{{ adapter.quote('text') }}
     , aafo.id
 from aafo
 inner join afo on aafo.id = afo.assessmentfeedbackoption_id

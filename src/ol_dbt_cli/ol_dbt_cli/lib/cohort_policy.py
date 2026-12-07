@@ -17,10 +17,10 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Self
 
-import yaml
 from pydantic import BaseModel, ConfigDict, StrictBool, ValidationError, model_validator
 
 from ol_dbt_cli.lib.validation import Severity, ValidationReport
+from ol_dbt_cli.lib.yaml_load import load_yaml
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -153,7 +153,7 @@ def check_cohort_policy(dbt_dir: Path, report: ValidationReport) -> None:
     """
     models_dir = dbt_dir / "models"
     for path in sorted(p for pattern in ("*.yml", "*.yaml") for p in models_dir.rglob(pattern)):
-        document = yaml.safe_load(path.read_text())
+        document = load_yaml(path.read_text())
         # yaml_integrity reports a schema file of the wrong shape; this check only skips it.
         models = document.get("models") if isinstance(document, dict) else None
         for model in models or []:

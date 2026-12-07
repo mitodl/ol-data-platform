@@ -1,9 +1,11 @@
 """definitions.py maps OpenMetadata tables in production only.
 
 Read statically, like test_definitions_schedule_ids.py, because nothing in CI
-imports the code location. QA's manifest is parsed for StarRocks and its nodes
-have no database, so an ungated table_fqns_by_asset_key fails the QA load
-(the 50a09c38 image crash-looped in QA on exactly that).
+imports the code location. QA's manifest names ol_warehouse_qa_* relations,
+which OpenMetadata does not catalog, so mapping them would only push results
+for tables that do not exist there. (Before the mapping took a database for
+StarRocks nodes, which name none, the 50a09c38 image crash-looped in QA on an
+ungated mapping.)
 """
 
 import ast

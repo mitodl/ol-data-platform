@@ -3,6 +3,46 @@ cache_timeout: null
 catalog: ol_data_lake_production
 columns:
 - advanced_data_type: null
+  column_name: program_coupon_code
+  datetime_format: null
+  description: Coupon code used on the program purchase in Program Order ID, such
+    as a B2B code.
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: VARCHAR
+  verbose_name: Program Order Coupon Code
+- advanced_data_type: null
+  column_name: program_order_id
+  datetime_format: null
+  description: Order ID of the program purchase that covered this enrollment.
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: BIGINT
+  verbose_name: Program Order ID
+- advanced_data_type: null
+  column_name: year_of_courserunenrollment_created_on
+  datetime_format: null
+  description: null
+  expression: substring(courserunenrollment_created_on, 1, 4)
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: null
+  verbose_name: null
+- advanced_data_type: null
   column_name: unit_price
   datetime_format: null
   description: null
@@ -105,18 +145,6 @@ columns:
   is_dttm: false
   python_date_format: null
   type: VARCHAR
-  verbose_name: null
-- advanced_data_type: null
-  column_name: year_of_courserunenrollment_created_on
-  description: null
-  expression: substring(courserunenrollment_created_on, 1, 4)
-  extra: {}
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: null
   verbose_name: null
 - advanced_data_type: null
   column_name: receipt_payment_method
@@ -314,33 +342,6 @@ columns:
   type: VARCHAR
   verbose_name: null
 - advanced_data_type: null
-  column_name: program_coupon_code
-  datetime_format: null
-  description: Coupon code used on the program purchase in Program Order ID, such
-    as a B2B code.
-  expression: ''
-  extra: {}
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: VARCHAR
-  verbose_name: Program Order Coupon Code
-- advanced_data_type: null
-  column_name: program_order_id
-  datetime_format: null
-  description: Order ID of the program purchase that covered this enrollment.
-  expression: ''
-  extra: {}
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: BIGINT
-  verbose_name: Program Order ID
-- advanced_data_type: null
   column_name: coupon_code
   datetime_format: null
   description: null
@@ -536,6 +537,19 @@ columns:
   type: BIGINT
   verbose_name: null
 - advanced_data_type: null
+  column_name: b2b_indicator
+  datetime_format: null
+  description: null
+  expression: null
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: BOOLEAN
+  verbose_name: null
+- advanced_data_type: null
   column_name: courseruncertificate_issued_on
   datetime_format: null
   description: null
@@ -602,6 +616,19 @@ columns:
   verbose_name: null
 - advanced_data_type: null
   column_name: redeemed_email
+  datetime_format: null
+  description: null
+  expression: null
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: VARCHAR
+  verbose_name: null
+- advanced_data_type: null
+  column_name: enrollment_key
   datetime_format: null
   description: null
   expression: null

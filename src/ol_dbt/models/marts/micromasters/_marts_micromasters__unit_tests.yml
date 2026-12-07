@@ -1,0 +1,112 @@
+---
+unit_tests:
+- name: test_marts_dedp_exam_grades_prefers_micromasters_grades
+  description: >
+    A learner with both a MicroMasters and a MITx Online grade for an exam on one
+    course run keeps only the MicroMasters grade. A MITx Online grade with no
+    MicroMasters grade for that learner and run is kept, as are a Pearson-era grade
+    (no course run) and an embedded-exam grade, which take semester and passing
+    grade from their exam offering. User columns come from dim_user.
+  model: marts__micromasters_dedp_exam_grades
+  given:
+  - input: ref('tfact_exam_grade')
+    rows:
+    - platform: "micromasters"
+      exam_run_fk: "er-legacy"
+      user_fk: "u-1"
+      grade_value: 0.71
+      grade_created_on: "2018-06-01T00:00:00"
+    - platform: "micromasters"
+      exam_run_fk: "er-2022"
+      user_fk: "u-1"
+      grade_value: 0.8
+      grade_created_on: "2022-07-01T00:00:00"
+    - platform: "mitxonline"
+      exam_run_fk: "er-2022"
+      user_fk: "u-1"
+      grade_value: 0.79
+      grade_created_on: "2022-07-02T00:00:00"
+    - platform: "mitxonline"
+      exam_run_fk: "er-2022"
+      user_fk: "u-2"
+      grade_value: 0.6
+      grade_created_on: "2022-07-03T00:00:00"
+    - platform: "mitxonline"
+      exam_run_fk: "er-embedded"
+      user_fk: "u-1"
+      grade_value: 0.9
+      grade_created_on: "2024-05-01T00:00:00"
+  - input: ref('dim_exam_run')
+    rows:
+    - exam_run_pk: "er-legacy"
+      examrun_readable_id:
+      semester: "Spring 2018"
+      passing_grade: 0.6
+      course_fk: "c-1"
+    - exam_run_pk: "er-2022"
+      examrun_readable_id: "course-v1:MITxT+14.100PEx+2T2022"
+      semester: "2T2022"
+      passing_grade: 0.5
+      course_fk: "c-1"
+    - exam_run_pk: "er-embedded"
+      examrun_readable_id: "course-v1:MITxT+14.100x+1T2024"
+      semester: "1T2024"
+      passing_grade:
+      course_fk: "c-1"
+  - input: ref('dim_course')
+    rows:
+    - course_pk: "c-1"
+      course_number: "14.100x"
+      course_title: "Microeconomics"
+      is_current: true
+      effective_date: "2026-01-01 00:00:00"
+  - input: ref('dim_user')
+    rows:
+    - user_pk: "u-1"
+      email: "one@example.com"
+      full_name: "Learner One"
+      user_edxorg_username: "one_edx"
+      user_mitxonline_username: "one_mxo"
+    - user_pk: "u-2"
+      email: "two@example.com"
+      full_name: "Learner Two"
+      user_edxorg_username:
+      user_mitxonline_username: "two_mxo"
+  expect:
+    rows:
+    - examrun_courserun_readable_id:
+      course_number: "14.100x"
+      semester: "Spring 2018"
+      proctoredexamgrade_passing_grade: 0.6
+      proctoredexamgrade_percentage_grade: 0.71
+      user_email: "one@example.com"
+      user_full_name: "Learner One"
+      user_edxorg_username: "one_edx"
+      user_mitxonline_username: "one_mxo"
+    - examrun_courserun_readable_id: "course-v1:MITxT+14.100PEx+2T2022"
+      course_number: "14.100x"
+      semester: "2T2022"
+      proctoredexamgrade_passing_grade: 0.5
+      proctoredexamgrade_percentage_grade: 0.8
+      user_email: "one@example.com"
+      user_full_name: "Learner One"
+      user_edxorg_username: "one_edx"
+      user_mitxonline_username: "one_mxo"
+    - examrun_courserun_readable_id: "course-v1:MITxT+14.100PEx+2T2022"
+      course_number: "14.100x"
+      semester: "2T2022"
+      proctoredexamgrade_passing_grade: 0.5
+      proctoredexamgrade_percentage_grade: 0.6
+      user_email: "two@example.com"
+      user_full_name: "Learner Two"
+      user_edxorg_username:
+      user_mitxonline_username: "two_mxo"
+    - examrun_courserun_readable_id: "course-v1:MITxT+14.100x+1T2024"
+      course_number: "14.100x"
+      semester: "1T2024"
+      proctoredexamgrade_passing_grade:
+      proctoredexamgrade_percentage_grade: 0.9
+      user_email: "one@example.com"
+      user_full_name: "Learner One"
+      user_edxorg_username: "one_edx"
+      user_mitxonline_username: "one_mxo"

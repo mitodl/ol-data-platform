@@ -82,7 +82,7 @@ from dlt.common.libs.pyarrow import py_arrow_to_table_schema_columns
 from dlt.common.schema.utils import new_table
 from pyiceberg.exceptions import NoSuchTableError
 
-from ol_dlt import config, tika
+from ol_dlt import config, s3, tika
 from ol_dlt.extraction import (
     STATUS_FAILED,
     STATUS_MISSING,
@@ -748,7 +748,7 @@ def ocw_content_source(  # noqa: PLR0913
     budget_bytes: int = BUDGET_BYTES,
     table_format: config.TableFormat | None = None,
     *,
-    force: bool = False,
+    force: set[str] | None = None,
 ) -> Any:  # noqa: ANN401
     """Load the content of the OCW courses that changed since the last load.
 
@@ -759,17 +759,15 @@ def ocw_content_source(  # noqa: PLR0913
         when None.
     :param budget_bytes: How many source bytes one load may read. A course is
         never split, so a load can exceed it by one course. A scoped load stops
-        there too, and the next one skips the courses it read. Ignored with
-        ``force``, which would read them again.
+        there too, and the next one skips the courses it read.
     :param table_format: ``native`` or ``iceberg``; defaults to the active
         profile's.
-    :param force: Read the named ``courses`` whether or not they changed, e.g.
-        to retry files Tika failed on.
-    :raises ValueError: ``force`` without ``courses``.
+    :param force: Slugs to read whether or not they changed, e.g. to read
+        files again with a new extraction setting. Each slug is taken out of
+        the set once its course is read, so a caller that runs the source again
+        until a load reads nothing (data_loading's ``drain``) reads it once.
+        Without ``courses``, the load is scoped to these slugs.
     """
-    if force and courses is None:
-        msg = "force reads the named courses again; name them in courses."
-        raise ValueError(msg)
 
     @dlt.resource(
         name=RAW_TABLE,
@@ -785,10 +783,11 @@ def ocw_content_source(  # noqa: PLR0913
         recorded = recorded_courses()
         now = datetime.now(tz=UTC)
         known = len(recorded)
-        fs = s3fs.S3FileSystem(anon=True, use_listings_cache=False)
+        fs = s3.filesystem(anon=True)
         live = list_courses(fs, bucket)
+        scope = courses if courses is not None or force is None else sorted(force)
 
-        if courses is None:
+        if scope is None:
             refuse_lost_records(state, known)
             unpublished = _unpublished_rows(recorded, live, now)
             if unpublished:
@@ -804,7 +803,7 @@ def ocw_content_source(  # noqa: PLR0913
                 slug for slug in live if slug <= resume_after
             ]
         else:
-            pending = sorted(set(courses) & set(live))
+            pending = sorted(set(scope) & set(live))
 
         # Built on this thread: the workers must not touch dlt's config, whose
         # injectable context is not thread-safe (see .dlt/config.toml).
@@ -820,7 +819,7 @@ def ocw_content_source(  # noqa: PLR0913
                     record = recorded.get(slug)
                     read_state = record.state if record else None
                     if not any(content_kind(slug, key) for key in objects):
-                        if courses is not None:
+                        if scope is not None:
                             logger.info("%s has no data.json; left to the sweep", slug)
                             continue
                         mark = empty_prefixes.get(slug)
@@ -839,8 +838,9 @@ def ocw_content_source(  # noqa: PLR0913
                             yield pa.Table.from_pylist([row], schema=SCHEMA)
                         continue
                     empty_prefixes.pop(slug, None)
+                    forced = force is not None and slug in force
                     if (
-                        not force
+                        not forced
                         and not needs_read(read_state, version, now)
                         and not external_files_changed(
                             fs, bucket, record.external if record else None
@@ -865,9 +865,11 @@ def ocw_content_source(  # noqa: PLR0913
                         logger.warning("%s changed while it was read; skipped", slug)
                         continue
                     yield pa.Table.from_pylist(rows, schema=SCHEMA)
+                    if force is not None:
+                        force.discard(slug)
                     spent += source_bytes
-                    if spent >= budget_bytes and not force:
-                        if courses is None:
+                    if spent >= budget_bytes:
+                        if scope is None:
                             state["resume_after"] = slug
                         return
         finally:
@@ -875,7 +877,7 @@ def ocw_content_source(  # noqa: PLR0913
             # hold the failure back by a timeout. Nothing is in flight when
             # the sweep ends normally.
             pool.shutdown(wait=False, cancel_futures=True)
-        if courses is None:
+        if scope is None:
             state["resume_after"] = ""
 
     return course_content
@@ -890,9 +892,15 @@ ocw_course_pipeline = config.pipeline_for(
 )
 
 
-def build_source(courses: Sequence[str] | None = None) -> Any:  # noqa: ANN401
+def build_source(
+    courses: Sequence[str] | None = None, force: set[str] | None = None
+) -> Any:  # noqa: ANN401
     """Instantiate the source for the active profile.
 
     :param courses: Slugs to load on their own; sweeps every course when None.
+    :param force: Slugs to read whether or not they changed, emptied as they
+        are read (see ``ocw_content_source``).
     """
-    return config.with_nullable_load_id(ocw_content_source(courses=courses))
+    return config.with_nullable_load_id(
+        ocw_content_source(courses=courses, force=force)
+    )

@@ -5,12 +5,20 @@
     them all to the same release, and a candidate that was never published (its graph build
     failed, say) is never read.
 #}
-with publications as (
+with publication_rows as (
+    {{ courseware_ml_source('courseware_release_publication') }}
+)
+
+, releases as (
+    {{ courseware_ml_source('courseware_release') }}
+)
+
+, publications as (
     select
         release_id
         , published_at
         , row_number() over (order by published_at desc) as publication_rank
-    from {{ source('courseware_intermediate', 'courseware_release_publication') }}
+    from publication_rows
 )
 
 select
@@ -26,6 +34,6 @@ select
     , releases.extraction_selection_checksum
     , releases.source_policy_version
 from publications
-inner join {{ source('courseware_intermediate', 'courseware_release') }} as releases
+inner join releases
     on publications.release_id = releases.release_id
 where publications.publication_rank = 1

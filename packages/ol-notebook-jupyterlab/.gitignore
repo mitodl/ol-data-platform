@@ -1,0 +1,9 @@
+*.bundle.*
+lib/
+node_modules/
+*.log
+*.tsbuildinfo
+.yarn/
+ol_notebook_jupyterlab/labextension
+# Written by hatchling from package.json's version.
+ol_notebook_jupyterlab/_version.py

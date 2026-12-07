@@ -2,7 +2,7 @@
 version: 2
 
 models:
-- name: int__google_ads__keyword_daily
+- name: int__google_ads__keyword_clicks_daily
   description: Each course's keyword clicks, cost and conversions per day, as ad_opt_v2's
     keyword-day panel after clean_kw_day_panel (the KwDayPanel schema in ads-optimizer).
     Keeps Search campaigns not named EXCLUDE or Experiment, the three keyword match
@@ -55,6 +55,64 @@ models:
   - name: keyword_first_page_cpc
     description: decimal, Google's first-page bid estimate; the highest when ad groups
       combine
+  tests:
+  - dbt_utils.unique_combination_of_columns:
+      arguments:
+        combination_of_columns:
+        - account_id
+        - report_date
+        - campaign_name
+        - keyword_text
+        - keyword_match_type
+
+- name: int__google_ads__keyword_impressions_daily
+  description: Each course's keyword impressions per day and campaign, as ad_opt_v2's
+    kw-day-impressions.csv before it drops excluded campaigns and sums campaigns.
+    It is the input for ads-optimizer's LiveKeywords, which counts a configured keyword
+    as live with impressions in its region and match type in the 90 days before a
+    day. Keeps the same campaigns, match types and networks as int__google_ads__keyword_clicks_daily,
+    on every day, and ad group keywords with or without clicks. The caller drops the
+    course's excluded_campaign_patterns, then sums impressions by report_date, campaign_region,
+    keyword_text and keyword_match_type.
+  config:
+    meta:
+      # Both Google Ads units are omitted from QA.
+      qa_buildable: false
+  columns:
+  - name: account_id
+    description: str, Google Ads client account id
+    tests:
+    - not_null
+  - name: course
+    description: str, ad_opt_v2's course name, e.g. sys_think, from int__google_ads__campaign_courses;
+      null for a campaign no google_ads_campaign_courses row maps
+  - name: report_date
+    description: date, the report day in the account's time zone
+    tests:
+    - not_null
+  - name: campaign_name
+    description: str, the campaign's latest name, from int__google_ads__campaign_names
+    tests:
+    - not_null
+  - name: campaign_region
+    description: str, USA, A, B or C, from the campaign name; null when the name has
+      none
+  - name: keyword_text
+    description: str, keyword without quotes, brackets or +, single-spaced, lowercase,
+      as in int__google_ads__campaign_keyword_sets
+    tests:
+    - not_null
+  - name: keyword_match_type
+    description: str, Broad, Phrase or Exact
+    tests:
+    - accepted_values:
+        arguments:
+          values: [Broad, Phrase, Exact]
+  - name: impressions
+    description: bigint, impressions, summed over ad groups and networks; the pull
+      keeps only rows with impressions
+    tests:
+    - not_null
   tests:
   - dbt_utils.unique_combination_of_columns:
       arguments:
@@ -168,6 +226,9 @@ models:
     - not_null:
         config:
           where: "change_type in ('keyword', 'negative_keyword')"
+    - accepted_values:
+        arguments:
+          values: [Broad, Phrase, Exact]
   - name: previous_value
     description: str, the value before the change, for budget, status, start and end
       changes; a budget as a number, a status in lowercase, a date as YYYY-MM-DD;

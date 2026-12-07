@@ -490,14 +490,15 @@ edxorg/s3 (2/6, non-empty) and irx/bigquery (4/4, legacy JSON) are pre-existing 
 A mirror copies production, so `mirror_max_age_days` measures time since the copy, not source
 freshness. global_alumni and salesforce are already months stale in production.
 
-### `omit` (15)
+### `omit` (14)
 
 mailgun/api, medium/rss, mit_climate/api, mitpe/api, mitxonline/hubspot, mitxonline/openedx_notes,
-ocw/s3, oll/google_sheets, open_discussions/app_postgres, openlearning/api, podcast/rss,
-posthog/s3, see/api, xpro/hubspot, youtube/api.
+ocw/s3, oll/google_sheets, openlearning/api, podcast/rss, posthog/s3, see/api, xpro/hubspot,
+youtube/api.
 
-The three mongodb forum units moved to `retired.yml` on 2026-10-07. QA still holds converted
-forum data for them (3 non-empty tables each). Nothing reads it. Scope for mailgun, posthog,
+The three mongodb forum units moved to `retired.yml` on 2026-10-07, and
+open_discussions/app_postgres on 2026-12-04. QA still holds converted
+forum data for the mongodb units (3 non-empty tables each). Nothing reads it. Scope for mailgun, posthog,
 podcast, oll, mit_climate and mitpe is still unaudited. It doesn't affect
 anything until a model declares one of them.
 
@@ -698,8 +699,8 @@ and are kept, because `tfact_discussion_events` reads them. That text is copied 
 
 Not declared, so not mirrored:
 
-- Tables absent from production raw: `raw__edxorg__discovery__api__programs` and
-  `raw__edxorg__s3__course_xml_blocks`.
+- Tables absent from production raw: `raw__edxorg__s3__course_xml_blocks`
+  (`raw__edxorg__discovery__api__programs`, also absent, has since been retired).
 - Unmodeled tables (most of zendesk, salesforce `Account`), which nothing reads.
 
 The salesforce `Opportunity` and `OpportunityLineItem` tables declared `_airbyte_emitted_at`

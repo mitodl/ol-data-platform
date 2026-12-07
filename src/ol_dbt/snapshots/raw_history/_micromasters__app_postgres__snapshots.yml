@@ -1,7 +1,8 @@
 ---
 # GENERATED FILE - DO NOT EDIT.
 # Regenerate with `ol-dbt inventory history --write`; CI fails if this file and
-# ingestion/inventory/units/micromasters__app_postgres.yml disagree.
+# ingestion/inventory/units/micromasters__app_postgres.yml disagree, or the
+# columns of a raw table's dbt source YAML changed.
 version: 2
 snapshots:
 - name: snapshot_raw__micromasters__app__postgres__auth_user
@@ -21,6 +22,29 @@ snapshots:
   columns:
   - name: id
     description: primary key of the micromasters/app_postgres auth_user record.
+  - name: username
+    description: str, unique string to identify user
+  - name: email
+    description: str, user email associated with their account
+  - name: first_name
+    description: >-
+      str, user's first name (blank for the majority of users on production)
+  - name: last_name
+    description: >-
+      str, user's last name (blank for the majority of users on production)
+  - name: is_active
+    description: >-
+      boolean, indicate whether this user is active (use it to soft delete account)
+  - name: last_login
+    description: timestamp, user's last login
+  - name: date_joined
+    description: timestamp, specifying when a user account was initially created
+  - name: is_staff
+    description: >-
+      boolean, indicate whether the user can log into admin site (internally used)
+  - name: is_superuser
+    description: >-
+      boolean, indicate whether this user has all permissions (internally used)
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -57,6 +81,21 @@ snapshots:
   - name: page_ptr_id
     description: >-
       primary key of the micromasters/app_postgres cms_programpage record.
+  - name: program_id
+  - name: description
+  - name: title_over_image
+  - name: thumbnail_image_id
+  - name: background_image_id
+  - name: faculty_description
+  - name: program_letter_text
+  - name: program_contact_email
+  - name: program_home_page_url
+  - name: program_letter_logo_id
+  - name: program_subscribe_link
+  - name: program_letter_footer_id
+  - name: program_letter_footer_text
+  - name: program_letter_header_text
+  - name: title_program_home_page_url
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -90,6 +129,29 @@ snapshots:
   - name: id
     description: >-
       primary key of the micromasters/app_postgres courses_course record.
+  - name: title
+    description: str, title of the course
+  - name: edx_key
+    description: str, edX key formatted as {org}+{course number}
+  - name: course_number
+    description: str, edX course number
+  - name: program_id
+    description: int, foreign key to courses_program
+  - name: position_in_program
+    description: >-
+      int, sequential number indicating the course position in a program
+  - name: thumbnail
+    description: str, thumbnail path (not used on production)
+  - name: description
+    description: str, description of the course
+  - name: prerequisites
+    description: >-
+      str, required courses as a prior condition before taking this course
+  - name: contact_email
+    description: str, email used to contact course team
+  - name: should_display_progress
+    description: >-
+      boolean, indicating if "in progress" grades should be displayed for the course
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -126,6 +188,40 @@ snapshots:
   - name: id
     description: >-
       primary key of the micromasters/app_postgres courses_courserun record.
+  - name: title
+    description: str, title of the course run
+  - name: course_id
+    description: int, foreign key to courses_course
+  - name: edx_course_key
+    description: >-
+      str, Open edX Course ID formatted as course-v1:{org}+{course code}+{run_tag}
+  - name: enrollment_url
+    description: str, url to enroll in the course run
+  - name: is_discontinued
+    description: boolean, setting this to true discontinues the course run
+  - name: prerequisites
+    description: str, prerequisites for the course
+  - name: courseware_backend
+    description: >-
+      str, indicating the platform where this course runs on. It's either mitxonline
+      or edxorg.
+  - name: fuzzy_start_date
+    description: str, fuzzy start date e.g. Fall 2019
+  - name: fuzzy_enrollment_start_date
+    description: str, str, fuzzy enrollment start date e.g. Fall 2019
+  - name: end_date
+    description: timestamp, date and time when the run ends
+  - name: start_date
+    description: timestamp, date and time when the run begins
+  - name: enrollment_start
+    description: timestamp, date and time when enrollment starts
+  - name: enrollment_end
+    description: timestamp, date and time when enrollment ends
+  - name: freeze_grade_date
+    description: timestamp, date and time when the run freeze for grade
+  - name: upgrade_deadline
+    description: >-
+      timestamp, date and time beyond which users can not enroll in paid course mode
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -162,6 +258,10 @@ snapshots:
   - name: id
     description: >-
       primary key of the micromasters/app_postgres courses_electivecourse record.
+  - name: electives_set_id
+    description: int, foreign key to courses_electivesset
+  - name: course_id
+    description: int, foreign key to courses_course
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -198,6 +298,14 @@ snapshots:
   - name: id
     description: >-
       primary key of the micromasters/app_postgres courses_electivesset record.
+  - name: required_number
+    description: >-
+      int, indicating the number of required courses from this elective requirement
+      set
+  - name: program_id
+    description: int, foreign key to courses_program
+  - name: title
+    description: str, title of the elective requirement set
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -234,6 +342,37 @@ snapshots:
   - name: id
     description: >-
       primary key of the micromasters/app_postgres courses_program record.
+  - name: title
+    description: str, title of the program
+  - name: description
+    description: str, description of the program
+  - name: num_required_courses
+    description: >-
+      int, indicating the number of required courses to earn certificate
+  - name: price
+    description: numeric, price of the program
+  - name: ga_tracking_id
+    description: >-
+      str, a unique tracking ID provided by Google Analytics used to track the number
+      of views to certain pages of MicroMasters
+  - name: live
+    description: >-
+      boolean, indicating whether program is available to users on MicroMasters website
+  - name: exam_attempts_first_date
+    description: >-
+      timestamp, specify the date when users get one attempt if payment made after
+      this date
+  - name: exam_attempts_second_date
+    description: >-
+      timestamp, specify the date when users completely switched to one attempt after
+      this date
+  - name: financial_aid_availability
+    description: >-
+      boolean, indicating if financial aid is available for the program
+  - name: created_on
+    description: timestamp, specifying when a program was initially created
+  - name: updated_on
+    description: timestamp, specifying when a program was most recently updated
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -267,6 +406,13 @@ snapshots:
   - name: id
     description: >-
       primary key of the micromasters/app_postgres dashboard_programenrollment record.
+  - name: user_id
+    description: int, foreign key for users_user
+  - name: program_id
+    description: int, foreign key to courses_program
+  - name: share_hash
+    description: >-
+      str, share hash for the program enrollment example:72ff85f6-b88d-4636-830a-69cf59f896f5
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -303,6 +449,10 @@ snapshots:
   - name: id
     description: >-
       primary key of the micromasters/app_postgres django_content_type record.
+  - name: model
+    description: string, the name of the django model
+  - name: app_label
+    description: string, the  functional group the model belongs to
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -339,6 +489,40 @@ snapshots:
   - name: id
     description: >-
       primary key of the micromasters/app_postgres ecommerce_coupon record.
+  - name: created_on
+    description: timestamp, specifying when the coupon was initially created
+  - name: updated_on
+    description: timestamp, specifying when the coupon was most recently updated
+  - name: coupon_code
+    description: string, coupon code
+  - name: object_id
+    description: >-
+      int, id in either coures_course or courses_program for the course entity for
+      which the coupon can be redeemed
+  - name: amount_type
+    description: >-
+      string, type of coupon discount and meaning of the "amount" column. May be "fixed-discount"
+      "fixed-price" or "percent-discount"
+  - name: amount
+    description: numeric, discount amount. May be a precent or dollar amount
+  - name: activation_date
+    description: timestamp, specifying when the discount is activated
+  - name: expiration_date
+    description: timestamp, specifying when the discount is deactivated
+  - name: enabled
+    description: boolean, wheter the coupon is currently redeemable
+  - name: content_type_id
+    description: >-
+      int, id in django_contenttype for eather a course or a program, depending on
+      what the coupon can be redeemed for
+  - name: coupon_type
+    description: >-
+      string, one of  "standard", "discounted-previous-course" , almost all coupons
+      are of type "standard"
+  - name: invoice_id
+    description: >-
+      int, foreign key in ecommerce_couponinvoice, which contains information about
+      why the a batch of coupons was created
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -375,6 +559,10 @@ snapshots:
   - name: id
     description: >-
       primary key of the micromasters/app_postgres ecommerce_couponinvoice record.
+  - name: invoice_number
+    description: string, short string used to identify a batch of coupons
+  - name: description
+    description: string, description for a batch of coupons
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -411,6 +599,20 @@ snapshots:
   - name: id
     description: >-
       primary key of the micromasters/app_postgres ecommerce_line record.
+  - name: created_at
+    description: timestamp, specifying when the line was initially created
+  - name: modified_at
+    description: timestamp, specifying when the line was most recently updated
+  - name: course_key
+    description: string, edx_course_key from courses_courserun
+  - name: price
+    description: numeric, price paid for the course run
+  - name: order_id
+    description: >-
+      int, foreign key in the orders_order table for the order that contains the line.  Orders
+      have exactly one line
+  - name: description
+    description: string, description of the course run being purchased
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -447,6 +649,20 @@ snapshots:
   - name: id
     description: >-
       primary key of the micromasters/app_postgres ecommerce_order record.
+  - name: created_on
+    description: timestamp, specifying when the order was initially created
+  - name: modified_at
+    description: timestamp, specifying when the order was most recently updated
+  - name: status
+    description: >-
+      string, order state. Options are "fulfilled", "failed", "created" "refunded",
+      "partially_refunded"
+  - name: total_price_paid
+    description: number, total order amount
+  - name: user_id
+    description: int, primary key in users_user for the purchaser
+  - name: reference_number
+    description: string, readable id for the order
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -483,6 +699,14 @@ snapshots:
   - name: id
     description: >-
       primary key of the micromasters/app_postgres ecommerce_receipt record.
+  - name: created_at
+    description: timestamp, specifying when the receipt was initially created
+  - name: modified_at
+    description: timestamp, specifying when the receipt was most recently updated
+  - name: data
+    description: json, cybersource data for a payment
+  - name: order_id
+    description: int, primary key in ecommerce_order
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -519,6 +743,15 @@ snapshots:
   - name: id
     description: >-
       primary key of the micromasters/app_postgres ecommerce_redeemedcoupon record.
+  - name: created_on
+    description: timestamp, specifying when the coupon was redeemed
+  - name: updated_on
+    description: >-
+      timestamp, specifying when the coupon redemption was last updated
+  - name: coupon_id
+    description: int, foreign key for ecommerce_coupon
+  - name: order_id
+    description: int, foreign key for ecommerce_orders
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -555,6 +788,16 @@ snapshots:
   - name: id
     description: >-
       primary key of the micromasters/app_postgres ecommerce_usercoupon record.
+  - name: created_on
+    description: >-
+      timestamp, specifying when the coupon user association was initially created
+  - name: updated_on
+    description: >-
+      timestamp, specifying when the coupon user association was most recently updated
+  - name: coupon_id
+    description: int, foreign key for ecommerce_coupon
+  - name: user_id
+    description: int, foreign key for users_user
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -591,6 +834,46 @@ snapshots:
   - name: id
     description: >-
       primary key of the micromasters/app_postgres exams_examrun record.
+  - name: course_id
+    description: int, foreign key to courses_course
+  - name: exam_series_code
+    description: str, unique series code for the exam. e.g., MIT_14.100x
+  - name: edx_exam_course_key
+    description: >-
+      str, edX exam run ID formatted as course-v1:{org}+{exam code}+{semester}, e.g.,
+      course-v1:MITxT+14.100PEx+2T2022. May be null for exam runs before 2022.
+  - name: semester
+    description: str, semester for the exam run, e.g., 2T2022
+  - name: description
+    description: str, description for the exam run
+  - name: authorized
+    description: >-
+      boolean, indicating if the exam run has authorizations from Pearson
+  - name: passing_score
+    description: float, passing score for the exam run, range between 0 to 1.
+  - name: date_first_schedulable
+    description: >-
+      timestamp, the first date and time a learner can start scheduling the exam with
+      Pearson.
+  - name: date_last_schedulable
+    description: >-
+      timestamp, the last date and time a learner can start scheduling the exam with
+      Pearson.
+  - name: date_first_eligible
+    description: >-
+      timestamp, the first date and time at which this exam run becomes available
+  - name: date_last_eligible
+    description: >-
+      timestamp, the last date and time at which this exam run becomes available
+  - name: date_grades_available
+    description: >-
+      timestamp, date and time when the grade becomes available to learners on their
+      dashboard
+  - name: created_on
+    description: timestamp, date and time when the exam run was initially created
+  - name: updated_on
+    description: >-
+      timestamp, date and time when the exam run was most recently updated
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -627,6 +910,21 @@ snapshots:
   - name: id
     description: >-
       primary key of the micromasters/app_postgres grades_combinedfinalgrade record.
+  - name: course_id
+    description: int, foreign key to courses_course
+  - name: user_id
+    description: int, foreign key to auth_user
+  - name: grade
+    description: >-
+      float, calculated course grade, combined from course run and proctored exam
+      using formula - course run grade * 0.4 + exam grade * 0.6, range between 0 to
+      100
+  - name: created_on
+    description: >-
+      timestamp, date and time when this grade was initially calculated
+  - name: updated_on
+    description: >-
+      timestamp, date and time when this grade was most recently updated
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -663,6 +961,25 @@ snapshots:
   - name: id
     description: >-
       primary key of the micromasters/app_postgres grades_finalgrade record.
+  - name: course_run_id
+    description: int, foreign key to courses_courserun
+  - name: user_id
+    description: int, foreign key to auth_user
+  - name: grade
+    description: float, course run grade range between 0 to 1
+  - name: status
+    description: str, final grade status - either pending or complete
+  - name: passed
+    description: >-
+      boolean, indicating whether the user has passed the passing score set for this
+      course
+  - name: course_run_paid_on_edx
+    description: boolean, indicating if user paid on edx
+  - name: created_on
+    description: timestamp, date and time when this grade was initially created
+  - name: updated_on
+    description: >-
+      timestamp, date and time when this grade was most recently updated
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -700,6 +1017,18 @@ snapshots:
     description: >-
       primary key of the micromasters/app_postgres grades_micromasterscoursecertificate
       record.
+  - name: hash
+    description: str, unique hash used to identify this DEDP course certificate
+  - name: course_id
+    description: int, foreign key to courses_course
+  - name: user_id
+    description: int, foreign key to auth_user
+  - name: created_on
+    description: >-
+      timestamp, date and time when DEDP course certificate was initially created
+  - name: updated_on
+    description: >-
+      timestamp, date and time when DEDP course certificate was most recently updated
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -734,6 +1063,18 @@ snapshots:
     description: >-
       primary key of the micromasters/app_postgres grades_micromastersprogramcertificate
       record.
+  - name: created_on
+    description: >-
+      timestamp, specifying when a program certificate was initially created
+  - name: updated_on
+    description: >-
+      timestamp, specifying when a program certificate was most recently updated
+  - name: hash
+    description: str, unique hash used to identify the program certificate
+  - name: program_id
+    description: id, int foreign key referece to courses_program
+  - name: user_id
+    description: int, foreign key referece to auth_user
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -770,6 +1111,32 @@ snapshots:
   - name: id
     description: >-
       primary key of the micromasters/app_postgres grades_proctoredexamgrade record.
+  - name: course_id
+    description: int, foreign key to courses_course
+  - name: user_id
+    description: int, foreign key to auth_user
+  - name: grade
+    description: str, letter grade indicating it's pass or fail
+  - name: passing_score
+    description: float, passing score for the course, range between 0 to 100
+  - name: passed
+    description: >-
+      boolean, indicating whether the user has passed the passing score set for this
+      course
+  - name: percentage_grade
+    description: >-
+      float, user percentage grade for the course, range between 0 to 1
+  - name: score
+    description: float, user score for the course, range between 0 to 100
+  - name: exam_run_id
+    description: int, foreign key to exams_examrun
+  - name: exam_date
+    description: timestamp, date and time for the exam
+  - name: created_on
+    description: timestamp, date and time when this grade was initially created
+  - name: updated_on
+    description: >-
+      timestamp, date and time when this grade was most recently updated
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -806,6 +1173,27 @@ snapshots:
   - name: id
     description: >-
       primary key of the micromasters/app_postgres profiles_education record.
+  - name: profile_id
+    description: int, foreign key to profiles_profile
+  - name: degree_name
+    description: >
+      str, user degree choice are: "p" - "Doctorate" "m" - "Master's or professional
+      degree" "b" - "Bachelor's degree" "a" - "Associate degree" "hs" - "Secondary/high
+      school" "other" - "Other education"
+  - name: field_of_study
+    description: str, field of study for this education degree
+  - name: online_degree
+    description: boolean, indicating if it's online education degree
+  - name: school_name
+    description: str, name of school for this education
+  - name: school_city
+    description: str, city where school is located
+  - name: school_state_or_territory
+    description: str, state or territory where school is located
+  - name: school_country
+    description: str, country code where school is located
+  - name: graduation_date
+    description: date, graduation date for this education
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -842,6 +1230,24 @@ snapshots:
   - name: id
     description: >-
       primary key of the micromasters/app_postgres profiles_employment record.
+  - name: profile_id
+    description: int, foreign key to profiles_profile
+  - name: company_name
+    description: str, name of the company for this employment
+  - name: position
+    description: str, user's position in this company
+  - name: industry
+    description: str, industry of this company
+  - name: city
+    description: str, city where this company is located
+  - name: state_or_territory
+    description: str, state or territory where this company is located
+  - name: country
+    description: str, country code where this company is located
+  - name: start_date
+    description: date, start date for this employment
+  - name: end_date
+    description: date, end date for this employment
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -875,6 +1281,139 @@ snapshots:
   - name: id
     description: >-
       primary key of the micromasters/app_postgres profiles_profile record.
+  - name: user_id
+    description: str, foreign key to auth_user representing a single user
+  - name: gender
+    description: >-
+      str, "m", "f" or "o" to represent "Male" , "Female", "Other/Prefer Not to Say"
+      (Could be blank)
+  - name: address
+    description: str, street address where user lives in
+  - name: postal_code
+    description: str, postal code where user lives in
+  - name: city
+    description: str, city where user lives in
+  - name: state_or_territory
+    description: str, state or territory where user lives in
+  - name: country
+    description: str, country where user lives in
+  - name: birth_country
+    description: str, user's country of birth
+  - name: date_of_birth
+    description: str, user's date of birth
+  - name: edx_bio
+    description: str, user's biography on edx.org
+  - name: about_me
+    description: str, about me in user profile
+  - name: edx_name
+    description: str, user's full name on edx.org
+  - name: edx_goals
+    description: str, user's personal goal on edx.org
+  - name: fake_user
+    description: boolean, used for testing profiles
+  - name: mail_id
+    description: >-
+      str, UUID generated for user profile (used in automatic/bulk emails)
+  - name: filled_out
+    description: boolean, whether user filled out the profile
+  - name: first_name
+    description: str, first name on user profile
+  - name: last_name
+    description: str, last name on user profile
+  - name: preferred_name
+    description: str, user's Nickname / Preferred name
+  - name: romanized_last_name
+    description: >-
+      str, user's last name in roman (populated when first_name is non-romanized)
+  - name: romanized_first_name
+    description: >-
+      str, user's first name in roman (populated when last_name is non-romanized)
+  - name: student_id
+    description: int, incremental ID for profile, it's default to primary key
+  - name: updated_on
+    description: timestamp, specifying when a profile was most recently updated
+  - name: email_optin
+    description: boolean, whether user has opted to receive email
+  - name: image
+    description: str, relative url of the profile image. e.g.profile/xxxxx.jpg
+  - name: image_small
+    description: >-
+      str, relative url of the profile image in 64x64 pixel e.g.profile/xxxxx.jpg
+  - name: image_medium
+    description: >-
+      str, relative url of the profile image in 128x128 pixels e.g.profile/xxxxx_medium.jpg
+  - name: nationality
+    description: str, user's nationality (stored as country code)
+  - name: edx_employer
+    description: str, user's employer
+  - name: phone_number
+    description: str, user's phone number
+  - name: edx_job_title
+    description: str, user's job title on edx.org
+  - name: account_privacy
+    description: >-
+      str, whether user account is "Public to everyone" (public), "Public to logged
+      in users" (public_to_mm) or "Private" (private)
+  - name: preferred_language
+    description: str, user's preferred language
+  - name: edx_mailing_address
+    description: str, user's mailing address on edx.org
+  - name: edx_level_of_education
+    description: >
+      str, user education level choices are: "p" - "Doctorate" "m" - "Master's or
+      professional degree" "b" - "Bachelor's degree" "a" - "Associate degree" "hs"
+      - "High school" "jhs" - "Junior high school" "el" - "Elementary school" "none"
+      - "No formal education" "other" - "Other education"
+  - name: date_joined_micromasters
+    description: timestamp, specifying when user profile was initially created
+  - name: verified_micromaster_user
+    description: >-
+      boolean, whether the user is a verified MicroMasters user (currently false to
+      all users on production)
+  - name: agreed_to_terms_of_service
+    description: boolean, whether the user has agreed to term of service
+  - name: edx_language_proficiencies
+    description: str, JSON string of user's language proficiencies on edx.org
+  - name: edx_requires_parental_consent
+    description: boolean, user profile requires parental consent on edx.org
+  - name: dbt_scd_id
+    description: >-
+      key of this version (hash of the primary key and dbt_updated_at).
+  - name: dbt_updated_at
+    description: time of the snapshot run that recorded this version.
+  - name: dbt_valid_from
+    description: time of the snapshot run that first saw this version.
+  - name: dbt_valid_to
+    description: >-
+      time of the snapshot run that saw it replaced or deleted; null for the current
+      version.
+  - name: dbt_is_deleted
+    description: >-
+      'True' on the row written when the record left the source, 'False' otherwise.
+      The deleted row also has a null dbt_valid_to.
+- name: snapshot_raw__micromasters__app__postgres__roles_role
+  description: >-
+    History of raw__micromasters__app__postgres__roles_role (micromasters/app_postgres,
+    table roles_role): one row per version of each record, with every source column
+    except the loader's, secret-pattern columns and any the inventory excludes. Resolution
+    is one snapshot run, and history starts at the first run. A record that leaves
+    the source gets a final row with dbt_is_deleted 'True', since every load reads
+    the whole table.
+  config:
+    meta:
+      raw_history:
+        unit: micromasters/app_postgres
+        absence: deleted
+        delete_capture: full_read
+  columns:
+  - name: id
+    description: primary key of the micromasters/app_postgres roles_role record.
+  - name: user_id
+    description: int, foreign key to auth_user
+  - name: program_id
+    description: int, foreign key to courses_program
+  - name: role
+    description: str, the role on the program, staff or instructor
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -911,6 +1450,13 @@ snapshots:
   - name: id
     description: >-
       primary key of the micromasters/app_postgres social_auth_usersocialauth record.
+  - name: user_id
+    description: str, foreign key to auth_user representing a single user
+  - name: provider
+    description: str, social auth provider. It's either "edxorg" or "mitxonline"
+  - name: uid
+    description: >-
+      str, user name string to identify a user within a social auth provider
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -947,6 +1493,34 @@ snapshots:
   - name: id
     description: >-
       primary key of the micromasters/app_postgres wagtailcore_page record.
+  - name: live
+  - name: path
+  - name: slug
+  - name: depth
+  - name: title
+  - name: locked
+  - name: expired
+  - name: numchild
+  - name: owner_id
+  - name: url_path
+  - name: expire_at
+  - name: locale_id
+  - name: locked_at
+  - name: seo_title
+  - name: go_live_at
+  - name: alias_of_id
+  - name: draft_title
+  - name: locked_by_id
+  - name: show_in_menus
+  - name: content_type_id
+  - name: translation_key
+  - name: live_revision_id
+  - name: last_published_at
+  - name: first_published_at
+  - name: latest_revision_id
+  - name: search_description
+  - name: has_unpublished_changes
+  - name: latest_revision_created_at
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -983,6 +1557,20 @@ snapshots:
   - name: id
     description: >-
       primary key of the micromasters/app_postgres wagtailimages_image record.
+  - name: file
+  - name: title
+  - name: width
+  - name: height
+  - name: file_hash
+  - name: file_size
+  - name: created_at
+  - name: description
+  - name: collection_id
+  - name: focal_point_x
+  - name: focal_point_y
+  - name: focal_point_width
+  - name: focal_point_height
+  - name: uploaded_by_user_id
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).

@@ -56,7 +56,9 @@ models:
     description: str, the file's extracted text; null when extraction failed. An XML
       block's text is its XML as re-serialized by the parser (Tika returns the file
       unchanged; comments and CDATA markers are lost here), or for a block with inline
-      html, its text nodes (an approximation of Tika's HTML text).
+      html, its text nodes (an approximation of Tika's HTML text). Tika OCRs each
+      PDF page with no text layer (scans, image-only slides) and Learn doesn't (it
+      sends no_ocr), so a PDF's text and checksum here can differ from Learn's ContentFile.
   - name: content_title
     description: str, always ''. Learn reads Tika's metadata title into this field,
       but its production content files have '' throughout, PDFs with an embedded title
@@ -242,7 +244,9 @@ models:
   - name: content
     description: str, a page's HTML, or the text Tika extracted from a resource's
       file. Null for a resource whose file is not a type Learn reads, has no text,
-      or failed extraction.
+      or failed extraction. Tika OCRs each PDF page with no text layer (scans, image-only
+      slides) and Learn doesn't (it sends no_ocr), so a PDF's text and checksum here
+      can differ from Learn's ContentFile.
   - name: content_title
     description: str, same value as title.
   - name: content_author
@@ -303,8 +307,10 @@ models:
     a PDF of up to
     OCR_PDF_MAX_PAGE_THRESHOLD pages with opendataloader and an LLM (mit-learn
     #4126 changed that path), which keeps math and text in images and returns
-    markdown, and this model has Tika's plain text for every PDF. A scanned PDF has
-    no row here.
+    markdown, and this model has Tika's plain text for every PDF. Tika OCRs the
+    pages with no text layer, so a scanned PDF read since the switch to Tika's
+    auto OCR strategy has a row; one read before it has none until it is read
+    again.
   config:
     meta:
       # It reads the production landing zone, and canvas/s3 is qa: omit in the

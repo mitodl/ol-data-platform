@@ -10,6 +10,14 @@ strategies:
   local: fixture
 loader: airbyte
 table_prefix: raw__ovs__postgres__
+# Loads QA. Production is still the Airbyte connection below.
+dlt:
+  source_module: ol_dlt.sources.ovs_app
+  write_disposition: replace
+  # Loads every 6 hours, so staging is built after each load
+  # (dlt_staging_automation_sensor) once the unit is `loader: dlt`. Until then
+  # its Airbyte sync_and_stage job builds staging and this has no effect.
+  staging: after_load
 airbyte:
   source_kind: source-postgres
   replication_method: xmin
@@ -171,6 +179,11 @@ tables:
   namespace: public
   primary_key:
   - - id
+  # ovs_app (QA) excludes them; production Airbyte still syncs them.
+  excluded_columns:
+  - access_token
+  - client_id
+  - secret_key
   modeled: true
 - name: ui_encodejob
   raw_table: raw__ovs__postgres__ui_encodejob
