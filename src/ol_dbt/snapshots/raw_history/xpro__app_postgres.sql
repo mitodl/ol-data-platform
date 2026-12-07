@@ -437,6 +437,14 @@
 ) }}
 {% endsnapshot %}
 
+{% snapshot snapshot_raw__xpro__app__postgres__wagtailcore_revision %}
+{{ raw_history_snapshot(
+    'raw__xpro__app__postgres__wagtailcore_revision',
+    unique_key='id',
+    live=true
+) }}
+{% endsnapshot %}
+
 {% snapshot snapshot_raw__xpro__app__postgres__wagtailimages_image %}
 {{ raw_history_snapshot(
     'raw__xpro__app__postgres__wagtailimages_image',

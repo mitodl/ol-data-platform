@@ -1259,6 +1259,20 @@ sources:
         source database clock read before the load's first keyset select, one value
         per load. A raw row the loader wrote after this existed when the keyset was
         read.
+  - name: raw__xpro__app__postgres__wagtailcore_revision__keyset
+    description: >-
+      Primary key of every current record of raw__xpro__app__postgres__wagtailcore_revision,
+      read from the xpro/app_postgres source database by ol_dlt.keyset after each
+      load and replaced each time. A key in raw that is missing here was deleted at
+      the source.
+    columns:
+    - name: id
+      description: primary key of a current source record.
+    - name: _keyset_read_started_at
+      description: >-
+        source database clock read before the load's first keyset select, one value
+        per load. A raw row the loader wrote after this existed when the keyset was
+        read.
   - name: raw__xpro__app__postgres__wagtailimages_image__keyset
     description: >-
       Primary key of every current record of raw__xpro__app__postgres__wagtailimages_image,
