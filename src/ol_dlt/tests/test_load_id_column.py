@@ -50,6 +50,7 @@ def test_every_source_package_is_covered() -> None:
         "google_ads",
         "keycloak",
         "learn_ai_app",
+        "mailgun",
         "medium",
         "micromasters_app",
         "mit_climate",
