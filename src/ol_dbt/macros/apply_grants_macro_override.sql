@@ -1,6 +1,6 @@
 {% macro apply_grants(relation, grant_config, should_revoke) %}
-    {#-- Only the production targets apply grants, so test tables built
-         elsewhere never reach end consumers. --#}
+    {#-- Only the canonical warehouse builds (var grant_targets) apply
+         grants, so developer and CI copies never reach end consumers. --#}
     {% if target.name in var("grant_targets") %}
         {{ return(adapter.dispatch("apply_grants", "dbt")(
             relation, engine_grant_config(grant_config), should_revoke
