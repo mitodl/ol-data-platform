@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="xsrf-token" content="{{ xsrf_token }}">
+<title>My published notebooks</title>
+<style nonce="{{ nonce }}">
+  body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 72rem; padding: 0 1rem; color: #1b1b1b; }
+  header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; }
+  table { border-collapse: collapse; width: 100%; margin-top: 1rem; }
+  th, td { text-align: left; padding: 0.5rem; border-bottom: 1px solid #ddd; vertical-align: top; }
+  td.log { padding-top: 0; }
+  pre { background: #f6f6f6; padding: 0.5rem; overflow-x: auto; white-space: pre-wrap; word-break: break-all; margin: 0.25rem 0 0; }
+  .failed { color: #a4161a; }
+  #message { color: #a4161a; min-height: 1.5em; }
+  button { cursor: pointer; }
+</style>
+</head>
+<body>
+<header>
+  <h1>My published notebooks</h1>
+  <nav><a href="./">Refresh</a> · <a href="/hub/home">Hub home</a></nav>
+</header>
+<p>Signed in as {{ user }}. Publish or update a notebook with <code>ol-notebook publish</code> from your server.</p>
+<p id="message" role="status"></p>
+{% if notebooks %}
+<table>
+  <thead>
+    <tr><th>Name</th><th>Access</th><th>Pod</th><th>Restarts</th><th>Published</th><th></th></tr>
+  </thead>
+  <tbody>
+  {% for notebook, log in notebooks %}
+    <tr>
+      <td><a href="{{ notebook.url }}">{{ notebook.name }}</a><br><small>{{ notebook.url }}</small></td>
+      <td>{{ notebook.access }}</td>
+      <td>{{ notebook.pod_phase or "no pod" }}{% if notebook.pod_phase %}, {{ "ready" if notebook.ready else "not ready" }}{% endif %}</td>
+      <td{% if notebook.restarts %} class="failed"{% endif %}>{{ notebook.restarts }}</td>
+      <td>{{ notebook.published_at }}<br><small>revision {{ notebook.revision }}{% if notebook.git_commit %}, commit {{ notebook.git_commit[:12] }}{% endif %}</small></td>
+      <td><button type="button" data-unpublish="{{ notebook.name }}">Unpublish</button></td>
+    </tr>
+    <tr>
+      <td class="log" colspan="6">
+        <details>
+          <summary>Recent log (last {{ log_lines }} lines)</summary>
+          <pre>{{ log or "No log output." }}</pre>
+        </details>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p>You have no published notebooks.</p>
+{% endif %}
+<script nonce="{{ nonce }}">
+  const xsrfToken = document.querySelector('meta[name="xsrf-token"]').content;
+  const message = document.getElementById("message");
+  for (const button of document.querySelectorAll("button[data-unpublish]")) {
+    button.addEventListener("click", async () => {
+      const name = button.dataset.unpublish;
+      if (!window.confirm(`Unpublish ${name}? Its URL stops working for everyone.`)) {
+        return;
+      }
+      button.disabled = true;
+      message.textContent = "";
+      const response = await fetch(`api/notebooks/${encodeURIComponent(name)}`, {
+        method: "DELETE",
+        headers: { [{{ xsrf_header | tojson }}]: xsrfToken },
+        credentials: "same-origin",
+      });
+      if (response.ok) {
+        window.location.reload();
+        return;
+      }
+      const body = await response.json().catch(() => ({}));
+      message.textContent = `Couldn't unpublish ${name}: ${body.detail || response.status}`;
+      button.disabled = false;
+    });
+  }
+</script>
+</body>
+</html>

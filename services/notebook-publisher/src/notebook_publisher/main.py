@@ -7,9 +7,10 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, Request, status
 from fastapi.responses import JSONResponse
-from jupyterhub.services.auth import HubAuth
+from jupyterhub.services.auth import HubOAuth
 from kubernetes import client, config
 
+from notebook_publisher import web
 from notebook_publisher.auth import build_hub_auth, current_user
 from notebook_publisher.cluster import Cluster
 from notebook_publisher.service import (
@@ -137,7 +138,7 @@ def _kubernetes_client() -> client.ApiClient:
 def create_app(
     settings: Settings | None = None,
     publisher: Publisher | None = None,
-    hub_auth: HubAuth | None = None,
+    hub_auth: HubOAuth | None = None,
 ) -> FastAPI:
     """Build the app; arguments replace the deployed dependencies in tests.
 
@@ -149,7 +150,7 @@ def create_app(
     app.state.publisher = publisher or Publisher(
         Cluster(_kubernetes_client(), settings.namespace), settings
     )
-    app.state.hub_auth = hub_auth or build_hub_auth()
+    app.state.hub_auth = hub_auth or build_hub_auth(settings.service_prefix)
     # Fail at startup, not on the first publish, if the OIDC config is missing.
     _ = settings.oidc_plugin
 
@@ -158,5 +159,6 @@ def create_app(
         return {"status": "ok"}
 
     app.include_router(router, prefix=settings.service_prefix.rstrip("/"))
+    app.include_router(web.router, prefix=settings.service_prefix.rstrip("/"))
     _add_error_handlers(app)
     return app
