@@ -18,8 +18,10 @@
     adapter.get_incremental_strategy_macro resolves that to
     get_incremental_starrocks_delete_insert_sql.
 
-    The materialization passes the `keys` config as unique_key (incremental.sql
-    in the adapter), not unique_key, so the strategy reads unique_key itself.
+    The project's incremental materialization
+    (starrocks_incremental_materialization.sql, copied from 1.12.2) passes the
+    `keys` config as the strategy's unique_key argument, not the unique_key
+    config, so the strategy reads the unique_key config itself.
 
     The DELETE and the INSERT are two statements and two Iceberg commits, as
     they are on Trino. A reader between them sees the reprocessed keys
