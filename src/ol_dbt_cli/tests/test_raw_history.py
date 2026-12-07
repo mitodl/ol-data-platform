@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 import yaml
 
+from ol_dbt_cli.commands import inventory as inventory_command
 from ol_dbt_cli.lib.inventory import (
     LEARNER_ACTIVITY_TABLES,
     RenderError,
@@ -421,6 +422,23 @@ class TestRender:
     def test_a_history_table_no_dbt_source_declares_stops_the_render(self) -> None:
         with pytest.raises(RenderError, match="no dbt source declares"):
             render_history([_unit(DB_UNIT)], {})
+
+    def test_a_sources_file_that_does_not_parse_is_named(
+        self, tmp_path: Path, inventory: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Skipping it would leave its tables undeclared, and the render would blame the unit instead."""
+        (inventory / "units" / "mitxonline__mysql.yml").write_text(yaml.safe_dump(DB_UNIT, sort_keys=False))
+        staging = tmp_path / "src" / "ol_dbt" / "models" / "staging"
+        staging.mkdir(parents=True)
+        bad = staging / "_mitxonline__sources.yml"
+        bad.write_text("sources:\n  - name: ol_warehouse_raw_data\n    tables: [\n")
+        monkeypatch.setattr(inventory_command, "get_repo_root", lambda _start: tmp_path)
+        with pytest.raises(SystemExit) as exc:
+            inventory_command.history(inventory_dir=inventory)
+        assert exc.value.code == 1
+        err = capsys.readouterr().err.replace("\n", "")
+        assert str(bad) in err
+        assert "no dbt source declares" not in err
 
     def test_composite_key_is_a_list(self) -> None:
         data = copy.deepcopy(DB_UNIT)

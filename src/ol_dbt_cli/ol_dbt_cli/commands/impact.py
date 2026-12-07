@@ -17,6 +17,7 @@ from typing import Annotated
 
 from cyclopts import Parameter
 from rich.console import Console
+from rich.markup import escape
 
 from ol_dbt_cli.lib.dbt_executable import dbt_executable
 from ol_dbt_cli.lib.git_utils import (
@@ -47,7 +48,7 @@ from ol_dbt_cli.lib.surrogate_keys import (
     changed_surrogate_keys,
     detect_key_regen,
 )
-from ol_dbt_cli.lib.yaml_registry import YamlRegistry, build_yaml_registry
+from ol_dbt_cli.lib.yaml_registry import SchemaFileError, YamlRegistry, build_yaml_registry
 
 console = Console()
 err_console = Console(stderr=True)
@@ -797,7 +798,11 @@ def impact(
                 console.print(f"[yellow]Warning:[/] Could not load manifest ({exc}); using raw SQL parsing.")
 
     # Build YAML registry and parse all SQL models
-    yaml_registry = build_yaml_registry(models_dir)
+    try:
+        yaml_registry = build_yaml_registry(models_dir)
+    except SchemaFileError as exc:
+        err_console.print(f"[red]Error:[/] {escape(str(exc))}")
+        sys.exit(1)
     all_sql_files = sorted(models_dir.rglob("*.sql"))
     sql_file_map: dict[str, Path] = {f.stem: f for f in all_sql_files}
 

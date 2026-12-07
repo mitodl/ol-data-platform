@@ -26,6 +26,7 @@ from typing import Annotated, cast
 
 from cyclopts import Parameter
 from rich.console import Console
+from rich.markup import escape
 
 from ol_dbt_cli.lib.cohort_policy import COHORT_POLICY_CHECK, check_cohort_policy
 from ol_dbt_cli.lib.data_contracts import (
@@ -90,7 +91,7 @@ from ol_dbt_cli.lib.sql_parser import (
     resolve_star_columns,
 )
 from ol_dbt_cli.lib.validation import Severity, ValidationIssue, ValidationReport
-from ol_dbt_cli.lib.yaml_registry import YamlRegistry, build_yaml_registry
+from ol_dbt_cli.lib.yaml_registry import SchemaFileError, YamlRegistry, build_yaml_registry
 
 console = Console()
 err_console = Console(stderr=True)
@@ -1426,8 +1427,13 @@ def validate(
         _update_qa_baseline(manifest, inventory_dir)
         return
 
-    # Build YAML registry
-    yaml_registry = build_yaml_registry(models_dir)
+    # Exits rather than reporting the file as an issue, because the global
+    # checks below parse every schema file too and would fail on it.
+    try:
+        yaml_registry = build_yaml_registry(models_dir)
+    except SchemaFileError as exc:
+        err_console.print(f"[red]Error:[/] {escape(str(exc))}")
+        sys.exit(1)
 
     # Collect all SQL model files
     all_sql_files = sorted(models_dir.rglob("*.sql"))
