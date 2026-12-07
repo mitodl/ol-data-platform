@@ -186,7 +186,7 @@ def test_optimize_for_webserver_disposes_the_engine_it_replaces(storage_class) -
 
 
 def test_each_storage_names_its_own_pool() -> None:
-    """db.client.connections.usage is labelled with the pool's logging_name,
+    """db.client.connection.count is labelled with the pool's logging_name,
     and falls back to the connection URL, which all three storages share. With
     no names, the three pools report as one series and none of them can be
     sized from it. The name has to survive the webserver's engine rebuild too.
