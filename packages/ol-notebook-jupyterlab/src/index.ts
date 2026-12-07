@@ -2,7 +2,12 @@ import {
   JupyterFrontEnd,
   JupyterFrontEndPlugin
 } from '@jupyterlab/application';
-import { ICommandPalette, showErrorMessage } from '@jupyterlab/apputils';
+import {
+  Dialog,
+  ICommandPalette,
+  showDialog,
+  showErrorMessage
+} from '@jupyterlab/apputils';
 import { IDocumentManager } from '@jupyterlab/docmanager';
 import { IFileBrowserFactory } from '@jupyterlab/filebrowser';
 import { ReadonlyPartialJSONObject } from '@lumino/coreutils';
@@ -57,6 +62,44 @@ const plugin: JupyterFrontEndPlugin<void> = {
     const target = (args: ReadonlyPartialJSONObject): string | null =>
       args.fromPalette === true ? (current() ?? selected()) : selected();
 
+    // The server publishes the file on disk, so offer to save unsaved edits
+    // to it first; false when the user declines. A marimo editor tab is an
+    // iframe of marimo's own server, which saves the file itself (after a
+    // second, by default). Its JupyterLab context holds the copy loaded when
+    // the tab opened and is never edited, so it is never dirty and is left
+    // alone.
+    const saved = async (path: string): Promise<boolean> => {
+      if (documents === null) {
+        return true;
+      }
+      const local = app.serviceManager.contents.localPath(path);
+      const dirty = new Set(
+        Array.from(app.shell.widgets('main'))
+          .map(widget => documents.contextForWidget(widget))
+          .filter(
+            context => context?.localPath === local && context.model.dirty
+          )
+      );
+      if (dirty.size === 0) {
+        return true;
+      }
+      const result = await showDialog({
+        title: 'Publish notebook',
+        body: `${path} has unsaved changes. The published app would not include them.`,
+        buttons: [
+          Dialog.cancelButton(),
+          Dialog.okButton({ label: 'Save and publish' })
+        ]
+      });
+      if (!result.button.accept) {
+        return false;
+      }
+      for (const context of dirty) {
+        await context?.save();
+      }
+      return true;
+    };
+
     app.commands.addCommand(COMMAND, {
       label: 'Publish notebook…',
       caption:
@@ -69,6 +112,9 @@ const plugin: JupyterFrontEndPlugin<void> = {
           return;
         }
         try {
+          if (!(await saved(path))) {
+            return;
+          }
           await publishNotebook(path, app.serviceManager.serverSettings);
         } catch (error) {
           await showErrorMessage('Publish notebook', error as Error);
