@@ -593,10 +593,16 @@ retired:
   - raw__thirdparty__mailgun__domains
   - raw__thirdparty__mailgun__events
   retired_on: '2026-08-25'
-  reason: Superseded by the destination_v2 connection. The legacy 'mailgun' connection
+  reason: >-
+    Superseded by the destination_v2 connection. The legacy 'mailgun' connection
     writes to an S3-Glue destination we no longer read, is paused in Airbyte, and
     no dbt model declares any of these tables — confirmed against the sources YAML
-    on 2026-08-25.
+    on 2026-08-25. Kept as raw history by the owner's decision of 2026-12-07.
+    Measured in production raw that day: domains holds 24 rows, its current
+    Iceberg snapshot committed 2025-09-11T20:27Z; events is a JSON table of 695
+    files (5.5 GB), the newest written 2025-03-03.
+  frozen: true
+  modeled: false
 - deployment: bootcamps
   layer: app_postgres
   raw_tables:
@@ -1397,9 +1403,8 @@ retired:
     when the last data landed: course_catalog_contentfile's newest Iceberg
     commit, 2026-02-02T16:01Z, is the newest across the 93. 27 last changed
     that day, 3 on 2026-01-27, 4 on 2026-01-20 and 59 on 2026-01-07. 74 hold
-    rows, 182,472,395 in all. Measured in production raw on 2026-12-04. Frozen
-    until someone checks whether they hold anything no other copy holds and
-    signs off on dropping them.
+    rows, 182,472,395 in all. Measured in production raw on 2026-12-04. Kept
+    as raw history by the owner's decision of 2026-12-07.
   frozen: true
   modeled: false
 - deployment: open_discussions
@@ -1473,8 +1478,7 @@ retired:
     newest Iceberg commit, 2026-02-02T16:03Z, is the newest across the 57.
     The 20 that hold rows last changed that day, and the 37 empty ones on
     2025-12-10. 8,037,744 rows in all, read from each table's current Iceberg
-    snapshot in production raw on 2026-12-07. Frozen until someone checks
-    whether they hold anything no other copy holds and signs off on dropping
-    them.
+    snapshot in production raw on 2026-12-07. Kept as raw history by the
+    owner's decision of 2026-12-07.
   frozen: true
   modeled: false
