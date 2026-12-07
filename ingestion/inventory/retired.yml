@@ -1464,8 +1464,9 @@ retired:
   - raw__open_discussions__reddit__postgres__traffic_thingtarget
   retired_on: '2026-02-02'
   reason: >-
-    The Open Discussions Reddit Postgres source has no Airbyte connection, so
-    nothing loads these tables, and no inventory unit, dbt source or Dagster
+    The Open Discussions Reddit Postgres source had no Airbyte connection in
+    the 2026-08-14 workspace audit, and nothing has written these tables
+    since 2026-02-02. No inventory unit, dbt source or Dagster
     code declares them. Open Discussions is out of the dlt migration by the
     owner's decision of 2026-12-04 (see the open_discussions/app_postgres
     entry above). The date is when the last data landed: reddit_data_link's
