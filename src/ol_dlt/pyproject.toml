@@ -8,7 +8,10 @@ license = "BSD-3-Clause"
 dependencies = [
     # >=1.32: earlier releases pass qualify() the `infer_schema` argument that
     # sqlglot 30.22.0 removed, so every load fails in lineage.
-    "dlt[filesystem,parquet,pyiceberg,sql_database]>=1.32,<2",
+    # >=1.33: from 1.16.0 the sql_database pyarrow backend padded each JSON
+    # document with the keys of the other rows in its chunk, set to null
+    # (https://github.com/dlt-hub/dlt/pull/4709).
+    "dlt[filesystem,parquet,pyiceberg,sql_database]>=1.33,<2",
     "pyiceberg[glue]>=0.9",
     "requests>=2.32",
     # >=1.2 for the CSV reader's `strict_mode` argument (edxorg_s3 source).
@@ -31,6 +34,10 @@ dependencies = [
     # arguments -- a date window and a chunk size -- rather than env vars.
     "cyclopts~=5.5.1",
     "google-ads>=35,<36",
+    # The GA4 and Search Console exports in mitol01's BigQuery
+    # (ol_dlt.bigquery), read as Arrow through the Storage Read API.
+    "google-cloud-bigquery>=3.27,<4",
+    "google-cloud-bigquery-storage[pyarrow]>=2.27,<3",
 ]
 
 [dependency-groups]

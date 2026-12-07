@@ -38,10 +38,9 @@ from typing import Any
 
 import dlt
 import pyarrow as pa
-import s3fs
 from dlt.sources.filesystem import FileItemDict
 
-from ol_dlt import config
+from ol_dlt import config, s3
 from ol_dlt.file_metadata import FILE_METADATA_COLUMNS, add_file_metadata
 from ol_dlt.json_text import as_text
 from ol_dlt.sources.edxorg_s3 import FileListing, edxorg_files
@@ -255,12 +254,10 @@ def tracking_logs_source(
     :param listing: Shared by the batches of one run; None lists every batch.
     """
     table = TABLES[raw_table]
-    # No explicit credentials, so s3fs refreshes IRSA credentials itself (see
-    # ol_dlt.sources.edxorg_s3 for why dlt's own credentials expire mid-run).
     files = edxorg_files(
         bucket_url=bucket_url or table.bucket_url_for(config.active_profile()),
         file_globs=table.file_globs,
-        credentials=s3fs.S3FileSystem(),
+        credentials=s3.filesystem(),
         budget_bytes=budget_bytes,
         listing=listing,
     )

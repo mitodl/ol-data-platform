@@ -1,9 +1,11 @@
 {#
-    dbt-starrocks 1.12.2 has no delete+insert strategy (its validator accepts
-    default, insert_overwrite, dynamic_overwrite and microbatch), but the 21
+    dbt-starrocks 1.12.3 has no delete+insert strategy (its validator accepts
+    default, append, merge, insert_overwrite, dynamic_overwrite and
+    microbatch, and refuses merge in an external catalog), but the 21
     incremental models in this project use delete+insert on Trino and replace
     rows by unique_key. None of the adapter's strategies does that on an
-    Iceberg table: default appends, so a reprocessed key is duplicated, and
+    Iceberg table: default and append insert, so a reprocessed key is
+    duplicated, and
     insert_overwrite / dynamic_overwrite are partition-scoped, so on an
     unpartitioned table they replace every row and on a partitioned one they
     replace whole partitions rather than keys. StarRocks can DELETE from an
@@ -16,8 +18,10 @@
     adapter.get_incremental_strategy_macro resolves that to
     get_incremental_starrocks_delete_insert_sql.
 
-    The materialization passes the `keys` config as unique_key (incremental.sql
-    in the adapter), not unique_key, so the strategy reads unique_key itself.
+    The project's incremental materialization
+    (starrocks_incremental_materialization.sql, copied from 1.12.2) passes the
+    `keys` config as the strategy's unique_key argument, not the unique_key
+    config, so the strategy reads the unique_key config itself.
 
     The DELETE and the INSERT are two statements and two Iceberg commits, as
     they are on Trino. A reader between them sees the reprocessed keys

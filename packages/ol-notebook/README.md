@@ -12,6 +12,34 @@ header:
 # ///
 ```
 
+## Publishing a notebook
+
+In a JupyterHub terminal:
+
+```sh
+ol-notebook publish notebooks/enrollments.py --name enrollments
+```
+
+This checks the notebook (a `# /// script` header and `marimo check`), sends it
+to the notebook publisher (services/notebook-publisher) with the server's
+`JUPYTERHUB_API_TOKEN`, and waits until the app serves at
+`https://<apps host>/enrollments/`, behind Keycloak login. `--name` defaults to
+the file name. Running it again with the same name publishes a new version.
+When the file is committed in a git repository, the app records the remote and
+commit.
+
+`ol-notebook list`, `ol-notebook status <name>`, `ol-notebook logs <name>` and
+`ol-notebook unpublish <name>` act on the notebooks you published.
+
+In JupyterLab, "Publish notebook…" in the file browser's context menu for a
+`.py` file, or in the command palette, does the same from a dialog
+(packages/ol-notebook-jupyterlab). Both publish through
+`ol_notebook.publisher`.
+
+The command's dependencies are the `cli` extra, which images/marimo-jupyterlab
+installs in the JupyterLab server's environment. Notebooks that name `ol-notebook` in their header don't
+get them, so the `ol-notebook` script in a notebook's environment doesn't run.
+
 ## Querying StarRocks as the viewer
 
 ```python

@@ -7,7 +7,7 @@ from typing import Any
 import fsspec
 import pytest
 
-from ol_dlt import config
+from ol_dlt import config, s3
 from ol_dlt.sources import course_xml_blocks
 
 _BLOCK: dict[str, Any] = {
@@ -78,9 +78,7 @@ def test_openedx_loads_every_deployment_into_one_table(
         )
     # A file outside every glob, which must not be read.
     _write_version(landing, "posthog/events/v1.json", [_BLOCK])
-    monkeypatch.setattr(
-        course_xml_blocks.s3fs, "S3FileSystem", lambda: fsspec.filesystem("file")
-    )
+    monkeypatch.setattr(s3.s3fs, "S3FileSystem", lambda **_: fsspec.filesystem("file"))
 
     pipeline = course_xml_blocks.course_xml_blocks_pipeline_for(
         course_xml_blocks.OPENEDX.raw_table
@@ -308,9 +306,7 @@ def test_document_text_reads_only_its_own_prefix(
         "mitxonline/course-v1:MITxT+7.05x+2T2026/v1.jsonl",
         [{**_DOCUMENT, "file_path": "static/subs_abc.srt.sjson"}],
     )
-    monkeypatch.setattr(
-        course_xml_blocks.s3fs, "S3FileSystem", lambda: fsspec.filesystem("file")
-    )
+    monkeypatch.setattr(s3.s3fs, "S3FileSystem", lambda **_: fsspec.filesystem("file"))
     raw_table = course_xml_blocks.OPENEDX_DOCUMENT_TEXT.raw_table
     pipeline = course_xml_blocks.course_xml_blocks_pipeline_for(raw_table)
     info = pipeline.run(
@@ -323,6 +319,26 @@ def test_document_text_reads_only_its_own_prefix(
     table = pipeline.dataset()[raw_table].arrow()
     assert table.column("file_path").to_pylist() == ["static/handout.pdf"]
     assert table.column("size_bytes").to_pylist() == ["1024"]
+
+
+def test_source_reads_s3_without_the_listing_cache(
+    test_profile: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A later batch must see a file written after an earlier batch listed its
+    directory, which s3fs's listing cache hides."""
+    filesystems: list[dict[str, Any]] = []
+
+    def s3_filesystem(**kwargs: Any) -> fsspec.AbstractFileSystem:
+        filesystems.append(kwargs)
+        return fsspec.filesystem("file")
+
+    monkeypatch.setattr(s3.s3fs, "S3FileSystem", s3_filesystem)
+    course_xml_blocks.course_xml_blocks_source(
+        raw_table=course_xml_blocks.OPENEDX_DOCUMENT_TEXT.raw_table,
+        bucket_url=tmp_path.as_uri(),
+    )
+
+    assert filesystems == [{"use_listings_cache": False}]
 
 
 def test_empty_text_file_marker_names_its_course() -> None:
@@ -381,9 +397,7 @@ def test_an_empty_text_file_loads_as_a_marker_row(
     )
     _write_version(landing, prefix + "v1.jsonl", [_DOCUMENT])
     _write_version(landing, prefix + "v2.jsonl", [])
-    monkeypatch.setattr(
-        course_xml_blocks.s3fs, "S3FileSystem", lambda: fsspec.filesystem("file")
-    )
+    monkeypatch.setattr(s3.s3fs, "S3FileSystem", lambda **_: fsspec.filesystem("file"))
     raw_table = course_xml_blocks.OPENEDX_DOCUMENT_TEXT.raw_table
     pipeline = course_xml_blocks.course_xml_blocks_pipeline_for(raw_table)
     info = pipeline.run(
@@ -460,9 +474,7 @@ def test_structure_blocks_load_from_their_own_prefix(
     _write_version(
         landing, f"{processed}/course_xml_blocks/prod/MITx-RES-1T2027/v1.json", [_BLOCK]
     )
-    monkeypatch.setattr(
-        course_xml_blocks.s3fs, "S3FileSystem", lambda: fsspec.filesystem("file")
-    )
+    monkeypatch.setattr(s3.s3fs, "S3FileSystem", lambda **_: fsspec.filesystem("file"))
     raw_table = course_xml_blocks.EDXORG_STRUCTURE_BLOCKS.raw_table
 
     pipeline = course_xml_blocks.course_xml_blocks_pipeline_for(raw_table)
@@ -506,9 +518,7 @@ def test_openedx_structure_blocks_load_one_deployment_each(
         "xpro/openedx/processed_data/course_xml_blocks/xpro/course-v1:X+Y+Z/v1.json",
         [_BLOCK],
     )
-    monkeypatch.setattr(
-        course_xml_blocks.s3fs, "S3FileSystem", lambda: fsspec.filesystem("file")
-    )
+    monkeypatch.setattr(s3.s3fs, "S3FileSystem", lambda **_: fsspec.filesystem("file"))
     raw_table = course_xml_blocks.OPENEDX_STRUCTURE_BLOCKS["xpro"].raw_table
     assert raw_table == "raw__xpro__openedx__api__course_structure_blocks"
 

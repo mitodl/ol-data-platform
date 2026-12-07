@@ -40,26 +40,26 @@ with ocw_courses as (
 
 , ocw_named_files as (
     select
-        files.courserun_readable_id
-        , files.course_slug
-        , files.content_file_key
-        , files.content_type
-        , files.title
-        , files.description
-        , files.file_extension
-        , files.content
-        , coalesce(files.content_tags, '') as content_tags
-        , lower(coalesce(files.title, '')) as title_lower
-        , {{ courseware_ocw_resource_name('files.content_file_key') }} as file_name
+        ocw_file.courserun_readable_id
+        , ocw_file.course_slug
+        , ocw_file.content_file_key
+        , ocw_file.content_type
+        , ocw_file.title
+        , ocw_file.description
+        , ocw_file.file_extension
+        , ocw_file.content
+        , coalesce(ocw_file.content_tags, '') as content_tags
+        , lower(coalesce(ocw_file.title, '')) as title_lower
+        , {{ courseware_ocw_resource_name('ocw_file.content_file_key') }} as file_name
         , case
-            when files.content_type = 'page'
-                then {{ courseware_text_head(regexp_replace_all('substr(files.content, 1, 3000)', "'<[^>]*>'", "' '")) }}
-            else {{ courseware_text_head('files.content') }}
+            when ocw_file.content_type = 'page'
+                then {{ courseware_text_head(regexp_replace_all('substr(ocw_file.content, 1, 3000)', "'<[^>]*>'", "' '")) }}
+            else {{ courseware_text_head('ocw_file.content') }}
         end as text_head
-        , {{ courseware_answer_markers('files.content') }} as answer_markers
-    from ocw_content_files as files
+        , {{ courseware_answer_markers('ocw_file.content') }} as answer_markers
+    from ocw_content_files as ocw_file
     inner join ocw_courses
-        on files.course_slug = ocw_courses.course_slug
+        on ocw_file.course_slug = ocw_courses.course_slug
 )
 
 , ocw_files as (
@@ -115,48 +115,48 @@ with ocw_courses as (
 -- counted by section: RES.8-005's one Problem Solving Videos section has 11 child
 -- pages with children of their own
 , ocw_taught_by_groups as (
-    select files.courserun_readable_id
-    from ocw_files as files
+    select ocw_file.courserun_readable_id
+    from ocw_files as ocw_file
     inner join ocw_page_children as children
-        on files.content_file_key = children.page_key
+        on ocw_file.content_file_key = children.page_key
     where
-        files.page_path is not null
-        and files.section not in ('{{ (ocw_context_sections + ocw_skipped_sections) | join("', '") }}')
-        and not {{ regexp_like('files.section', ocw_textbook_section) }}
-    group by files.courserun_readable_id
-    having count(distinct files.section) >= 3
+        ocw_file.page_path is not null
+        and ocw_file.section not in ('{{ (ocw_context_sections + ocw_skipped_sections) | join("', '") }}')
+        and not {{ regexp_like('ocw_file.section', ocw_textbook_section) }}
+    group by ocw_file.courserun_readable_id
+    having count(distinct ocw_file.section) >= 3
 )
 
 , ocw_pages as (
     select
-        files.courserun_readable_id
-        , files.course_slug
-        , files.content_file_key as page_key
-        , files.title
-        , files.section
-        , files.parent_key
-        , files.body
-        , length(files.page_path) - length(replace(files.page_path, '/', '')) as depth
+        ocw_file.courserun_readable_id
+        , ocw_file.course_slug
+        , ocw_file.content_file_key as page_key
+        , ocw_file.title
+        , ocw_file.section
+        , ocw_file.parent_key
+        , ocw_file.body
+        , length(ocw_file.page_path) - length(replace(ocw_file.page_path, '/', '')) as depth
         , coalesce(children.child_count, 0) > 0 as has_children
-        , files.is_solution
+        , ocw_file.is_solution
         -- a solution page with children keeps them: "In-Class Questions and Video
         -- Solutions" holds the questions, and its own text and links are not read
         , case
-            when files.is_solution and coalesce(children.child_count, 0) = 0 then 'solution'
-            when files.section in ('{{ ocw_context_sections | join("', '") }}') then 'context'
-            when files.section in ('{{ ocw_skipped_sections | join("', '") }}') then 'skipped'
+            when ocw_file.is_solution and coalesce(children.child_count, 0) = 0 then 'solution'
+            when ocw_file.section in ('{{ ocw_context_sections | join("', '") }}') then 'context'
+            when ocw_file.section in ('{{ ocw_skipped_sections | join("', '") }}') then 'skipped'
             when
                 grouped.courserun_readable_id is not null
-                and {{ regexp_like('files.section', ocw_textbook_section) }}
+                and {{ regexp_like('ocw_file.section', ocw_textbook_section) }}
                 then 'reference'
             else 'unit'
         end as page_role
-    from ocw_files as files
+    from ocw_files as ocw_file
     left join ocw_page_children as children
-        on files.content_file_key = children.page_key
+        on ocw_file.content_file_key = children.page_key
     left join ocw_taught_by_groups as grouped
-        on files.courserun_readable_id = grouped.courserun_readable_id
-    where files.page_path is not null
+        on ocw_file.courserun_readable_id = grouped.courserun_readable_id
+    where ocw_file.page_path is not null
 )
 
 -- A page with children is a unit, and so is a top-level section page; any other page
@@ -177,25 +177,25 @@ with ocw_courses as (
 )
 
 select
-    files.courserun_readable_id
-    , files.course_slug
-    , files.content_file_key
-    , files.content_type
-    , files.title
-    , files.description
-    , files.file_extension
-    , files.page_path
-    , files.section
-    , files.parent_key
-    , files.is_solution
-    , files.body
+    ocw_file.courserun_readable_id
+    , ocw_file.course_slug
+    , ocw_file.content_file_key
+    , ocw_file.content_type
+    , ocw_file.title
+    , ocw_file.description
+    , ocw_file.file_extension
+    , ocw_file.page_path
+    , ocw_file.section
+    , ocw_file.parent_key
+    , ocw_file.is_solution
+    , ocw_file.body
     , pages.depth
     , pages.has_children
     , pages.page_role
     , unit_pages.unit_key
     , unit_pages.is_flat_section
-from ocw_files as files
+from ocw_files as ocw_file
 left join ocw_pages as pages
-    on files.content_file_key = pages.page_key
+    on ocw_file.content_file_key = pages.page_key
 left join ocw_unit_pages as unit_pages
-    on files.content_file_key = unit_pages.page_key
+    on ocw_file.content_file_key = unit_pages.page_key

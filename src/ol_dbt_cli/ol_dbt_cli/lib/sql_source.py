@@ -40,6 +40,12 @@ _MACRO = re.compile(
     r"\{%-?\s*macro\s+(?P<name>\w+)\s*\(.*?%\}(?P<body>.*?)\{%-?\s*endmacro\b[^%]*%\}",
     re.DOTALL,
 )
+_MESSAGE_CALL = re.compile(r"\b(?:raise_compiler_error|warn|log|print)\s*\(")
+_SENTENCE_END = re.compile(r"[a-z][.!?](?:\s|$)", re.IGNORECASE)
+_SELECT = re.compile(r"\bselect\b", re.IGNORECASE)
+# The open call a string is the first argument of: `adapter.quote('key metrics')`.
+_QUOTE_ARGUMENT = re.compile(r"\bquote\s*\(\s*$")
+_WHITESPACE = re.compile(r"\s")
 _OTHER_ENGINE_PREFIXES = ("trino__", "duckdb__")
 # YAML keys whose values are prose or fixture data, never SQL.
 _NON_SQL_KEYS = frozenset({"description", "rows", "meta", "tags"})
@@ -72,6 +78,45 @@ def sql_code(source: str, *, keep_identifiers: bool = False) -> str:
                     string.group(group), keep_identifiers=keep_identifiers
                 )
     return "".join(chars)
+
+
+def sql_terms(source: str) -> tuple[str, list[tuple[int, str]]]:
+    """Return *source* with each literal and value standing as one term, and the SQL handed to macros.
+
+    Unlike :func:`sql_code`, a string literal, a double-quoted identifier and a
+    ``{{ ... }}`` expression are filled with ``_`` rather than blanked, so the
+    keyword after ``select {{ col }}`` or ``select 'x'`` still follows a term.
+    Comments and ``{% ... %}`` statements are blanked. Every offset and newline
+    is kept.
+
+    A string inside Jinja that holds whitespace is returned on its own, with its
+    offset in *source*, since it is SQL a macro renders
+    (``post_hook="update {{ this }} set k = a"``). One without whitespace is a
+    name, a config value or a single column, which reads the same in any context.
+    Neither are names passed to ``adapter.quote`` (``'key metrics'``) or
+    messages: the strings of a block that raises, warns or logs, and a string
+    with a sentence end in it and no ``select``.
+
+    :param source: The text of a SQL file, or a SQL string from YAML.
+    :returns: The filled text, and ``(offset, text)`` for each SQL string inside Jinja.
+    :rtype: tuple[str, list[tuple[int, str]]]
+    """
+    chars = list(source)
+    fragments: list[tuple[int, str]] = []
+    for match in _TOKEN.finditer(source):
+        start, end = match.span()
+        text = match.group()
+        is_term = text.startswith(("'", '"', "{{"))
+        chars[start:end] = _NOT_NEWLINE.sub("_" if is_term else " ", text)
+        if match.group("jinja") and not _MESSAGE_CALL.search(text):
+            for string in _JINJA_STRING.finditer(text):
+                group = "single" if string.group("single") is not None else "double"
+                value = string.group(group)
+                prose = _SENTENCE_END.search(value) and not _SELECT.search(value)
+                quoted_name = _QUOTE_ARGUMENT.search(text, 0, string.start())
+                if _WHITESPACE.search(value) and not prose and not quoted_name:
+                    fragments.append((start + string.start(group), value))
+    return "".join(chars), fragments
 
 
 def jinja_statement_spans(source: str) -> list[tuple[int, int]]:

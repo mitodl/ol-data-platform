@@ -86,6 +86,21 @@ rm -rf ~/.ol-dbt/
 ol-dbt local setup --layers all
 ```
 
+## Cleanup StarRocks Dev Schemas
+
+Your `starrocks_dev_<env>` copy, `ol_warehouse_<env>_<name>[_<layer>]` (`<name>`: `STARROCKS_DEV_NAME`, from your Keycloak username), which
+also clears schemas the Trino `dev_*` targets made under the same name (a
+labelled copy needs `--label <label>`):
+
+```bash
+# List
+bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa
+
+# Drop (requires typing the copy's name). --vault-admin also revokes the grants
+# naming the copy, which outlive the drop (needs Vault's admin OIDC role)
+bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa --execute --vault-admin
+```
+
 ## Cleanup Trino Dev Schemas
 
 These run through Galaxy and stop working once Galaxy access is revoked (M4 in

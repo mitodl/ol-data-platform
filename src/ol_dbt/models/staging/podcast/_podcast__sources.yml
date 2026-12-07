@@ -11,16 +11,11 @@ sources:
     description: >
       One row per podcast channel configured in mitodl/open-podcast-data,
       parsed from that podcast's RSS <channel> element by the podcast_rss dlt
-      pipeline. Merged on readable_id.
+      pipeline. Merged on rss_url.
     columns:
-    - name: readable_id
-      description: >
-        str, dlt-side channel identifier (rss_url with the scheme stripped and
-        any trailing slash removed). NOTE: MIT Learn's own convention does NOT
-        strip the trailing slash, so downstream integrations models recompute
-        the identifier from rss_url rather than reusing this column.
     - name: rss_url
-      description: str, the podcast's RSS feed URL (from the YAML config)
+      description: str, the podcast's RSS feed URL (from the YAML config); primary
+        key
     - name: website
       description: str, the podcast's website URL (from the YAML config)
     - name: title
@@ -45,23 +40,28 @@ sources:
       description: str, Apple Podcasts listing URL from the YAML config
     - name: google_podcasts_url
       description: str, Google Podcasts listing URL from the YAML config
-    - name: etl_source
-      description: str, always 'podcast'
 
   - name: raw__podcast__rss__episodes
     description: >
       One row per episode across all configured podcasts, parsed from each
       feed's RSS <item> elements by the podcast_rss dlt pipeline. Items with no
-      <enclosure> (no audio file) are dropped at ingest. Merged on readable_id.
+      audio file are kept (has_enclosure false); an item with no guid, link or
+      audio URL is skipped, since nothing identifies it. Merged on
+      (channel_rss_url, episode_key).
     columns:
-    - name: readable_id
-      description: >
-        str, the episode <guid> when present, otherwise the episode link (or
-        audio URL) with the scheme stripped. Matches MIT Learn's convention.
-    - name: channel_readable_id
-      description: str, the dlt-side readable_id of the parent channel
     - name: channel_rss_url
-      description: str, the parent channel's RSS feed URL
+      description: str, the parent channel's RSS feed URL. First part of the primary
+        key.
+    - name: episode_key
+      description: >
+        str, the episode's id within its feed: the <guid> when present, otherwise
+        the <link>, otherwise the audio URL, unchanged. Second part of the
+        primary key, because RSS makes a guid unique only within its feed.
+    - name: guid
+      description: str, RSS <item><guid>; null when the item has none
+    - name: has_enclosure
+      description: bool, whether the item has an <enclosure> with a URL (an audio
+        file)
     - name: title
       description: str, RSS <item><title>
     - name: description
@@ -69,7 +69,8 @@ sources:
     - name: url
       description: str, the episode link when present, otherwise the audio URL
     - name: audio_url
-      description: str, RSS <item><enclosure>/@url — the audio file
+      description: str, RSS <item><enclosure>/@url — the audio file; null when the
+        item has none
     - name: episode_link
       description: str, RSS <item><link>
     - name: duration
@@ -87,5 +88,19 @@ sources:
         str, the RSS <item> element serialized as XML, with the Podcasting 2.0
         namespace written as the "podcast" prefix. NULL for rows last loaded
         before the source captured it.
-    - name: etl_source
-      description: str, always 'podcast'
+
+  - name: raw__podcast__rss__feed_checks
+    description: >
+      One row per podcast config file in mitodl/open-podcast-data per load of
+      the podcast_rss dlt pipeline, with what the load found for it. Appended,
+      so the rows of one _dlt_load_id are the config files that load read.
+    columns:
+    - name: config_file
+      description: str, the YAML config file's name in open-podcast-data
+    - name: rss_url
+      description: str, the config's rss_url; null when the config can't be read
+    - name: outcome
+      description: >
+        str, fetched, config_unreadable (the YAML doesn't parse or names no
+        rss_url), fetch_failed, feed_unparseable or no_channel. Only a fetched
+        feed upserts its channel and episodes.
