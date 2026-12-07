@@ -11,7 +11,7 @@ COPY --from=uv /uv /usr/bin/uv
 COPY --from=ol-notebook . /src/ol-notebook
 RUN uv build --wheel --out-dir /wheels /src/ol-notebook
 
-FROM quay.io/jupyter/minimal-notebook:latest@sha256:a03102ca3d8ebd96984821404d769b46a69126997ae013de2af9242765c62342
+FROM quay.io/jupyter/minimal-notebook:latest@sha256:ca905655dd8e73b6ee374008517e8edbaefd1f29f98432592103715b7c902155
 
 # marimo-jupyter-extension must be importable by JupyterLab — it registers
 # the proxy server that forwards requests to per-notebook marimo processes.
