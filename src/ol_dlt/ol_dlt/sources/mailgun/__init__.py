@@ -30,6 +30,7 @@ Run standalone:
 """
 
 import logging
+import math
 import os
 from collections.abc import Generator, Iterator
 from datetime import UTC, datetime, timedelta
@@ -173,8 +174,11 @@ def mailgun_source(
             "timestamp", initial_value=initial_timestamp
         ),
     ) -> Iterator[list[dict[str, Any]]]:
-        begin = timestamp.start_value
-        end = (datetime.now(tz=UTC) - EVENTS_SETTLE).timestamp()
+        # Whole seconds: Mailgun documents begin/end as epoch seconds and does
+        # not say it takes fractions. Flooring begin re-reads at most a second,
+        # which dlt drops below the start value or dedups on id.
+        begin = math.floor(timestamp.start_value)
+        end = math.floor((datetime.now(tz=UTC) - EVENTS_SETTLE).timestamp())
         if begin >= end:
             logger.info("Mailgun events: nothing settled since %s", begin)
             return

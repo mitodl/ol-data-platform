@@ -188,7 +188,8 @@ def test_events_start_defaults_to_the_lookback(fake_mailgun: FakeMailgun) -> Non
     begin = float(
         _query(fake_mailgun.requests_to("mail.example.edu/events")[0])["begin"]
     )
-    assert before.timestamp() <= begin <= before.timestamp() + 60
+    assert begin.is_integer()
+    assert before.timestamp() - 1 <= begin <= before.timestamp() + 60
 
 
 def test_build_source_reads_the_region_and_start_from_the_env(
