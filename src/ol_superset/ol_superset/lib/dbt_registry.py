@@ -32,7 +32,7 @@ class DbtRegistry:
 
     def get_model(self, name: str) -> DbtModel | None:
         # Glue lowercases table names, so StarRocks registers a model declared
-        # as Enrollment_Activity_Counts_Dataset under its lowercase name.
+        # with capitals (e.g. Example_Report) under its lowercase name.
         model = self.models.get(name)
         if model is None:
             lowered = name.lower()

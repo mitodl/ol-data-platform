@@ -1,5 +1,5 @@
 {#-
-    Snapshots on StarRocks, replacing dbt-starrocks 1.12.2's own.
+    Snapshots on StarRocks, replacing dbt-starrocks 1.12.3's own.
 
     The adapter's snapshot code is a 2022 copy of dbt-core's and fails on
     dbt-core 1.12 before writing anything (StarRocks/dbt-starrocks#31, closed

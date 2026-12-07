@@ -40,7 +40,20 @@ def test_notebook_runs_as_the_published_service_account(settings: Settings) -> N
     assert overrides["serviceAccountName"] == "marimo-published"
     assert overrides["automountServiceAccountToken"] is False
     assert overrides["securityContext"]["runAsNonRoot"] is True
-    assert "--base-url=/q3" in overrides["containers"][0]["args"]
+    # The marimo-published-notebooks admission policy in ol-infrastructure
+    # (marimo_data) pins this list element for element, order included.
+    assert overrides["containers"][0]["args"] == [
+        "run",
+        "--headless",
+        "--host=0.0.0.0",
+        "--port=2718",
+        "--token-password-file",
+        "/etc/marimo/password",
+        "--base-url=/q3",
+        "--allow-origins=https://apps.nb-ci.data.ol.mit.edu",
+        "--sandbox",
+        "/home/marimo/notebooks/notebook.py",
+    ]
     assert {c["name"] for c in overrides["initContainers"]} == set(
         render.INIT_CONTAINERS
     )

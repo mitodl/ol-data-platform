@@ -40,6 +40,7 @@ from typing import Annotated, Any, Literal
 
 from cyclopts import Parameter
 from rich.console import Console
+from rich.markup import escape
 
 from ol_dbt_cli.lib.dbt_executable import dbt_executable
 from ol_dbt_cli.lib.git_utils import get_repo_root
@@ -54,7 +55,7 @@ from ol_dbt_cli.lib.sql_parser import (
     parse_model_file,
     read_macro_sources,
 )
-from ol_dbt_cli.lib.yaml_registry import YamlRegistry, build_yaml_registry
+from ol_dbt_cli.lib.yaml_registry import SchemaFileError, YamlRegistry, build_yaml_registry
 
 console = Console()
 err_console = Console(stderr=True)
@@ -1163,7 +1164,11 @@ def diff(
         except Exception as exc:  # noqa: BLE001
             notes.append(f"Could not load manifest ({exc}); reconciling columns from SQL/YAML only.")
 
-    yaml_registry = build_yaml_registry(models_dir)
+    try:
+        yaml_registry = build_yaml_registry(models_dir)
+    except SchemaFileError as exc:
+        err_console.print(f"[red]Error:[/] {escape(str(exc))}")
+        sys.exit(1)
     sql_models_by_name: dict[str, ParsedModel] = {}
     macro_sources = read_macro_sources(dbt_dir)
     for sql_file in models_dir.rglob("*.sql"):

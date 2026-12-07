@@ -23,12 +23,11 @@ models:
     NOTE: RSS exposes only <lastBuildDate> (RFC 2822, not Trino-parseable
     without a per-feed format string), so last_modified is current_timestamp.
     NOTE: the raw table is merge-loaded, so a podcast removed from the config
-    is never deleted. Rows are kept while the load that last saw them is less
-    than N hours older than the newest podcast load (var
-    podcast_absence_grace_hours, default 60, between the second and third
-    missed daily load), so removals eventually reach
-    MIT Learn, while a transient RSS fetch failure -- which makes the dlt
-    source skip that feed for one run -- does not unpublish a live podcast.
+    is never deleted. A podcast is kept while a config file read by the newest
+    load names its feed (stg__podcast__rss__feed_checks), so a removal reaches
+    MIT Learn at the first load after it, while a feed that fails to load is
+    kept until its config's last N checks have all failed (var
+    podcast_failed_checks_before_drop, default 7).
   columns:
   - name: readable_id
     description: >
@@ -93,15 +92,12 @@ models:
     NOTE: duration_raw and published_on_raw are deliberately un-normalized —
     both are free-form/RFC 2822 strings that MIT Learn parses with its own
     iso8601_duration() and dateutil parse.
-    NOTE: filtered by the same dlt-load grace window as
-    integrations__learn__podcasts, but on each episode's OWN load recency — a
-    feed can drop one old episode while the channel keeps refreshing daily.
+    NOTE: an episode is kept when it carries the newest load id among its own
+    feed's episodes, since a feed that loads upserts every episode it lists. A
+    feed can drop one old episode while the channel keeps refreshing daily,
+    and a feed that fails to load keeps all of its episodes.
     NOTE: the parent is read from integrations__learn__podcasts rather than
-    from staging. Joining grace-filtered episodes to the UNFILTERED staging
-    channels would let an episode still inside its window attach to a channel
-    that had already aged out, producing rows no podcast in the other model
-    claims. Both windows are measured from the newest load of either table,
-    so a channel and its episodes age out together.
+    from staging, so the episodes of a podcast that model drops go with it.
   columns:
   - name: readable_id
     description: >
@@ -416,8 +412,10 @@ unit_tests:
     rows:
     - {podcast_rss_url: "https://example.com/feed.xml", podcast_title: A podcast,
       podcast_dlt_load_id: "1"}
-  - input: ref('stg__podcast__rss__episodes')
-    rows: []
+  - input: ref('stg__podcast__rss__feed_checks')
+    rows:
+    - {podcast_config_file: a.yaml, podcast_rss_url: "https://example.com/feed.xml",
+      feed_check_outcome: fetched, feed_check_dlt_load_id: "1"}
   expect:
     rows:
     - {readable_id: example.com/feed.xml, last_modified: "2026-10-19T12:00:00.000000Z"}
@@ -442,8 +440,6 @@ unit_tests:
       episode_dlt_load_id: '1'}
     - {podcast_rss_url: "https://example.com/feed.xml", episode_key: g4, episode_guid: g4,
       episode_link: "https://example.com/ep4", episode_audio_url: null, episode_dlt_load_id: '1'}
-  - input: ref('stg__podcast__rss__channels')
-    rows: []
   - input: ref('integrations__learn__podcasts')
     rows:
     - {readable_id: example.com/feed.xml}
@@ -453,33 +449,109 @@ unit_tests:
     - {readable_id: example.com/ep2, podcast_readable_id: example.com/feed.xml}
     - {readable_id: cdn.example.com/3.mp3, podcast_readable_id: example.com/feed.xml}
 
-- name: test_integrations__learn__podcasts_ages_out_by_time_from_the_newest_load
+- name: test_integrations__learn__podcasts_drops_removed_and_long_failing_feeds
   description: >
-    A podcast is kept while the load that last saw it is less than 60 hours
-    older than the newest podcast load: one 59 hours back is kept, one exactly
-    60 hours back is not. The newest load here is an episodes load, so the
-    window is measured over both tables.
+    With N = 2: a podcast is kept while a config file read by the newest load
+    names its feed (a.xml), including when that feed failed once (b.xml) or its
+    config stopped parsing and so names the feed it last named (d.xml). It goes
+    when its config's last two checks both failed (c.xml), when its config file
+    is gone from the newest load (e.xml), or when its config now names another
+    feed (f.xml, moved to g.xml).
   model: integrations__learn__podcasts
+  overrides:
+    vars:
+      podcast_failed_checks_before_drop: 2
   given:
   - input: ref('stg__podcast__rss__channels')
     rows:
-    - {podcast_rss_url: "https://example.com/a.xml", podcast_title: A, podcast_dlt_load_id: '1796180400.25'}
-    - {podcast_rss_url: "https://example.com/b.xml", podcast_title: B, podcast_dlt_load_id: '1795971600.5'}
-    - {podcast_rss_url: "https://example.com/c.xml", podcast_title: C, podcast_dlt_load_id: '1795968000.25'}
-  - input: ref('stg__podcast__rss__episodes')
+    - {podcast_rss_url: "https://example.com/a.xml", podcast_title: A, podcast_dlt_load_id: '1796172800.1'}
+    - {podcast_rss_url: "https://example.com/b.xml", podcast_title: B, podcast_dlt_load_id: '1796086400.1'}
+    - {podcast_rss_url: "https://example.com/c.xml", podcast_title: C, podcast_dlt_load_id: '1796000000.1'}
+    - {podcast_rss_url: "https://example.com/d.xml", podcast_title: D, podcast_dlt_load_id: '1796086400.1'}
+    - {podcast_rss_url: "https://example.com/e.xml", podcast_title: E, podcast_dlt_load_id: '1796086400.1'}
+    - {podcast_rss_url: "https://example.com/f.xml", podcast_title: F, podcast_dlt_load_id: '1796086400.1'}
+    - {podcast_rss_url: "https://example.com/g.xml", podcast_title: G, podcast_dlt_load_id: '1796172800.1'}
+  - input: ref('stg__podcast__rss__feed_checks')
     rows:
-    - {episode_dlt_load_id: '1796184000.25'}
+    - {podcast_config_file: a.yaml, podcast_rss_url: "https://example.com/a.xml",
+      feed_check_outcome: fetched, feed_check_dlt_load_id: '1796172800.1'}
+    - {podcast_config_file: b.yaml, podcast_rss_url: "https://example.com/b.xml",
+      feed_check_outcome: fetched, feed_check_dlt_load_id: '1796086400.1'}
+    - {podcast_config_file: b.yaml, podcast_rss_url: "https://example.com/b.xml",
+      feed_check_outcome: fetch_failed, feed_check_dlt_load_id: '1796172800.1'}
+    - {podcast_config_file: c.yaml, podcast_rss_url: "https://example.com/c.xml",
+      feed_check_outcome: fetched, feed_check_dlt_load_id: '1796000000.1'}
+    - {podcast_config_file: c.yaml, podcast_rss_url: "https://example.com/c.xml",
+      feed_check_outcome: fetch_failed, feed_check_dlt_load_id: '1796086400.1'}
+    - {podcast_config_file: c.yaml, podcast_rss_url: "https://example.com/c.xml",
+      feed_check_outcome: feed_unparseable, feed_check_dlt_load_id: '1796172800.1'}
+    - {podcast_config_file: d.yaml, podcast_rss_url: "https://example.com/d.xml",
+      feed_check_outcome: fetched, feed_check_dlt_load_id: '1796086400.1'}
+    - {podcast_config_file: d.yaml, podcast_rss_url: null, feed_check_outcome: config_unreadable,
+      feed_check_dlt_load_id: '1796172800.1'}
+    - {podcast_config_file: e.yaml, podcast_rss_url: "https://example.com/e.xml",
+      feed_check_outcome: fetched, feed_check_dlt_load_id: '1796086400.1'}
+    - {podcast_config_file: f.yaml, podcast_rss_url: "https://example.com/f.xml",
+      feed_check_outcome: fetched, feed_check_dlt_load_id: '1796086400.1'}
+    - {podcast_config_file: f.yaml, podcast_rss_url: "https://example.com/g.xml",
+      feed_check_outcome: fetched, feed_check_dlt_load_id: '1796172800.1'}
   expect:
     rows:
     - {readable_id: example.com/a.xml}
     - {readable_id: example.com/b.xml}
+    - {readable_id: example.com/d.xml}
+    - {readable_id: example.com/g.xml}
+
+- name: test_integrations__learn__podcasts_keeps_one_row_when_a_config_changes_scheme
+  description: >
+    A config that moves its feed from http to https is the same Learn podcast.
+    While the https URL has never loaded, the http channel row stands in for
+    it; the podcast is delivered once either way.
+  model: integrations__learn__podcasts
+  given:
+  - input: ref('stg__podcast__rss__channels')
+    rows:
+    - {podcast_rss_url: "http://example.com/feed.xml", podcast_title: Old, podcast_dlt_load_id: '1796086400.1'}
+    - {podcast_rss_url: "https://example.com/other.xml", podcast_title: Other, podcast_dlt_load_id: '1796172800.1'}
+  - input: ref('stg__podcast__rss__feed_checks')
+    rows:
+    - {podcast_config_file: a.yaml, podcast_rss_url: "http://example.com/feed.xml",
+      feed_check_outcome: fetched, feed_check_dlt_load_id: '1796086400.1'}
+    - {podcast_config_file: a.yaml, podcast_rss_url: "https://example.com/feed.xml",
+      feed_check_outcome: fetch_failed, feed_check_dlt_load_id: '1796172800.1'}
+    - {podcast_config_file: b.yaml, podcast_rss_url: "https://example.com/other.xml",
+      feed_check_outcome: fetched, feed_check_dlt_load_id: '1796172800.1'}
+  expect:
+    rows:
+    - {readable_id: example.com/feed.xml, title: Old}
+    - {readable_id: example.com/other.xml, title: Other}
+
+- name: test_integrations__learn__podcast_episodes_retires_the_old_scheme_once_the_new_one_loads
+  description: >
+    After a config moves its feed from http to https and the https URL loads,
+    the episodes loaded under http are behind the feed's newest load and are
+    dropped, so a guid both list is delivered once.
+  model: integrations__learn__podcast_episodes
+  given:
+  - input: ref('stg__podcast__rss__episodes')
+    rows:
+    - {podcast_rss_url: "http://example.com/feed.xml", episode_key: shared, episode_guid: shared,
+      episode_title: old, episode_audio_url: "https://cdn.example.com/s.mp3", episode_dlt_load_id: '1796086400.1'}
+    - {podcast_rss_url: "http://example.com/feed.xml", episode_key: gone, episode_guid: gone,
+      episode_audio_url: "https://cdn.example.com/g.mp3", episode_dlt_load_id: '1796086400.1'}
+    - {podcast_rss_url: "https://example.com/feed.xml", episode_key: shared, episode_guid: shared,
+      episode_title: new, episode_audio_url: "https://cdn.example.com/s.mp3", episode_dlt_load_id: '1796172800.1'}
+  - input: ref('integrations__learn__podcasts')
+    rows:
+    - {readable_id: example.com/feed.xml}
+  expect:
+    rows:
+    - {readable_id: shared, title: new}
 
 - name: test_integrations__learn__podcast_episodes_drops_an_episode_left_behind_months_ago
   description: >
-    The table holds only the load ids its rows still carry. An episode last
-    seen in September sits beside today's load as the second distinct id, and
-    still ages out, because the window is time from the newest load and not a
-    count of the load ids in the table.
+    An episode its feed stopped listing in September is behind the newest load
+    of its own feed's episodes, so it is dropped.
   model: integrations__learn__podcast_episodes
   given:
   - input: ref('stg__podcast__rss__episodes')
@@ -488,14 +560,60 @@ unit_tests:
       episode_audio_url: "https://cdn.example.com/t.mp3", episode_dlt_load_id: '1796184020.0924287'}
     - {podcast_rss_url: "https://example.com/feed.xml", episode_key: september, episode_guid: september,
       episode_audio_url: "https://cdn.example.com/s.mp3", episode_dlt_load_id: '1788926539.6764243'}
-  - input: ref('stg__podcast__rss__channels')
-    rows: []
   - input: ref('integrations__learn__podcasts')
     rows:
     - {readable_id: example.com/feed.xml}
   expect:
     rows:
     - {readable_id: today}
+
+- name: test_integrations__learn__podcast_episodes_keeps_a_failing_feeds_episodes
+  description: >
+    A feed that failed to load at the newest load updated none of its episodes,
+    so they are behind other feeds' episodes but still the newest of their own
+    feed, and are kept.
+  model: integrations__learn__podcast_episodes
+  given:
+  - input: ref('stg__podcast__rss__episodes')
+    rows:
+    - {podcast_rss_url: "https://a.example.com/feed.xml", episode_key: fresh, episode_guid: fresh,
+      episode_audio_url: "https://cdn.example.com/f.mp3", episode_dlt_load_id: '1796172800.1'}
+    - {podcast_rss_url: "https://b.example.com/feed.xml", episode_key: failing, episode_guid: failing,
+      episode_audio_url: "https://cdn.example.com/x.mp3", episode_dlt_load_id: '1795654400.1'}
+  - input: ref('integrations__learn__podcasts')
+    rows:
+    - {readable_id: a.example.com/feed.xml}
+    - {readable_id: b.example.com/feed.xml}
+  expect:
+    rows:
+    - {readable_id: fresh}
+    - {readable_id: failing}
+
+- name: test_integrations__learn__podcast_episodes_ignores_a_load_with_no_audio
+  description: >
+    A load whose items all lack audio leaves the feed's playable episodes from
+    the load before in place, rather than retiring them for rows Learn can't
+    take. An episode whose audio disappeared in the newest load is dropped.
+  model: integrations__learn__podcast_episodes
+  given:
+  - input: ref('stg__podcast__rss__episodes')
+    rows:
+    - {podcast_rss_url: "https://example.com/feed.xml", episode_key: playable, episode_guid: playable,
+      episode_audio_url: "https://cdn.example.com/p.mp3", episode_dlt_load_id: '1796086400.1'}
+    - {podcast_rss_url: "https://example.com/feed.xml", episode_key: teaser, episode_guid: teaser,
+      episode_audio_url: null, episode_dlt_load_id: '1796172800.1'}
+    - {podcast_rss_url: "https://other.example.com/feed.xml", episode_key: kept, episode_guid: kept,
+      episode_audio_url: "https://cdn.example.com/k.mp3", episode_dlt_load_id: '1796172800.1'}
+    - {podcast_rss_url: "https://other.example.com/feed.xml", episode_key: lost-audio,
+      episode_guid: lost-audio, episode_audio_url: null, episode_dlt_load_id: '1796172800.1'}
+  - input: ref('integrations__learn__podcasts')
+    rows:
+    - {readable_id: example.com/feed.xml}
+    - {readable_id: other.example.com/feed.xml}
+  expect:
+    rows:
+    - {readable_id: playable}
+    - {readable_id: kept}
 
 - name: test_integrations__learn__podcast_episodes_one_row_per_shared_guid
   description: >
@@ -510,8 +628,6 @@ unit_tests:
       episode_title: from b, episode_audio_url: "https://cdn.example.com/b.mp3", episode_dlt_load_id: '1'}
     - {podcast_rss_url: "https://a.example.com/feed.xml", episode_key: shared, episode_guid: shared,
       episode_title: from a, episode_audio_url: "https://cdn.example.com/a.mp3", episode_dlt_load_id: '1'}
-  - input: ref('stg__podcast__rss__channels')
-    rows: []
   - input: ref('integrations__learn__podcasts')
     rows:
     - {readable_id: a.example.com/feed.xml}

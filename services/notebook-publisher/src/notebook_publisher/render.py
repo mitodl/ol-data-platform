@@ -84,9 +84,16 @@ def route_auth_secret_name(name: str, revision: str) -> str:
 
 
 def marimo_args(name: str, settings: Settings) -> list[str]:
-    """Return the marimo command line, with the base URL the operator can't set.
+    """Return the marimo command line, with the flags the operator can't set.
 
-    Stopgap until marimo-operator ships spec.baseUrl (marimo-operator#21).
+    The base URL is a stopgap until marimo-operator ships spec.baseUrl
+    (marimo-operator#21).
+
+    From marimo 0.26.0 the server closes a browser WebSocket whose Origin isn't
+    allowed. It only trusts its own origin when the Host is localhost or the
+    --host value, and behind APISIX the Host is apps_host and the browser's
+    scheme is https while the pod sees ws, so the app's public origin has to be
+    listed rather than "*", which would turn the check off.
     """
     return [
         "run",
@@ -96,6 +103,7 @@ def marimo_args(name: str, settings: Settings) -> list[str]:
         "--token-password-file",
         "/etc/marimo/password",
         f"--base-url=/{name}",
+        f"--allow-origins=https://{settings.apps_host}",
         "--sandbox",
         NOTEBOOK_PATH,
     ]

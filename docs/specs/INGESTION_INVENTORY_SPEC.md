@@ -1441,6 +1441,15 @@ inventory by `ol-dbt inventory history --write` (`ol_dbt_cli.lib.raw_history`). 
 settings were decided on `tk-decide-the-scope-of-raw-table-history-scd2-snaps-8430c2`, keyset
 consumption on `tk-delete-capture-for-dlt-migrated-sources-reconcil-826b18`.
 
+Each unit's generated docs YAML lists the key, dbt's columns and every column the raw
+table's dbt source declares that the macro stores (by the rules in "What the macro does"
+below), so a model reading a snapshot passes `ol-dbt validate`. The macro reads the raw
+table's columns when it runs, so a column raw has and the source YAML lacks is stored but
+not listed (an `ignore_columns` entry is listed anyway), and a column the source YAML keeps
+after raw dropped it is listed but not stored. A source YAML change to a history table
+needs a regenerate, which CI checks. A history table no dbt source declares stops the
+render.
+
 ### 11.1 Scope
 
 A table is in scope when it is `modeled: true`, its `sync_mode` is `full_refresh_overwrite`,
@@ -1486,8 +1495,8 @@ On the unit:
   when the unit's Airbyte tables were copied before its cutover (§10.4 step 3) and writes no
   version. Markers are copied into each snapshot's `meta.raw_history.markers`.
 
-On a table, under `history`: `live` (overrides the unit; the eight xPRO pilot tables use it),
-`absence` (overrides the unit), `exclude_columns` (not stored) and `ignore_columns` (stored,
+On a table, under `history`: `live` (overrides the unit; the eight xPRO pilot tables used
+it until the unit went live), `absence` (overrides the unit), `exclude_columns` (not stored) and `ignore_columns` (stored,
 not compared, so a change to them alone writes no version). MITx Online's
 `flexiblepricing_currencyexchangerate` sets `absence: aged_out`: the application replaces
 every rate daily under new ids, so as `deleted` each replacement leaves every current key

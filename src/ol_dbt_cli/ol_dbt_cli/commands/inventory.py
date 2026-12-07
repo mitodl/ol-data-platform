@@ -75,7 +75,7 @@ from ol_dbt_cli.lib.qa_observation import (
 )
 from ol_dbt_cli.lib.raw_history import render_history, stale_history_files, write_history_files
 from ol_dbt_cli.lib.validation import Severity, ValidationIssue, ValidationReport
-from ol_dbt_cli.lib.yaml_registry import collect_source_tables
+from ol_dbt_cli.lib.yaml_registry import SchemaFileError, collect_source_table_definitions, collect_source_tables
 
 console = Console()
 err_console = Console(stderr=True)
@@ -355,13 +355,18 @@ def history(
     src/ol_dbt/snapshots/raw_history/ for every table in history scope, the dbt
     sources of the keyset tables, and the delete-filter map the snapshot macro
     reads. Every file under raw_history/ is generated, so `--write` deletes one
-    no unit produces any more. Run without `--write` in CI, where a hand edit or
-    an inventory change that was not regenerated fails.
+    no unit produces any more. The docs list each snapshot's columns from its raw
+    table's dbt source YAML, so a change there needs a regenerate too. Run without
+    `--write` in CI, where a hand edit, or an inventory or source YAML change that
+    was not regenerated, fails.
     """
     try:
         repo_root = get_repo_root(inventory_dir if inventory_dir.exists() else Path.cwd())
-        rendered = render_history(load_units(inventory_dir))
-    except (RenderError, RuntimeError) as error:
+        rendered = render_history(
+            load_units(inventory_dir),
+            collect_source_table_definitions(repo_root / "src" / "ol_dbt" / "models", RAW_SOURCE_NAME),
+        )
+    except (RenderError, RuntimeError, SchemaFileError) as error:
         err_console.print(f"[bold red]{escape(str(error))}")
         sys.exit(1)
 
@@ -663,7 +668,11 @@ def reconcile(
         err_console.print(f"[bold red]dbt project not found at {escape(str(dbt_dir))}. Use --dbt-dir.")
         sys.exit(1)
 
-    dbt_tables = collect_source_tables(dbt_dir / "models", RAW_SOURCE_NAME)
+    try:
+        dbt_tables = collect_source_tables(dbt_dir / "models", RAW_SOURCE_NAME)
+    except SchemaFileError as error:
+        err_console.print(f"[bold red]{escape(str(error))}")
+        sys.exit(1)
     dbt_result = reconcile_dbt(units, dbt_tables, inventory_dir, report)
     retired_entries = load_retired(inventory_dir)
     frozen = frozen_tables(retired_entries)

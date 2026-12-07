@@ -2,7 +2,7 @@
     Table grants on StarRocks, for the per-model read access decided
     2026-11-24 (grants in dbt config, not per layer).
 
-    dbt-starrocks 1.12.2 has none of these, so dbt-core's defaults run and all
+    dbt-starrocks 1.12.3 has none of these, so dbt-core's defaults run and all
     fail: `show grants on <relation>` is not StarRocks SQL, and a GRANT naming
     a table in an external catalog takes only a two-part name after
     SET CATALOG (a three-part name is a syntax error). Its table
@@ -85,7 +85,7 @@
 {% endmacro %}
 
 {#-- Project post-hook: grants for the table materialization, which in
-     dbt-starrocks 1.12.2 never applies them. The incremental override
+     dbt-starrocks 1.12.3 never applies them. The incremental override
      (starrocks_incremental_materialization.sql) and dbt-core's snapshot
      materialization apply them themselves. --#}
 {% macro starrocks_table_grants() %}

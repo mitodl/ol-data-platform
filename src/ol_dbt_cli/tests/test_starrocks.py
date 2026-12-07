@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import base64
 import datetime
+import importlib.machinery
 import json
 import os
+import re
 import socket
 import time
+import types
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -18,6 +21,7 @@ import yaml
 from ol_dbt_cli.commands.run import IndirectSelection
 from ol_dbt_cli.commands.starrocks import (
     _ENVS,
+    _GLUE_DATABASE_NAME,
     _LAKE_TARGETS,
     _id_token_env_var,
     _local_port,
@@ -57,7 +61,13 @@ def test_env_config_has_required_keys(env_name: str) -> None:
 @pytest.mark.parametrize("env_name", list(_ENVS))
 def test_data_lake_env_is_a_real_catalog(env_name: str) -> None:
     """Interpolated into `ol_data_lake_<env>`, so a typo fails only at query time."""
-    assert _ENVS[env_name]["data_lake_env"] in {"local", "qa", "production"}
+    assert _ENVS[env_name]["data_lake_env"] in {"local", "ci", "qa", "production"}
+
+
+def test_ci_reads_its_own_lake() -> None:
+    """vault-ci has no QA logins, and a CI build must not read QA's changing data."""
+    assert _ENVS["ci"]["data_lake_env"] == "ci"
+    assert _ENVS["ci"]["vault_addr"] == "https://vault-ci.odl.mit.edu"
 
 
 def test_dev_is_the_local_lake() -> None:
@@ -116,18 +126,26 @@ def test_lake_target_matches_its_profile(target: str) -> None:
     assert lake.catalog in _LOCATION_ROOTS
 
 
+ALICE_LOGIN = "3f2a8b1c-0d4e-4f5a-9b6c-7d8e9f0a1b2c"
+
+
 @pytest.fixture
 def alice(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    """Log in as alice to QA and production, as `bin/starrocks-auth --output exec` would."""
+    """Log in as alice to QA and production, as `bin/starrocks-auth --output exec` would.
+
+    Her StarRocks login is her Keycloak user id, which is not a Glue name, so a
+    copy named after the login rather than STARROCKS_DEV_NAME would fail.
+    """
     token_file = _id_token_file(tmp_path, expires_in=3600)
-    monkeypatch.setenv("STARROCKS_USER", "alice")
+    monkeypatch.setenv("STARROCKS_USER", ALICE_LOGIN)
+    monkeypatch.setenv("STARROCKS_DEV_NAME", "alice")
     for env in ("qa", "production"):
         monkeypatch.setenv(_id_token_env_var(env), str(token_file))
     return token_file
 
 
 # (target, --vars given, schema_suffix the CLI passes dbt, schema). A login target
-# gets the suffix from STARROCKS_USER (alice) and schema_label.
+# gets the suffix from STARROCKS_DEV_NAME (alice) and schema_label.
 _RENDER_CASES = [
     ("ci", {}, None, "ol_warehouse_ci"),
     ("ci", {"schema_suffix": ""}, None, "ol_warehouse_ci"),
@@ -153,7 +171,7 @@ def test_profile_schema_is_what_dbt_renders(
         {
             "DBT_STARROCKS_USERNAME": "u",
             "DBT_STARROCKS_PASSWORD": "p",
-            "STARROCKS_USER": "alice",
+            "STARROCKS_USER": ALICE_LOGIN,
             _id_token_env_var(_LAKE_TARGETS[target].env): str(alice),
         }
     )
@@ -183,7 +201,7 @@ def test_lake_target_refuses_another_env_s_cluster(mock_fetch, mock_port_forward
 @pytest.mark.parametrize(
     ("env", "target", "cli_vars"),
     [
-        # A developer copy is named after the login; a hand-picked name is refused.
+        # A developer copy is named after STARROCKS_DEV_NAME; a hand-picked name is refused.
         ("qa", "starrocks_dev_qa", "{schema_suffix: bob}"),
         ("production", "starrocks_dev_production", "{schema_suffix: ''}"),
         # schema_label means nothing to the other lake targets, so it isn't ignored silently.
@@ -207,7 +225,7 @@ def test_lake_target_refuses_a_var_it_would_not_use(  # noqa: PLR0913
 
 
 @pytest.mark.parametrize(
-    ("login", "cli_vars"),
+    ("dev_name", "cli_vars"),
     [
         # Names Glue can't load.
         ("alice", "{schema_label: my-branch}"),
@@ -218,6 +236,8 @@ def test_lake_target_refuses_a_var_it_would_not_use(  # noqa: PLR0913
         ("stag", None),
         # Would build into alice's own unlabelled staging schema.
         ("alice", "{schema_label: staging}"),
+        # Starts with a layer name, so cleanup could never drop the copy.
+        ("raw_example_com_3f2a8b1c", None),
     ],
 )
 @patch("mysql.connector.connect")
@@ -231,10 +251,10 @@ def test_developer_lake_target_refuses_a_schema_name_it_cannot_use(  # noqa: PLR
     mock_connect,
     alice: Path,
     monkeypatch: pytest.MonkeyPatch,
-    login: str,
+    dev_name: str,
     cli_vars: str | None,
 ) -> None:
-    monkeypatch.setenv("STARROCKS_USER", login)
+    monkeypatch.setenv("STARROCKS_DEV_NAME", dev_name)
     with pytest.raises(SystemExit):
         run(env="qa", target="starrocks_dev_qa", vars=cli_vars)
 
@@ -267,7 +287,7 @@ def test_developer_lake_target_keeps_the_other_vars(
 
 
 @pytest.mark.parametrize(
-    ("env", "target", "login", "cli_vars"),
+    ("env", "target", "dev_name", "cli_vars"),
     [
         # Seeds would land in the canonical dimensional schema.
         ("production", "starrocks_dev_production", "dimensional", None),
@@ -288,10 +308,10 @@ def test_suffixed_lake_target_refuses_a_canonical_schema(  # noqa: PLR0913
     monkeypatch: pytest.MonkeyPatch,
     env: str,
     target: str,
-    login: str,
+    dev_name: str,
     cli_vars: str | None,
 ) -> None:
-    monkeypatch.setenv("STARROCKS_USER", login)
+    monkeypatch.setenv("STARROCKS_DEV_NAME", dev_name)
     with pytest.raises(SystemExit) as exc_info:
         run(env=env, target=target, vars=cli_vars)
 
@@ -482,9 +502,10 @@ def test_oidc_lake_target_builds_as_the_developer(  # noqa: PLR0913
     cli_vars: str | None,
     schema: str,
 ) -> None:
-    """The copy is named after the login and made with its token; Vault is never asked."""
+    """The copy is named after STARROCKS_DEV_NAME, logs in as the login with its token; Vault is never asked."""
     token_file = _id_token_file(tmp_path, expires_in=3600)
-    monkeypatch.setenv("STARROCKS_USER", "alice")
+    monkeypatch.setenv("STARROCKS_USER", ALICE_LOGIN)
+    monkeypatch.setenv("STARROCKS_DEV_NAME", "alice")
     monkeypatch.setenv(token_var, str(token_file))
     calls: list[str] = []
     mock_connect.return_value.cursor.return_value.execute.side_effect = lambda sql: calls.append(sql)
@@ -494,7 +515,7 @@ def test_oidc_lake_target_builds_as_the_developer(  # noqa: PLR0913
     mock_fetch.assert_not_called()
     assert "DBT_STARROCKS_PASSWORD" not in os.environ
     _, kwargs = mock_connect.call_args
-    assert kwargs["user"] == "alice"
+    assert kwargs["user"] == ALICE_LOGIN
     assert kwargs["auth_plugin"] == "authentication_openid_connect_client"
     assert kwargs["openid_token_file"] == str(token_file)
     assert "password" not in kwargs
@@ -509,26 +530,56 @@ def test_oidc_lake_target_builds_as_the_developer(  # noqa: PLR0913
     assert f"{_LAKE_TARGETS[target].schema}_{yaml.safe_load(run_kwargs['vars'])['schema_suffix']}" == schema
 
 
+def _jwt(claims: dict[str, Any]) -> str:
+    payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+    return f"header.{payload}.signature"
+
+
 def _id_token_file(directory: Path, expires_in: int) -> Path:
     """Write a JWT-shaped token whose ``exp`` is *expires_in* seconds from now."""
-    payload = base64.urlsafe_b64encode(json.dumps({"exp": time.time() + expires_in}).encode()).rstrip(b"=")
     path = directory / "alice.id_token"
-    path.write_text(f"header.{payload.decode()}.signature")
+    path.write_text(_jwt({"exp": time.time() + expires_in}))
     return path
 
 
 @pytest.mark.parametrize(
     ("setup", "vault_role"),
     [
-        pytest.param({"STARROCKS_QA_ID_TOKEN_FILE": "live"}, None, id="no-user"),
-        pytest.param({"STARROCKS_USER": "alice"}, None, id="no-token-file"),
+        pytest.param({"STARROCKS_DEV_NAME": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "live"}, None, id="no-user"),
+        # A token file left by --mode ci or an older starrocks-auth, which name no copy.
+        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "live"}, None, id="no-dev-name"),
+        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_DEV_NAME": "alice"}, None, id="no-token-file"),
         # --mode vault, or --output env for production, leaves no QA token file.
-        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_PRODUCTION_ID_TOKEN_FILE": "live"}, None, id="other-env"),
-        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "missing"}, None, id="file-gone"),
-        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "expired"}, None, id="expired"),
-        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "expiring"}, None, id="expiring"),
-        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "garbage"}, None, id="not-a-jwt"),
-        pytest.param({"STARROCKS_USER": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "live"}, "readonly", id="vault-role"),
+        pytest.param(
+            {"STARROCKS_USER": "alice", "STARROCKS_DEV_NAME": "alice", "STARROCKS_PRODUCTION_ID_TOKEN_FILE": "live"},
+            None,
+            id="other-env",
+        ),
+        pytest.param(
+            {"STARROCKS_USER": "alice", "STARROCKS_DEV_NAME": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "missing"},
+            None,
+            id="file-gone",
+        ),
+        pytest.param(
+            {"STARROCKS_USER": "alice", "STARROCKS_DEV_NAME": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "expired"},
+            None,
+            id="expired",
+        ),
+        pytest.param(
+            {"STARROCKS_USER": "alice", "STARROCKS_DEV_NAME": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "expiring"},
+            None,
+            id="expiring",
+        ),
+        pytest.param(
+            {"STARROCKS_USER": "alice", "STARROCKS_DEV_NAME": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "garbage"},
+            None,
+            id="not-a-jwt",
+        ),
+        pytest.param(
+            {"STARROCKS_USER": "alice", "STARROCKS_DEV_NAME": "alice", "STARROCKS_QA_ID_TOKEN_FILE": "live"},
+            "readonly",
+            id="vault-role",
+        ),
     ],
 )
 @patch("mysql.connector.connect")
@@ -574,6 +625,55 @@ def test_cli_names_the_token_variable_starrocks_auth_sets() -> None:
     script = (Path(__file__).parents[3] / "bin" / "starrocks-auth").read_text()
     assert 'return f"STARROCKS_{env_name.upper()}_ID_TOKEN_FILE"' in script
     assert _id_token_env_var("qa") == "STARROCKS_QA_ID_TOKEN_FILE"
+
+
+def _starrocks_auth() -> Any:
+    path = Path(__file__).parents[3] / "bin" / "starrocks-auth"
+    module = types.ModuleType("starrocks_auth")
+    importlib.machinery.SourceFileLoader(module.__name__, str(path)).exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize(
+    ("preferred_username", "dev_name"),
+    [
+        ("alice@mit.edu", "alice"),
+        ("Alice@MIT.edu", "alice"),
+        # Another domain keeps it, so jsmith@example.com can't share jsmith@mit.edu's copy.
+        ("jsmith@example.com", "jsmith_example_com_3f2a8b1c"),
+        ("Alice.Smith@example.org", "alice_smith_example_org_3f2a8b1c"),
+        # An MIT alias with punctuation can't collide with a plain MIT username either.
+        ("first.last@mit.edu", "first_last_mit_edu_3f2a8b1c"),
+        ("-x--y.@mit.edu", "x_y_mit_edu_3f2a8b1c"),
+        ("josé@mit.edu", "jos_mit_edu_3f2a8b1c"),
+    ],
+)
+def test_starrocks_auth_names_copies_from_the_keycloak_username(preferred_username: str, dev_name: str) -> None:
+    """The login may be a Keycloak user id; the copy's name has to be one Glue accepts."""
+    token = _jwt({"sub": ALICE_LOGIN, "starrocks_username": ALICE_LOGIN, "preferred_username": preferred_username})
+    assert _starrocks_auth()._dev_name(token) == dev_name
+    assert _GLUE_DATABASE_NAME.fullmatch(f"ol_warehouse_qa_{dev_name}")
+
+
+def test_starrocks_auth_tells_apart_addresses_that_normalize_alike() -> None:
+    """alice.smith@ and alice-smith@ are different accounts, so they get different copies."""
+    auth = _starrocks_auth()
+    names = {
+        auth._dev_name(_jwt({"sub": sub, "preferred_username": username}))
+        for sub, username in [
+            (ALICE_LOGIN, "alice.smith@example.org"),
+            ("9c0d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f", "alice-smith@example.org"),
+        ]
+    }
+    assert len(names) == 2  # noqa: PLR2004
+
+
+@pytest.mark.parametrize("preferred_username", ["", "@", "z@", "..@"])
+def test_starrocks_auth_refuses_a_name_too_short_for_a_copy(preferred_username: str) -> None:
+    """Cleanup refuses a prefix under two characters, so a build must not make one."""
+    token = _jwt({"starrocks_username": ALICE_LOGIN, "preferred_username": preferred_username})
+    with pytest.raises(SystemExit, match="fewer than two"):
+        _starrocks_auth()._dev_name(token)
 
 
 def test_oidc_profiles_read_the_token_file_starrocks_auth_names() -> None:
@@ -1342,22 +1442,29 @@ _QA_DATABASES = [
 
 
 def _fake_lake(mock_connect: MagicMock, failing: frozenset[str] = frozenset()) -> list[str]:
-    """Answer SHOW DATABASES / SHOW TABLES from _QA_DATABASES, fail the *failing* statements, record every one."""
+    """Answer SHOW DATABASES / SHOW TABLES from _QA_DATABASES, fail the *failing* statements, record every one.
+
+    A DROP that doesn't fail removes what it names from later SHOW answers.
+    """
     calls: list[str] = []
     cursor = mock_connect.return_value.cursor.return_value
     result: list[list[tuple[str]]] = [[]]
+    dropped: set[str] = set()
 
     def execute(sql: str) -> None:
         from mysql.connector import errors  # noqa: PLC0415
 
         calls.append(sql)
         if sql.startswith("SHOW DATABASES"):
-            result[0] = [(name,) for name in _QA_DATABASES]
+            result[0] = [(name,) for name in _QA_DATABASES if name not in dropped]
         elif sql.startswith("SHOW TABLES"):
             schema = sql.split("`.`")[1].rstrip("`")
-            result[0] = [(f"{schema}_t1",), (f"{schema}_t2",)]
+            names = [f"{schema}_t1", f"{schema}_t2"]
+            result[0] = [(name,) for name in names if f"{schema}.{name}" not in dropped]
         elif sql in failing:
             raise errors.ProgrammingError(msg="Database still contains non-Iceberg tables")
+        elif sql.startswith("DROP"):
+            dropped.add(".".join(part.strip("`") for part in sql.split()[4].split("`.`")[1:]))
 
     cursor.execute.side_effect = execute
     cursor.fetchall.side_effect = lambda: result[0]
@@ -1390,7 +1497,7 @@ def test_cleanup_lists_only_the_copy(
     cleanup(env="qa", **kwargs)
 
     _, connect_kwargs = mock_connect.call_args
-    assert connect_kwargs["user"] == "alice"
+    assert connect_kwargs["user"] == ALICE_LOGIN
     assert connect_kwargs["port"] == 19030
     assert connect_kwargs["openid_token_file"] == str(alice)
     listed = [sql.split("`.`")[1].rstrip("`") for sql in calls if sql.startswith("SHOW TABLES")]
@@ -1483,3 +1590,300 @@ def test_cleanup_needs_a_live_token(mock_port_forward, mock_connect) -> None:
         cleanup(env="production")
 
     mock_connect.assert_not_called()
+
+
+_ANALYST_GRANTS = [
+    (
+        "ol_data_analyst",
+        "ol_data_lake_qa",
+        "GRANT SELECT ON TABLE ol_warehouse_qa_alice_zendesk.t1 TO ROLE 'ol_data_analyst'",
+    ),
+    (
+        "ol_data_analyst",
+        "ol_data_lake_qa",
+        "GRANT SELECT ON TABLE ol_warehouse_qa_alice_zendesk_staging.gone TO ROLE 'ol_data_analyst' WITH GRANT OPTION",
+    ),
+    # A copy's schema, but in another catalog.
+    (
+        "ol_data_analyst",
+        "ol_data_lake_production",
+        "GRANT SELECT ON TABLE ol_warehouse_qa_alice_zendesk.t1 TO ROLE 'ol_data_analyst'",
+    ),
+    # The canonical staging schema, alice's unlabelled copy, and alicia's copy.
+    (
+        "ol_data_analyst",
+        "ol_data_lake_qa",
+        "GRANT SELECT ON TABLE ol_warehouse_qa_staging.t1 TO ROLE 'ol_data_analyst'",
+    ),
+    ("ol_data_analyst", "ol_data_lake_qa", "GRANT SELECT ON TABLE ol_warehouse_qa_alice.t1 TO ROLE 'ol_data_analyst'"),
+    (
+        "ol_data_analyst",
+        "ol_data_lake_qa",
+        "GRANT SELECT ON TABLE ol_warehouse_qa_alicia_staging.t1 TO ROLE 'ol_data_analyst'",
+    ),
+]
+_RESEARCHER_GRANTS = [
+    (
+        "ol_researcher",
+        "ol_data_lake_qa",
+        "GRANT USAGE ON DATABASE ol_warehouse_qa_alice_zendesk TO ROLE 'ol_researcher'",
+    ),
+    ("ol_researcher", None, "GRANT OPERATE ON SYSTEM TO ROLE 'ol_researcher'"),
+]
+
+
+def _revoke_of(statement: str) -> str:
+    match = re.fullmatch(r"GRANT (.+) TO ROLE ('[^']+')(?: WITH GRANT OPTION)?", statement)
+    return f"REVOKE {match[1]} FROM ROLE {match[2]}" if match else ""
+
+
+def _fake_admin(
+    mock_connect: MagicMock,
+    revoked_already: frozenset[str] = frozenset(),
+    extra_grants: tuple[tuple[Any, ...], ...] = (),
+    *,
+    revokes_stick: bool = True,
+) -> list[str]:
+    """Make the second connect() an admin login answering SHOW ROLES / SHOW GRANTS; record every statement.
+
+    A REVOKE removes its grant (unless *revokes_stick* is false). One in
+    *revoked_already* removes it and then fails the way StarRocks rejects a grant
+    that doesn't exist, as when someone revoked it after it was listed.
+    """
+    calls: list[str] = []
+    admin = MagicMock()
+    cursor = admin.cursor.return_value
+    result: list[list[tuple[Any, ...]]] = [[]]
+    grants: dict[str, list[tuple[Any, ...]]] = {
+        "ol_data_analyst": [*_ANALYST_GRANTS, *extra_grants],
+        "ol_researcher": list(_RESEARCHER_GRANTS),
+    }
+
+    def execute(sql: str) -> None:
+        from mysql.connector import errors  # noqa: PLC0415
+
+        calls.append(sql)
+        if sql == "SHOW ROLES":
+            result[0] = [(role, "false", None) for role in grants]
+        elif sql.startswith("SHOW GRANTS FOR ROLE"):
+            result[0] = grants[sql.split("`")[1]]
+        elif sql.startswith("REVOKE"):
+            if revokes_stick:
+                for role, rows in grants.items():
+                    grants[role] = [row for row in rows if _revoke_of(str(row[2])) != sql]
+            if sql in revoked_already:
+                raise errors.ProgrammingError(msg="There is no such grant defined on TABLE x.y")
+
+    cursor.execute.side_effect = execute
+    cursor.fetchall.side_effect = lambda: result[0]
+    mock_connect.side_effect = [mock_connect.return_value, admin]
+    return calls
+
+
+_COPY_REVOKES = [
+    "REVOKE SELECT ON TABLE ol_warehouse_qa_alice_zendesk.t1 FROM ROLE 'ol_data_analyst'",
+    "REVOKE SELECT ON TABLE ol_warehouse_qa_alice_zendesk_staging.gone FROM ROLE 'ol_data_analyst'",
+    "REVOKE USAGE ON DATABASE ol_warehouse_qa_alice_zendesk FROM ROLE 'ol_researcher'",
+]
+
+
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials", return_value=("v-admin", "secret"))
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
+def test_cleanup_revokes_the_copys_grants_with_vault_admin(mock_port_forward, mock_connect, mock_vault, alice) -> None:
+    """Every grant naming one of the copy's schemas goes, including one on a table already dropped."""
+    _fake_lake(mock_connect)
+    calls = _fake_admin(mock_connect, revoked_already=frozenset({_COPY_REVOKES[1]}))
+
+    cleanup(env="qa", label="zendesk", execute=True, yes=True, vault_admin=True)
+
+    mock_vault.assert_called_once_with("https://vault-qa.odl.mit.edu", "database-starrocks", "qa", "admin", "admin")
+    _, admin_kwargs = mock_connect.call_args
+    assert (admin_kwargs["user"], admin_kwargs["password"]) == ("v-admin", "secret")
+    assert calls[0] == "SET CATALOG `ol_data_lake_qa`"
+    assert [sql for sql in calls if sql.startswith("REVOKE")] == _COPY_REVOKES
+
+
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials", return_value=("v-admin", "secret"))
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
+def test_cleanup_lists_grants_without_revoking(mock_port_forward, mock_connect, mock_vault, alice) -> None:
+    _fake_lake(mock_connect)
+    calls = _fake_admin(mock_connect)
+
+    cleanup(env="qa", label="zendesk", vault_admin=True)
+
+    assert [sql for sql in calls if sql.startswith("SHOW GRANTS")]
+    assert not [sql for sql in calls if sql.startswith("REVOKE")]
+
+
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials", return_value=("v-admin", "secret"))
+@patch("builtins.input", return_value="ol_warehouse_qa_alice_zendesk")
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
+def test_cleanup_revokes_the_grants_of_a_copy_already_dropped(
+    mock_port_forward, mock_connect, mock_input, mock_vault, alice
+) -> None:
+    """An admin finishing a developer's cleanup: no schema is left, only grants."""
+    lake = _fake_lake(mock_connect)
+    left = [name for name in _QA_DATABASES if "zendesk" not in name]
+    with patch(f"{__name__}._QA_DATABASES", left):
+        calls = _fake_admin(mock_connect)
+        cleanup(env="qa", suffix="alice_zendesk", execute=True, vault_admin=True)
+
+    assert not [sql for sql in lake if sql.startswith("DROP")]
+    assert [sql for sql in calls if sql.startswith("REVOKE")] == _COPY_REVOKES
+
+
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials")
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
+def test_cleanup_without_vault_admin_names_the_admin_command(
+    mock_port_forward, mock_connect, mock_vault, alice, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls = _fake_lake(mock_connect)
+
+    cleanup(env="qa", label="zendesk", execute=True, yes=True)
+
+    mock_vault.assert_not_called()
+    assert mock_connect.call_count == 1
+    assert not [sql for sql in calls if sql.startswith(("SHOW GRANTS", "REVOKE"))]
+    out = " ".join(capsys.readouterr().out.split())
+    assert "ol-dbt starrocks cleanup --env qa --suffix alice_zendesk --vault-admin --execute" in out
+
+
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials", return_value=("v-admin", "secret"))
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
+def test_cleanup_fails_when_a_grant_survives_its_revoke(mock_port_forward, mock_connect, mock_vault, alice) -> None:
+    """The grants are read back after the REVOKEs, so one still there fails the run."""
+    _fake_lake(mock_connect)
+    _fake_admin(mock_connect, revokes_stick=False)
+
+    with pytest.raises(SystemExit) as exc:
+        cleanup(env="qa", label="zendesk", execute=True, yes=True, vault_admin=True)
+
+    assert exc.value.code == 1
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        pytest.param("GRANT SELECT ON TABLE ol_warehouse_qa_alice_zendesk.t1 TO USER x", id="no-role"),
+        pytest.param(
+            "GRANT SELECT ON TABLE ol_data_lake_qa.ol_warehouse_qa_alice_zendesk.t1 TO ROLE 'ol_data_analyst'",
+            id="three-part-name",
+        ),
+    ],
+)
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials", return_value=("v-admin", "secret"))
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
+def test_cleanup_stops_on_a_grant_it_cannot_parse(
+    mock_port_forward, mock_connect, mock_vault, alice, statement: str
+) -> None:
+    """A row naming the copy in an unexpected form stops cleanup before it drops anything."""
+    lake = _fake_lake(mock_connect)
+    calls = _fake_admin(mock_connect, extra_grants=(("ol_data_analyst", "ol_data_lake_qa", statement),))
+
+    with pytest.raises(SystemExit) as exc:
+        cleanup(env="qa", label="zendesk", execute=True, yes=True, vault_admin=True)
+
+    assert exc.value.code == 1
+    assert not [sql for sql in lake + calls if sql.startswith(("DROP", "REVOKE"))]
+
+
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
+def test_cleanup_of_a_dropped_copy_still_names_the_admin_command(
+    mock_port_forward, mock_connect, alice, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A copy dropped before cleanup revoked grants may have left them, so say how to clear them."""
+    _fake_lake(mock_connect)
+
+    cleanup(env="qa", label="gone")
+
+    out = " ".join(capsys.readouterr().out.split())
+    assert "No schemas match" in out
+    assert "--suffix alice_gone --vault-admin --execute" in out
+
+
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials", return_value=("v-admin", "secret"))
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
+def test_cleanup_closes_its_login_when_the_admin_connect_fails(
+    mock_port_forward, mock_connect, mock_vault, alice
+) -> None:
+    from mysql.connector import errors  # noqa: PLC0415
+
+    own = mock_connect.return_value
+    mock_connect.side_effect = [own, errors.InterfaceError(msg="refused")]
+
+    with pytest.raises(errors.InterfaceError):
+        cleanup(env="qa", label="zendesk", vault_admin=True)
+
+    own.close.assert_called_once()
+
+
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials", return_value=("v-admin", "secret"))
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
+def test_cleanup_ignores_an_odd_grant_on_another_copy(mock_port_forward, mock_connect, mock_vault, alice) -> None:
+    """alice_zendesk is not alice's unlabelled copy, so its grants neither block nor get revoked."""
+    _fake_lake(mock_connect)
+    odd = ("ol_data_analyst", "ol_data_lake_qa", "GRANT SELECT ON TABLE ol_warehouse_qa_alice_zendesk.t1 TO USER x")
+    calls = _fake_admin(mock_connect, extra_grants=(odd,))
+
+    cleanup(env="qa", execute=True, yes=True, vault_admin=True)
+
+    assert [sql for sql in calls if sql.startswith("REVOKE")] == [
+        "REVOKE SELECT ON TABLE ol_warehouse_qa_alice.t1 FROM ROLE 'ol_data_analyst'"
+    ]
+
+
+_SURVIVING_REVOKE = (
+    "REVOKE SELECT ON TABLE ol_warehouse_qa_alice_zendesk.ol_warehouse_qa_alice_zendesk_t1 FROM ROLE 'ol_data_analyst'"
+)
+
+
+@pytest.mark.parametrize(
+    ("failing", "kept"),
+    [
+        pytest.param(
+            "DROP TABLE IF EXISTS `ol_data_lake_qa`.`ol_warehouse_qa_alice_zendesk`."
+            "`ol_warehouse_qa_alice_zendesk_t1` FORCE",
+            [
+                _SURVIVING_REVOKE,
+                "REVOKE USAGE ON DATABASE ol_warehouse_qa_alice_zendesk FROM ROLE 'ol_researcher'",
+            ],
+            id="a-table",
+        ),
+        pytest.param(
+            "DROP DATABASE IF EXISTS `ol_data_lake_qa`.`ol_warehouse_qa_alice_zendesk`",
+            ["REVOKE USAGE ON DATABASE ol_warehouse_qa_alice_zendesk FROM ROLE 'ol_researcher'"],
+            id="a-schema-holding-a-trino-view",
+        ),
+    ],
+)
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials", return_value=("v-admin", "secret"))
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
+def test_cleanup_keeps_the_grants_of_what_it_failed_to_drop(
+    mock_port_forward, mock_connect, mock_vault, alice, failing: str, kept: list[str]
+) -> None:
+    """Readers keep access to what survives; every other grant naming the copy still goes."""
+    _fake_lake(mock_connect, failing=frozenset({failing}))
+    on_surviving_table = (
+        "ol_data_analyst",
+        "ol_data_lake_qa",
+        "GRANT SELECT ON TABLE ol_warehouse_qa_alice_zendesk.ol_warehouse_qa_alice_zendesk_t1 "
+        "TO ROLE 'ol_data_analyst'",
+    )
+    calls = _fake_admin(mock_connect, extra_grants=(on_surviving_table,))
+
+    with pytest.raises(SystemExit) as exc:
+        cleanup(env="qa", label="zendesk", execute=True, yes=True, vault_admin=True)
+
+    assert exc.value.code == 1
+    listed = [*_COPY_REVOKES, _SURVIVING_REVOKE]
+    assert [sql for sql in calls if sql.startswith("REVOKE")] == [r for r in listed if r not in kept]

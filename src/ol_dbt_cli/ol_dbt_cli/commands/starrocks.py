@@ -30,13 +30,13 @@ Workflow::
     # The local lake in the ol-infrastructure local-dev cluster: no Vault
     ol-dbt starrocks run --env dev --select +integrations__learn__oll_courses
 
-    # Your own copy of the QA warehouse, ol_data_lake_qa.ol_warehouse_qa_<login>_<layer>,
+    # Your own copy of the QA warehouse, ol_data_lake_qa.ol_warehouse_qa_<name>_<layer>,
     # built as you (keycloak_jwt, your StarRocks roles). starrocks-auth writes the
     # ID token file and keeps it fresh for the whole build; Vault is not used.
     bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks run \
         --target starrocks_dev_qa --select +my_model
 
-    # A second copy in ol_data_lake_production, ol_warehouse_production_<login>_zendesk_<layer>
+    # A second copy in ol_data_lake_production, ol_warehouse_production_<name>_zendesk_<layer>
     bin/starrocks-auth --env production --output exec -- ol-dbt starrocks run \
         --env production --target starrocks_dev_production --vars '{schema_label: zendesk}' \
         --select +my_model
@@ -117,12 +117,12 @@ _PORT_FORWARD_TIMEOUT = 15
 _VAULT_MOUNT = "database-starrocks"
 
 # `dbt_target` names a CLUSTER and its auth; `data_lake_env` names the external
-# catalog the b2b models READ. They are separate axes, and `ci` shows all three
-# coming apart at once: the target is *called* starrocks_production, it connects
-# to the CI cluster's own FE, and it reads the QA lake. Inferring any one of
-# those from another -- which `'qa' in target.name` did -- is what RFC 12711
-# step 1 exists to undo. Both are stated per environment rather than derived,
-# so adding an environment forces both answers.
+# catalog the b2b models READ. They are separate axes, and `ci` shows them
+# coming apart: the target is *called* starrocks_production, but it connects to
+# the CI cluster's own FE and reads the CI lake. Inferring one from the other --
+# which `'qa' in target.name` did -- is what RFC 12711 step 1 exists to undo.
+# Both are stated per environment rather than derived, so adding an environment
+# forces both answers.
 #
 # Mirrors STARROCKS_DBT_TARGET_MAP / DATA_LAKE_ENV_MAP in
 # lakehouse.lib.dbt_environment; keep the two in step. The `dev` targets differ
@@ -175,8 +175,8 @@ _ENVS: dict[str, dict[str, Any]] = {
         "dbt_target": "starrocks_production",
         "data_lake_env": "production",
     },
-    # The b2b default stays starrocks_production, reading the QA lake. CI's own
-    # lake, ol_data_lake_ci, is the `ci` target in _LAKE_TARGETS.
+    # The b2b default stays starrocks_production. CI's own lake,
+    # ol_data_lake_ci, is the `ci` target in _LAKE_TARGETS.
     "ci": {
         "host": "lakehouse.ci.starrocks.ol.mit.edu",
         "eks_context": "data-ci",
@@ -185,8 +185,10 @@ _ENVS: dict[str, dict[str, Any]] = {
         "vault_addr": "https://vault-ci.odl.mit.edu",
         "vault_mount": _VAULT_MOUNT,
         "dbt_target": "starrocks_production",
-        # Matches trino_catalog_map["ci"] in the lakehouse definitions.
-        "data_lake_env": "qa",
+        # Not QA: vault-ci issues no logins for QA's cluster, and a CI build
+        # that read QA would test against data the QA environment is still
+        # changing.
+        "data_lake_env": "ci",
         "port_forward": False,
     },
 }
@@ -217,8 +219,8 @@ def _require_live_id_token(target: str, env: str) -> None:
     so only ``--output exec`` (which refreshes the file) lasts a whole build. An
     ``--output env`` export is checked here only for having a token at all.
 
-    :raises SystemExit: when the user or token file is missing, or the token has
-        expired.
+    :raises SystemExit: when the user, the developer-copy name or the token
+        file is missing, or the token has expired.
     """
     token_var = _id_token_env_var(env)
     run_under = (
@@ -227,7 +229,12 @@ def _require_live_id_token(target: str, env: str) -> None:
         f"bin/starrocks-auth --env {env} --output exec -- ol-dbt starrocks ..."
     )
     token_file = os.environ.get(token_var)
-    if not (os.environ.get("STARROCKS_USER") and token_file and Path(token_file).is_file()):
+    if not (
+        os.environ.get("STARROCKS_USER")
+        and os.environ.get("STARROCKS_DEV_NAME")
+        and token_file
+        and Path(token_file).is_file()
+    ):
         err_console.print(f"[red]--target {target} logs in as you, with the token file in {token_var}.[/] {run_under}")
         sys.exit(1)
     try:
@@ -255,9 +262,10 @@ class _LakeTarget:
     :param catalog: The profile's ``catalog``.
     :param schema: The profile's ``schema`` before any ``_<schema_suffix>``.
     :param suffix: How the profile's ``schema_suffix`` var is set. ``login``:
-        always, by this command, to the developer's StarRocks login plus an
-        optional ``schema_label``, and the profile logs in as that developer
-        with the Keycloak ID token ``bin/starrocks-auth`` writes rather than
+        always, by this command, to the developer's name (``STARROCKS_DEV_NAME``,
+        which bin/starrocks-auth derives from their Keycloak username) plus an optional
+        ``schema_label``, and the profile logs in as that developer with the
+        Keycloak ID token ``bin/starrocks-auth`` writes rather than
         with a Vault credential. ``optional``: appended only when one is
         passed. ``none``: never.
     :param can_defer: Whether ``--defer`` may be used. dbt-starrocks records a
@@ -302,10 +310,12 @@ _LAKE_TARGETS: dict[str, _LakeTarget] = {
 def _profile_schema(target: str, lake: _LakeTarget, cli_vars: dict[str, Any]) -> tuple[str, str | None]:
     """Return the schema the *target* profile renders for these ``--vars``, and its suffix.
 
-    A ``login`` target is named after the developer's StarRocks login
-    (``STARROCKS_USER``, checked by ``_require_live_id_token`` first), plus the
-    ``schema_label`` var when one is passed. The name is a convention, not a
-    permission: roles holding ``db_admin`` can write any database in the catalog.
+    A ``login`` target is named after the developer (``STARROCKS_DEV_NAME``,
+    which ``bin/starrocks-auth`` derives from their Keycloak username, checked by
+    ``_require_live_id_token`` first), plus the ``schema_label`` var when one is
+    passed. Not after the StarRocks login, which need not be a Glue name (e.g. a
+    Keycloak user id). The name is a convention, not a permission: roles holding
+    ``db_admin`` can write any database in the catalog.
 
     :returns: The schema, and the ``schema_suffix`` var the caller passes to dbt
         for a ``login`` target (``None`` otherwise).
@@ -318,7 +328,7 @@ def _profile_schema(target: str, lake: _LakeTarget, cli_vars: dict[str, Any]) ->
     # one (`0`), so what counts is that it was passed.
     if lake.suffix == "login" and "schema_suffix" in cli_vars:
         err_console.print(
-            f"[red]--target {target} names your copy after your StarRocks login, so it refuses "
+            f"[red]--target {target} names your copy after your Keycloak username, so it refuses "
             "schema_suffix.[/] For a second copy pass --vars '{schema_label: <label>}'."
         )
         sys.exit(1)
@@ -337,9 +347,9 @@ def _profile_schema(target: str, lake: _LakeTarget, cli_vars: dict[str, Any]) ->
         sys.exit(1)
     if lake.suffix == "login":
         label = cli_vars.get("schema_label")
-        suffix: str | None = os.environ["STARROCKS_USER"] + (f"_{label}" if label not in (None, "") else "")
+        suffix: str | None = os.environ["STARROCKS_DEV_NAME"] + (f"_{label}" if label not in (None, "") else "")
         schema = f"{lake.schema}_{suffix}"
-        rule = "your StarRocks login and schema_label"
+        rule = "your Keycloak username and schema_label"
     else:
         # The ci profile appends the var only when Jinja reads it as true, which
         # matches Python here.
@@ -405,8 +415,13 @@ def _refuse_ambiguous_login_suffix(
     turn ``ol_warehouse_qa`` into ``ol_wareh_qa``). A label named after a layer
     makes the profile schema the developer's own unlabelled copy of that layer.
 
-    :raises SystemExit: in either case.
+    It also has to be a prefix ``ol-dbt starrocks cleanup`` accepts (e.g. not
+    ``raw_example_com``, which starts with a layer name), or the copy could be
+    built but never dropped.
+
+    :raises SystemExit: in any of those cases.
     """
+    _refuse_cleanup_prefix(lake, suffix, _layer_schemas(dbt_dir))
     layers = _layer_schemas(dbt_dir) | {"raw"}
     if suffix in lake.schema or any(suffix in layer for layer in layers):
         err_console.print(
@@ -791,7 +806,7 @@ def run(  # noqa: PLR0913
         err_console.print("[red]--local-port needs --port-forward[/]: without a tunnel dbt connects to the FE's 9030.")
         sys.exit(1)
     # Print the lake alongside the cluster. Which data you are reading is not
-    # inferable from the env name (`ci` is the CI cluster on the QA lake),
+    # inferable from the target name (`ci` builds starrocks_production on the CI lake),
     # and "you cannot tell which mode you are in" is the specific failure this
     # separation exists to fix -- so say it, every run.
     uses_vault = env_cfg["vault_addr"] is not None
@@ -838,7 +853,7 @@ def run(  # noqa: PLR0913
         )
         sys.exit(1)
     if oidc:
-        # Before the schema is named, since the name comes from the login.
+        # Before the schema is named, since the name comes from STARROCKS_DEV_NAME.
         _require_live_id_token(effective_target, env)
     # dbt reads --vars as YAML too.
     cli_vars: dict[str, Any] = (yaml.safe_load(vars) or {}) if vars else {}
@@ -861,7 +876,7 @@ def run(  # noqa: PLR0913
     if lake is not None and lake.env == "production" and lake.suffix == "none" and not allow_canonical_writes:
         err_console.print(
             f"[red]--target {effective_target} writes the canonical {lake.catalog}.{lake_schema}_<layer> "
-            "schemas.[/] Build your own copy, named after your login, with --target "
+            "schemas.[/] Build your own copy, named after your Keycloak username, with --target "
             "starrocks_dev_production, or pass --allow-canonical-writes."
         )
         sys.exit(1)
@@ -1019,8 +1034,8 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
     suffix: Annotated[
         str | None,
         Parameter(
-            help="Drop the schemas of this suffix instead of your login's, e.g. a legacy dev_qa/dev_production "
-            "schema_suffix that differs from your StarRocks login.",
+            help="Drop the schemas of this suffix instead of your own, e.g. a legacy dev_qa/dev_production "
+            "schema_suffix that differs from your Keycloak username.",
             show_default=False,
         ),
     ] = None,
@@ -1036,14 +1051,29 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
             show_default=False,
         ),
     ] = None,
-    execute: Annotated[bool, Parameter(help="Drop the tables and schemas (default: list them only).")] = False,
+    execute: Annotated[
+        bool,
+        Parameter(
+            help="Drop the tables and schemas, and with --vault-admin revoke the grants (default: list them only)."
+        ),
+    ] = False,
     yes: Annotated[bool, Parameter(help="Skip the typed confirmation (not with --suffix).")] = False,
+    vault_admin: Annotated[
+        bool,
+        Parameter(
+            name="--vault-admin",
+            help="Also find and revoke the grants that name the copy, with an admin login from Vault "
+            "(Vault OIDC role admin). Your own login can't read or revoke grants.",
+        ),
+    ] = False,
 ) -> None:
-    """Drop your developer copy of a lake: the ``starrocks_dev_<env>`` schemas named after your login.
+    """Drop your developer copy of a lake: the ``starrocks_dev_<env>`` schemas named after you.
 
-    Lists ``ol_data_lake_<env>.ol_warehouse_<env>_<login>`` and its
-    ``..._<login>_<layer>`` schemas, with their tables, and names the other
-    ``..._<login>_*`` schemas (labelled copies) it leaves alone. With
+    ``<name>`` is ``STARROCKS_DEV_NAME``, the local part of your Keycloak
+    username that ``bin/starrocks-auth`` exports. Lists
+    ``ol_data_lake_<env>.ol_warehouse_<env>_<name>`` and its
+    ``..._<name>_<layer>`` schemas, with their tables, and names the other
+    ``..._<name>_*`` schemas (labelled copies) it leaves alone. With
     ``--execute`` it drops each table with FORCE, which deletes its data files
     as well as its Glue entry, then the emptied schemas. The schemas the legacy
     Trino ``dev_qa`` / ``dev_production`` targets made live in the same Glue
@@ -1051,20 +1081,26 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
     lists only the Iceberg tables of a Glue database, so a schema that also
     holds a Trino view fails to drop; it is reported and left in place.
 
+    StarRocks keeps a table's grants on an Iceberg catalog after DROP TABLE,
+    still naming the table. Only a login with
+    GRANT on SYSTEM can read or revoke them, which a developer's own login
+    lacks, so ``--vault-admin`` fetches an admin credential from Vault and
+    revokes every grant naming one of the copy's schemas, including the grants
+    of a copy already dropped. Without it, cleanup prints the command an admin
+    runs to finish.
+
     Runs as you, under ``bin/starrocks-auth``::
 
         bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa
-        bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa --execute
+        bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa --execute --vault-admin
     """
-    from mysql.connector import errors  # noqa: PLC0415
-
     target, lake = _DEV_LAKE_TARGETS[env]
     _require_live_id_token(target, env)
     # No --project-dir: the layer names are what keeps the canonical schemas out
     # of the match, so they come from this repo's project and nowhere else.
     layers = _layer_schemas(_find_dbt_dir(None))
     if suffix is not None and label is not None:
-        err_console.print("[red]--suffix names the whole suffix;[/] --label only applies to your login's copies.")
+        err_console.print("[red]--suffix names the whole suffix;[/] --label only applies to your own copies.")
         sys.exit(1)
     if suffix is not None and yes:
         err_console.print("[red]--suffix needs the typed confirmation;[/] drop --yes.")
@@ -1072,65 +1108,240 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
     if label == "":
         err_console.print("[red]--label is empty.[/]")
         sys.exit(1)
-    prefix = suffix if suffix is not None else os.environ["STARROCKS_USER"] + (f"_{label}" if label else "")
+    prefix = suffix if suffix is not None else os.environ["STARROCKS_DEV_NAME"] + (f"_{label}" if label else "")
     _refuse_cleanup_prefix(lake, prefix, layers)
 
     env_cfg = _ENVS[env]
+    admin_login = (
+        fetch_vault_db_credentials(env_cfg["vault_addr"], env_cfg["vault_mount"], env, "admin", "admin")
+        if vault_admin
+        else None
+    )
     host = "127.0.0.1" if port_forward else env_cfg["host"]
     port = _start_port_forward(env_cfg, local_port) if port_forward else _STARROCKS_PORT
     console.print(
         f"[bold]ol-dbt starrocks cleanup[/] — {lake.catalog}.{lake.schema}_{prefix}[_*] as "
-        f"[cyan]{os.environ['STARROCKS_USER']}[/], mode: [cyan]{'EXECUTE' if execute else 'LIST'}[/]"
+        f"[cyan]{os.environ['STARROCKS_USER']}[/]"
+        + (f", grants as [cyan]{admin_login[0]}[/]" if admin_login else "")
+        + f", mode: [cyan]{'EXECUTE' if execute else 'LIST'}[/]"
     )
     connection = _lake_connection(lake, host, port)
+    admin = None
     try:
-        cursor = connection.cursor()
-        cursor.execute(f"SHOW DATABASES FROM `{lake.catalog}`")
-        schemas, others = _developer_schemas([str(name) for (name,) in cursor.fetchall()], lake, prefix, layers)
-        if others:
-            console.print(
-                f"Left alone (other copies; name one with --label or --suffix): {', '.join(others)}",
-                markup=False,
-                highlight=False,
+        if admin_login is not None:
+            import mysql.connector  # noqa: PLC0415
+
+            admin = mysql.connector.connect(
+                host=host, port=port, autocommit=True, user=admin_login[0], password=admin_login[1]
             )
-        if not schemas:
-            console.print(f"No schemas match {lake.schema}_{prefix} in {lake.catalog}.")
+        cursor = connection.cursor()
+        tables = list_copy(cursor, lake, prefix, layers)
+        revokes = list_copy_grants(admin.cursor(), lake, prefix, layers) if admin is not None else []
+        if not tables and not revokes:
+            if admin is None:
+                _print_grants_left(env, prefix)
             return
-        tables: dict[str, list[str]] = {}
-        for schema in schemas:
-            cursor.execute(f"SHOW TABLES FROM {qualified_name(lake.catalog, schema)}")
-            tables[schema] = sorted(str(name) for (name,) in cursor.fetchall())
-            console.print(f"  {schema}: {len(tables[schema])} table(s)")
-        total = sum(len(names) for names in tables.values())
-        console.print(f"{len(schemas)} schema(s), {total} Iceberg table(s).")
         if not execute:
-            console.print("Nothing dropped. Pass --execute to drop them.")
+            console.print("Nothing dropped or revoked. Pass --execute to do it.")
+            if admin is None:
+                _print_grants_left(env, prefix)
             return
         if not yes:
-            answer = input(f"Type {lake.schema}_{prefix} to drop these schemas and their data: ")
+            answer = input(f"Type {lake.schema}_{prefix} to drop these schemas and their data and revoke the grants: ")
             if answer.strip() != f"{lake.schema}_{prefix}":
                 console.print("Aborted; nothing dropped.")
                 sys.exit(1)
-        failed: list[str] = []
-        for schema in schemas:
-            left = False
-            for table in tables[schema]:
-                try:
-                    cursor.execute(f"DROP TABLE IF EXISTS {qualified_name(lake.catalog, schema, table)} FORCE")
-                except errors.Error as exc:
-                    left = True
-                    failed.append(f"{schema}.{table}: {exc}")
-            if left:
-                continue
-            try:
-                cursor.execute(f"DROP DATABASE IF EXISTS {qualified_name(lake.catalog, schema)}")
-                console.print(f"  dropped {schema}")
-            except errors.Error as exc:
-                failed.append(f"{schema}: {exc}")
-        if failed:
-            err_console.print(f"[red]{len(failed)} object(s) not dropped:[/]")
-            for line in failed:
-                err_console.print(f"  {line}", markup=False, highlight=False)
+        dropped = drop_copy(cursor, lake, tables)
+        revoked = True
+        if admin is not None:
+            if not dropped:
+                # What failed to drop keeps its grants, so its readers keep access until a
+                # rerun drops it. The rest go: a schema still holding a Trino view fails to
+                # drop on every run, and its tables' grants would otherwise never be revoked.
+                left = _objects_left(cursor, lake, tables)
+                revokes = [revoke for revoke in revokes if _granted_object(revoke) not in left]
+            revoked = revoke_grants(admin.cursor(), revokes)
+            # Read back, so a grant the REVOKEs missed fails the run rather than passing unseen.
+            if dropped:
+                revoked = revoked and not list_copy_grants(admin.cursor(), lake, prefix, layers)
+        if admin is None:
+            _print_grants_left(env, prefix)
+        if not (dropped and revoked):
             sys.exit(1)
     finally:
         connection.close()
+        if admin is not None:
+            admin.close()
+
+
+def _objects_left(cursor: Any, lake: _LakeTarget, tables: dict[str, list[str]]) -> set[str]:  # noqa: ANN401
+    """Return the schemas of *tables* still in *lake*, and their tables as ``schema.table``."""
+    cursor.execute(f"SHOW DATABASES FROM `{lake.catalog}`")
+    existing = {str(name) for (name,) in cursor.fetchall()}
+    left: set[str] = set()
+    for schema in tables:
+        if schema in existing:
+            left.add(schema)
+            cursor.execute(f"SHOW TABLES FROM {qualified_name(lake.catalog, schema)}")
+            left |= {f"{schema}.{name}" for (name,) in cursor.fetchall()}
+    return left
+
+
+def _granted_object(revoke: str) -> str:
+    """Return the object a REVOKE from :func:`list_copy_grants` names: ``schema.table``, or a schema."""
+    return revoke.rsplit(" FROM ROLE ", 1)[0].rsplit(" ", 1)[-1].replace("`", "")
+
+
+def _print_grants_left(env: str, prefix: str) -> None:
+    console.print(
+        "Grants naming this copy's tables outlive the drop. Your login can't read or revoke them, "
+        "so rerun with --vault-admin (Vault's admin "
+        "OIDC role), or ask an admin to run "
+        f"`ol-dbt starrocks cleanup --env {env} --suffix {prefix} --vault-admin --execute`.",
+        markup=False,
+        highlight=False,
+    )
+
+
+def list_copy(cursor: Any, lake: _LakeTarget, prefix: str, layers: set[str]) -> dict[str, list[str]]:  # noqa: ANN401
+    """Print and return the schemas of the copy ``<base>_<prefix>`` in *lake*, with their tables.
+
+    The other ``<base>_<prefix>_*`` schemas are named as left alone (see
+    :func:`_developer_schemas`).
+
+    :returns: each of the copy's schemas, to the Iceberg tables in it; empty
+        when no schema matches.
+    :rtype: dict[str, list[str]]
+    """
+    cursor.execute(f"SHOW DATABASES FROM `{lake.catalog}`")
+    schemas, others = _developer_schemas([str(name) for (name,) in cursor.fetchall()], lake, prefix, layers)
+    if others:
+        console.print(
+            f"Left alone (other copies; name one with --label or --suffix): {', '.join(others)}",
+            markup=False,
+            highlight=False,
+        )
+    if not schemas:
+        console.print(f"No schemas match {lake.schema}_{prefix} in {lake.catalog}.")
+        return {}
+    tables: dict[str, list[str]] = {}
+    for schema in schemas:
+        cursor.execute(f"SHOW TABLES FROM {qualified_name(lake.catalog, schema)}")
+        tables[schema] = sorted(str(name) for (name,) in cursor.fetchall())
+        console.print(f"  {schema}: {len(tables[schema])} table(s)")
+    total = sum(len(names) for names in tables.values())
+    console.print(f"{len(schemas)} schema(s), {total} Iceberg table(s).")
+    return tables
+
+
+def drop_copy(cursor: Any, lake: _LakeTarget, tables: dict[str, list[str]]) -> bool:  # noqa: ANN401
+    """Drop each table in *tables* with FORCE, then each schema left empty, and print what failed.
+
+    :param tables: what :func:`list_copy` returned
+    :returns: whether everything was dropped
+    :rtype: bool
+    """
+    from mysql.connector import errors  # noqa: PLC0415
+
+    failed: list[str] = []
+    for schema, names in tables.items():
+        left = False
+        for table in names:
+            try:
+                cursor.execute(f"DROP TABLE IF EXISTS {qualified_name(lake.catalog, schema, table)} FORCE")
+            except errors.Error as exc:
+                left = True
+                failed.append(f"{schema}.{table}: {exc}")
+        if left:
+            continue
+        try:
+            cursor.execute(f"DROP DATABASE IF EXISTS {qualified_name(lake.catalog, schema)}")
+            console.print(f"  dropped {schema}")
+        except errors.Error as exc:
+            failed.append(f"{schema}: {exc}")
+    if failed:
+        err_console.print(f"[red]{len(failed)} object(s) not dropped:[/]")
+        for line in failed:
+            err_console.print(f"  {line}", markup=False, highlight=False)
+    return not failed
+
+
+# A row of SHOW GRANTS FOR ROLE, e.g. GRANT SELECT ON TABLE db.t TO ROLE 'r'.
+# The object's name is the last word of `grant`.
+_GRANT_STATEMENT = re.compile(r"GRANT (?P<grant>.+) TO ROLE (?P<role>'[^']+')(?: WITH GRANT OPTION)?")
+_IDENTIFIER = re.compile(r"[A-Za-z0-9_]+")
+
+
+def list_copy_grants(cursor: Any, lake: _LakeTarget, prefix: str, layers: set[str]) -> list[str]:  # noqa: ANN401
+    """Print and return a REVOKE for each grant that names a schema of the copy ``<base>_<prefix>``.
+
+    Read from every role's SHOW GRANTS rather than from the copy's tables, since
+    a dropped table's grants stay behind: a copy dropped earlier still has its
+    grants found.
+
+    A row in *lake*'s catalog that names one of the copy's schemas anywhere in
+    its statement but doesn't parse to a REVOKE on that schema (output in an
+    unexpected form, e.g. a three-part name) exits cleanup, since a grant it
+    can't revoke would otherwise be left unreported.
+
+    :param cursor: a cursor of a login with GRANT on SYSTEM
+    :returns: the REVOKE statements, to run in *lake*'s catalog
+    :rtype: list[str]
+    :raises SystemExit: when a row naming the copy doesn't parse to a REVOKE on it
+    """
+    cursor.execute(f"SET CATALOG `{lake.catalog}`")
+    cursor.execute("SHOW ROLES")
+    roles = [str(row[0]) for row in cursor.fetchall()]
+    revokes: list[str] = []
+    unparsed: list[str] = []
+    for role in roles:
+        cursor.execute(f"SHOW GRANTS FOR ROLE `{role}`")
+        for _, catalog, statement in cursor.fetchall():
+            if catalog != lake.catalog:
+                continue
+            # Whole names only, so a grant on alice_zendesk doesn't count as alice's.
+            names = _IDENTIFIER.findall(str(statement))
+            if not _developer_schemas(names, lake, prefix, layers)[0]:
+                continue
+            match = _GRANT_STATEMENT.fullmatch(str(statement))
+            schema = match["grant"].rsplit(" ", 1)[-1].replace("`", "").split(".")[0] if match else ""
+            if match and _developer_schemas([schema], lake, prefix, layers)[0]:
+                revokes.append(f"REVOKE {match['grant']} FROM ROLE {match['role']}")
+            else:
+                unparsed.append(str(statement))
+    if unparsed:
+        err_console.print(f"[red]{len(unparsed)} grant(s) name the copy in a form cleanup can't revoke:[/]")
+        for statement in unparsed:
+            err_console.print(f"  {statement}", markup=False, highlight=False)
+        sys.exit(1)
+    console.print(f"{len(revokes)} grant(s) naming the copy.")
+    for revoke in revokes:
+        console.print(f"  {revoke}", markup=False, highlight=False)
+    return revokes
+
+
+def revoke_grants(cursor: Any, revokes: list[str]) -> bool:  # noqa: ANN401
+    """Run each REVOKE in *revokes*, and print what failed.
+
+    A grant revoked since it was listed is not a failure: StarRocks rejects
+    the REVOKE of a grant that doesn't exist.
+
+    :returns: whether every grant is gone
+    :rtype: bool
+    """
+    from mysql.connector import errors  # noqa: PLC0415
+
+    failed: list[str] = []
+    for revoke in revokes:
+        try:
+            cursor.execute(revoke)
+        except errors.Error as exc:
+            if "There is no such grant defined" not in str(exc):
+                failed.append(f"{revoke}: {exc}")
+    if failed:
+        err_console.print(f"[red]{len(failed)} grant(s) not revoked:[/]")
+        for line in failed:
+            err_console.print(f"  {line}", markup=False, highlight=False)
+    else:
+        console.print(f"  revoked {len(revokes)} grant(s)")
+    return not failed

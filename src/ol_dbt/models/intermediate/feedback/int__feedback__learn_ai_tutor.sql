@@ -145,7 +145,7 @@ select
     'learn_ai_tutor' as source_slug
     , human_turns.occurred_at
     , human_turns.source_record_ref
-    , human_turns.human_message as text
+    , human_turns.human_message as {{ adapter.quote('text') }}
     , human_turns.chatsession_title as title
     , human_turns.chatsession_thread_id as conversation_ref
     , human_turns.turn_index

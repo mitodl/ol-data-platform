@@ -14,6 +14,7 @@ from ol_dlt.sources import (
     micromasters_app,
     mitlearn_app,
     ocw_studio_app,
+    ovs_app,
     xpro_app,
 )
 
@@ -55,6 +56,13 @@ SOURCES = [
         "micromasters__app_postgres",
         micromasters_app.__name__,
         id="micromasters_app",
+    ),
+    pytest.param(
+        ovs_app.build_source,
+        ovs_app.OVS_APP_SPEC,
+        "ovs__app_postgres",
+        ovs_app.__name__,
+        id="ovs_app",
     ),
     *(
         pytest.param(
@@ -164,6 +172,13 @@ def test_micromasters_social_auth_token_is_excluded() -> None:
         if table.name == "social_auth_usersocialauth"
     )
     assert "extra_data" in social_auth.excluded_columns
+
+
+def test_ovs_edx_endpoint_credentials_are_excluded() -> None:
+    endpoint = next(
+        table for table in ovs_app.OVS_APP_SPEC.tables if table.name == "ui_edxendpoint"
+    )
+    assert {"access_token", "client_id", "secret_key"} <= set(endpoint.excluded_columns)
 
 
 def test_learn_ai_session_key_is_excluded() -> None:

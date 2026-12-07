@@ -585,8 +585,17 @@ models:
     description: timestamp, date and time when the chat session was created.
 
 - name: organization_administration_report
-  description: A report showing certificates/completions for later roll-up at the
-    organizational level.
+  description: >
+    One row per learner, course run and day with what the learner did in the run
+    that day, for roll-up by organization: enrolling, earning a certificate,
+    videos played, problems attempted, chatbot use and whether they did any course
+    work. Learners and course runs come from marts__combined_course_enrollment_detail
+    (every platform), keyed on email. A learner with nothing dated in a run (no
+    activity, certificate or active enrollment) has a row with a null activity_date.
+    The engagement counts and active_count come from afact_learner_courserun_daily_activity
+    and follow its metric definitions.
+    export_b2b_organization_data ships each B2B organization its rows, selected by
+    organization_key.
   config:
     meta:
       qa_branches:
@@ -621,18 +630,34 @@ models:
   - name: activity_date
     description: date, date the user engaged in an activity
   - name: activity_year_and_month
-    description: date, year and month when the user engaged in an activity
+    description: string, year and month of activity_date as 'YYYY-MM' (e.g. '2026-11'),
+      not a date. Null when activity_date is null.
   - name: chatbot_used_count
-    description: int, a count of 1 if the user engaged with a chatbot otherwise 0
+    description: int, chatbot questions the learner asked that day, the metric chatbot_interactions
+      (afact_learner_courserun_daily_activity.chatbot_interactions). 0 on a day with
+      no tracked activity, null when activity_date is null.
   - name: certificate_count
     description: int, a count of 1 if the user earned a certificate that day otherwise
       0
   - name: videos_watched
-    description: int, a count of 1 if the user watched a video otherwise 0
+    description: Deprecated, the old name for videos_played and always equal to it.
+      Removed once the Superset charts read videos_played.
   - name: problems_count
-    description: int, a count of 1 if the user tried a problem otherwise 0
+    description: Deprecated, the old name for problems_attempted and always equal
+      to it. Removed once the Superset charts read problems_attempted.
   - name: active_count
-    description: int, a count of 1 if the user engaged with the course otherwise 0
+    description: int, 1 if the learner did course work that day (a row in afact_learner_courserun_daily_activity,
+      the metric active_learners), otherwise 0. Enrolling or being issued a certificate
+      is not course work.
+  - name: videos_played
+    description: int, distinct videos the learner played that day, the metric videos_played
+      (afact_learner_courserun_daily_activity.videos_played). 0 on a day with no tracked
+      activity, null when activity_date is null.
+  - name: problems_attempted
+    description: int, distinct problems the learner checked that day, the metric problems_attempted
+      (afact_learner_courserun_daily_activity.problems_attempted). Viewing a solution
+      (showanswer) does not count. 0 on a day with no tracked activity, null when
+      activity_date is null.
   tests:
   - dbt_expectations.expect_compound_columns_to_be_unique:
       arguments:
@@ -690,13 +715,18 @@ models:
   - name: rewatch_indicator
     description: boolean, true if the learner is rewatching the video
   - name: video_watched_count
-    description: int, count of videos watched
+    description: Deprecated, the old name for video_play_days and always equal to
+      it. Removed once the Superset charts read video_play_days.
   - name: enrolled_ind
     description: boolean, true if the learner has a currently active enrollment (courserunenrollment_is_active)
       in the course run
   - name: ever_active_ind
-    description: boolean, true if user had any video, problem, navigation, discussion,
-      chatbot , unique_course_certificate_earners otherwise false
+    description: boolean, true if the learner did course work in the run on any day
+      (active_count = 1 in organization_administration_report), otherwise false
+  - name: video_play_days
+    description: int, 1 on a video row (one learner, video and day the learner played
+      it), null on a chatbot row. Summed, it counts the days each learner played each
+      video, so a video played on two days counts twice.
 
 - name: mitxonline_video_engagements_w_video_counts
   description: A report that contains mitxonline video engagement data.
@@ -738,8 +768,15 @@ models:
       arguments:
         column_list: ["courserun_readable_id", "user_email", "section_title"]
 
-- name: Enrollment_Activity_Counts_Dataset
-  description: A report that contains enrollment activity metrics
+- name: enrollment_activity_counts_dataset
+  description: Enrollment activity per learner (user_email), course run and activity_date.
+    Each count is 0 or 1, whether the learner had that activity on that run and day,
+    so two of a learner's enrollments in the same run on the same day count once.
+    Each activity is dated by its own event. Enrollments, unenrollments and audit
+    enrollments use the day the enrollment was created. Certificates use the day the
+    certificate was created. Verified enrollments use the day the order was paid (receipt_payment_timestamp),
+    then the day the order was created, then the day the enrollment was created, so
+    a learner's verified_count can sit on a different row from their enrollment_count.
   config:
     meta:
       # Tier1 because it carries a data contract
@@ -788,28 +825,32 @@ models:
       for edX.org courses.
   - name: activity_date
     data_type: varchar
-    description: date, date that user engaged in an activity realted to the course
+    description: str, the day (YYYY-MM-DD) of the activity the row counts. Enrollment
+      created on for enrollment_count, unenrolled_count and audit_count, certificate
+      created on for certificate_count, and coalesce(receipt_payment_timestamp, order_created_on,
+      courserunenrollment_created_on) for verified_count.
   - name: certificate_count
     data_type: bigint
-    description: int, count of certificates granted on that particular activity date
-      for a user and courserun
+    description: int, 1 if the user earned a certificate for the course run on that
+      activity date, else 0
   - name: enrollment_count
     data_type: bigint
-    description: int, count of currently active enrollments (courserunenrollment_is_active)
-      created on that particular activity date for a user and courserun
+    description: int, 1 if the user has a currently active enrollment (courserunenrollment_is_active)
+      in the course run created on that activity date, else 0
   - name: unenrolled_count
     data_type: bigint
-    description: int, count of enrollments created on that particular activity date
-      for a user and courserun that are no longer active (courserunenrollment_is_active
-      is false)
+    description: int, 1 if the user has an enrollment in the course run created on
+      that activity date that is no longer active (courserunenrollment_is_active is
+      false), else 0
   - name: audit_count
     data_type: bigint
-    description: int, count of enrollments that have a enrollment mode status of audit
-      on that particular activity date for a user and courserun
+    description: int, 1 if the user has an active audit-mode enrollment in the course
+      run created on that activity date, else 0
   - name: verified_count
     data_type: bigint
-    description: int, count of active enrollments that tfact_enrollment.is_verified
-      marks verified on that particular activity date for a user and courserun
+    description: int, 1 if the user has an active enrollment in the course run that
+      tfact_enrollment.is_verified marks verified, dated as activity_date describes,
+      else 0
   tests:
   - dbt_expectations.expect_compound_columns_to_be_unique:
       arguments:
@@ -1539,7 +1580,10 @@ models:
     - not_null
 
 - name: data_detail_nav
-  description: Report of navigatation events
+  description: Report of navigation events, one row per event in tfact_course_navigation_events
+    whose course run is in dim_course_run. Two events can share every column here
+    (e.g. the top and bottom "next" buttons firing in the same second), so no column
+    combination is unique.
   config:
     meta:
       qa_branches:
@@ -1576,11 +1620,6 @@ models:
     description: string, when the navigation event ends.
   - name: event_timestamp
     description: timestamp, date and time when the navigation event was recorded.
-  tests:
-  - dbt_expectations.expect_compound_columns_to_be_unique:
-      arguments:
-        column_list: ["platform", "course_title", "courserun_readable_id", "user_username",
-          "event_type", "starting_position", "ending_position", "event_timestamp"]
 
 - name: data_detail_problems
   description: Report of problem events enriched with problem metadata and course
@@ -1644,7 +1683,11 @@ models:
           "event_type", "attempt", "event_timestamp"]
 
 - name: data_detail_video
-  description: Report of video events enriched with video metadata and course title
+  description: Report of video events enriched with video metadata and course title,
+    one row per event in tfact_video_events whose video is in dim_video and whose
+    course run is in dim_course_run. Two events can share every column here (e.g.
+    two seeks in the same second, which carry no video_position), so no column combination
+    is unique.
   config:
     meta:
       qa_branches:
@@ -1688,12 +1731,6 @@ models:
       share a name
   - name: video_name
     description: string, display name of the video
-  tests:
-  - dbt_expectations.expect_compound_columns_to_be_unique:
-      arguments:
-        column_list: ["platform", "courserun_readable_id", "user_username", "event_type",
-          "video_block_fk", "video_duration", "video_position", "event_timestamp",
-          "video_name"]
 
 - name: dedp_financial_assistance
   description: Report of users and their financial assistance status for DEDP programs
@@ -2605,7 +2642,7 @@ unit_tests:
     verified_count reads tfact_enrollment.is_verified, not the mode, and counts only
     active enrollments. An edX.org enrollment matches the fact on the learner and
     run.
-  model: Enrollment_Activity_Counts_Dataset
+  model: enrollment_activity_counts_dataset
   given:
   - input: ref('marts__combined_course_enrollment_detail')
     rows:
@@ -2639,10 +2676,14 @@ unit_tests:
       is_verified: true
   expect:
     rows:
-    - {user_email: "a@example.com", enrollment_count: 1, unenrolled_count: 0, verified_count: 1}
-    - {user_email: "b@example.com", enrollment_count: 1, unenrolled_count: 0, verified_count: 0}
-    - {user_email: "c@example.com", enrollment_count: 0, unenrolled_count: 1, verified_count: 0}
-    - {user_email: "d@example.com", enrollment_count: 1, unenrolled_count: 0, verified_count: 1}
+    - {user_email: "a@example.com", activity_date: "2024-01-01", enrollment_count: 1,
+      unenrolled_count: 0, verified_count: 1}
+    - {user_email: "b@example.com", activity_date: "2024-01-01", enrollment_count: 1,
+      unenrolled_count: 0, verified_count: 0}
+    - {user_email: "c@example.com", activity_date: "2024-01-01", enrollment_count: 0,
+      unenrolled_count: 1, verified_count: 0}
+    - {user_email: "d@example.com", activity_date: "2024-01-01", enrollment_count: 1,
+      unenrolled_count: 0, verified_count: 1}
 - name: test_program_summary_report_groups_on_mart_program_key
   description: >
     The report groups on the program_report_key both marts carry. Rows from two

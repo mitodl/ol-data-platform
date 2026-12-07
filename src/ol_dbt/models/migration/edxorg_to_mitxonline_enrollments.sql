@@ -78,13 +78,12 @@ with combined_enrollments as (
 , edx_signatories as (
     select
         edx_signatory.courserun_readable_id
-        , array_distinct(
-            {{ array_agg_filter(
-                'edx_signatory.signatory_normalized_name'
-                , "edx_signatory.signatory_normalized_name <> ''"
-                , order_by='edx_signatory.signatory_normalized_name nulls last'
-            ) }}
-          ) as signatory_names
+        , {{ array_agg_filter(
+            'edx_signatory.signatory_normalized_name'
+            , "edx_signatory.signatory_normalized_name <> ''"
+            , order_by='edx_signatory.signatory_normalized_name nulls last'
+            , distinct=true
+        ) }} as signatory_names
         , {{ array_sort(
             'array_distinct(' ~ array_agg_filter(
                 'mitxonline_signatory.wagtail_page_id'
@@ -121,7 +120,7 @@ with combined_enrollments as (
         , row_number() over (
             partition by certificate_page_id, signatory_ids
             order by wagtailcore_revision_id desc
-        ) as row_number
+        ) as revision_rank
     from mitxonline_certificate_revision
 )
 
@@ -148,7 +147,7 @@ with combined_enrollments as (
     inner join ranked_revisions
         on mitxonline_certificate_page.certificate_page_id = ranked_revisions.certificate_page_id
         and edx_signatories.signatory_ids = ranked_revisions.signatory_ids
-        and ranked_revisions.row_number = 1
+        and ranked_revisions.revision_rank = 1
 
     union all
 

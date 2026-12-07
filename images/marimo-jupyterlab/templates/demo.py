@@ -44,7 +44,9 @@ def _(mo):
     query, the star-schema joins the dimensional model is built for, reactive
     inputs, charts, and the traps specific to this warehouse.
 
-    For a blank starting point, use `getting_started.py`.
+    For a blank starting point, use a copy of `getting_started.py`. This file
+    is replaced with the current version each time your server starts; if you
+    changed it, your version is moved to `notebooks/template-backups/`.
 
     **No example here returns learner-level data.** Nothing selects individual
     learner rows and none of these queries touch `dim_user`. Course and

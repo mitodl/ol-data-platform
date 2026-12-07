@@ -1687,6 +1687,14 @@ models:
   - name: updated_on
     description: string, ISO-8601 timestamp indicating when the discount record was
       last updated
+  - name: is_deleted_at_source
+    description: boolean, true for a MITx Online discount the platform has deleted.
+      Orders placed with it still point at it, so filter on this column to list usable
+      discounts, not to count orders. Its other columns are the last version the raw
+      history recorded. Null for mitxpro and micromasters, whose deletes are not tracked.
+    tests:
+    - not_null:
+        where: "platform_code = 'mitxonline'"
 
 - name: dim_tax_rate
   description: Dimension table of tax rates by country. Each row represents the tax
@@ -1896,9 +1904,7 @@ models:
       video_block_fk (the event's video id), so replaying one video the same day
       counts once and playing it on two days counts twice when summed. Day:
       activity_date_key. Learner: user_fk. Platforms: mitxonline, mitxpro,
-      residential, edxorg. organization_administration_report's videos_watched
-      uses the same event and distinct key but buckets by
-      cast(event_timestamp as date) and keys learners on email.
+      residential, edxorg.
   - name: problems_attempted
     description: >
       int, distinct problems the learner checked that day. Events: problem_check
@@ -1906,8 +1912,7 @@ models:
       plus submissions from courseware studentmodule history (mitxonline,
       mitxpro, residential). The studentmodule rows are dated from the database
       timestamp, not a tracking-log offset. showanswer is viewing a solution and
-      does not count, unlike organization_administration_report's
-      problems_count. Distinct key: problem_block_fk, so several checks of one
+      does not count. Distinct key: problem_block_fk, so several checks of one
       problem the same day count once. Day:
       activity_date_key. Learner: user_fk. Platforms: mitxonline, mitxpro,
       residential, edxorg.
@@ -1936,7 +1941,7 @@ models:
       events have other event types (ol_openedx_chat_xblock.OLChat.*), so they
       never count. Distinct key: (session_id, block_id), with a
       missing block_id read as '' so submits with no block count, unlike
-      organization_administration_report's session_id || block_id. Day:
+      instructor_module_report's session_id || block_id. Day:
       activity_date_key. Learner: user_fk. Platform: mitxonline only.
 
 - name: afact_learner_courserun_progress
@@ -3795,7 +3800,7 @@ unit_tests:
     fixed-price amounts as stored.
   model: dim_discount
   given:
-  - input: ref('stg__mitxonline__app__postgres__ecommerce_discount')
+  - input: ref('int__mitxonline__ecommerce_discount')
     rows:
     - {discount_id: 1, discount_code: ONLINE25, discount_type: percent-off, discount_amount: 25.00}
   - input: ref('int__mitxpro__ecommerce_allcoupons')
@@ -3833,7 +3838,7 @@ unit_tests:
     on dim_discount_type's codes, and leaves paid-amount-off unmapped.
   model: dim_discount
   given:
-  - input: ref('stg__mitxonline__app__postgres__ecommerce_discount')
+  - input: ref('int__mitxonline__ecommerce_discount')
     rows:
     - {discount_id: 1, discount_code: A, discount_type: percent-off}
     - {discount_id: 2, discount_code: B, discount_type: dollars-off}
@@ -3870,3 +3875,41 @@ unit_tests:
     - {source_discount_id: 6, discount_type_code: percentage}
     - {source_discount_id: 7, discount_type_code: fixed_amount}
     - {source_discount_id: 8, discount_type_code: fixed_price}
+
+- name: test_dim_discount_flags_mitxonline_discounts_deleted_at_source
+  description: >
+    A discount MITx Online deleted stays in the dimension, flagged, so its orders
+    still
+    resolve. xPRO and MicroMasters deletes aren't tracked, so their flag is null rather
+    than false.
+  model: dim_discount
+  given:
+  - input: ref('int__mitxonline__ecommerce_discount')
+    rows:
+    - {discount_id: 1, discount_code: LIVE, discount_is_deleted_at_source: false}
+    - {discount_id: 2, discount_code: GONE, discount_is_deleted_at_source: true}
+  - input: ref('int__mitxpro__ecommerce_allcoupons')
+    format: sql
+    rows: |
+      select
+          cast(3 as bigint) as coupon_id
+          , cast(null as bigint) as b2bcoupon_id
+          , 'PRO' as coupon_code
+          , 'dollars-off' as discount_type
+          , cast(100 as decimal(38, 4)) as discount_amount_numeric
+          , cast(null as varchar) as coupon_type
+          , cast(null as varchar) as discount_source
+          , cast(null as bigint) as max_redemptions
+          , cast(null as varchar) as activated_on
+          , cast(null as varchar) as expires_on
+          , cast(null as varchar) as coupon_created_on
+          , cast(null as varchar) as coupon_updated_on
+  - input: ref('stg__micromasters__app__postgres__ecommerce_coupon')
+    rows:
+    - {coupon_id: 4, coupon_code: MM, coupon_amount_type: fixed-discount, coupon_amount: 50.00}
+  expect:
+    rows:
+    - {platform_code: mitxonline, source_discount_id: 1, is_deleted_at_source: false}
+    - {platform_code: mitxonline, source_discount_id: 2, is_deleted_at_source: true}
+    - {platform_code: mitxpro, source_discount_id: 3, is_deleted_at_source: null}
+    - {platform_code: micromasters, source_discount_id: 4, is_deleted_at_source: null}

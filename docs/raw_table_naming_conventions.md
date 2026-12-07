@@ -88,7 +88,7 @@ raw__edxorg__s3__mitx_course_run
 ### edX.org API (via dlt)
 
 ```
-raw__edxorg__discovery__api__programs      ← MIT-authored programs from the edX Discovery API
+raw__edxorg__discovery__api__program       ← every program the edX Discovery API lists
                                              (subsystem=discovery, storage_technology=api)
 ```
 

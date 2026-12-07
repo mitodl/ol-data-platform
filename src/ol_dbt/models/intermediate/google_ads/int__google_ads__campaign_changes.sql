@@ -509,7 +509,7 @@ with history_accounts as (
         , {{ google_ads_clean_keyword('raw_keyword_text') }} as keyword_text
         -- A keyword typed with brackets or quotes arrives with them and no match type.
         , case
-            when raw_match_type in ('EXACT', 'PHRASE', 'BROAD') then raw_match_type
+            when raw_match_type in {{ google_ads_match_types() }} then raw_match_type
             when raw_keyword_text like '[%]' then 'EXACT'
             when raw_keyword_text like '"%"' then 'PHRASE'
             -- Without either, it is Broad: every such keyword with a snapshot is.
@@ -580,10 +580,7 @@ select
     , current_changes.keyword_action
     , current_changes.keyword_text
     , case when current_changes.keyword_match_type is not null
-        then concat(
-            upper(substr(current_changes.keyword_match_type, 1, 1))
-            , lower(substr(current_changes.keyword_match_type, 2))
-        )
+        then {{ google_ads_match_type_title('current_changes.keyword_match_type') }}
     end as keyword_match_type
     , current_changes.previous_value
     , current_changes.new_value

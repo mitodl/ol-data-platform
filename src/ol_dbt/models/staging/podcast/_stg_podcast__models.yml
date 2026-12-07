@@ -114,3 +114,29 @@ models:
       disappearing. Used by integrations__learn__podcast_episodes to retire
       episodes a feed no longer lists.
     tests: [not_null]
+
+- name: stg__podcast__rss__feed_checks
+  description: >
+    One row per podcast config file in mitodl/open-podcast-data per podcast_rss
+    load, with what that load found for it. The rows of one load are the config
+    files open-podcast-data held then, so integrations__learn__podcasts reads
+    them to tell a removed podcast from one whose feed is failing.
+  columns:
+  - name: podcast_config_file
+    description: str, the YAML config file's name in open-podcast-data
+    tests: [not_null]
+  - name: podcast_rss_url
+    description: str, the config's rss_url; null when the config can't be read
+  - name: feed_check_outcome
+    description: >
+      str, what the load found: fetched, config_unreadable (the YAML doesn't
+      parse or names no rss_url), fetch_failed, feed_unparseable or no_channel.
+      Only a fetched feed upserts its channel and episodes.
+    tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values: [fetched, config_unreadable, fetch_failed, feed_unparseable, no_channel]
+  - name: feed_check_dlt_load_id
+    description: str, the dlt load that made the check; one value per load
+    tests: [not_null]

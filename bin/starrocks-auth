@@ -46,8 +46,8 @@ lake's included, would keep reading the dead port.
   # Shell session with OIDC token exported (e.g. for DBeaver / DataGrip via JDBC)
   eval "$(starrocks-auth --env qa --port-forward --output env)"
   Emits: STARROCKS_USER, STARROCKS_TOKEN, STARROCKS_HOST, STARROCKS_<ENV>_HOST,
-         STARROCKS_PORT,
-         STARROCKS_ID_TOKEN_FILE and STARROCKS_<ENV>_ID_TOKEN_FILE
+         STARROCKS_PORT, STARROCKS_DEV_NAME (what ol-dbt names your developer
+         copies after), STARROCKS_ID_TOKEN_FILE and STARROCKS_<ENV>_ID_TOKEN_FILE
 
   Both token-file variables name the id_token written to
   ~/.cache/starrocks-auth/<env>.id_token (mode 0600), with at least ten minutes
@@ -66,7 +66,7 @@ lake's included, would keep reading the dead port.
   starrocks-auth --env qa --port-forward --output exec -- \
       dbt build --target starrocks_qa --select my_model
 
-  # Your own copy of a lake, named after your login (starrocks_dev_production
+  # Your own copy of a lake, named after STARROCKS_DEV_NAME (starrocks_dev_production
   # for production). ol-dbt starrocks starts its own port-forward, so leave
   # --port-forward off.
   starrocks-auth --env qa --output exec -- \
@@ -190,6 +190,8 @@ _CLI_CLIENT_ID = "ol-starrocks-cli"
 _SVC_CLIENT_ID = "ol-starrocks-client"
 
 _CALLBACK_PORT = 18080
+# How much of the user id tells apart two non-MIT addresses that normalize alike.
+_DEV_NAME_ID_CHARS = 8
 _REDIRECT_URI = f"http://localhost:{_CALLBACK_PORT}/callback"
 # The FE's MySQL port, and the local end of a port-forward unless that is taken.
 _STARROCKS_PORT = 9030
@@ -398,21 +400,52 @@ def _login_name(access_token: str) -> str:
     """Return the StarRocks login name for a Keycloak user token.
 
     StarRocks compares the login name with the ``starrocks_username`` claim
-    (``principal_field`` on both security integrations), which Keycloak fills
-    from the short Touchstone uid. ``preferred_username`` is an email address in
-    this realm and is refused: "Login name ... is not matched to user ...".
+    (``principal_field`` on both security integrations), which Keycloak's
+    StarRocks clients fill from a value the user can't edit.
+    ``preferred_username`` is an email address in this realm and is refused:
+    "Login name ... is not matched to user ...".
     """
     if not _has_login_name(access_token):
         sys.exit(
             "The Keycloak token has no starrocks_username claim, so StarRocks has "
-            "no login name for this user. The claim comes from the saml_uid "
-            "attribute, which is set at Touchstone login."
+            "no login name for this user. Log in again with --refresh; if the "
+            "claim is still missing, the client's starrocks-username mapper is."
         )
     return _decode_jwt_payload(access_token)["starrocks_username"]
 
 
 def _has_login_name(access_token: str) -> bool:
     return "starrocks_username" in _decode_jwt_payload(access_token)
+
+
+def _dev_name(access_token: str) -> str:
+    """Return the name ol-dbt gives this user's developer copies of a lake.
+
+    The login name need not be readable (it may be the Keycloak user id) or a
+    valid Glue database name, so copies are named from ``preferred_username``
+    (an email address in this realm) instead. A plain ``[a-z0-9_]``
+    ``@mit.edu`` address gives its local part, which no other account shares.
+    Any other address is lowercased whole, each run of other characters turned
+    into one ``_`` and none left at either end, and the first characters of the
+    user id are appended: ``alice.smith@example.org`` and
+    ``alice-smith@example.org`` normalize alike, and ``jsmith@example.com``
+    must not share ``jsmith@mit.edu``'s copy, since either one's cleanup would
+    drop the other's tables. ``preferred_username`` is user-editable in
+    Keycloak, which is fine for a name: it grants nothing.
+    """
+    claims = _decode_jwt_payload(access_token)
+    username = claims.get("preferred_username", "")
+    local, _, domain = username.lower().partition("@")
+    if domain == "mit.edu" and re.fullmatch(r"[a-z0-9_]+", local):
+        return local
+    name = re.sub(r"[^a-z0-9]+", "_", username.lower()).strip("_")
+    if len(name) < 2:  # noqa: PLR2004
+        sys.exit(
+            f"Can't name your developer copies after preferred_username "
+            f"{username!r}: it leaves fewer than two letters or digits."
+        )
+    user_id = re.sub(r"[^a-z0-9]", "", claims["sub"].lower())
+    return f"{name}_{user_id[:_DEV_NAME_ID_CHARS]}"
 
 
 def _token_request(url: str, data: dict[str, str]) -> dict[str, Any]:
@@ -454,7 +487,7 @@ def _try_refresh(
 
     access_token = token_response["access_token"]
     if not _has_login_name(access_token):
-        # saml_uid is written at Touchstone login, so a session that predates it
+        # A session from before the client had its starrocks-username mapper
         # refreshes into a token without the claim. A new browser login can fix
         # that; exiting here would not let the caller try one.
         return None
@@ -876,6 +909,7 @@ def _output_env(  # noqa: PLR0913
     env_name: str,
     password: str | None = None,
     id_token_file: Path | None = None,
+    dev_name: str | None = None,
     **_,
 ) -> None:
     # shlex.quote (not repr) — this output is eval'd by a shell, and repr's
@@ -896,6 +930,12 @@ def _output_env(  # noqa: PLR0913
         quoted = shlex.quote(str(id_token_file))
         print(f"export STARROCKS_ID_TOKEN_FILE={quoted}")  # noqa: T201
         print(f"export {_id_token_env_var(env_name)}={quoted}")  # noqa: T201
+    if dev_name is not None:
+        print(f"export STARROCKS_DEV_NAME={shlex.quote(dev_name)}")  # noqa: T201
+    else:
+        # --mode vault/ci names no copy; one left by an earlier browser-mode
+        # eval would name a copy after someone other than this login.
+        print("unset STARROCKS_DEV_NAME")  # noqa: T201
 
 
 def _output_exec(  # noqa: PLR0913
@@ -908,18 +948,21 @@ def _output_exec(  # noqa: PLR0913
     issuer: str | None = None,
     password: str | None = None,
     id_token_file: Path | None = None,
+    dev_name: str | None = None,
     **_,
 ) -> None:
     if not cmd:
         sys.exit("--output exec requires a command after --")
-    # Drop every environment's token path and host inherited from an earlier
-    # `eval`, so the child sees only those of the environment this run logged
-    # in to.
+    # Drop every environment's token path and host, and the developer-copy
+    # name, inherited from an earlier `eval`, so the child sees only those of
+    # the login this run made.
     env = {
         key: value
         for key, value in os.environ.items()
-        if not re.fullmatch(r"STARROCKS_(\w*ID_TOKEN_FILE|\w+_HOST)", key)
+        if not re.fullmatch(r"STARROCKS_(\w*ID_TOKEN_FILE|\w+_HOST|DEV_NAME)", key)
     }
+    if dev_name is not None:
+        env["STARROCKS_DEV_NAME"] = dev_name
     env |= {
         "STARROCKS_USER": username,
         "STARROCKS_HOST": host,
@@ -1155,6 +1198,7 @@ def main() -> None:
 
     password: str | None = None
     id_token_file: Path | None = None
+    dev_name: str | None = None
     if args.mode == "browser":
         username, token = _get_browser_token(
             issuer, args.env, force_refresh=args.refresh
@@ -1166,6 +1210,7 @@ def main() -> None:
             # The refresh or login above may have replaced the access token too.
             username, token = _get_browser_token(issuer, args.env, force_refresh=False)
             id_token_file = _write_id_token_file(args.env)
+            dev_name = _dev_name(token)
     elif args.mode == "ci":
         username, token = _client_credentials(issuer)
     else:  # vault
@@ -1198,6 +1243,7 @@ def main() -> None:
         issuer=issuer,
         password=password,
         id_token_file=id_token_file,
+        dev_name=dev_name,
     )
 
 
