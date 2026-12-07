@@ -284,14 +284,15 @@ with keyword_days as (
             and kept_intervals.campaign_name = interval_rows.campaign_name
             and kept_intervals.version_number = interval_rows.version_number
     -- A campaign created inside the history has its full keyword list there, unless it was
-    -- copied: the history then logs the creation but none of the copied keywords.
+    -- copied: the history then logs the creation but none of the copied keywords. A created
+    -- campaign adds its keywords the same day, so later edits to a copy don't count.
     left join (
         select course, campaign_name
         from changes
         group by course, campaign_name
         having
-            sum(case when change_type = 'campaign_status' and previous_value is null then 1 else 0 end) > 0
-            and sum(case when change_type = 'keyword' and keyword_text != '' then 1 else 0 end) > 0
+            min(case when change_type = 'campaign_status' and previous_value is null then change_date end)
+            = min(case when change_type = 'keyword' and keyword_action = 'added' and keyword_text != '' then change_date end)
     ) as created
         on kept_intervals.course = created.course and kept_intervals.campaign_name = created.campaign_name
     where

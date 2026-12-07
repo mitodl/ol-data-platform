@@ -398,8 +398,9 @@ models:
     every day from its first keyword row, and consecutive days with the same budget,
     serving status, keywords and negative keywords form one version. Non-serving versions
     without keyword rows, and versions with no known budget, are left out. Keyword
-    lists are the configured keywords for campaigns created inside the history, and
-    otherwise the keywords with rows in the keyword-day panel.
+    lists are the configured keywords for campaigns created inside the history with
+    keywords added that day, and otherwise the keywords with rows in the keyword-day
+    panel.
   config:
     meta:
       # Both Google Ads units are omitted from QA.
@@ -447,7 +448,7 @@ models:
     description: str, the match types with keywords, in the order Broad; Phrase; Exact
   - name: keyword_source
     description: str, configured (from the change history, for a campaign created
-      there with keywords added) or clicked (from the keyword-day panel)
+      there with keywords added that day) or clicked (from the keyword-day panel)
     tests:
     - accepted_values:
         arguments:
