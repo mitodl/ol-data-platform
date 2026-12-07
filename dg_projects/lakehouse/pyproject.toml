@@ -9,7 +9,7 @@ dependencies = [
     "dagster-k8s>=0.27.15",
     "dagster-postgres>=0.27.13",
     "dbt-duckdb >=1.10.0",
-    "dbt-starrocks>=1.9.0",
+    "dbt-starrocks>=1.12.3",
     "dbt-trino >=1.10.0",
     "httpx2 >= 2.2.0",
     # For ol_dbt_cli.lib.inventory, which the drift asset reads the inventory
