@@ -15,7 +15,7 @@ packages:
   version: 1.3.3
 # renovate: packageName=dbt-labs/dbt-audit-helper
 - package: dbt-labs/audit_helper
-  version: 0.12.2
+  version: 0.14.0
 # dbt_expectations' dependency, pinned so a bump of another package doesn't move it
 # when dbt re-resolves the lock. dbt_project.yml dispatches to it.
 # renovate: packageName=godatadriven/dbt-date
