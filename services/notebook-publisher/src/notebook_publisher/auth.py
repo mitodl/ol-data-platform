@@ -8,10 +8,11 @@ access scope.
 A token arrives one of two ways. API clients such as ``ol-notebook`` send it in
 the Authorization header. Browsers get one from the hub's OAuth flow (``web``
 starts it and finishes it at ``oauth_callback``) and send it back in an
-HttpOnly cookie. A cookie is sent on any request to the service's path, so a
-cookie-authenticated request must also carry the XSRF token the page was
-rendered with, unless it is a read the requesting page can't see the answer to
-(``needs_xsrf``).
+HttpOnly cookie. A cookie is sent on any request to the service's path,
+including one from a script in a user's server at /user/<name>/, which is the
+same origin. So every cookie-authenticated API request must also carry the XSRF
+token the page was rendered with, whatever its method or Sec-Fetch-Mode: only
+the page's own script calls the API with the cookie, and it sends the token.
 """
 
 import hashlib
@@ -23,7 +24,6 @@ from jupyterhub.services.auth import HubOAuth
 from tornado.web import HTTPError
 
 XSRF_HEADER = "X-XSRFToken"
-READ_METHODS = frozenset({"GET", "HEAD"})
 # The hub's own session cookie. The hub revokes the OAuth tokens it issued in a
 # session when that session logs out, and keying HubAuth's cache on it stops a
 # new hub login from reusing the old session's cached answer.
@@ -62,25 +62,6 @@ def hub_auth_of(request: Request) -> HubOAuth:
 
 
 HubAuthDep = Annotated[HubOAuth, Depends(hub_auth_of)]
-
-
-def needs_xsrf(request: Request) -> bool:
-    """Return whether a cookie-authenticated request must carry the XSRF token.
-
-    A user's server at /user/<name>/ is the same origin as this service, so a
-    script there can fetch anything here with the cookie and read the answer,
-    in no-cors mode too: a no-cors response is opaque only cross-origin. Only a
-    top-level navigation hides the answer from the page that asked, so only a
-    GET or HEAD navigation goes without the token. A request without
-    Sec-Fetch-Mode comes from a browser too old to send it, or from no
-    browser, and is let through too.
-    """
-    if request.method not in READ_METHODS:
-        return True
-    return request.headers.get("Sec-Fetch-Mode", "unspecified") not in {
-        "navigate",
-        "unspecified",
-    }
 
 
 def xsrf_token(hub_auth: HubOAuth, token: str) -> str:
@@ -132,7 +113,7 @@ async def current_user(
 
     :raises HTTPException: 401 without a valid user token, 403 when the token
         lacks this service's access scope or a cookie-authenticated request
-        that ``needs_xsrf`` lacks its XSRF token.
+        lacks its XSRF token.
     """
     if authorization is not None:
         match = HubOAuth.auth_header_pat.fullmatch(authorization)
@@ -141,7 +122,7 @@ async def current_user(
     else:
         token = request.cookies.get(hub_auth.cookie_name)
         session_id = request.cookies.get(HUB_SESSION_COOKIE, "")
-        if token is not None and needs_xsrf(request):
+        if token is not None:
             sent = request.headers.get(XSRF_HEADER, "").encode()
             if not hmac.compare_digest(sent, xsrf_token(hub_auth, token).encode()):
                 raise HTTPException(

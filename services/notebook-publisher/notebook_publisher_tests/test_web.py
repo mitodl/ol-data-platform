@@ -18,9 +18,23 @@ PAGE = f"{SERVICE_PREFIX}/"
 API = f"{SERVICE_PREFIX}/api/notebooks"
 SESSION_COOKIE = "service-notebook-publisher"
 XSRF_META = re.compile(r'<meta name="xsrf-token" content="([0-9a-f]+)">')
-# What a browser sends for the address bar, and for a script's fetch().
-NAVIGATE = {"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Site": "none"}
-SCRIPT_FETCH = {"Sec-Fetch-Mode": "cors", "Sec-Fetch-Site": "same-origin"}
+# What a browser sends for the address bar, for a same-origin iframe, and for a
+# script's fetch().
+NAVIGATE = {
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Dest": "document",
+    "Sec-Fetch-Site": "none",
+}
+IFRAME = {
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Dest": "iframe",
+    "Sec-Fetch-Site": "same-origin",
+}
+SCRIPT_FETCH = {
+    "Sec-Fetch-Mode": "cors",
+    "Sec-Fetch-Dest": "empty",
+    "Sec-Fetch-Site": "same-origin",
+}
 
 
 def _publish(api: TestClient, name: str, token: str) -> None:
@@ -212,8 +226,40 @@ def test_a_script_cannot_read_the_page_or_the_api_with_the_cookie(
 
     with_token = api.get(f"{API}/q3", headers={**SCRIPT_FETCH, "X-XSRFToken": xsrf})
     assert with_token.json()["restarts"] == 0
-    # A navigation's answer is never the asking page's to read.
-    assert api.get(API, headers=NAVIGATE).status_code == 200
+    # Nothing opens the API in the address bar, so a navigation needs it too.
+    assert api.get(API, headers=NAVIGATE).status_code == 403
+
+
+def test_a_frame_cannot_load_the_page_or_the_api_with_the_cookie(
+    api: TestClient,
+) -> None:
+    # An iframe load is a navigation too, and a same-origin parent reads it.
+    _publish(api, "q3", "alice-token")
+    xsrf = _login(api, "alice-token")
+
+    page = api.get(PAGE, headers=IFRAME)
+    assert page.status_code == 403
+    assert xsrf not in page.text
+    for path in (API, f"{API}/q3"):
+        response = api.get(path, headers=IFRAME)
+        assert response.status_code == 403
+        assert "q3" not in response.text
+
+
+def test_every_response_refuses_framing(api: TestClient) -> None:
+    _publish(api, "q3", "alice-token")
+    _login(api, "alice-token")
+    responses = [
+        api.get(API, headers={"Authorization": "token alice-token"}),
+        api.get(f"{API}/q3", headers=IFRAME),
+        api.get(PAGE, headers=NAVIGATE),
+    ]
+    assert [response.status_code for response in responses] == [200, 403, 200]
+    for response in responses:
+        assert response.headers["x-frame-options"] == "DENY"
+        assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
+    # The page keeps its own policy alongside.
+    assert "default-src 'none'" in responses[2].headers["content-security-policy"]
 
 
 def test_login_refuses_a_state_this_browser_was_not_given(api: TestClient) -> None:

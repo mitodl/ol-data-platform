@@ -6,9 +6,10 @@ Run with ``uvicorn --factory notebook_publisher.main:create_app``.
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, Request, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from jupyterhub.services.auth import HubOAuth
 from kubernetes import client, config
+from starlette.middleware.base import RequestResponseEndpoint
 
 from notebook_publisher import web
 from notebook_publisher.auth import build_hub_auth, current_user
@@ -127,6 +128,21 @@ def _add_error_handlers(app: FastAPI) -> None:
         )
 
 
+async def _deny_framing(
+    request: Request, call_next: RequestResponseEndpoint
+) -> Response:
+    """Keep every response out of frames, the API's JSON included.
+
+    A framed response is readable by a same-origin parent, such as a script in
+    a user's server at /user/<name>/. A second Content-Security-Policy header
+    is enforced alongside the page's own.
+    """
+    response = await call_next(request)
+    response.headers.append("Content-Security-Policy", "frame-ancestors 'none'")
+    response.headers["X-Frame-Options"] = "DENY"
+    return response
+
+
 def _kubernetes_client() -> client.ApiClient:
     try:
         config.load_incluster_config()
@@ -161,4 +177,5 @@ def create_app(
     app.include_router(router, prefix=settings.service_prefix.rstrip("/"))
     app.include_router(web.router, prefix=settings.service_prefix.rstrip("/"))
     _add_error_handlers(app)
+    app.middleware("http")(_deny_framing)
     return app

@@ -35,8 +35,8 @@ collection removes the rest.
 Served behind the hub at `/services/notebook-publisher/api/notebooks`. Every
 call needs `Authorization: token <JupyterHub token>`, e.g. the
 `JUPYTERHUB_API_TOKEN` of a single-user server, or the page's session cookie
-(below), in which case a `POST`, `PUT` or `DELETE` also needs the page's
-`X-XSRFToken` header.
+(below), in which case every call also needs the page's `X-XSRFToken`
+header.
 
 | Method and path | Does |
 |---|---|
@@ -73,12 +73,15 @@ hub page:
    carries an XSRF token, an HMAC of the session's hub token keyed with the
    service's API token, and the unpublish button sends it with its `DELETE`.
 4. Users' servers at `/user/<name>/` are the same origin as the page, so a
-   script there could otherwise read the page, XSRF token included, with the
-   victim's cookie, and that includes a `no-cors` fetch, whose response is
-   opaque only cross-origin. So a cookie request needs the XSRF token unless
-   it is a `GET` or `HEAD` top-level navigation (`Sec-Fetch-Mode: navigate`),
-   or carries no `Sec-Fetch-Mode` at all. The page
-   itself answers only those. Requests with an Authorization header never need
+   script there could otherwise read the page, XSRF token included, or the
+   API with the victim's cookie, and that includes a `no-cors` fetch, whose
+   response is opaque only cross-origin, and an iframe, whose load is a
+   navigation too. So every cookie request to the API needs the XSRF token,
+   whatever its method, and the page answers only a top-level navigation
+   (`Sec-Fetch-Mode: navigate` with `Sec-Fetch-Dest: document`, or neither
+   header, from a browser too old to send them). Every response also carries
+   `Content-Security-Policy: frame-ancestors 'none'` and
+   `X-Frame-Options: DENY`. Requests with an Authorization header never need
    the XSRF token.
 
 The OAuth state lives in the process for up to 10 minutes, so a login spans

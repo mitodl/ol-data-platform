@@ -24,7 +24,6 @@ from notebook_publisher.auth import (
     HUB_SESSION_COOKIE,
     XSRF_HEADER,
     HubAuthDep,
-    needs_xsrf,
     user_for_token,
     xsrf_token,
 )
@@ -111,6 +110,24 @@ def _statuses(publisher: Publisher, user: str) -> list[NotebookStatus]:
     return statuses
 
 
+def _top_level_navigation(request: Request) -> bool:
+    """Return whether the request is the browser opening the page itself.
+
+    The page carries the XSRF token, so only a page that can't read the answer
+    may get it. A user's server at /user/<name>/ is the same origin, so a
+    script there can read anything it fetches, in no-cors mode too (a no-cors
+    response is opaque only cross-origin), and anything it loads in an iframe,
+    which is a navigation as well. Only a top-level navigation hides the page
+    from whoever started it. A request without the Sec-Fetch headers comes
+    from a browser too old to send them, or from no browser, and is let
+    through.
+    """
+    return (
+        request.headers.get("Sec-Fetch-Mode", "navigate") == "navigate"
+        and request.headers.get("Sec-Fetch-Dest", "document") == "document"
+    )
+
+
 def _recent_log(logs: str) -> str:
     return "\n".join(logs.splitlines()[-LOG_LINES_SHOWN:])
 
@@ -124,9 +141,7 @@ def page_without_slash(hub_auth: HubAuthDep) -> Response:
 @router.get("/")
 async def notebooks_page(request: Request, hub_auth: HubAuthDep) -> Response:
     """List the caller's published notebooks, logging the browser in first."""
-    # The page carries the XSRF token, so a script must not be able to read it
-    # (see needs_xsrf); only a top-level navigation gets it.
-    if needs_xsrf(request):
+    if not _top_level_navigation(request):
         raise HTTPException(
             status.HTTP_403_FORBIDDEN, "Open this page in the browser's address bar."
         )
@@ -157,7 +172,7 @@ async def notebooks_page(request: Request, hub_auth: HubAuthDep) -> Response:
             "Content-Security-Policy": (
                 f"default-src 'none'; script-src 'nonce-{nonce}';"
                 f" style-src 'nonce-{nonce}'; connect-src 'self'; base-uri 'none';"
-                " form-action 'none'; frame-ancestors 'none'"
+                " form-action 'none'"
             ),
             # It carries the session's XSRF token and the apps' logs.
             "Cache-Control": "no-store",
