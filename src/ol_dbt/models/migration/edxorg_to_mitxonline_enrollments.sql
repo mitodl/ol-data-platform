@@ -78,13 +78,12 @@ with combined_enrollments as (
 , edx_signatories as (
     select
         edx_signatory.courserun_readable_id
-        , array_distinct(
-            {{ array_agg_filter(
-                'edx_signatory.signatory_normalized_name'
-                , "edx_signatory.signatory_normalized_name <> ''"
-                , order_by='edx_signatory.signatory_normalized_name nulls last'
-            ) }}
-          ) as signatory_names
+        , {{ array_agg_filter(
+            'edx_signatory.signatory_normalized_name'
+            , "edx_signatory.signatory_normalized_name <> ''"
+            , order_by='edx_signatory.signatory_normalized_name nulls last'
+            , distinct=true
+        ) }} as signatory_names
         , {{ array_sort(
             'array_distinct(' ~ array_agg_filter(
                 'mitxonline_signatory.wagtail_page_id'
