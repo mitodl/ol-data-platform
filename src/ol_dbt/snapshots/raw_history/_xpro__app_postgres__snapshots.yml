@@ -2923,6 +2923,26 @@ snapshots:
   - name: id
     description: >-
       primary key of the xpro/app_postgres wagtailcore_revision record.
+  - name: content
+    description: content of the revision stored as a JSON string
+  - name: user_id
+    description: >-
+      foreign key to users_user representing the user who made the revision
+  - name: object_id
+    description: >-
+      foreign key to wagtailcore_page representing the page being revised
+  - name: object_str
+    description: title of the page being revised
+  - name: content_type_id
+    description: >-
+      foreign key to django_contenttype representing the type of page being revised
+  - name: base_content_type_id
+    description: >-
+      foreign key to django_contenttype representing the base type of page being revised
+  - name: approved_go_live_at
+    description: timestamp for when the revision was approved to go live
+  - name: created_at
+    description: timestamp for when the revision was created
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
