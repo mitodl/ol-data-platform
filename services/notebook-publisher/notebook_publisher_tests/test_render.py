@@ -41,6 +41,10 @@ def test_notebook_runs_as_the_published_service_account(settings: Settings) -> N
     assert overrides["automountServiceAccountToken"] is False
     assert overrides["securityContext"]["runAsNonRoot"] is True
     assert "--base-url=/q3" in overrides["containers"][0]["args"]
+    assert (
+        "--allow-origins=https://apps.nb-ci.data.ol.mit.edu"
+        in overrides["containers"][0]["args"]
+    )
     assert {c["name"] for c in overrides["initContainers"]} == set(
         render.INIT_CONTAINERS
     )
