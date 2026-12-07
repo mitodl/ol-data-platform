@@ -44,7 +44,8 @@ const POLL_INTERVAL_MS = 2000;
 /**
  * How long polls may keep failing before the dialog stops waiting. The
  * server's own wait ends in under 9 minutes: a 30s name lookup, a 60s
- * `marimo check` and the publisher's 420s.
+ * `marimo check` run on this server, then up to 420s for the publisher, which
+ * covers the publisher's own check and the rollout.
  */
 const MAX_UNREACHABLE_MS = 2 * 60 * 1000;
 /**

@@ -4,8 +4,9 @@ The browser holds this server's token, not a hub token the notebook publisher
 accepts, so the server calls the publisher with its own JUPYTERHUB_API_TOKEN,
 as the ``ol-notebook`` command does in a terminal.
 
-A publish holds its request to the publisher open until the app serves, up to
-``PUBLISH_TIMEOUT_SECONDS`` after a ``marimo check`` of up to a minute. A
+A publish runs ``marimo check`` on this server for up to a minute, then holds
+its request to the publisher open until the app serves, for up to
+``PUBLISH_TIMEOUT_SECONDS`` (the publisher's own check and the rollout). A
 browser request held that long would depend on every proxy between the browser
 and this server waiting as long. So ``POST /publish`` starts the publish in a
 thread and answers at once, and the frontend polls ``GET /publish/<id>``.
