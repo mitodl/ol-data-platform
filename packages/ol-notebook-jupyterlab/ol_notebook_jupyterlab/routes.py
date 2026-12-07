@@ -113,19 +113,20 @@ class _Handler(APIHandler):
         :param path: Relative to the server's root directory.
         :returns: The file, or None after refusing the request.
         """
-        # Normalized but not resolved, as Jupyter's FileContentsManager does:
-        # ".." can't climb out of the root, and a symlink the user put in it
-        # can be published as it can be opened. ServerApp makes the root
-        # absolute.
-        root = Path(self.settings["server_root_dir"])
-        notebook = Path(os.path.normpath(root / path.lstrip("/")))
-        if not notebook.is_relative_to(root) or not notebook.is_file():
+        # Resolved, so neither ".." nor a symlink reaches a file outside the
+        # root. Stricter than Jupyter's FileContentsManager, which opens a
+        # symlink pointing out of the root.
+        root = os.path.realpath(self.settings["server_root_dir"])
+        notebook = os.path.realpath(Path(root, path.lstrip("/")))
+        if not notebook.startswith(root.rstrip(os.sep) + os.sep) or not (
+            Path(notebook).is_file()
+        ):
             self._refuse(404, f"No file at {path}.")
             return None
-        if notebook.suffix != ".py":
+        if not notebook.endswith(".py"):
             self._refuse(400, f"{path} isn't a marimo notebook (.py).")
             return None
-        return notebook
+        return Path(notebook)
 
 
 class DefaultNameHandler(_Handler):
@@ -135,8 +136,9 @@ class DefaultNameHandler(_Handler):
     def get(self) -> None:
         """Answer ``{"name": ...}`` for the ``path`` query argument."""
         path = self.get_query_argument("path")
-        if (notebook := self._notebook(path)) is not None:
-            self.finish({"name": default_name(notebook)})
+        # Named for the file the user picked, not a symlink's target.
+        if self._notebook(path) is not None:
+            self.finish({"name": default_name(Path(path))})
 
 
 class PublishHandler(_Handler):

@@ -360,6 +360,7 @@ async def test_old_finished_jobs_are_pruned(
         ("work/report.py", "Report", 400, "can't be an app name"),
         ("work/report.py", "logout", 400, "reserved"),
         ("../outside.py", "report", 404, "No file"),
+        ("work/escape.py", "report", 404, "No file"),
         ("work/missing.py", "report", 404, "No file"),
         ("work/notes.txt", "report", 400, "isn't a marimo notebook"),
     ],
@@ -374,7 +375,9 @@ async def test_bad_requests_send_nothing(
     notebook: Path,
 ) -> None:
     (notebook.parent / "notes.txt").write_text(NOTEBOOK)
-    (notebook.parent.parent.parent / "outside.py").write_text(NOTEBOOK)
+    outside = notebook.parent.parent.parent / "outside.py"
+    outside.write_text(NOTEBOOK)
+    (notebook.parent / "escape.py").symlink_to(outside)
 
     response = await _start(jp_fetch, path=path, name=name)
 
