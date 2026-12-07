@@ -52,6 +52,7 @@ from ol_dbt_cli.lib.raw_fixtures import (
     row_parameters,
     unit_factories,
 )
+from ol_dbt_cli.lib.yaml_registry import SchemaFileError
 
 if TYPE_CHECKING:
     from mysql.connector.abstracts import MySQLConnectionAbstract
@@ -575,6 +576,10 @@ def scaffold(
     else:
         try:
             result = scaffold_from_tests(fixture, selected, dbt_dir)
+        except SchemaFileError as error:
+            # A subclass of ValueError, but the fix is the schema file, not a models dump.
+            err_console.print(f"[bold red]{escape(str(error))}")
+            sys.exit(1)
         except ValueError as error:
             err_console.print(
                 f"[bold red]No {escape(str(models_path))}, and {escape(str(error))}. Dump the app's models with "
