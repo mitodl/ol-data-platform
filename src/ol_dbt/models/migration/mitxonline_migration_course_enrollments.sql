@@ -39,7 +39,6 @@ with enrollments as (
         platform
         , user_fk
         , courserun_fk
-        , certificate_id
         , certificate_uuid
         , certificate_is_revoked
         , certificate_issued_on
@@ -51,26 +50,37 @@ with enrollments as (
     where platform in ('mitxpro', 'mitxonline') and certificate_scope = 'course' and is_current = true
 )
 
--- The signatories on each xPRO certificate page revision
+-- A few runs changed signatories mid-run; every certificate of a run takes its newest
+-- certificate's revision, as in mitxonline_migration_course_runs
+, xpro_run_revisions as (
+    select
+        courserun_id
+        , certificate_page_revision_id
+        , row_number() over (
+            partition by courserun_id
+            order by courseruncertificate_created_on desc nulls last, courseruncertificate_id desc
+        ) as row_num
+    from {{ ref('stg__mitxpro__app__postgres__courses_courseruncertificate') }}
+    where certificate_page_revision_id is not null
+)
+
 , xpro_revisions as (
     select
-        wagtailcore_revision_id
+        xpro_run_revisions.courserun_id
         , {{ json_array_field_values(
-            json_query_string('wagtailcore_revision_content', "'$.signatories'"), 'value', 'integer'
+            json_query_string('revisions.wagtailcore_revision_content', "'$.signatories'"), 'value', 'integer'
         ) }} as signatory_ids
-    from {{ ref('stg__mitxpro__app__postgres__cms_wagtailcore_revision') }}
-    where wagtailcore_revision_id in (
-        select distinct xpro_certificates.certificate_page_revision_id
-        from {{ ref('stg__mitxpro__app__postgres__courses_courseruncertificate') }} as xpro_certificates
-        where xpro_certificates.certificate_page_revision_id is not null
-    )
+    from xpro_run_revisions
+    inner join {{ ref('stg__mitxpro__app__postgres__cms_wagtailcore_revision') }} as revisions
+        on xpro_run_revisions.certificate_page_revision_id = revisions.wagtailcore_revision_id
+    where xpro_run_revisions.row_num = 1
 )
 
 -- The MITx Online signatory pages with the same names. The task creates the MITx Online
 -- certificate page with these pages, so the two lists match.
 , xpro_revision_signatories as (
     select
-        xpro_revisions.wagtailcore_revision_id
+        xpro_revisions.courserun_id
         , {{ array_sort(
             'array_distinct(' ~ array_agg_filter(
                 'mitxonline_signatories.wagtail_page_id'
@@ -86,9 +96,11 @@ with enrollments as (
         on xpro_signatories.cms_signatorypage_name = mitxonline_signatories.signatorypage_name
     -- unnest_sequence needs a length of 1 or more
     where {{ array_length('xpro_revisions.signatory_ids') }} > 0
-    group by xpro_revisions.wagtailcore_revision_id
-    -- A revision with a signatory that is not in MITx Online matches no revision
-    having count(*) = count(mitxonline_signatories.wagtail_page_id)
+    group by xpro_revisions.courserun_id
+    -- A revision with a signatory missing from xPRO or MITx Online matches no revision
+    having
+        count(*) = count(mitxonline_signatories.wagtail_page_id)
+        and count(*) = max({{ array_length('xpro_revisions.signatory_ids') }})
 )
 
 -- Every revision of each MITx Online course's certificate page, with its signatories
@@ -214,10 +226,10 @@ with enrollments as (
             and xpro_certificate.row_num = 1
             -- A revoked certificate matters only if MITx Online has one to revoke
             and (xpro_certificate.certificate_is_revoked = false or mitxonline_certificate.user_fk is not null)
-    left join {{ ref('stg__mitxpro__app__postgres__courses_courseruncertificate') }} as xpro_certificate_record
-        on xpro_certificate.certificate_id = cast(xpro_certificate_record.courseruncertificate_id as varchar)
     left join xpro_revision_signatories
-        on xpro_certificate_record.certificate_page_revision_id = xpro_revision_signatories.wagtailcore_revision_id
+        on
+            xpro_runs.source_id = xpro_revision_signatories.courserun_id
+            and xpro_certificate.user_fk is not null
     left join {{ ref('int__mitxonline__course_runs') }} as mitxonline_run_courses
         on mitxonline_runs.source_id = mitxonline_run_courses.courserun_id
     left join mitxonline_certificate_revisions
