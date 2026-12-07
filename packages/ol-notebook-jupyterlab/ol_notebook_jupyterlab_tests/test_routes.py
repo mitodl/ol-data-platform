@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import threading
+import time
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -10,6 +11,7 @@ from typing import Any
 
 import ol_notebook.publisher as client
 import pytest
+from ol_notebook_jupyterlab import routes
 from tornado.httpclient import HTTPResponse
 
 API = "/services/notebook-publisher/api/notebooks"
@@ -310,6 +312,46 @@ async def test_unexpected_error_fails_the_job(
 
     assert job["state"] == "failed"
     assert "JUPYTERHUB_API_TOKEN" in job["message"]
+
+
+async def test_reply_without_a_url_fails_the_job(
+    jp_fetch: Fetch,
+    publisher: FakePublisher,
+    fake_marimo: Path,  # noqa: ARG001
+    notebook: Path,  # noqa: ARG001
+) -> None:
+    publisher.respond("GET", f"{API}/report", *NOT_FOUND)
+    publisher.respond("POST", API, 201)  # an empty body
+
+    started = json.loads((await _start(jp_fetch)).body)
+    job = await _poll(jp_fetch, started["id"], _finished)
+
+    assert job["state"] == "failed"
+    assert "unexpectedly" in job["message"]
+    assert job["finished_at"] is not None
+
+
+async def test_old_finished_jobs_are_pruned(
+    jp_fetch: Fetch,
+    jp_serverapp: Any,
+    publisher: FakePublisher,
+    fake_marimo: Path,  # noqa: ARG001
+    notebook: Path,  # noqa: ARG001
+) -> None:
+    publisher.respond("GET", f"{API}/report", *NOT_FOUND)
+    publisher.respond("POST", API, 201, STATUS)
+    jobs = jp_serverapp.web_app.settings[routes.JOBS_SETTING]
+    old = routes.PublishJob(path="work/report.py", name="old", state="published")
+    old.finished_at = time.time() - routes.FINISHED_JOB_TTL_SECONDS - 1
+    recent = routes.PublishJob(path="work/report.py", name="recent", state="failed")
+    recent.finished_at = time.time()
+    jobs.update({old.id: old, recent.id: recent})
+
+    started = json.loads((await _start(jp_fetch)).body)
+    await _poll(jp_fetch, started["id"], _finished)
+
+    assert old.id not in jobs
+    assert recent.id in jobs
 
 
 @pytest.mark.parametrize(

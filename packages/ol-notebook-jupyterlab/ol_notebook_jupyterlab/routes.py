@@ -14,6 +14,7 @@ thread and answers at once, and the frontend polls ``GET /publish/<id>``.
 import logging
 import os
 import threading
+import time
 import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -27,6 +28,8 @@ from tornado.web import Application
 
 NAMESPACE = "ol-notebook-jupyterlab"
 JOBS_SETTING = "ol_notebook_jupyterlab_jobs"
+# How long a finished publish stays pollable, well past the dialog's wait.
+FINISHED_JOB_TTL_SECONDS = 60 * 60
 
 log = logging.getLogger(__name__)
 
@@ -49,6 +52,8 @@ class PublishJob:
     git_commit_recorded: bool | None = None
     #: Why the publish failed.
     message: str | None = None
+    #: When it finished, in seconds since the epoch.
+    finished_at: float | None = None
 
     @property
     def running(self) -> bool:
@@ -70,19 +75,24 @@ class PublishJob:
 
         try:
             published = publish(notebook, self.name, on_upload=uploading)
-        except PublisherError as error:
-            self.message = str(error)
-            self.state = "failed"
-        # Anything else would end the thread with the job still "checking",
-        # and the frontend polling it until it gives up.
-        except Exception as error:
-            log.exception("Publishing %s as %r failed", notebook, self.name)
-            self.message = f"Publishing failed unexpectedly: {error!r}"
-            self.state = "failed"
-        else:
             self.url = published.notebook["url"]
             self.git_commit_recorded = published.git_commit_recorded
-            self.state = "published"
+        except PublisherError as error:
+            self._finish("failed", str(error))
+        # Anything else, e.g. a reply with no URL, would end the thread with
+        # the job still running, and the frontend polling it until it gives up.
+        except Exception as error:
+            log.exception("Publishing %s as %r failed", notebook, self.name)
+            self._finish("failed", f"Publishing failed unexpectedly: {error!r}")
+        else:
+            self._finish("published")
+
+    def _finish(
+        self, state: Literal["published", "failed"], message: str | None = None
+    ) -> None:
+        self.message = message
+        self.finished_at = time.time()
+        self.state = state
 
 
 class _Handler(APIHandler):
@@ -156,6 +166,13 @@ class PublishHandler(_Handler):
         if any(job.running and job.name == name for job in self.jobs.values()):
             self._refuse(409, f"{name!r} is already being published.")
             return
+        cutoff = time.time() - FINISHED_JOB_TTL_SECONDS
+        for stale in [
+            job_id
+            for job_id, job in self.jobs.items()
+            if job.finished_at is not None and job.finished_at < cutoff
+        ]:
+            del self.jobs[stale]
         job = PublishJob(path=body["path"], name=name)
         self.jobs[job.id] = job
         threading.Thread(

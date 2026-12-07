@@ -24,6 +24,7 @@ export interface IPublishJob {
   url: string | null;
   git_commit_recorded: boolean | null;
   message: string | null;
+  finished_at: number | null;
 }
 
 /**
@@ -46,6 +47,11 @@ const POLL_INTERVAL_MS = 2000;
  * `marimo check` and the publisher's 420s.
  */
 const MAX_UNREACHABLE_MS = 2 * 60 * 1000;
+/**
+ * How long the dialog waits in all, past the server's own wait, in case the
+ * server's thread never reports an end.
+ */
+const MAX_WAIT_MS = 10 * 60 * 1000;
 
 const KEYCLOAK_NOTE =
   'The app is served to anyone who can log in with MIT Open Learning ' +
@@ -242,6 +248,7 @@ async function follow(
 ): Promise<IProgress> {
   let progress: IProgress = { job, state: job.state, unreachable: false };
   let unreachableSince: number | null = null;
+  const startedAt = Date.now();
   while (isRunning(progress.state)) {
     await sleep(POLL_INTERVAL_MS);
     try {
@@ -263,6 +270,9 @@ async function follow(
         state: forgotten || givenUp ? 'unknown' : progress.state,
         unreachable: true
       };
+    }
+    if (isRunning(progress.state) && Date.now() - startedAt > MAX_WAIT_MS) {
+      progress = { ...progress, state: 'unknown' };
     }
     onUpdate(progress);
   }

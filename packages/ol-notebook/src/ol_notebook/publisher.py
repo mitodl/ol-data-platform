@@ -232,7 +232,7 @@ def check_name(name: str) -> None:
         )
         raise PublisherError(msg)
     if name in RESERVED_NAMES:
-        msg = f"{name!r} is reserved on the apps host; pick another name."
+        msg = f"{name!r} is reserved on the apps host."
         raise PublisherError(msg)
 
 
