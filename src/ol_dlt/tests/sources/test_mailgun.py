@@ -2,6 +2,7 @@
 
 import base64
 import json
+import runpy
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -204,6 +205,23 @@ def test_build_source_reads_the_region_and_start_from_the_env(
         float(_query(first)["begin"])
         == (EVENTS_START + timedelta(hours=12)).timestamp()
     )
+
+
+def test_an_events_start_without_an_offset_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MAILGUN_EVENTS_START", "2026-11-01T12:00:00")
+    with pytest.raises(ValueError, match="UTC offset"):
+        mailgun.build_source()
+
+
+def test_python_dash_m_runs_one_load(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[Any] = []
+    monkeypatch.setattr(
+        mailgun.mailgun_pipeline, "run", lambda source: calls.append(source)
+    )
+    runpy.run_module("ol_dlt.sources.mailgun", run_name="__main__")
+    assert len(calls) == 1
 
 
 def test_requests_authenticate_as_api_with_the_key(fake_mailgun: FakeMailgun) -> None:

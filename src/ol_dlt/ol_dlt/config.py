@@ -29,6 +29,8 @@ from typing import Any, Literal
 import dlt
 from dlt.destinations import filesystem
 
+from ol_dlt import vault
+
 DEFAULT_PROFILE = "dev"
 
 # Profiles that run against a deployed environment: Glue catalog, the raw data
@@ -233,6 +235,30 @@ def require_secrets(**named_values: str | None) -> dict[str, str]:
         msg = f"Missing required credentials: {', '.join(missing)}"
         raise ValueError(msg)
     return {name: value for name, value in named_values.items() if value is not None}
+
+
+def deployed_or_local_secret(  # noqa: PLR0913
+    explicit: str | None,
+    env_var: str,
+    *,
+    vault_mount: str,
+    vault_path: str,
+    vault_key: str,
+    kv_version: int = 1,
+) -> str:
+    """Resolve a credential from Vault when deployed, else ``explicit`` or ``env_var``.
+
+    Deployed profiles ignore ``explicit`` and the environment, so a stray env
+    var can't stand in for the managed secret. Raises naming ``env_var`` when
+    the value is absent or empty either way.
+    """
+    if active_profile() in DEPLOYED_PROFILES:
+        value: str | None = vault.read_kv_secret(
+            vault_mount, vault_path, kv_version=kv_version
+        )[vault_key]
+    else:
+        value = resolve_secret(explicit, env_var)
+    return require_secrets(**{env_var: value})[env_var]
 
 
 # Minimum fraction of the last successful load's row count a "replace" fetch
