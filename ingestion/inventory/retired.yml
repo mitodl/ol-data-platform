@@ -1402,3 +1402,78 @@ retired:
     signs off on dropping them.
   frozen: true
   modeled: false
+- deployment: open_discussions
+  layer: reddit_postgres
+  raw_tables:
+  - raw__open_discussions__reddit__postgres__authorize_account_id
+  - raw__open_discussions__reddit__postgres__authorize_pay_id
+  - raw__open_discussions__reddit__postgres__bids
+  - raw__open_discussions__reddit__postgres__promotion_weight
+  - raw__open_discussions__reddit__postgres__reddit_data_account
+  - raw__open_discussions__reddit__postgres__reddit_data_award
+  - raw__open_discussions__reddit__postgres__reddit_data_comment
+  - raw__open_discussions__reddit__postgres__reddit_data_link
+  - raw__open_discussions__reddit__postgres__reddit_data_message
+  - raw__open_discussions__reddit__postgres__reddit_data_promocampaign
+  - raw__open_discussions__reddit__postgres__reddit_data_rel_flair
+  - raw__open_discussions__reddit__postgres__reddit_data_rel_friend
+  - raw__open_discussions__reddit__postgres__reddit_data_rel_inbox_account_comment
+  - raw__open_discussions__reddit__postgres__reddit_data_rel_inbox_account_message
+  - raw__open_discussions__reddit__postgres__reddit_data_rel_moderatorinbox
+  - raw__open_discussions__reddit__postgres__reddit_data_rel_report_account_comment
+  - raw__open_discussions__reddit__postgres__reddit_data_rel_report_account_link
+  - raw__open_discussions__reddit__postgres__reddit_data_rel_report_account_message
+  - raw__open_discussions__reddit__postgres__reddit_data_rel_report_account_subreddit
+  - raw__open_discussions__reddit__postgres__reddit_data_rel_srmember
+  - raw__open_discussions__reddit__postgres__reddit_data_rel_trophy
+  - raw__open_discussions__reddit__postgres__reddit_data_subreddit
+  - raw__open_discussions__reddit__postgres__reddit_gold
+  - raw__open_discussions__reddit__postgres__reddit_hardcache
+  - raw__open_discussions__reddit__postgres__reddit_mail_queue
+  - raw__open_discussions__reddit__postgres__reddit_opt_out
+  - raw__open_discussions__reddit__postgres__reddit_reject_mail
+  - raw__open_discussions__reddit__postgres__reddit_rel_flair
+  - raw__open_discussions__reddit__postgres__reddit_rel_friend
+  - raw__open_discussions__reddit__postgres__reddit_rel_inbox_account_comment
+  - raw__open_discussions__reddit__postgres__reddit_rel_inbox_account_message
+  - raw__open_discussions__reddit__postgres__reddit_rel_moderatorinbox
+  - raw__open_discussions__reddit__postgres__reddit_rel_report_account_comment
+  - raw__open_discussions__reddit__postgres__reddit_rel_report_account_link
+  - raw__open_discussions__reddit__postgres__reddit_rel_report_account_message
+  - raw__open_discussions__reddit__postgres__reddit_rel_report_account_subreddit
+  - raw__open_discussions__reddit__postgres__reddit_rel_srmember
+  - raw__open_discussions__reddit__postgres__reddit_rel_trophy
+  - raw__open_discussions__reddit__postgres__reddit_sent_mail
+  - raw__open_discussions__reddit__postgres__reddit_thing_account
+  - raw__open_discussions__reddit__postgres__reddit_thing_award
+  - raw__open_discussions__reddit__postgres__reddit_thing_comment
+  - raw__open_discussions__reddit__postgres__reddit_thing_link
+  - raw__open_discussions__reddit__postgres__reddit_thing_message
+  - raw__open_discussions__reddit__postgres__reddit_thing_promocampaign
+  - raw__open_discussions__reddit__postgres__reddit_thing_subreddit
+  - raw__open_discussions__reddit__postgres__reddit_type
+  - raw__open_discussions__reddit__postgres__reddit_type_rel
+  - raw__open_discussions__reddit__postgres__traffic_aggregate
+  - raw__open_discussions__reddit__postgres__traffic_click
+  - raw__open_discussions__reddit__postgres__traffic_clicktarget
+  - raw__open_discussions__reddit__postgres__traffic_lang
+  - raw__open_discussions__reddit__postgres__traffic_srpaths
+  - raw__open_discussions__reddit__postgres__traffic_subreddits
+  - raw__open_discussions__reddit__postgres__traffic_subscriptions
+  - raw__open_discussions__reddit__postgres__traffic_thing
+  - raw__open_discussions__reddit__postgres__traffic_thingtarget
+  retired_on: '2026-02-02'
+  reason: >-
+    The Open Discussions Reddit Postgres source has no Airbyte connection, so
+    nothing loads these tables, and no inventory unit, dbt source or Dagster
+    code declares them. Open Discussions is out of the dlt migration by the
+    owner's decision of 2026-12-04 (see the open_discussions/app_postgres
+    entry above). The date is when the last data landed: reddit_data_link's
+    newest Iceberg commit, 2026-02-02T16:03Z, is the newest across the 57.
+    The 20 that hold rows last changed that day, and the 37 empty ones on
+    2025-12-10. 8,037,744 rows in all, read from each table's current Iceberg
+    snapshot in production raw on 2026-12-07. Frozen until someone checks
+    whether they hold anything no other copy holds and signs off on dropping
+    them.
+  frozen: true
+  modeled: false
