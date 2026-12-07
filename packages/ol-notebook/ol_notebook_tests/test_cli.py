@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import ol_notebook.cli as cli
+import ol_notebook.publisher as client
 import pytest
 
 API = "/services/notebook-publisher/api/notebooks"
@@ -107,7 +108,7 @@ def publisher(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakePublisher]:
     thread.start()
     fake.base_url = f"http://127.0.0.1:{server.server_port}"
     # The real publisher_url refuses http; it's tested on its own below.
-    monkeypatch.setattr(cli, "publisher_url", lambda: fake.base_url + API)
+    monkeypatch.setattr(client, "publisher_url", lambda: fake.base_url + API)
     monkeypatch.setenv("JUPYTERHUB_API_TOKEN", "server-token")
     yield fake
     server.shutdown()
@@ -181,13 +182,13 @@ def test_publisher_url_from_hub_api_url(
     api_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("JUPYTERHUB_API_URL", api_url)
-    assert cli.publisher_url() == f"https://nb.example{API}"
+    assert client.publisher_url() == f"https://nb.example{API}"
 
 
 def test_publisher_url_refuses_http(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("JUPYTERHUB_API_URL", "http://hub:8081/hub/api")
-    with pytest.raises(cli.PublisherError, match="not HTTPS"):
-        cli.publisher_url()
+    with pytest.raises(client.PublisherError, match="not HTTPS"):
+        client.publisher_url()
 
 
 @pytest.mark.parametrize(
@@ -200,7 +201,7 @@ def test_publisher_url_refuses_http(monkeypatch: pytest.MonkeyPatch) -> None:
     ],
 )
 def test_default_name(file_name: str, expected: str) -> None:
-    assert cli._default_name(Path(file_name)) == expected
+    assert client.default_name(Path(file_name)) == expected
 
 
 def test_publish_new_notebook(
@@ -265,7 +266,7 @@ def test_uncommitted_changes_send_no_commit(notebook: Path) -> None:
     _commit(notebook.parent, "git@github.com:mitodl/notebooks.git")
     notebook.write_text(NOTEBOOK + "\n# edited\n")
 
-    assert cli.git_provenance(notebook, notebook.read_text()) == {
+    assert client.git_provenance(notebook, notebook.read_text()) == {
         "git_remote": "git@github.com:mitodl/notebooks.git"
     }
 
@@ -273,7 +274,7 @@ def test_uncommitted_changes_send_no_commit(notebook: Path) -> None:
 def test_committed_notebook_sends_its_commit(notebook: Path) -> None:
     commit = _commit(notebook.parent, "git@github.com:mitodl/notebooks.git")
 
-    assert cli.git_provenance(notebook, notebook.read_text())["git_commit"] == commit
+    assert client.git_provenance(notebook, notebook.read_text())["git_commit"] == commit
 
 
 def test_commit_made_after_reading_the_source_is_not_recorded(notebook: Path) -> None:
@@ -292,14 +293,14 @@ def test_commit_made_after_reading_the_source_is_not_recorded(notebook: Path) ->
         "edit",
     )
 
-    assert "git_commit" not in cli.git_provenance(notebook, published)
+    assert "git_commit" not in client.git_provenance(notebook, published)
 
 
 def test_ignored_notebook_sends_no_commit(notebook: Path) -> None:
     (notebook.parent / ".gitignore").write_text("report.py\n")
     _commit(notebook.parent, "git@github.com:mitodl/notebooks.git")
 
-    assert "git_commit" not in cli.git_provenance(notebook, notebook.read_text())
+    assert "git_commit" not in client.git_provenance(notebook, notebook.read_text())
 
 
 @pytest.mark.parametrize(
@@ -400,7 +401,7 @@ def test_slow_marimo_check_times_out(
     publisher.respond(
         "GET", f"{API}/report", 404, {"detail": "No notebook named report."}
     )
-    monkeypatch.setattr(cli, "MARIMO_CHECK_TIMEOUT_SECONDS", 1)
+    monkeypatch.setattr(client, "MARIMO_CHECK_TIMEOUT_SECONDS", 1)
     monkeypatch.setenv("FAKE_MARIMO_SLEEP", "5")
 
     with pytest.raises(SystemExit):
@@ -539,7 +540,7 @@ def test_requests_keep_the_connection_alive_while_waiting(
     and NLBs drop after 350s idle unless keepalive probes restart their timer.
     """
     options: list[tuple[int, int, int]] = []
-    enable = cli._enable_keepalive
+    enable = client._enable_keepalive
 
     def recording(sock: socket.socket) -> None:
         enable(sock)
@@ -551,17 +552,17 @@ def test_requests_keep_the_connection_alive_while_waiting(
             )
         )
 
-    monkeypatch.setattr(cli, "_enable_keepalive", recording)
+    monkeypatch.setattr(client, "_enable_keepalive", recording)
     publisher.respond("GET", API, 200, [])
 
     cli.app(["list"], result_action="return_value")
 
-    assert options == [(1, cli.KEEPALIVE_SECONDS, cli.KEEPALIVE_SECONDS)]
-    assert cli.KEEPALIVE_SECONDS < 350  # AWS's idle timeout
+    assert options == [(1, client.KEEPALIVE_SECONDS, client.KEEPALIVE_SECONDS)]
+    assert client.KEEPALIVE_SECONDS < 350  # AWS's idle timeout
 
 
 def test_https_requests_use_the_keepalive_connection() -> None:
     # OpenerDirector.handlers is set at runtime but missing from typeshed.
-    handlers = {type(handler) for handler in vars(cli._opener)["handlers"]}
-    assert cli._KeepaliveHTTPSHandler in handlers
+    handlers = {type(handler) for handler in vars(client._opener)["handlers"]}
+    assert client._KeepaliveHTTPSHandler in handlers
     assert urllib.request.HTTPSHandler not in handlers

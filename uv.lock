@@ -3224,7 +3224,7 @@ openai = [
 
 [[package]]
 name = "ol-notebook"
-version = "0.3.0"
+version = "0.4.0"
 source = { editable = "packages/ol-notebook" }
 dependencies = [
     { name = "mysql-connector-python" },

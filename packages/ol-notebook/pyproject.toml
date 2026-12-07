@@ -2,7 +2,7 @@
 name = "ol-notebook"
 # Bump on every change: uv treats a rebuilt wheel with an unchanged version as
 # already installed in an existing notebook environment.
-version = "0.3.0"
+version = "0.4.0"
 description = "Helpers for MIT Open Learning marimo notebooks, in JupyterHub and as published apps"
 authors = [{ name = "MIT Open Learning Engineering", email = "ol-data@mit.edu" }]
 readme = "README.md"
