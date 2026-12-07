@@ -1,5 +1,6 @@
 """Request models and the checks a notebook passes before it is published."""
 
+import os
 import re
 import subprocess
 import sys
@@ -119,6 +120,17 @@ def check_notebook(content: str, settings: Settings) -> None:
     run_marimo_check(content, settings)
 
 
+# What `marimo check` reads from the environment: PATH, and HOME for its user
+# config. The rest of the publisher's environment, its hub API token above all,
+# stays out of the subprocess.
+MARIMO_CHECK_ENV = ("PATH", "HOME", "LANG", "LC_ALL")
+
+
+def marimo_check_env() -> dict[str, str]:
+    """Return the environment `marimo check` runs with."""
+    return {name: os.environ[name] for name in MARIMO_CHECK_ENV if name in os.environ}
+
+
 def run_marimo_check(content: str, settings: Settings) -> None:
     """Run `marimo check` on the notebook, as `marimo run` would read it.
 
@@ -134,6 +146,7 @@ def run_marimo_check(content: str, settings: Settings) -> None:
                 text=True,
                 timeout=settings.marimo_check_timeout_seconds,
                 check=False,
+                env=marimo_check_env(),
             )
         except subprocess.TimeoutExpired as error:
             msg = f"`marimo check` took over {settings.marimo_check_timeout_seconds}s."

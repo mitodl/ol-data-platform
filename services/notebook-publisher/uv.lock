@@ -797,6 +797,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
+    { name = "jinja2" },
     { name = "jupyterhub" },
     { name = "kubernetes" },
     { name = "marimo" },
@@ -814,6 +815,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
+    { name = "jinja2", specifier = ">=3.1" },
     { name = "jupyterhub", specifier = ">=6.2,<7" },
     { name = "kubernetes", specifier = ">=31" },
     { name = "marimo", specifier = "==0.25.2" },
