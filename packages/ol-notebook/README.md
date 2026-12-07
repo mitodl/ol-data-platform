@@ -31,8 +31,13 @@ commit.
 `ol-notebook list`, `ol-notebook status <name>`, `ol-notebook logs <name>` and
 `ol-notebook unpublish <name>` act on the notebooks you published.
 
+In JupyterLab, "Publish notebook…" in the file browser's context menu for a
+`.py` file, or in the command palette, does the same from a dialog
+(packages/ol-notebook-jupyterlab). Both publish through
+`ol_notebook.publisher`.
+
 The command's dependencies are the `cli` extra, which images/marimo-jupyterlab
-installs as a uv tool. Notebooks that name `ol-notebook` in their header don't
+installs in the JupyterLab server's environment. Notebooks that name `ol-notebook` in their header don't
 get them, so the `ol-notebook` script in a notebook's environment doesn't run.
 
 ## Querying StarRocks as the viewer

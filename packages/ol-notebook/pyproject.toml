@@ -26,7 +26,8 @@ dependencies = [
 repository = "https://github.com/mitodl/ol-data-platform"
 
 [project.optional-dependencies]
-# The `ol-notebook` command, installed as a uv tool in images/marimo-jupyterlab.
+# The `ol-notebook` command, installed in the JupyterLab server's environment in
+# images/marimo-jupyterlab.
 # An extra so notebooks that name ol-notebook in their header don't get it.
 cli = ["cyclopts>=5.5", "rich>=14"]
 
