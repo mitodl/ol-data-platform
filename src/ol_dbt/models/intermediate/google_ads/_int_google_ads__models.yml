@@ -237,7 +237,7 @@ models:
     description: bigint, enabled phrase keywords in enabled ad groups
   - name: exact_keyword_count
     description: bigint, enabled exact keywords in enabled ad groups
-  - name: unique_keyword_count
+  - name: positive_keyword_count
     description: bigint, distinct enabled keyword texts in enabled ad groups
   - name: ad_group_negative_keyword_count
     description: bigint, enabled negative keywords in enabled ad groups
@@ -391,7 +391,7 @@ models:
     - accepted_values:
         arguments:
           values: [configured, clicked]
-  - name: unique_keyword_count
+  - name: positive_keyword_count
     description: bigint, distinct positive keywords across match types
   - name: broad_keyword_count
     description: bigint, broad match keywords
@@ -413,7 +413,7 @@ models:
     description: str, phrase match negative keywords, sorted and joined with "; "
   - name: negative_exact_keywords
     description: str, exact match negative keywords, sorted and joined with "; "
-  - name: unique_keywords
+  - name: positive_keywords
     description: str, every positive keyword, sorted and joined with "; "
   - name: negative_keywords
     description: str, every negative keyword, sorted and joined with "; "
@@ -454,7 +454,7 @@ models:
     description: str, phrase match keywords, sorted and joined with "; "
   - name: exact_keywords
     description: str, exact match keywords, sorted and joined with "; "
-  - name: unique_keywords
+  - name: positive_keywords
     description: str, every positive keyword, sorted and joined with "; "
   - name: negative_broad_keywords
     description: str, broad match negative keywords
