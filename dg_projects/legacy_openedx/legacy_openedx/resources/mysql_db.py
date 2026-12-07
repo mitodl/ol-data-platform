@@ -208,6 +208,7 @@ class VaultMySQLClientFactory(ConfigurableResource["VaultMySQLClientFactory"]):
         with contextlib.suppress(Exception):
             if self._client is not None:
                 self._client.connection.close()
+        self._client = None
         username, password = self._generate_credentials()
         for attempt in range(_CONNECT_RETRIES):
             try:
