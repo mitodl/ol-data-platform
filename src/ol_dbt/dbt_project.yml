@@ -55,6 +55,14 @@ vars:
       "production_analyst", "read_only_production"]
     starrocks: ["ol_data_analyst", "ol_business_analyst", "ol_commerce_operations",
       "ol_researcher", "ol_instructor", "ol_learner_support"]
+  # The Gravitino catalog over the same lake as each Glue catalog dbt builds in.
+  # The roles in grant_roles.starrocks are to read the lake only through it, so
+  # StarRocks applies the grants config there and not on the build catalog
+  # (macro starrocks__apply_grants). ol-infrastructure substructure/starrocks
+  # gravitino_catalog.catalog_name gives the names.
+  governed_catalogs:
+    ol_data_lake_qa: "ol_governed_lake_qa"
+    ol_data_lake_production: "ol_governed_lake_production"
 
   open_learning:
     platforms: ["Bootcamps", "xPro", "xPRO Emeritus", "xPRO Global Alumni", "MITx\
