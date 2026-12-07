@@ -1361,19 +1361,23 @@ _DATABASE_FREE_GRANT = re.compile(
 )
 
 
-def list_orphan_grants(cursor: Any, catalog: str) -> list[str]:  # noqa: ANN401
+def list_orphan_grants(cursor: Any, catalog: str, tables_from: str | None = None) -> list[str]:  # noqa: ANN401
     """Print and return each role's grant on *catalog* that names a table or database it lacks.
 
     A row on *catalog* that is neither a grant inside a database nor one that
     names no database exits the command, since its object can't be checked.
 
     :param cursor: a cursor of a login with GRANT on SYSTEM
-    :param catalog: an Iceberg catalog the login can list
+    :param catalog: the Iceberg catalog whose grants to check
+    :param tables_from: a catalog over the same lake to list databases and
+        tables from, when the login can't list *catalog* itself (defaults to
+        *catalog*)
     :returns: the GRANT statements, as SHOW GRANTS prints them
     :rtype: list[str]
     :raises SystemExit: when a row doesn't parse
     """
-    cursor.execute(f"SET CATALOG `{catalog}`")
+    listed = tables_from or catalog
+    cursor.execute(f"SET CATALOG `{listed}`")
     cursor.execute("SHOW ROLES")
     roles = [str(row[0]) for row in cursor.fetchall()]
     rows: list[str] = []
@@ -1381,7 +1385,7 @@ def list_orphan_grants(cursor: Any, catalog: str) -> list[str]:  # noqa: ANN401
         cursor.execute(f"SHOW GRANTS FOR ROLE `{role}`")
         rows += [str(statement) for _, grant_catalog, statement in cursor.fetchall() if grant_catalog == catalog]
     # External catalog names match case-insensitively in grants.
-    cursor.execute(f"SHOW DATABASES FROM `{catalog}`")
+    cursor.execute(f"SHOW DATABASES FROM `{listed}`")
     databases = {str(name).lower() for (name,) in cursor.fetchall()}
     tables: dict[str, set[str]] = {}
 
@@ -1391,7 +1395,7 @@ def list_orphan_grants(cursor: Any, catalog: str) -> list[str]:  # noqa: ANN401
         if table is None:
             return True
         if database not in tables:
-            cursor.execute(f"SHOW TABLES FROM {qualified_name(catalog, database)}")
+            cursor.execute(f"SHOW TABLES FROM {qualified_name(listed, database)}")
             tables[database] = {str(name).lower() for (name,) in cursor.fetchall()}
         return table in tables[database]
 
@@ -1438,7 +1442,7 @@ def orphan_grants(
         ),
     ] = None,
 ) -> None:
-    """List the grants on the lake catalog, ``ol_data_lake_<env>``, that name a table or database it lacks.
+    """List the grants on the lake catalogs that name a table or database the lake lacks.
 
     StarRocks keeps a table's grants on an Iceberg catalog after DROP TABLE.
     ``cleanup --vault-admin`` revokes a developer copy's; this finds the rest,
@@ -1454,9 +1458,12 @@ def orphan_grants(
     moving its table to ``RETIRED_TABLE_ACCESS`` there; a REVOKE by hand lasts
     only until that grant SQL next changes.
 
-    The governed catalog (``ol_governed_lake_<env>``) isn't checked: it lists
-    databases with the caller's own Gravitino token, which the Vault login
-    has none of.
+    Both catalogs over the lake are checked: the Glue one dbt builds in
+    (``ol_data_lake_<env>``) and the Gravitino one (``ol_governed_lake_<env>``),
+    where dbt applies the per-model grants. The Gravitino catalog lists
+    databases with the caller's own Gravitino token, which the Vault login has
+    none of, so its grants are checked against the Glue catalog's tables, which
+    are the same Iceberg tables.
 
     ::
 
@@ -1469,9 +1476,13 @@ def orphan_grants(
     user, password = fetch_vault_db_credentials(env_cfg["vault_addr"], env_cfg["vault_mount"], env, "admin", "admin")
     host = "127.0.0.1" if port_forward else env_cfg["host"]
     port = _start_port_forward(env_cfg, local_port) if port_forward else _STARROCKS_PORT
-    console.print(f"[bold]ol-dbt starrocks orphan-grants[/] — {catalog} as [cyan]{user}[/]")
+    # ol-infrastructure substructure/starrocks gravitino_catalog.catalog_name.
+    governed = catalog.replace("ol_data_lake_", "ol_governed_lake_", 1)
+    console.print(f"[bold]ol-dbt starrocks orphan-grants[/] — {catalog}, {governed} as [cyan]{user}[/]")
     connection = mysql.connector.connect(host=host, port=port, autocommit=True, user=user, password=password)
     try:
-        list_orphan_grants(connection.cursor(), catalog)
+        cursor = connection.cursor()
+        list_orphan_grants(cursor, catalog)
+        list_orphan_grants(cursor, governed, tables_from=catalog)
     finally:
         connection.close()

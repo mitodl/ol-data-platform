@@ -1925,7 +1925,7 @@ def _fake_grants(extra: tuple[str, ...] = ()) -> tuple[MagicMock, list[str]]:
                 "GRANT SELECT ON ALL TABLES IN DATABASE ol_warehouse_qa_reporting TO ROLE 'ol_data_analyst'",
             ),
             ("ol_data_analyst", "ol_data_lake_qa", _ORPHANS[1]),
-            # The same table name in another catalog is not this lake's concern.
+            # A grant on the Gravitino catalog is checked only in that catalog's pass.
             ("ol_data_analyst", "ol_governed_lake_qa", _ORPHANS[0]),
             *(("ol_data_analyst", "ol_data_lake_qa", statement) for statement in extra),
         ],
@@ -1971,6 +1971,19 @@ def test_list_orphan_grants_names_only_missing_objects() -> None:
     ]
 
 
+def test_list_orphan_grants_checks_gravitino_grants_against_the_glue_tables() -> None:
+    cursor, calls = _fake_grants()
+
+    assert list_orphan_grants(cursor, "ol_governed_lake_qa", tables_from="ol_data_lake_qa") == [_ORPHANS[0]]
+    # The Vault login has no Gravitino token, so nothing is listed through the Gravitino catalog.
+    listing = [sql for sql in calls if sql.startswith(("SET CATALOG", "SHOW DATABASES", "SHOW TABLES"))]
+    assert listing == [
+        "SET CATALOG `ol_data_lake_qa`",
+        "SHOW DATABASES FROM `ol_data_lake_qa`",
+        "SHOW TABLES FROM `ol_data_lake_qa`.`ol_warehouse_qa_mart`",
+    ]
+
+
 def test_list_orphan_grants_stops_on_a_grant_it_cannot_check() -> None:
     cursor, _ = _fake_grants(extra=("GRANT SELECT ON TABLE ol_warehouse_qa_mart.odd-name TO ROLE 'ol_data_analyst'",))
 
@@ -1991,3 +2004,5 @@ def test_orphan_grants_only_reports(mock_port_forward, mock_connect, mock_vault)
 
     mock_vault.assert_called_once_with("https://vault-qa.odl.mit.edu", "database-starrocks", "qa", "admin", "admin")
     assert all(sql.startswith(("SET CATALOG", "SHOW ")) for sql in calls)
+    # The Glue catalog's pass, then the Gravitino catalog's, both listed through Glue.
+    assert [sql for sql in calls if sql.startswith("SET CATALOG")] == ["SET CATALOG `ol_data_lake_qa`"] * 2
