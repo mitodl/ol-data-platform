@@ -106,7 +106,7 @@ def refresh_schema(
 
 _SERVICE = Parameter(
     name=["--service"],
-    help='OpenMetadata database service that dbt relations live under, e.g. "Starburst Galaxy".',
+    help='OpenMetadata database service that dbt relations live under, e.g. "Data Lake".',
 )
 _STARROCKS_SERVICE = Parameter(
     name=["--starrocks-service"],

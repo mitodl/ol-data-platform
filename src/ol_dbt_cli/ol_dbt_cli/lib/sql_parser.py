@@ -8,7 +8,7 @@ sqlglot to analyse the SQL structure. This is an offline fallback; when
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -199,11 +199,27 @@ def _register_project_macros(env: jinja2.Environment, macro_sources: MacroSource
             continue
         for name, value in vars(module).items():
             if isinstance(value, jinja2.runtime.Macro) and name not in reserved:
-                env.globals[name] = value
+                env.globals[name] = _stripped(value)
+
+
+def _stripped(macro: jinja2.runtime.Macro) -> Callable[..., str]:
+    """Return *macro* with the whitespace around its output removed.
+
+    dbt's ``return()`` hands back a dispatching macro's value without the newlines
+    of the macro body. Kept, they leave the placeholder on a line of its own, which
+    the clean-up in :func:`_render_jinja` reads as a CTE or a broken column.
+    """
+
+    def call(*args: object, **kwargs: object) -> str:
+        return str(macro(*args, **kwargs)).strip()
+
+    return call
 
 
 _SQL_COMMENT_RE = re.compile(r"/\*.*?\*/|--[^\n]*", re.DOTALL)
 _ONLY_MACRO_CALLS_RE = re.compile(r"__macro__|__undefined__|[\s;]")
+# A select list that is one macro call, e.g. `select {{ mitxonline_discount_columns() }} from ...`.
+_MACRO_SELECT_LIST_RE = re.compile(r"(?i)\bselect\s*/\* __jinja_macro__ \*/\s*from\b")
 
 
 def _is_only_macro_calls(rendered: str) -> bool:
@@ -456,7 +472,7 @@ def strip_jinja(sql: str, macro_sources: MacroSources | None = None) -> JinjaStr
     try:
         rendered, ref_names, source_names, ref_placeholder_map, source_placeholder_map = _render_jinja(sql)
         macros_expanded = False
-        if macro_sources is not None and _is_only_macro_calls(rendered):
+        if macro_sources is not None and (_is_only_macro_calls(rendered) or _MACRO_SELECT_LIST_RE.search(rendered)):
             try:
                 rendered, ref_names, source_names, ref_placeholder_map, source_placeholder_map = _render_jinja(
                     sql, macro_sources

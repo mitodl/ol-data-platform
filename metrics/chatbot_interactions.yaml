@@ -14,8 +14,9 @@ metric:
     total_chatbot_interactions, and mv_b2b_learner_enrollment publishes the
     all-time sum per enrollment as chatbot_interactions. Both cover enrollments
     under a contract; the views count activity in active enrollments only, the
-    enrollment view every enrollment. organization_administration_report and
-    instructor_module_report count distinct session_id || block_id, which drops
+    enrollment view every enrollment. organization_administration_report
+    publishes the daily count per learner email as chatbot_used_count.
+    instructor_module_report counts distinct session_id || block_id, which drops
     submits with no block_id.
   metricType: COUNT
   unitOfMeasurement: COUNT
@@ -34,6 +35,8 @@ implemented_by:
   columns: [chatbot_interactions]
 - dbt_model: mv_b2b_learner_enrollment
   columns: [chatbot_interactions]
+- dbt_model: organization_administration_report
+  columns: [chatbot_used_count]
 - dbt_model: mv_b2b_monthly_engagement_trend
   columns: [total_chatbot_interactions]
 - dbt_model: mv_b2b_contract_monthly_engagement_trend

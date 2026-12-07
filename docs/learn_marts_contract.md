@@ -71,7 +71,7 @@ MIT Learn matches an OCW course on `url`, not `readable_id`; both are unique her
 | Column | Type | Description |
 |--------|------|-------------|
 | `readable_id` | string | Primary course number, `+` slugified term, `_` year, e.g. `6.1810+fall_2023` |
-| `last_modified` | string | When the platform last read the course from the bucket. A course is read again when one of its objects changes, or to retry a file Tika failed on. MIT Learn's ETL stores the S3 modification time of `data.json` |
+| `last_modified` | string | When ocw-studio last published the course live (its `publish_date`), from Studio or the `mass_publish` command. MIT Learn's ETL stores the S3 modification time of `data.json`, which every Concourse mass build moves |
 | `description` | string | Rendered HTML (`course_description_html`) |
 | `url` | string | Course URL on ocw.mit.edu, with a trailing slash |
 | `image_url`, `image_alt`, `image_description` | string | The course image; `image_url` is absolute |
@@ -401,12 +401,32 @@ Only `_youtube_videos` and `_podcasts` have a `last_modified` column. The other
 columns are described in
 `src/ol_dbt/models/integrations/learn/_integrations__learn__cohort3__schema.yml`.
 
+### Learning resource view counts
+
+`integrations__learn__resource_view_counts` gives, per `learning_resource_id`
+(MIT Learn's `LearningResource` primary key), the PostHog counts Learn writes to
+`LearningResource.view_count`. It is not a catalog model and is exempt from the
+required columns.
+
+| Column | Type | Description | Nullability |
+|--------|------|-------------|-------------|
+| `learning_resource_id` | bigint | Learn's `LearningResource` primary key; unique | NOT NULL |
+| `view_count` | bigint | Distinct PostHog events naming the resource, of any event name, as Learn's `learning_resources/etl/posthog.py` counts them | NOT NULL |
+| `drawer_view_count` | bigint | Distinct `lrd_view` events naming the resource | NOT NULL |
+
+`view_count` is about eleven times `drawer_view_count`, because Learn's rule also
+counts the feature-flag, page-view and web-vitals events captured while a
+resource's drawer is open. The model carries an id Learn no longer has; Learn
+skips it. Counts start at 2026-09-18, the first hour loaded into
+`raw__posthog__learn__s3__events`, until the older export hours are loaded.
+
 ## Grain Expectations
 
 - **Catalog models** (`integrations__learn__<source>_courses`, `integrations__learn__<source>_programs`): One row per resource
 - **Content file models** (`integrations__learn__content_files`, `integrations__learn__ocw_content_files`, `integrations__learn__canvas_content_files`): One row per content file
 - **Content file units** (`integrations__learn__content_file_units`): One row per unit of a run, keyed by (`etl_source`, `run_readable_id`, `unit_order`)
 - **Media models**: One row per channel, playlist, video, podcast or episode; `integrations__learn__youtube_playlist_videos` is one row per video in a playlist
+- **View counts** (`integrations__learn__resource_view_counts`): One row per learning resource any PostHog event has named
 
 ## Nullability Rules
 
@@ -454,3 +474,6 @@ The `etl_source` column must match one of the following `ETLSource` enum values 
 | 2026-11-09 | Tobias Macey | Added `integrations__learn__content_file_units`, the units of the MITx Online and xPRO runs in `integrations__learn__content_files` (mit-learn#4095). |
 | 2026-11-30 | Tobias Macey | `integrations__learn__canvas_content_files` and `integrations__learn__canvas_courses` rebuilt on the member-level `stg__canvas__s3__course_content`, which lands every member of a course's export; the Learn rules the load no longer applies (text types, the `draft` folder test, unreadable PDFs, one file per key, the run id) move into these models. A key's file is the one with the best outcome of the read, then the last by path. A course with no title is `canvas course <id>`, and a missing course code, domain or Canvas id reads `None`, as Learn writes them. No column changes. |
 | 2026-12-03 | Tobias Macey | `integrations__learn__mitxonline_courses.certification_type` is always `Certificate of Completion`. MITx Online stopped giving a course its program's certificate type (mitxonline#4213), so the course of a MicroMasters program no longer reads `MicroMasters Credential`. |
+| 2026-12-03 | Tobias Macey | `integrations__learn__ocw_courses.last_modified` is ocw-studio's `publish_date`, not the time the platform last read the course from the bucket. |
+| 2026-12-03 | Tobias Macey | Added `integrations__learn__resource_view_counts`, the PostHog view counts Learn writes to `LearningResource.view_count`, with `view_count` counted by Learn's rule and `drawer_view_count` counting only `lrd_view`. |
+| 2026-12-04 | Tobias Macey | `integrations__learn__podcasts` keeps a podcast while a config file read by the newest load names its feed, and drops it when it is removed from open-podcast-data or its feed has failed 7 loads in a row. It replaces the 60-hour window, which dropped a feed that failed once at the first load after a loader outage. `integrations__learn__podcast_episodes` keeps the episodes carrying their feed's newest load. |

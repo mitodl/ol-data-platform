@@ -13,6 +13,8 @@ from dagster import AssetCheckEvaluation, AssetCheckSeverity, AssetKey
 from dagster._core.definitions.freshness import FreshnessState, FreshnessStateChange
 from dagster_dbt import DagsterDbtTranslator
 from lakehouse.lib.openmetadata_asset_checks import (
+    DEFAULT_LAKE_DATABASE,
+    DEFAULT_LAKE_SERVICE,
     TEST_DEFINITION_NAME,
     push_check_evaluations,
     push_freshness_changes,
@@ -81,21 +83,22 @@ def test_table_fqns_name_the_lake_service_from_either_engines_manifest(
     database: str | None,
 ) -> None:
     # dbt-starrocks leaves database null on the lake's relations.
-    report = _node("enrollment_activity_counts_dataset", schema="reporting")
+    report = _node("example_report", schema="reporting")
     report["database"] = database
-    report["alias"] = "Enrollment_Activity_Counts_Dataset"
+    report["alias"] = "Example_Report"
     user = _node("dim_user")
     user["database"] = database
     manifest = {"nodes": {"model.p.dim_user": user, "model.p.report": report}}
-    report_key = AssetKey(["reporting", "enrollment_activity_counts_dataset"])
+    report_key = AssetKey(["reporting", "example_report"])
     fqns = table_fqns_by_asset_key(
         manifest,
         _NameTranslator(),
         {DIM_USER, report_key},
-        "Data Lake",
-        "ol_data_lake_production",
+        DEFAULT_LAKE_SERVICE,
+        DEFAULT_LAKE_DATABASE,
     )
-    # Lowercased: OpenMetadata catalogs the Glue table lowercase.
+    # The defaults name production's lake service. Lowercased: OpenMetadata
+    # catalogs the Glue table lowercase.
     assert fqns == {
         DIM_USER: (
             "Data Lake.ol_data_lake_production"
@@ -103,7 +106,7 @@ def test_table_fqns_name_the_lake_service_from_either_engines_manifest(
         ),
         report_key: (
             "Data Lake.ol_data_lake_production"
-            ".ol_warehouse_production_reporting.enrollment_activity_counts_dataset"
+            ".ol_warehouse_production_reporting.example_report"
         ),
     }
 

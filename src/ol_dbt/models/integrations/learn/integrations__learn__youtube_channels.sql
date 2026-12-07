@@ -7,9 +7,10 @@
 
   STALENESS: the raw table is merge-loaded, so a channel removed from the config
   keeps the _dlt_load_id of the last load that saw it. Only rows from the most
-  recent load are kept. Unlike the podcast models there is no grace window: the
-  youtube dlt source raises on an API error or a bad config file instead of
-  skipping a channel, so a load writes every configured channel or nothing.
+  recent load are kept. Unlike the podcast models, which read a record of each
+  feed's load to keep one that is failing, nothing else is needed: the youtube
+  dlt source raises on an API error or a bad config file instead of skipping a
+  channel, so a load writes every configured channel or nothing.
   It also refuses a run that would write no rows to a table: such a run writes
   no load id, so the previous snapshot would stay newest here. (A
   channel YouTube returns no data for is the exception; see below.)

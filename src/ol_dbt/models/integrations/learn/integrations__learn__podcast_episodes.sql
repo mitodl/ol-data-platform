@@ -4,49 +4,61 @@
   Contract: docs/learn_marts_contract.md
   Joined to integrations__learn__podcasts on podcast_readable_id = readable_id.
 
-  STALENESS: same merge-load problem as integrations__learn__podcasts, and the
-  same fix. An episode dropped from a feed is left un-upserted rather than
-  deleted, so without filtering it would be redelivered forever and MIT Learn
-  could never retire it. Episodes are filtered on their OWN load recency, not
-  their channel's: a feed can drop a single old episode while the channel
-  itself keeps being refreshed every day.
+  STALENESS: the episodes table is merge-loaded too, so an episode a feed
+  drops keeps its last row, and without filtering it would be redelivered
+  forever and MIT Learn could never retire it. A feed that loads upserts every
+  episode it lists, all with that load's id, so an episode is current when it
+  carries the newest load id among its own feed's episodes. A feed that fails to
+  load updates none of its episodes and so keeps them all, and a feed removed
+  from the config loses them through the join to integrations__learn__podcasts.
+  A feed that loads but lists no item with audio updates none that this model
+  reads, so its old episodes stay until it lists one again: an empty response
+  is treated like a failure rather than as every episode being withdrawn.
 
   Channel attributes come from integrations__learn__podcasts rather than from
-  stg__podcast__rss__channels, and that is deliberate. Joining the filtered
-  episodes to the UNFILTERED staging table would let an episode still inside
-  its grace window attach to a channel that had already aged out of the
-  podcasts model -- producing rows whose podcast_readable_id matches no
-  podcast in that model. Both windows are measured from the same instant, the
-  newest load of either table, so a channel and its episodes age out together.
-  Reading the
-  parent from the podcasts model makes referential integrity structural instead
-  of coincidental -- an episode can only exist here if its podcast ships.
+  stg__podcast__rss__channels, and that is deliberate. Joining to the
+  UNFILTERED staging table would deliver the episodes of a podcast that model
+  had dropped, producing rows whose podcast_readable_id matches no podcast in
+  it. Reading the parent from the podcasts model makes referential integrity
+  structural instead of coincidental -- an episode can only exist here if its
+  podcast ships.
 #}
 
+-- MIT Learn's PodcastEpisode needs an audio file, so items without one, which
+-- raw keeps, stop here, before the newest load is measured: a load whose items
+-- all lack audio then counts as no load, rather than retiring every playable
+-- episode and replacing them with none.
 with episodes as (
-    select * from {{ ref('stg__podcast__rss__episodes') }}
+    select
+        *
+        , {{ regexp_replace_all('podcast_rss_url', "'^.*//'", "''") }} as feed_readable_id
+        , {{ dlt_load_id_timestamp('episode_dlt_load_id') }} as episode_loaded_at
+    from {{ ref('stg__podcast__rss__episodes') }}
+    where episode_audio_url is not null
 )
 
 , podcasts as (
     select * from {{ ref('integrations__learn__podcasts') }}
 )
 
--- See integrations__learn__podcasts for why the window is a grace period
--- measured in time from the newest load.
-, newest_load as (
-    select {{ podcast_newest_load() }} as loaded_at
+-- The newest load that upserted any of a feed's playable episodes. Keyed like
+-- the podcasts model, on Learn's readable_id, so the episodes of a feed whose
+-- config changed only its scheme are retired once the new URL loads.
+, feed_loads as (
+    select
+        feed_readable_id
+        , max(episode_loaded_at) as feed_loaded_at
+    from episodes
+    group by feed_readable_id
 )
 
--- MIT Learn's PodcastEpisode needs an audio file, so items without one, which
--- raw keeps, stop here.
 , current_episodes as (
     select episodes.*
     from episodes
-    cross join newest_load
-    where
-        {{ dlt_load_id_timestamp('episodes.episode_dlt_load_id') }}
-        > {{ dbt.dateadd('hour', -var('podcast_absence_grace_hours', 60), 'newest_load.loaded_at') }}
-        and episodes.episode_audio_url is not null
+    inner join feed_loads
+        on
+            episodes.feed_readable_id = feed_loads.feed_readable_id
+            and episodes.episode_loaded_at = feed_loads.feed_loaded_at
 )
 
 , learn_episodes as (
@@ -91,8 +103,7 @@ from current_episodes
 -- same way integrations__learn__podcasts derives its own readable_id, keeping
 -- the two in lockstep by construction.
 inner join podcasts
-    on {{ regexp_replace_all('current_episodes.podcast_rss_url', "'^.*//'", "''") }}
-    = podcasts.readable_id
+    on current_episodes.feed_readable_id = podcasts.readable_id
 )
 
 -- Raw keeps the same guid in two feeds as two episodes, but Learn keys an

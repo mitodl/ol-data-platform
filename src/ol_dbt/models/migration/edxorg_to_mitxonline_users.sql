@@ -60,7 +60,7 @@ with edx_certificate as (
         , mitx_user.user_address_country
         , row_number() over (
               partition by edx_certificate.user_email order by mitx_user.user_joined_on_edxorg desc
-        ) as row_number
+        ) as certificate_user_rank
     from edx_certificate
     inner join mitx_user on edx_certificate.user_email = mitx_user.user_edxorg_email
 )
@@ -81,7 +81,7 @@ with edx_certificate as (
     left join mitx_user as mitx_user2 on lower(edx_certificate_user.user_email) = lower(mitx_user2.user_mitxonline_email)
     left join retired_users on edx_certificate_user.user_id = retired_users.user_id
     where
-        edx_certificate_user.row_number = 1
+        edx_certificate_user.certificate_user_rank = 1
         and retired_users.user_id is null
 )
 

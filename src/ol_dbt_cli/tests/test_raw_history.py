@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import re
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,8 @@ from ol_dbt_cli.lib.inventory import (
 from ol_dbt_cli.lib.raw_history import (
     DELETE_FILTER_MACRO_PATH,
     KEYSET_SOURCES_PATH,
+    LOADER_COLUMN_PREFIXES,
+    SECRET_PATTERNS,
     SNAPSHOT_DIR,
     history_tables,
     render_history,
@@ -29,6 +32,7 @@ from ol_dbt_cli.lib.raw_history import (
     write_history_files,
 )
 from ol_dbt_cli.lib.validation import Severity, ValidationReport
+from ol_dbt_cli.lib.yaml_registry import YamlColumn, YamlSourceTable, collect_source_table_definitions
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 REAL_INVENTORY = REPO_ROOT / "ingestion" / "inventory"
@@ -116,6 +120,24 @@ def _unit(data: dict[str, Any], name: str = "unit.yml") -> Unit:
     return Unit(path=Path(name), data=data)
 
 
+def _render(units: list[Unit], columns: dict[str, list[str]] | None = None) -> dict[Path, str]:
+    """Render with a dbt source for every history table: *columns* by raw table, else only its key."""
+    columns = columns or {}
+    sources = {
+        table.raw_table: YamlSourceTable(
+            name=table.raw_table,
+            source_name="ol_warehouse_raw_data",
+            columns={
+                name: YamlColumn(name=name, description=f"{name} column")
+                for name in columns.get(table.raw_table, list(table.keys))
+            },
+        )
+        for rows in history_tables(units).values()
+        for table in rows
+    }
+    return render_history(units, sources)
+
+
 def _by_name(units: list[Unit]) -> dict[str, Any]:
     return {table.name: table for rows in history_tables(units).values() for table in rows}
 
@@ -145,8 +167,21 @@ def _errors(report: ValidationReport) -> list[str]:
 class TestCommittedFiles:
     def test_generated_files_are_current(self) -> None:
         """A hand edit, or an inventory change not regenerated, fails here and in CI."""
-        rendered = render_history(load_units(REAL_INVENTORY))
+        rendered = render_history(
+            load_units(REAL_INVENTORY),
+            collect_source_table_definitions(REPO_ROOT / "src" / "ol_dbt" / "models", "ol_warehouse_raw_data"),
+        )
         assert stale_history_files(REPO_ROOT, rendered) == [], "Run `ol-dbt inventory history --write`."
+
+    def test_column_rules_match_the_snapshot_macro(self) -> None:
+        """The docs leave out what raw_history_snapshot leaves out; the two lists live apart."""
+        macro = (REPO_ROOT / "src" / "ol_dbt" / "macros" / "raw_history_snapshot.sql").read_text()
+        prefixes = re.search(r"set loader_prefixes = \[(.*?)\]", macro)
+        patterns = re.search(r"macro raw_history_secret_patterns\(\) %}\s*{{ return\(\[(.*?)\]\)", macro)
+        assert prefixes is not None
+        assert patterns is not None
+        assert tuple(re.findall(r"'([^']*)'", prefixes.group(1))) == LOADER_COLUMN_PREFIXES
+        assert tuple(re.findall(r"'([^']*)'", patterns.group(1))) == SECRET_PATTERNS
 
     def test_real_scope(self) -> None:
         """340 tables: 339 on 2026-11-10, plus mitxonline courses_paidcourserun.
@@ -161,14 +196,16 @@ class TestCommittedFiles:
         assert len(raw_tables) == 340  # noqa: PLR2004
         assert not raw_tables & LEARNER_ACTIVITY_TABLES
 
-    def test_live_snapshots_are_the_pilots_mitxonline_and_podcasts(self) -> None:
+    def test_live_snapshots_are_mitxonline_xpro_and_podcasts(self) -> None:
         """Renaming a pilot snapshot would orphan its production table."""
         selected = history_tables(load_units(REAL_INVENTORY))
         live = {table.snapshot_name for rows in selected.values() for table in rows if table.live}
         pilots = {f"snapshot_raw__xpro__app__postgres__{name}" for name in PILOT_TABLES}
+        xpro = {table.snapshot_name for table in selected["xpro/app_postgres"]}
         mitxonline = {table.snapshot_name for table in selected["mitxonline/app_postgres"]}
         podcasts = {table.snapshot_name for table in selected["podcast/rss"]}
-        assert live == pilots | mitxonline | podcasts
+        assert pilots <= xpro
+        assert live == xpro | mitxonline | podcasts
 
 
 class TestScope:
@@ -232,7 +269,7 @@ class TestSettings:
             "'raw__mitxonline__openedx__mysql__auth_user': {'kind': 'keyset', "
             "'loader_time_column': '_airbyte_extracted_at', 'key': 'id', 'max_age_hours': 24, "
             "'keyset_lakes': [], 'lake_loader_time_columns': {'qa': '_dlt_load_id'}},"
-        ) in render_history(units)[DELETE_FILTER_MACRO_PATH]
+        ) in _render(units)[DELETE_FILTER_MACRO_PATH]
 
     def test_keyset_filter_names_the_lakes_the_unit_declares(self) -> None:
         data = copy.deepcopy(DB_UNIT)
@@ -241,13 +278,13 @@ class TestSettings:
         spec = _by_name(units)["auth_user"].delete_filter
         assert spec is not None
         assert spec.keyset_lakes == ("local", "qa")
-        assert "'keyset_lakes': ['local', 'qa']}," in render_history(units)[DELETE_FILTER_MACRO_PATH]
+        assert "'keyset_lakes': ['local', 'qa']}," in _render(units)[DELETE_FILTER_MACRO_PATH]
 
     def test_keyset_snapshot_meta_names_its_keyset_and_lakes(self) -> None:
         """The lakehouse location starts these snapshots from the keyset, where it runs."""
         data = copy.deepcopy(DB_UNIT)
         data["history"] = {"keyset_lakes": ["qa"]}
-        docs = yaml.safe_load(render_history([_unit(data)])[SNAPSHOT_DIR / "_mitxonline__mysql__snapshots.yml"])
+        docs = yaml.safe_load(_render([_unit(data)])[SNAPSHOT_DIR / "_mitxonline__mysql__snapshots.yml"])
         meta = {snapshot["name"]: snapshot["config"]["meta"]["raw_history"] for snapshot in docs["snapshots"]}
         assert meta["snapshot_raw__mitxonline__openedx__mysql__auth_user"]["keyset_table"] == (
             "raw__mitxonline__openedx__mysql__auth_user__keyset"
@@ -283,7 +320,7 @@ class TestSettings:
         spec = selected["auth_user"].delete_filter
         assert spec is not None
         assert spec.kind == "keyset"
-        docs = yaml.safe_load(render_history(units)[SNAPSHOT_DIR / "_mitxonline__mysql__snapshots.yml"])
+        docs = yaml.safe_load(_render(units)[SNAPSHOT_DIR / "_mitxonline__mysql__snapshots.yml"])
         meta = {snapshot["name"]: snapshot["config"]["meta"]["raw_history"] for snapshot in docs["snapshots"]}
         # delete_capture, not keyset_table, is what starts a snapshot from its keyset in lakehouse.
         assert meta["snapshot_raw__mitxonline__openedx__mysql__auth_user"]["delete_capture"] == "aged_out"
@@ -317,7 +354,7 @@ class TestRender:
         data = copy.deepcopy(DB_UNIT)
         data["history"] = {"live": True}
         data["tables"][1]["history"] = {"exclude_columns": ["notes"], "ignore_columns": ["modified"]}
-        sql = render_history([_unit(data)])[SNAPSHOT_DIR / "mitxonline__mysql.sql"]
+        sql = _render([_unit(data)])[SNAPSHOT_DIR / "mitxonline__mysql.sql"]
         assert "{% snapshot snapshot_raw__mitxonline__openedx__mysql__course_overviews %}" in sql
         assert "    exclude_columns=['notes'],\n    ignore_columns=['modified'],\n    live=true\n" in sql
         assert "absence=" not in sql
@@ -325,7 +362,7 @@ class TestRender:
     def test_docs_name_the_columns_that_are_not_versioned(self) -> None:
         data = copy.deepcopy(DB_UNIT)
         data["tables"][1]["history"] = {"ignore_columns": ["modified"]}
-        files = render_history([_unit(data)])
+        files = _render([_unit(data)])
         (docs,) = (text for path, text in files.items() if path.suffix == ".yml" and "mitxonline__mysql" in path.name)
         snapshots = {snapshot["name"]: snapshot for snapshot in yaml.safe_load(docs)["snapshots"]}
         assert (
@@ -334,16 +371,66 @@ class TestRender:
         )
         assert "Not versioned" not in snapshots["snapshot_raw__mitxonline__openedx__mysql__auth_user"]["description"]
 
+    def test_docs_list_the_source_columns_the_snapshot_stores(self) -> None:
+        """A model reading the snapshot is checked against these, so they follow the macro's rules."""
+        data = copy.deepcopy(DB_UNIT)
+        data["tables"][1]["history"] = {"exclude_columns": ["notes"]}
+        raw_table = "raw__mitxonline__openedx__mysql__course_overviews"
+        rendered = _render(
+            [_unit(data)],
+            {raw_table: ["id", "display_name", "_airbyte_extracted_at", "_dlt_id", "api_token", "Notes", "modified"]},
+        )
+        docs = yaml.safe_load(rendered[SNAPSHOT_DIR / "_mitxonline__mysql__snapshots.yml"])
+        columns = {snapshot["name"]: snapshot["columns"] for snapshot in docs["snapshots"]}[f"snapshot_{raw_table}"]
+        assert [column["name"] for column in columns] == [
+            "id",
+            "display_name",
+            "modified",
+            "dbt_scd_id",
+            "dbt_updated_at",
+            "dbt_valid_from",
+            "dbt_valid_to",
+            "dbt_is_deleted",
+        ]
+        assert columns[0]["description"].startswith("primary key of")
+        assert columns[1]["description"] == "display_name column"
+
+    def test_docs_list_a_composite_key_once_whatever_the_source_casing(self) -> None:
+        data = copy.deepcopy(DB_UNIT)
+        data["tables"][1]["primary_key"] = [["Email"], ["Program Title"]]
+        raw_table = "raw__mitxonline__openedx__mysql__course_overviews"
+        rendered = _render([_unit(data)], {raw_table: ["email", "program title", "Award Date"]})
+        docs = yaml.safe_load(rendered[SNAPSHOT_DIR / "_mitxonline__mysql__snapshots.yml"])
+        columns = {snapshot["name"]: snapshot["columns"] for snapshot in docs["snapshots"]}[f"snapshot_{raw_table}"]
+        assert [column["name"] for column in columns][:3] == ["Email", "Program Title", "Award Date"]
+
+    def test_docs_list_an_ignored_column_the_source_yaml_lacks(self) -> None:
+        """The macro fails a run that does not store an ignored column, so it is always there to read."""
+        data = copy.deepcopy(DB_UNIT)
+        data["tables"][1]["history"] = {
+            "ignore_columns": ["modified", "synced_on", "notes", "sync_token"],
+            "exclude_columns": ["notes"],
+        }
+        raw_table = "raw__mitxonline__openedx__mysql__course_overviews"
+        rendered = _render([_unit(data)], {raw_table: ["id", "modified"]})
+        docs = yaml.safe_load(rendered[SNAPSHOT_DIR / "_mitxonline__mysql__snapshots.yml"])
+        columns = {snapshot["name"]: snapshot["columns"] for snapshot in docs["snapshots"]}[f"snapshot_{raw_table}"]
+        assert [column["name"] for column in columns][:4] == ["id", "modified", "synced_on", "dbt_scd_id"]
+
+    def test_a_history_table_no_dbt_source_declares_stops_the_render(self) -> None:
+        with pytest.raises(RenderError, match="no dbt source declares"):
+            render_history([_unit(DB_UNIT)], {})
+
     def test_composite_key_is_a_list(self) -> None:
         data = copy.deepcopy(DB_UNIT)
         data["tables"][1]["primary_key"] = [["Email"], ["Program Title"]]
-        sql = render_history([_unit(data)])[SNAPSHOT_DIR / "mitxonline__mysql.sql"]
+        sql = _render([_unit(data)])[SNAPSHOT_DIR / "mitxonline__mysql.sql"]
         assert "unique_key=['Email', 'Program Title']," in sql
 
     def test_aged_out_docs_have_no_deleted_column(self) -> None:
         data = copy.deepcopy(FEED_UNIT)
         data["history"]["absence"] = "aged_out"
-        rendered = render_history([_unit(data)])
+        rendered = _render([_unit(data)])
         docs = yaml.safe_load(rendered[SNAPSHOT_DIR / "_youtube__api__snapshots.yml"])
         snapshot = docs["snapshots"][0]
         assert "dbt_is_deleted" not in {column["name"] for column in snapshot["columns"]}
@@ -351,7 +438,7 @@ class TestRender:
         assert "absence='aged_out'" in rendered[SNAPSHOT_DIR / "youtube__api.sql"]
 
     def test_keyset_sources_and_filter_map(self) -> None:
-        rendered = render_history([_unit(DB_UNIT), _unit(FEED_UNIT)])
+        rendered = _render([_unit(DB_UNIT), _unit(FEED_UNIT)])
         sources = yaml.safe_load(rendered[KEYSET_SOURCES_PATH])["sources"][0]
         assert [table["name"] for table in sources["tables"]] == ["raw__mitxonline__openedx__mysql__auth_user__keyset"]
         macro = rendered[DELETE_FILTER_MACRO_PATH]
@@ -367,10 +454,10 @@ class TestFiles:
     def test_an_empty_inventory_renders_nothing(self) -> None:
         """A wrong --inventory-dir loads no units, and --write would then delete every file."""
         with pytest.raises(RenderError, match="no inventory units"):
-            render_history([])
+            render_history([], {})
 
     def test_hand_edit_and_leftover_are_stale_and_write_fixes_both(self, tmp_path: Path) -> None:
-        rendered = render_history([_unit(DB_UNIT)])
+        rendered = _render([_unit(DB_UNIT)])
         write_history_files(tmp_path, rendered)
         assert stale_history_files(tmp_path, rendered) == []
 

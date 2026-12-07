@@ -20,10 +20,10 @@ FROM quay.io/jupyter/minimal-notebook:latest@sha256:a03102ca3d8ebd96984821404d76
 RUN --mount=type=bind,source=requirements.txt,target=/tmp/requirements.txt \
     pip install --no-cache-dir -r /tmp/requirements.txt
 
-# Seed notebooks and the environment README. The JupyterHub singleuser
-# postStart hook copies these into ~/notebooks/ with `cp -n`, so a user's
-# edited copy on the persistent home volume is never overwritten. See
-# ol-infrastructure applications/jupyterhub_data/deployment.py.
+# Seed notebooks and the environment README. On every server start the
+# JupyterHub singleuser postStart hook makes the copies in ~/notebooks/ match
+# these, moving a copy the user edited to ~/notebooks/template-backups/ first. See
+# ol-infrastructure applications/jupyterhub_data/seed_notebook_templates.py.
 COPY templates/ /usr/local/share/marimo/templates/
 
 # ol_notebook (packages/ol-notebook), found by uv when a notebook names
@@ -34,6 +34,12 @@ COPY templates/ /usr/local/share/marimo/templates/
 # are built below, or they would be built with the PyPI release.
 COPY --from=ol-notebook-wheel /wheels /opt/ol-notebook/wheels
 COPY --from=ol-notebook image-uv.toml /etc/uv/uv.toml
+
+# The `ol-notebook` command that publishes notebooks, from the same wheel, in
+# its own environment so its dependencies stay out of the server's.
+USER root
+RUN UV_TOOL_DIR=/opt/uv-tools UV_TOOL_BIN_DIR=/usr/local/bin \
+    uv tool install --no-cache "ol-notebook[cli]"
 
 # Build each template's sandbox environment now, so a user's first open of a
 # template doesn't download and byte-compile its dependencies.
@@ -48,7 +54,6 @@ COPY --from=ol-notebook image-uv.toml /etc/uv/uv.toml
 ENV UV_CACHE_DIR=/var/cache/uv \
     UV_CACHE_SEED_DIR=/opt/uv-cache-seed
 COPY --chmod=0755 prewarm_uv_cache.sh /usr/local/bin/prewarm-uv-cache
-USER root
 RUN install -d -o "${NB_UID}" -g "${NB_GID}" "${UV_CACHE_DIR}" "${UV_CACHE_SEED_DIR}"
 USER ${NB_UID}
 RUN prewarm-uv-cache
