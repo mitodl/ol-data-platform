@@ -27,6 +27,10 @@ from typing import Any
 from ol_dbt_cli.lib.inventory import Unit
 
 AIRBYTE_LOADER = "airbyte"
+DLT_LOADER = "dlt"
+# `dlt.staging` in an inventory unit: build the unit's staging after each load
+# rather than in non_airbyte_staging_daily.
+STAGED_AFTER_LOAD = "after_load"
 STAGING_SCHEMA = "staging"
 
 
@@ -41,6 +45,27 @@ def non_airbyte_raw_tables(units: Iterable[Unit]) -> set[str]:
         table["raw_table"]
         for unit in units
         if unit.data["loader"] != AIRBYTE_LOADER
+        for table in unit.tables
+    }
+
+
+def staged_after_load_raw_tables(units: Iterable[Unit]) -> set[str]:
+    """Return the raw tables of the dlt units whose staging is built after each load.
+
+    A unit opts in with ``dlt.staging: after_load``. Only ``loader: dlt`` units
+    count: a unit still loaded by Airbyte in production gets its staging from
+    its ``sync_and_stage_*`` job, so the setting can go in ahead of the cutover
+    and takes effect with the ``loader: dlt`` flip.
+
+    :param units: Parsed inventory units.
+    :returns: Raw table names whose staging dlt_staging_automation_sensor builds.
+    :rtype: set[str]
+    """
+    return {
+        table["raw_table"]
+        for unit in units
+        if unit.data["loader"] == DLT_LOADER
+        and (unit.data.get("dlt") or {}).get("staging") == STAGED_AFTER_LOAD
         for table in unit.tables
     }
 

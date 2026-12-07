@@ -29,7 +29,7 @@ columns:
   type: VARCHAR(1073741824)
   verbose_name: null
 - advanced_data_type: null
-  column_name: user_micromasters_email
+  column_name: user_email
   datetime_format: null
   description: null
   expression: ''
@@ -56,19 +56,6 @@ columns:
   verbose_name: null
 - advanced_data_type: null
   column_name: user_mitxonline_username
-  datetime_format: null
-  description: null
-  expression: ''
-  extra: null
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: VARCHAR(1073741824)
-  verbose_name: null
-- advanced_data_type: null
-  column_name: user_mitxonline_email
   datetime_format: null
   description: null
   expression: ''

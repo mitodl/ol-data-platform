@@ -4,14 +4,26 @@
 # data-science stack. All notebook-level packages (pandas, ol-notebook,
 # pyiceberg, etc.) are declared per-notebook via PEP 723 `/// script` inline
 # metadata.
-FROM ghcr.io/astral-sh/uv:0.13.8@sha256:5cc1805e2426484abca4ad46ea783bab281fdb225fd82d8ce6d66a81254bac85 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
 
-FROM python:3.13-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90 AS ol-notebook-wheel
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS ol-notebook-wheel
 COPY --from=uv /uv /usr/bin/uv
 COPY --from=ol-notebook . /src/ol-notebook
 RUN uv build --wheel --out-dir /wheels /src/ol-notebook
 
-FROM quay.io/jupyter/minimal-notebook:latest@sha256:b97cc9adde649c3b7b8209f4aa17996b7ec0df8b5424f22aae50ce1329d900c8
+# The JupyterLab "Publish notebook…" command (packages/ol-notebook-jupyterlab).
+# Its labextension is built with Node.js, and it finds ol-notebook at
+# ../ol-notebook, so the two sit side by side here as they do in the repo.
+FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS ol-notebook-jupyterlab-wheel
+COPY --from=uv /uv /usr/bin/uv
+COPY --from=ol-notebook . /src/ol-notebook
+COPY --from=ol-notebook-jupyterlab . /src/ol-notebook-jupyterlab
+WORKDIR /src/ol-notebook-jupyterlab
+RUN uv run --frozen --only-group build jlpm install --immutable && \
+    uv run --frozen --only-group build jlpm build:prod && \
+    uv build --wheel --out-dir /wheels .
+
+FROM quay.io/jupyter/minimal-notebook:latest@sha256:ca905655dd8e73b6ee374008517e8edbaefd1f29f98432592103715b7c902155
 
 # marimo-jupyter-extension must be importable by JupyterLab — it registers
 # the proxy server that forwards requests to per-notebook marimo processes.
@@ -20,10 +32,10 @@ FROM quay.io/jupyter/minimal-notebook:latest@sha256:b97cc9adde649c3b7b8209f4aa17
 RUN --mount=type=bind,source=requirements.txt,target=/tmp/requirements.txt \
     pip install --no-cache-dir -r /tmp/requirements.txt
 
-# Seed notebooks and the environment README. The JupyterHub singleuser
-# postStart hook copies these into ~/notebooks/ with `cp -n`, so a user's
-# edited copy on the persistent home volume is never overwritten. See
-# ol-infrastructure applications/jupyterhub_data/deployment.py.
+# Seed notebooks and the environment README. On every server start the
+# JupyterHub singleuser postStart hook makes the copies in ~/notebooks/ match
+# these, moving a copy the user edited to ~/notebooks/template-backups/ first. See
+# ol-infrastructure applications/jupyterhub_data/seed_notebook_templates.py.
 COPY templates/ /usr/local/share/marimo/templates/
 
 # ol_notebook (packages/ol-notebook), found by uv when a notebook names
@@ -59,7 +71,18 @@ RUN prewarm-uv-cache
 # github.com remotes. These come after the cache seed so a gh bump doesn't
 # rebuild it.
 # renovate: datasource=conda depName=conda-forge/gh
-ARG GH_VERSION=2.104.0
+ARG GH_VERSION=2.106.0
 RUN mamba install --yes --quiet "gh=${GH_VERSION}" && \
     mamba clean --all -f -y
 COPY gitconfig /etc/gitconfig
+
+# The two ways to publish a notebook: the "Publish notebook…" command in
+# JupyterLab's file browser and command palette, and the `ol-notebook` command
+# in a terminal. The JupyterLab command's server extension calls the publisher
+# through ol-notebook, so ol-notebook goes in the server's own environment, and
+# pip puts its `ol-notebook` script in /opt/conda/bin, first on PATH. The `cli`
+# extra is what that script needs to run. Last, so a change to the extension
+# rebuilds only this layer.
+RUN --mount=type=bind,from=ol-notebook-jupyterlab-wheel,source=/wheels,target=/tmp/ol-notebook-jupyterlab \
+    pip install --no-cache-dir "$(echo /opt/ol-notebook/wheels/*.whl)[cli]" \
+        /tmp/ol-notebook-jupyterlab/*.whl

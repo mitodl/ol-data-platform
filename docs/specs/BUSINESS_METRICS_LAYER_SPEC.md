@@ -276,8 +276,7 @@ Build order: the views read the new table through the Iceberg source, and adding
 columns makes the Dagster asset escalate the StarRocks build to `--full-refresh`, which
 recreates the views (`dbt_project.yml`, `b2b_analytics` block). The Trino build of the
 progress model must therefore have run in a lake before the view change reaches the
-StarRocks build that reads that lake. That holds for QA as well as production, because the
-`ci` environment reads the QA lake. Ship the model in one pull request and the view change
+StarRocks build that reads that lake, in QA as well as production. Ship the model in one pull request and the view change
 in a second, merged after the model exists in both lakes.
 
 The pipeline enforces the half of this that loses data. Since ol-data-platform#2926 the

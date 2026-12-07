@@ -39,7 +39,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import s3fs
 
-from ol_dlt import config
+from ol_dlt import config, s3
 
 logger = logging.getLogger(__name__)
 
@@ -283,10 +283,7 @@ def posthog_events_source(
             else datetime.now(UTC)
         )
 
-        # `s3fs` is constructed without explicit credentials so aiobotocore keeps
-        # its own refreshable IRSA chain. Handing dlt's snapshotted static
-        # credentials to s3fs strands a long run on an expired STS token.
-        filesystem = s3fs.S3FileSystem()
+        filesystem = s3.filesystem()
 
         # An explicit start date re-reads its range even where this pipeline has
         # read it before, so a repeated backfill command repairs rather than

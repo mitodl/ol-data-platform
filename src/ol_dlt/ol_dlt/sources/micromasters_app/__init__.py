@@ -9,8 +9,8 @@ Production App DB → S3 Data Lake`` until the unit's dlt cutover.
 Data flow:
     MicroMasters RDS Postgres  ->  raw__micromasters__app__postgres__<table>
 
-Scope is the 28 tables the inventory unit ``micromasters/app_postgres`` marks
-``modeled: true``; the production connection syncs 39.
+Scope is the 29 tables the inventory unit ``micromasters/app_postgres`` marks
+``modeled: true``; the unit lists 40 production connection streams.
 
 Every table is loaded with ``write_disposition="replace"`` and no cursor, for
 the reasons ``mitxonline_app`` gives. A replace load has one row per key, and
@@ -64,6 +64,7 @@ MICROMASTERS_APP_SPEC = DatabaseSourceSpec(
         DatabaseTable(name="profiles_education", primary_key="id"),
         DatabaseTable(name="profiles_employment", primary_key="id"),
         DatabaseTable(name="profiles_profile", primary_key="id"),
+        DatabaseTable(name="roles_role", primary_key="id"),
         DatabaseTable(
             name="social_auth_usersocialauth",
             primary_key="id",

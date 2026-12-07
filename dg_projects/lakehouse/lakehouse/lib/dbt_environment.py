@@ -13,7 +13,7 @@ exists to undo:
 * **automation** -- whether the dbt asset graph materializes itself here.
 
 They diverge for ``ci``: its StarRocks target is ``starrocks_production``, but
-it reads the QA lake. The b2b sources used to infer the lake from
+it reads the CI lake. The b2b sources used to infer the lake from
 ``'qa' in target.name``, which conflated the two.
 
 Every environment appears in every map. There is deliberately no fallback --
@@ -102,10 +102,9 @@ STARROCKS_LOCAL_TARGETS: frozenset[str] = frozenset(
 # cluster as that environment's StarRocks (data-ci, data-qa, data-production),
 # so each reaches its FE through the in-cluster service; from a QA pod the
 # external name lakehouse.qa.starrocks.ol.mit.edu times out. ci's own cluster
-# registers ol_data_lake_ci read/write and ol_data_lake_qa read-only
-# (ol-infrastructure Pulumi.lakehouse.CI.yaml), so it serves both the `ci` lake
-# target and the b2b views that read QA, and its Vault (vault-ci) issues logins
-# for it and not for QA's FE. dev is the local-dev cluster, which Tilt forwards
+# serves both the `ci` lake target and the b2b views, which read
+# ol_data_lake_ci, and its Vault (vault-ci) issues logins for it and not for
+# QA's FE. dev is the local-dev cluster, which Tilt forwards
 # to this port on the host.
 STARROCKS_IN_CLUSTER_FE = "lakehouse-starrocks-fe-service.starrocks.svc.cluster.local"
 
@@ -200,14 +199,16 @@ DBT_AUTOMATION_ENABLED = DAGSTER_ENV in DBT_AUTOMATION_ENVIRONMENTS
 # Which lake each StarRocks environment READS. Mirrors the `data_lake_env`
 # entries in _ENVS in ol_dbt_cli/commands/starrocks.py; keep the two in step.
 #
-# Matches trino_catalog_map in definitions.py for every environment except
-# `dev`, deliberately. Trino `dev` still reads production through the
-# production Galaxy cluster, but StarRocks `dev` is the local cluster, whose
-# only lake catalog is ol_data_lake_local. Syncing this entry back to
-# trino_catalog_map["dev"] breaks every dev b2b build.
+# Matches trino_catalog_map in definitions.py for qa and production only. Trino
+# `dev` still reads production through the production Galaxy cluster, but
+# StarRocks `dev` is the local cluster, whose only lake catalog is
+# ol_data_lake_local; syncing that entry back to trino_catalog_map["dev"]
+# breaks every dev b2b build. Galaxy has no CI lake, so trino_catalog_map["ci"]
+# names QA, but StarRocks `ci` reads its own: a CI build that read QA would
+# test against data the QA environment is still changing.
 DATA_LAKE_ENV_MAP: Mapping[str, str] = {
     "dev": "local",
-    "ci": "qa",
+    "ci": "ci",
     "qa": "qa",
     "production": "production",
 }
@@ -363,6 +364,7 @@ DATA_LAKE_ENV = resolve_for_environment(
 # check would fail every run.
 STARROCKS_ABSENT_SOURCES_MAP: Mapping[str, frozenset[str]] = {
     "local": frozenset(),
+    "ci": frozenset(),
     "qa": frozenset(),
     "production": frozenset(),
 }
@@ -385,6 +387,9 @@ except KeyError:
 # Production flips at the cutover; DAGSTER_ICEBERG_MAINTENANCE_ENGINE
 # overrides the entry in one deployment without a release.
 #
+# ci maintains its own lake (WAREHOUSE_ENV_BY_DAGSTER_ENV), which only the CI
+# cluster's ol_data_lake_ci catalog reaches; Galaxy has no CI catalog.
+#
 # "starrocks" in dev reaches the local cluster, whose only lake catalog is
 # ol_data_lake_local, while WAREHOUSE_ENV keeps dev on production schemas. The
 # catalog the resource names then does not exist there, and the asset fails.
@@ -392,7 +397,7 @@ IcebergMaintenanceEngineName = Literal["trino", "starrocks"]
 
 ICEBERG_MAINTENANCE_ENGINE_MAP: Mapping[str, IcebergMaintenanceEngineName] = {
     "dev": "trino",
-    "ci": "trino",
+    "ci": "starrocks",
     "qa": "starrocks",
     "production": "trino",
 }
