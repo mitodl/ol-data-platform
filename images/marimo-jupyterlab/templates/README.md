@@ -12,6 +12,13 @@ including how the environment is deployed and operated, lives at
 | `demo.py` | Full tour: finding tables, both query styles, star-schema joins, reactive inputs, charts, and the traps. Read once, then raid for patterns. |
 | `README.md` | This file. |
 
+The platform keeps these files current: each time your server starts, any of
+them that differs from the version the platform ships is replaced, and one the
+platform stops shipping is removed. If you had changed one, your version is
+moved to `notebooks/template-backups/<date and time>/` first. Work in a copy
+(right-click > Duplicate in the file browser) or a notebook of your own. Those
+are never replaced, even if a later template shares the name.
+
 ## Signing in
 
 You sign in once, to JupyterHub. The warehouse is StarRocks, and the

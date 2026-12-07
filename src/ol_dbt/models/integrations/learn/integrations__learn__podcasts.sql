@@ -5,39 +5,116 @@
   Episodes live in integrations__learn__podcast_episodes, joined on readable_id.
 
   STALENESS: raw__podcast__rss__channels is loaded with write_disposition=
-  "merge", so a podcast removed from mitodl/open-podcast-data is never deleted
-  -- it is left un-upserted, and its _dlt_load_id stays behind at the last load
-  that saw it. A plain full-table read would therefore keep delivering removed
-  podcasts forever, and MIT Learn (which unpublishes only what is ABSENT from
-  the rows it pulls) could never retire one.
+  "merge", so a podcast that stops loading keeps its last row. That happens for
+  two reasons, which MIT Learn (it unpublishes only what is ABSENT from the rows
+  it pulls) needs told apart: the podcast was removed from
+  mitodl/open-podcast-data and should go, or its feed failed to fetch or parse
+  (or its config file stopped parsing), and a transient failure must not
+  unpublish a live podcast and all its episodes.
 
-  Rows are filtered to those seen in the last {{ var('podcast_absence_grace_loads', 3) }}
-  loads rather than only the most recent one. The grace period exists because
-  the dlt source SKIPS a feed it cannot fetch or parse: with a strict
-  most-recent-load filter, one transient RSS outage would drop that podcast
-  from the model and unpublish a live podcast and all its episodes. At a daily
-  ingest cadence a podcast must be missing three consecutive days before it is
-  treated as removed.
+  raw__podcast__rss__feed_checks records, for every load, each config file it
+  read and whether that feed loaded. A podcast is kept while a config file in
+  the newest load names its feed, unless that config's last N checks all failed
+  (var podcast_failed_checks_before_drop, default 7: a week of the daily
+  04:00 UTC load). A config that can't be read keeps naming the feed
+  it last named, so a broken YAML edit counts as a failing feed rather than a
+  removal. Neither rule reads how long ago a load ran, so a loader outage of any
+  length changes nothing.
 #}
 
+-- Feeds are matched on Learn's readable_id (the URL from its last "//") rather
+-- than rss_url, so a config that only changes a feed's scheme is still the same
+-- podcast: its old channel row stands in while the new URL has never loaded,
+-- and the newer row wins once it has.
 with channels as (
-    select * from {{ ref('stg__podcast__rss__channels') }}
+    select
+        *
+        , {{ regexp_replace_all('podcast_rss_url', "'^.*//'", "''") }} as feed_readable_id
+        , {{ dlt_load_id_timestamp('podcast_dlt_load_id') }} as channel_loaded_at
+    from {{ ref('stg__podcast__rss__channels') }}
 )
 
--- Rank the distinct load ids so recency can be expressed in "loads ago"
--- rather than by comparing opaque load-id strings. rank 1 = most recent load.
-, loads as (
+, checks as (
     select
-        podcast_dlt_load_id
-        , row_number() over (order by podcast_dlt_load_id desc) as loads_ago
-    from (select distinct podcast_dlt_load_id from channels) as channel_loads
+        podcast_config_file
+        , podcast_rss_url
+        , feed_check_outcome
+        , {{ dlt_load_id_timestamp('feed_check_dlt_load_id') }} as checked_at
+    from {{ ref('stg__podcast__rss__feed_checks') }}
+)
+
+, newest_check as (
+    select max(checked_at) as checked_at from checks
+)
+
+-- The config files open-podcast-data holds now: the ones the newest load read.
+, configured as (
+    select distinct checks.podcast_config_file
+    from checks
+    inner join newest_check on checks.checked_at = newest_check.checked_at
+)
+
+-- The feed each config file names, as of the newest load that could read it.
+, config_feeds as (
+    select
+        podcast_config_file
+        , podcast_rss_url
+    from (
+        select
+            podcast_config_file
+            , podcast_rss_url
+            , row_number() over (
+                partition by podcast_config_file order by checked_at desc
+            ) as recency
+        from checks
+        where podcast_rss_url is not null
+    ) as named
+    where recency = 1
+)
+
+, failing as (
+    select podcast_config_file
+    from (
+        select
+            podcast_config_file
+            , feed_check_outcome
+            , row_number() over (
+                partition by podcast_config_file order by checked_at desc
+            ) as recency
+        from checks
+    ) as recent
+    where recency <= {{ var('podcast_failed_checks_before_drop', 7) }}
+    group by podcast_config_file
+    having
+        count(*) = {{ var('podcast_failed_checks_before_drop', 7) }}
+        and sum(case when feed_check_outcome = 'fetched' then 1 else 0 end) = 0
+)
+
+, current_feeds as (
+    select distinct
+        {{ regexp_replace_all('config_feeds.podcast_rss_url', "'^.*//'", "''") }} as feed_readable_id
+    from configured
+    inner join config_feeds
+        on configured.podcast_config_file = config_feeds.podcast_config_file
+    left join failing
+        on configured.podcast_config_file = failing.podcast_config_file
+    where failing.podcast_config_file is null
 )
 
 , current_channels as (
-    select channels.*
-    from channels
-    inner join loads on channels.podcast_dlt_load_id = loads.podcast_dlt_load_id
-    where loads.loads_ago <= {{ var('podcast_absence_grace_loads', 3) }}
+    select *
+    from (
+        select
+            channels.*
+            , row_number() over (
+                partition by channels.feed_readable_id
+                order by channels.channel_loaded_at desc
+            ) as recency
+        from channels
+        inner join current_feeds
+            on channels.feed_readable_id = current_feeds.feed_readable_id
+    ) as matched
+    where recency = 1
 )
 
 select

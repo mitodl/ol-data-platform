@@ -22,8 +22,6 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, NamedTuple
 
-import yaml
-
 from ol_dbt_cli.lib.sql_source import (
     jinja_statement_spans,
     macro_declarations,
@@ -34,6 +32,7 @@ from ol_dbt_cli.lib.sql_source import (
     yaml_sql_strings,
 )
 from ol_dbt_cli.lib.validation import Severity, ValidationReport
+from ol_dbt_cli.lib.yaml_load import load_yaml
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -248,7 +247,7 @@ def check_null_ordering(dbt_dir: Path, report: ValidationReport) -> None:
             )
 
     for path in yaml_files:
-        for key_path, value in yaml_sql_strings(yaml.safe_load(path.read_text())):
+        for key_path, value in yaml_sql_strings(load_yaml(path.read_text())):
             for key in sorted(set(ascending_sort_keys(value))):
                 report.add(
                     NULL_ORDERING_CHECK,

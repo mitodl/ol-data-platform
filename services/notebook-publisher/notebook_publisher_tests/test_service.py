@@ -96,6 +96,22 @@ def test_publish_refuses_a_pod_the_overrides_missed(
     assert not cluster.notebooks
 
 
+def test_publish_refuses_a_pod_that_cannot_reach_starrocks(
+    publisher: Publisher, cluster: FakeCluster
+) -> None:
+    def no_starrocks(pod: dict[str, Any]) -> dict[str, Any]:
+        del pod["spec"]["hostAliases"]
+        pod["spec"]["containers"][0]["env"] = [
+            {"name": "STARROCKS_CATALOG", "value": "ol_data_lake_ci"}
+        ]
+        return pod
+
+    cluster.pod_hook = no_starrocks
+    with pytest.raises(PodMismatchError, match=r"STARROCKS_HOST.*hostAliases"):
+        publisher.publish(ALICE, NotebookPublish(name="q3", content=NOTEBOOK))
+    assert not cluster.notebooks
+
+
 def test_update_rotates_the_token_and_drops_the_old_one(
     publisher: Publisher, cluster: FakeCluster
 ) -> None:

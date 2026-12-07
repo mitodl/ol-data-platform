@@ -205,6 +205,14 @@
 ) }}
 {% endsnapshot %}
 
+{% snapshot snapshot_raw__micromasters__app__postgres__roles_role %}
+{{ raw_history_snapshot(
+    'raw__micromasters__app__postgres__roles_role',
+    unique_key='id',
+    live=false
+) }}
+{% endsnapshot %}
+
 {% snapshot snapshot_raw__micromasters__app__postgres__social_auth_usersocialauth %}
 {{ raw_history_snapshot(
     'raw__micromasters__app__postgres__social_auth_usersocialauth',

@@ -30,6 +30,7 @@ from data_loading.defs.ingestion.schedules import (
     OCW_CONTENT_SENSOR_NAME,
     ocw_content_run_in_flight,
 )
+from ol_dlt import s3
 
 # A tick costs one HEAD per course (2,603 prefixes on 2026-10-19), so polling
 # every five minutes is ~750,000 HEAD requests a day against the bucket.
@@ -109,7 +110,7 @@ def ocw_content_publish_sensor(
         )
 
     since = datetime.fromisoformat(context.cursor)
-    fs = s3fs.S3FileSystem(anon=True, use_listings_cache=False)
+    fs = s3.filesystem(anon=True)
     published = ocw_content.published_at(fs, ocw_content.BUCKET)
     new_courses = sorted(
         set(published)

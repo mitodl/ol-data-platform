@@ -30,6 +30,7 @@ from ruamel.yaml import YAML
 from ol_dbt_cli import fixture_factories
 from ol_dbt_cli.lib.cursor_audit import select_units
 from ol_dbt_cli.lib.dimensional_fixtures import (
+    CI_DIMENSIONAL_SCHEMA,
     DEFAULT_DIMENSIONAL_FIXTURES_DIR,
     LOCAL_DIMENSIONAL_SCHEMA,
     dimensional_fixture_path,
@@ -109,6 +110,25 @@ Seed = Annotated[
     int | None,
     Parameter(help="Seed generation with this in place of each factory package's SEED.", show_default=False),
 ]
+LakeEnv = Annotated[
+    Literal["dev", "ci"],
+    Parameter(
+        help=(
+            "Lake to load: dev is the local-dev cluster's ol_data_lake_local, ci is CI StarRocks' "
+            "ol_data_lake_ci (Vault credentials from vault-ci; see --port-forward)."
+        )
+    ),
+]
+LocalHost = Annotated[str, Parameter(help="StarRocks FE host (--env dev only).")]
+LocalPort = Annotated[int, Parameter(help="StarRocks query port (--env dev only).")]
+VaultOidcRole = Annotated[str, Parameter(help="Vault OIDC auth role for --env ci, as for ol-dbt starrocks.")]
+PortForward = Annotated[
+    bool,
+    Parameter(
+        name="--port-forward",
+        help="Reach the CI FE through kubectl port-forward (--env ci; needed from a laptop, not in Concourse).",
+    ),
+]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -149,11 +169,11 @@ def connect_local_lake(host: str = LOCAL_HOST, port: int = LOCAL_PORT) -> MySQLC
     )
 
 
-def connect_ci_lake(vault_oidc_role: str) -> MySQLConnectionAbstract:
-    """Open the CI StarRocks with Vault-issued credentials over a port-forward.
+def connect_ci_lake(vault_oidc_role: str, *, port_forward: bool) -> MySQLConnectionAbstract:
+    """Open the CI StarRocks with Vault-issued credentials.
 
-    The CI FE serves no TLS, and is reachable from a laptop only through
-    kubectl port-forward.
+    The CI FE serves no TLS. Concourse reaches it directly, a laptop only
+    through kubectl port-forward.
     """
     import mysql.connector  # noqa: PLC0415
 
@@ -165,18 +185,26 @@ def connect_ci_lake(vault_oidc_role: str) -> MySQLConnectionAbstract:
     username, password = fetch_vault_db_credentials(
         env_cfg["vault_addr"], env_cfg["vault_mount"], "ci", CI_VAULT_ROLE, vault_oidc_role
     )
-    _start_port_forward(env_cfg)
     return cast(
         "MySQLConnectionAbstract",
         mysql.connector.connect(
-            host="127.0.0.1",
-            port=_STARROCKS_PORT,
+            host="127.0.0.1" if port_forward else env_cfg["host"],
+            port=_start_port_forward(env_cfg) if port_forward else _STARROCKS_PORT,
             user=username,
             password=password,
             ssl_disabled=True,
             autocommit=True,
         ),
     )
+
+
+def _open_lake(
+    env: Literal["dev", "ci"], host: str, port: int, vault_oidc_role: str, *, port_forward: bool
+) -> tuple[str, MySQLConnectionAbstract]:
+    """Return ``env``'s lake catalog and a connection to its StarRocks."""
+    if env == "ci":
+        return CI_CATALOG, connect_ci_lake(vault_oidc_role, port_forward=port_forward)
+    return LOCAL_CATALOG, connect_local_lake(host, port)
 
 
 def _replace_table(
@@ -240,24 +268,15 @@ def load(
     *,
     inventory_dir: InventoryDir = DEFAULT_INVENTORY_DIR,
     unit: UnitKeys = None,
-    env: Annotated[
-        Literal["dev", "ci"],
-        Parameter(
-            help=(
-                "Lake to load: dev is the local-dev cluster's ol_data_lake_local, ci is CI StarRocks' "
-                "ol_data_lake_ci (Vault credentials from vault-ci, kubectl port-forward to data-ci)."
-            )
-        ),
-    ] = "dev",
-    host: Annotated[str, Parameter(help="StarRocks FE host (--env dev only).")] = LOCAL_HOST,
-    port: Annotated[int, Parameter(help="StarRocks query port (--env dev only).")] = LOCAL_PORT,
+    env: LakeEnv = "dev",
+    host: LocalHost = LOCAL_HOST,
+    port: LocalPort = LOCAL_PORT,
     schema: Annotated[
         str | None,
         Parameter(help=f"Raw schema to create the tables in (--env dev only). Default: {LOCAL_RAW_SCHEMA}."),
     ] = None,
-    vault_oidc_role: Annotated[
-        str, Parameter(help="Vault OIDC auth role for --env ci, as for ol-dbt starrocks.")
-    ] = "developer",
+    vault_oidc_role: VaultOidcRole = "developer",
+    port_forward: PortForward = False,
     generate: Annotated[
         bool, Parameter(help="Add each factory package's generated rows. --no-generate loads the files' rows only.")
     ] = True,
@@ -284,12 +303,8 @@ def load(
         for loaded in _table_rows(inventory_dir, unit, generate=generate, scale=scale, seed=seed)
     ]
 
-    if env == "ci":
-        catalog, schema = CI_CATALOG, schema or CI_RAW_SCHEMA
-        connection = connect_ci_lake(vault_oidc_role)
-    else:
-        catalog, schema = LOCAL_CATALOG, schema or LOCAL_RAW_SCHEMA
-        connection = connect_local_lake(host, port)
+    catalog, connection = _open_lake(env, host, port, vault_oidc_role, port_forward=port_forward)
+    schema = schema or (CI_RAW_SCHEMA if env == "ci" else LOCAL_RAW_SCHEMA)
     cursor = connection.cursor()
     cursor.execute(f"CREATE DATABASE IF NOT EXISTS {qualified_name(catalog, schema)}")
     for loaded, parameters in prepared:
@@ -315,16 +330,22 @@ def load_dimensional(
     fixtures_dir: Annotated[
         Path, Parameter(help="Directory holding the dimensional fixture files.")
     ] = DEFAULT_DIMENSIONAL_FIXTURES_DIR,
-    host: Annotated[str, Parameter(help="StarRocks FE host.")] = LOCAL_HOST,
-    port: Annotated[int, Parameter(help="StarRocks query port.")] = LOCAL_PORT,
+    env: LakeEnv = "dev",
+    host: LocalHost = LOCAL_HOST,
+    port: LocalPort = LOCAL_PORT,
+    vault_oidc_role: VaultOidcRole = "developer",
+    port_forward: PortForward = False,
 ) -> None:
     """Create and fill dimensional tables from a committed fixture, for consumers that read only that layer.
 
-    Writes into ol_warehouse_local_dimensional, where the `dimensional` dbt
-    source resolves under `--env dev`. Each table is dropped and created
-    again, which replaces any dimensional model of the same name you built
-    locally. A file's parameters are ids the local stack assigns (e.g. a
-    Keycloak organization id); the command lists any it is not given.
+    Writes into the schema the `dimensional` dbt source resolves to under the
+    same `--env`: ol_warehouse_local_dimensional for dev, and
+    ol_warehouse_ci_dimensional for ci, where the b2b views read and nothing
+    else writes (a PR build writes its own suffixed schema). Each table is
+    dropped and created again, which replaces any dimensional model of the
+    same name built there. A file's parameters are ids the consuming stack
+    assigns (e.g. a Keycloak organization id); the command lists any it is
+    not given.
     """
     path = dimensional_fixture_path(fixtures_dir, name)
     if not path.exists():
@@ -355,12 +376,13 @@ def load_dimensional(
         sys.exit(1)
     prepared = [(table, row_parameters(table)) for table in tables]
 
-    connection = connect_local_lake(host, port)
+    catalog, connection = _open_lake(env, host, port, vault_oidc_role, port_forward=port_forward)
+    schema = CI_DIMENSIONAL_SCHEMA if env == "ci" else LOCAL_DIMENSIONAL_SCHEMA
     cursor = connection.cursor()
-    cursor.execute(f"CREATE DATABASE IF NOT EXISTS {qualified_name(LOCAL_CATALOG, LOCAL_DIMENSIONAL_SCHEMA)}")
+    cursor.execute(f"CREATE DATABASE IF NOT EXISTS {qualified_name(catalog, schema)}")
     for table, parameters in prepared:
-        _replace_table(cursor, LOCAL_CATALOG, LOCAL_DIMENSIONAL_SCHEMA, table, parameters)
-        console.print(f"{LOCAL_DIMENSIONAL_SCHEMA}.{escape(table.raw_table)}: {len(parameters)} row(s)", soft_wrap=True)
+        _replace_table(cursor, catalog, schema, table, parameters)
+        console.print(f"{schema}.{escape(table.raw_table)}: {len(parameters)} row(s)", soft_wrap=True)
     connection.close()
 
 

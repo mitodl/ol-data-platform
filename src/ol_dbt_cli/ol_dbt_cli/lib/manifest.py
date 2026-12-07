@@ -33,7 +33,8 @@ class ManifestModel:
     resource_type: str  # "model", "seed", "source", "snapshot", etc.
     original_file_path: str
     schema: str
-    database: str
+    database: str | None
+    """None on a dbt-starrocks relation in an external catalog."""
     materialized: str = ""
     """``config.materialized`` — "table"/"view"/"incremental"/"ephemeral"/""."""
     columns: dict[str, ManifestColumn] = field(default_factory=dict)
@@ -51,6 +52,8 @@ class ManifestModel:
     """For a model, the relation name dbt builds (``alias``), which defaults to ``name``."""
     custom_schema: str = ""
     """``config.schema``, the ``+schema`` before the target's ``generate_schema_name`` resolves it into ``schema``."""
+    patch_path: str = ""
+    """The properties YAML that documents the node, relative to the project root; "" when none does."""
 
     @property
     def column_names(self) -> set[str]:
@@ -106,6 +109,10 @@ class ManifestRegistry:
     """unique_id -> list of child unique_ids (reverse of depends_on)."""
     macros: dict[str, ManifestMacro] = field(default_factory=dict)
     """macro unique_id -> ManifestMacro for every macro in the project graph."""
+    unit_tests: dict[str, ManifestModel] = field(default_factory=dict)
+    """unique_id -> ManifestModel for unit tests, which dbt keeps apart from ``nodes``.
+
+    Each one ``depends_on`` the model it tests."""
     foreign_keys: dict[str, list[ForeignKeyRef]] = field(default_factory=dict)
     """child unique_id -> the FK edges its ``relationships`` tests declare."""
     disabled: dict[str, ManifestModel] = field(default_factory=dict)
@@ -187,9 +194,18 @@ class ManifestRegistry:
         graph first, then flag every model whose direct macro dependencies
         intersect that closure.
         """
-        if not changed_macro_files:
-            return set()
+        affected_macro_ids = self.affected_macros(changed_macro_files)
+        return {
+            node.name
+            for node in self.nodes.values()
+            if node.is_model and affected_macro_ids.intersection(node.depends_on_macros)
+        }
 
+    def affected_macros(self, changed_macro_files: set[str]) -> set[str]:
+        """Return the unique_ids of the macros defined in *changed_macro_files* and every macro that calls one.
+
+        :rtype: set[str]
+        """
         changed_macro_ids = {
             uid for uid, macro in self.macros.items() if macro.original_file_path in changed_macro_files
         }
@@ -211,12 +227,7 @@ class ManifestRegistry:
                 if caller not in affected_macro_ids:
                     affected_macro_ids.add(caller)
                     stack.append(caller)
-
-        return {
-            node.name
-            for node in self.nodes.values()
-            if node.is_model and affected_macro_ids.intersection(node.depends_on_macros)
-        }
+        return affected_macro_ids
 
 
 def _parse_node(node_data: dict[str, Any]) -> ManifestModel:
@@ -247,6 +258,8 @@ def _parse_node(node_data: dict[str, Any]) -> ManifestModel:
         tags=node_data.get("tags") or [],
         alias=node_data.get("alias") or "",
         custom_schema=(node_data.get("config") or {}).get("schema") or "",
+        # dbt writes it as `<package>://<path>`.
+        patch_path=(node_data.get("patch_path") or "").partition("://")[2],
     )
 
 
@@ -327,6 +340,8 @@ def registry_from_manifest(raw: dict[str, Any]) -> ManifestRegistry:
             table_name = node_data.get("name", "")
             if source_name and table_name:
                 registry.sources[f"{source_name}.{table_name}"] = model
+
+    registry.unit_tests = {uid: _parse_node(node_data) for uid, node_data in raw.get("unit_tests", {}).items()}
 
     for node_data in raw.get("nodes", {}).values():
         fk = _parse_relationship_test(node_data)

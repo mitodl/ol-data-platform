@@ -1,0 +1,35 @@
+---
+# Hand-written: this unit has no Airbyte connection, so bin/airbyte-inventory.py
+# cannot produce it. See docs/specs/INGESTION_INVENTORY_SPEC.md §3.
+# Search Console's bulk export in mitol01's BigQuery, one data_date partition a
+# day per table. QA reads the same export as production (there is no other
+# copy), with its own dagster-loading-qa account.
+schema_version: 1
+deployment: search_console
+layer: bigquery
+scope: scoped
+strategies:
+  qa: ingest
+  local: fixture
+loader: dlt
+table_prefix: raw__search_console__bigquery__
+dlt:
+  source_module: ol_dlt.sources.search_console
+  write_disposition: append
+tables:
+  # Search Console revises a day by rewriting its partition and raising its
+  # epoch_version in ExportLog, and the source then appends the whole day again.
+  # Staging keeps, per data_date, the rows of the latest _dlt_load_id. Rows are
+  # aggregates with no user identifier, but `query` is free text a searcher typed.
+- name: raw__search_console__bigquery__searchdata_site_impression
+  raw_table: raw__search_console__bigquery__searchdata_site_impression
+  sync_mode: incremental_append
+  cursor_field:
+  - data_date
+  modeled: false
+- name: raw__search_console__bigquery__searchdata_url_impression
+  raw_table: raw__search_console__bigquery__searchdata_url_impression
+  sync_mode: incremental_append
+  cursor_field:
+  - data_date
+  modeled: false

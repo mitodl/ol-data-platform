@@ -13,6 +13,19 @@ repos:
   - id: check-merge-conflict
   - id: check-toml
   - id: debug-statements
+- repo: local
+  hooks:
+  # Renovate bumps src/ol_dbt/packages.yml but cannot run dbt, so the lock's
+  # sha1_hash goes stale and every `dbt deps` re-resolves. This writes the lock
+  # (only when the hash differs) and autofix.ci commits it. It runs before
+  # yamlfmt, which reformats what dbt writes.
+  - id: dbt-package-lock
+    name: dbt package-lock.yml
+    entry: uv run --frozen --only-group sqlfluff dbt deps --lock --project-dir src/ol_dbt
+    language: system
+    files: ^src/ol_dbt/package(s|-lock)\.yml$
+    pass_filenames: false
+    require_serial: true
 - repo: https://github.com/jumanjihouse/pre-commit-hook-yamlfmt
   rev: 0.2.3
   hooks:
@@ -54,7 +67,7 @@ repos:
     - '^\s*template_hash:\s*["'']?[0-9a-f]{64}["'']?\s*$'
 - repo: https://github.com/astral-sh/ruff-pre-commit
   # Ruff version.
-  rev: 'v0.17.5'
+  rev: 'v0.17.6'
   hooks:
   - id: ruff-format
   - id: ruff-check
@@ -113,7 +126,7 @@ repos:
     pass_filenames: false
     require_serial: true
 - repo: https://github.com/zizmorcore/zizmor-pre-commit
-  rev: v1.32.0
+  rev: v1.33.1
   hooks:
   - id: zizmor
     args: [--no-progress, --min-severity=medium, --min-confidence=medium]

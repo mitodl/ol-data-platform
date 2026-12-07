@@ -1,14 +1,27 @@
 """What the learning_resources webhook assets share."""
 
+from collections import defaultdict
+from collections.abc import Iterable, Mapping
+from typing import Any
+
 import httpx2 as httpx
+import polars as pl
 from dagster import AssetExecutionContext, Backoff, Config, Failure, RetryPolicy
+from ol_orchestrate.lib.constants import DAGSTER_ENV
 from ol_orchestrate.lib.failures import RETRY_ON_ASSET_OR_OP_FAILURE_TAG
+from ol_orchestrate.lib.glue_helper import get_dbt_model_as_dataframe
 from ol_orchestrate.lib.http_errors import (
     http_failure,
     is_retryable,
     response_body_excerpt,
 )
 from pydantic import Field
+
+INTEGRATIONS_GLUE_DB = (
+    f"ol_warehouse_{DAGSTER_ENV}_integrations"
+    if DAGSTER_ENV in ("qa", "production")
+    else "ol_warehouse_production_integrations"
+)
 
 # The only retries a learning_resources webhook asset gets (see skip_run_retries).
 # Waits of 20s, 60s and 140s span a Learn deploy or pod restart, which the
@@ -74,3 +87,21 @@ def webhook_failure(source: str, exc: httpx.HTTPStatusError) -> Failure:
     if body and not is_retryable(exc.response.status_code):
         description = f"{description}: {body}"
     return http_failure(exc, description)
+
+
+def read_integrations_table(context: AssetExecutionContext, table: str) -> pl.DataFrame:
+    """Read one integrations__learn__* table from Glue into memory."""
+    context.log.info("Reading %s from Glue database %s", table, INTEGRATIONS_GLUE_DB)
+    return get_dbt_model_as_dataframe(
+        database_name=INTEGRATIONS_GLUE_DB, table_name=table
+    ).collect()
+
+
+def runs_by_readable_id(
+    runs: Iterable[Mapping[str, Any]],
+) -> dict[str, list[Mapping[str, Any]]]:
+    """Group run rows by the readable_id of the resource they belong to."""
+    grouped: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
+    for run in runs:
+        grouped[run["readable_id"]].append(run)
+    return grouped

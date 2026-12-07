@@ -63,5 +63,5 @@ override-dependencies = [
 constraint-dependencies = [
     "sqlalchemy<2.1",
     "certifi>=2026.10.19",  # eMudhra CA compromise: never resolve a certifi that trusts the compromised CAs
-    "filelock>=4.2.1",  # GHSA-v4x8-3wr5-3wq8
+    "filelock>=4.3.0",  # GHSA-v4x8-3wr5-3wq8, GHSA-22wc-j8c9-7gxg and the other 2026-12-04 advisories
 ]

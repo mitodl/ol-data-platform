@@ -80,3 +80,127 @@ models:
     description: >
       boolean, PostHog's `isEnter` property: the user pressed Enter rather than
       changing a facet. Null when the event did not carry it.
+
+- name: stg__posthog__learn__s3__learning_resource_events
+  description: >
+    One row per MIT Learn PostHog event that names a learning resource, of any
+    event name. The id is read the way MIT Learn's view-count ETL
+    (learning_resources/etl/posthog.py) reads it: `resource.id` when the event
+    carries a `resource` object, otherwise the `learning_resource_id` property.
+
+    Most of these events are not views. While a resource drawer is open, the
+    frontend puts `learning_resource_id` on every event it captures, so
+    `$feature_flag_called`, `$pageview`, `$web_vitals`, `$autocapture` and
+    `$pageleave` carry it too. In production from 2026-09-18 to 2026-12-03,
+    22.9 million distinct events named a resource and 2.02 million of them
+    were `lrd_view`, the event the drawer fires once its resource loads.
+    `is_learning_resource_drawer_view` marks those. `lrd_open` fires on every
+    render of the drawer, so it over-counts drawer opens.
+
+    Holds only what raw__posthog__learn__s3__events holds, which starts at the
+    ingest's cold start (2026-09-18 11:00 UTC). Older export hours, back to
+    2025-01-01, are in the landing zone but not loaded.
+  columns:
+  - name: resource_event_uuid
+    description: >
+      str, PostHog's per-event identifier. Deduplicated on: the raw table is
+      at-least-once at hour granularity, so a replayed hour repeats it.
+    tests:
+    - not_null
+    - unique
+  - name: resource_event_name
+    description: >
+      str, the PostHog event name (e.g. lrd_view, lrd_open, $pageview,
+      $feature_flag_called, cta_clicked)
+    tests:
+    - not_null
+  - name: resource_event_timestamp
+    description: timestamp, when the event happened on the client
+    tests:
+    - not_null
+  - name: learning_resource_id
+    description: >
+      bigint, MIT Learn's LearningResource primary key the event names. Not
+      checked against Learn: an id Learn no longer has is kept.
+    tests:
+    - not_null
+  - name: learning_resource_id_property_name
+    description: >
+      str, which property the id came from: `resource.id` (lrd_open and
+      cta_clicked carry the resource object) or `learning_resource_id`
+    tests:
+    - not_null
+    - accepted_values:
+        values: ['resource.id', 'learning_resource_id']
+  - name: is_learning_resource_drawer_view
+    description: >
+      boolean, true for `lrd_view`, the event MIT Learn's resource drawer fires
+      once per resource it shows
+    tests:
+    - not_null
+  - name: resource_event_user_distinct_id
+    description: >
+      str, PostHog's per-device identifier. Becomes the Keycloak global_id once
+      the frontend calls posthog.identify.
+  - name: resource_event_user_person_id
+    description: str, PostHog's resolved person identifier across distinct_ids
+  - name: resource_event_page_url
+    description: str, the `$current_url` PostHog captured with the event
+  - name: resource_event_load_id
+    description: >
+      str, the dlt load id of the raw row this event was read from. The model's
+      incremental watermark.
+    tests:
+    - not_null
+
+unit_tests:
+- name: test_stg__posthog__learn__s3__learning_resource_events_reads_the_id_as_learn_does
+  description: >
+    A `resource` object decides the id, even when it has none; otherwise the
+    `learning_resource_id` property does. Events of any name are kept, a
+    replayed hour keeps one row per uuid, and an event naming no resource, or
+    an id that isn't a positive integer, is left out.
+  model: stg__posthog__learn__s3__learning_resource_events
+  overrides:
+    macros:
+      is_incremental: false
+  given:
+  - input: source('ol_warehouse_raw_data', 'raw__posthog__learn__s3__events')
+    rows:
+    - {uuid: u1, event: lrd_view, timestamp: "2026-12-01 10:00:00", _inserted_at: "2026-12-01\
+        \ 10:05:00", s3_object_key: k1, _dlt_load_id: "1796000000.1", properties: '{"learning_resource_id":
+        7, "resourceId": 7}'}
+    - {uuid: u1, event: lrd_view, timestamp: "2026-12-01 10:00:00", _inserted_at: "2026-12-01\
+        \ 10:05:00", s3_object_key: k1, _dlt_load_id: "1796000100.1", properties: '{"learning_resource_id":
+        7, "resourceId": 7}'}
+    - {uuid: u2, event: lrd_open, timestamp: "2026-12-01 10:00:01", _inserted_at: "2026-12-01\
+        \ 10:05:00", s3_object_key: k1, _dlt_load_id: "1796000000.1", properties: '{"resource":
+        {"id": 8}, "learning_resource_id": 7}'}
+    - {uuid: u3, event: $feature_flag_called, timestamp: "2026-12-01 10:00:02", _inserted_at: "2026-12-01\
+        \ 10:05:00", s3_object_key: k1, _dlt_load_id: "1796000000.1", properties: '{"learning_resource_id":
+        "9", "$current_url": "https://learn.mit.edu/?resource=9"}'}
+    - {uuid: u4, event: lrd_open, timestamp: "2026-12-01 10:00:03", _inserted_at: "2026-12-01\
+        \ 10:05:00", s3_object_key: k1, _dlt_load_id: "1796000000.1", properties: '{"resource":
+        {"title": "x"}, "learning_resource_id": 7}'}
+    - {uuid: u5, event: lrd_open, timestamp: "2026-12-01 10:00:04", _inserted_at: "2026-12-01\
+        \ 10:05:00", s3_object_key: k1, _dlt_load_id: "1796000000.1", properties: '{"resource":
+        null, "learning_resource_id": 10}'}
+    - {uuid: u6, event: $pageview, timestamp: "2026-12-01 10:00:05", _inserted_at: "2026-12-01\
+        \ 10:05:00", s3_object_key: k1, _dlt_load_id: "1796000000.1", properties: '{"learning_resource_id":
+        "abc"}'}
+    - {uuid: u7, event: $pageview, timestamp: "2026-12-01 10:00:06", _inserted_at: "2026-12-01\
+        \ 10:05:00", s3_object_key: k1, _dlt_load_id: "1796000000.1", properties: '{"resource_type":
+        "course"}'}
+    - {uuid: u8, event: $pageview, timestamp: "2026-12-01 10:00:07", _inserted_at: "2026-12-01\
+        \ 10:05:00", s3_object_key: k1, _dlt_load_id: "1796000000.1", properties: '{"learning_resource_id":
+        0}'}
+  expect:
+    rows:
+    - {resource_event_uuid: u1, resource_event_name: lrd_view, learning_resource_id: 7,
+      learning_resource_id_property_name: learning_resource_id, is_learning_resource_drawer_view: true}
+    - {resource_event_uuid: u2, resource_event_name: lrd_open, learning_resource_id: 8,
+      learning_resource_id_property_name: resource.id, is_learning_resource_drawer_view: false}
+    - {resource_event_uuid: u3, resource_event_name: $feature_flag_called, learning_resource_id: 9,
+      learning_resource_id_property_name: learning_resource_id, is_learning_resource_drawer_view: false}
+    - {resource_event_uuid: u5, resource_event_name: lrd_open, learning_resource_id: 10,
+      learning_resource_id_property_name: learning_resource_id, is_learning_resource_drawer_view: false}

@@ -194,11 +194,13 @@ MAIN_BRANCH = "main"
 # Which warehouse environment each Dagster environment maintains. dev maps to
 # production because DAGSTER_ENV="dev" targets the production dbt profile
 # (dev_production), so a developer is already reading real production tables.
+# ci maintains the CI lake and never QA's: maintenance compacts the tables it
+# covers and expires their snapshots.
 WAREHOUSE_ENV_BY_DAGSTER_ENV: dict[str, str] = {
     "production": "production",
     "qa": "qa",
     "dev": "production",
-    "ci": "qa",
+    "ci": "ci",
 }
 
 # Warehouse schemas are ``ol_warehouse_<env>_<layer>``. The env segment is a

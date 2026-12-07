@@ -385,7 +385,7 @@ class TestEnvironmentScoping:
             # dev targets the dev_production dbt profile, so a developer is
             # already reading real production tables.
             ("dev", "production"),
-            ("ci", "qa"),
+            ("ci", "ci"),
         ],
     )
     def test_known_environments_map_to_their_warehouse(

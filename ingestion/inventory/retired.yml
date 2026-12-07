@@ -1276,3 +1276,129 @@ retired:
     backfill stalled on about 10 million city-level rows (37 months of
     geographic_view), and nothing uses it. Google keeps 37 months, so it can be
     added back later without losing history. The table was never created.
+- deployment: edxorg
+  layer: api
+  raw_tables:
+  - raw__edxorg__discovery__api__programs
+  retired_on: '2026-12-03'
+  reason: >-
+    The nested, MIT-only copy of the edX discovery programs listing. It never
+    loaded: it kept only active, MIT-authored, non-MicroMasters programs, and
+    edX.org listed none when checked on 2026-09-22. The table is absent from
+    production and QA Glue (checked 2026-12-03). Its only reader,
+    stg__edxorg__discovery__api__programs, lost its last consumer in #2722,
+    which built MIT Learn's edX programs from the flattened
+    raw__edxorg__discovery__api__program and program_course tables the same
+    source loads. A manual production run that selected the staging model
+    failed on the missing table on 2026-12-03, so the resource, the staging
+    model and its source are removed.
+- deployment: open_discussions
+  layer: app_postgres
+  raw_tables:
+  - raw__open_discussions__app__postgres__auth_group
+  - raw__open_discussions__app__postgres__auth_group_permissions
+  - raw__open_discussions__app__postgres__auth_permission
+  - raw__open_discussions__app__postgres__auth_user
+  - raw__open_discussions__app__postgres__auth_user_groups
+  - raw__open_discussions__app__postgres__auth_user_user_permissions
+  - raw__open_discussions__app__postgres__authentication_blockedemailregex
+  - raw__open_discussions__app__postgres__authentication_blockediprange
+  - raw__open_discussions__app__postgres__authentication_emailvalidation
+  - raw__open_discussions__app__postgres__authtoken_token
+  - raw__open_discussions__app__postgres__channels_article
+  - raw__open_discussions__app__postgres__channels_channel
+  - raw__open_discussions__app__postgres__channels_channelgrouprole
+  - raw__open_discussions__app__postgres__channels_channelinvitation
+  - raw__open_discussions__app__postgres__channels_channelmembershipconfig
+  - raw__open_discussions__app__postgres__channels_channelmembershipconfig_channels
+  - raw__open_discussions__app__postgres__channels_channelsubscription
+  - raw__open_discussions__app__postgres__channels_comment
+  - raw__open_discussions__app__postgres__channels_fields_fieldchannel
+  - raw__open_discussions__app__postgres__channels_fields_fieldchannelgrouprole
+  - raw__open_discussions__app__postgres__channels_fields_fieldlist
+  - raw__open_discussions__app__postgres__channels_fields_subfield
+  - raw__open_discussions__app__postgres__channels_linkmeta
+  - raw__open_discussions__app__postgres__channels_post
+  - raw__open_discussions__app__postgres__channels_spamcheckresult
+  - raw__open_discussions__app__postgres__channels_subscription
+  - raw__open_discussions__app__postgres__course_catalog_contentfile
+  - raw__open_discussions__app__postgres__course_catalog_course
+  - raw__open_discussions__app__postgres__course_catalog_course_offered_by
+  - raw__open_discussions__app__postgres__course_catalog_course_topics
+  - raw__open_discussions__app__postgres__course_catalog_courseinstructor
+  - raw__open_discussions__app__postgres__course_catalog_courseprice
+  - raw__open_discussions__app__postgres__course_catalog_coursetopic
+  - raw__open_discussions__app__postgres__course_catalog_favoriteitem
+  - raw__open_discussions__app__postgres__course_catalog_learningresourceofferor
+  - raw__open_discussions__app__postgres__course_catalog_learningresourcerun
+  - raw__open_discussions__app__postgres__course_catalog_learningresourcerun_instructors
+  - raw__open_discussions__app__postgres__course_catalog_learningresourcerun_offered_by
+  - raw__open_discussions__app__postgres__course_catalog_learningresourcerun_prices
+  - raw__open_discussions__app__postgres__course_catalog_learningresourcerun_topics
+  - raw__open_discussions__app__postgres__course_catalog_playlist
+  - raw__open_discussions__app__postgres__course_catalog_playlist_offered_by
+  - raw__open_discussions__app__postgres__course_catalog_playlist_topics
+  - raw__open_discussions__app__postgres__course_catalog_playlistvideo
+  - raw__open_discussions__app__postgres__course_catalog_podcast
+  - raw__open_discussions__app__postgres__course_catalog_podcast_offered_by
+  - raw__open_discussions__app__postgres__course_catalog_podcast_topics
+  - raw__open_discussions__app__postgres__course_catalog_podcastepisode
+  - raw__open_discussions__app__postgres__course_catalog_podcastepisode_offered_by
+  - raw__open_discussions__app__postgres__course_catalog_podcastepisode_topics
+  - raw__open_discussions__app__postgres__course_catalog_program
+  - raw__open_discussions__app__postgres__course_catalog_program_offered_by
+  - raw__open_discussions__app__postgres__course_catalog_program_topics
+  - raw__open_discussions__app__postgres__course_catalog_programitem
+  - raw__open_discussions__app__postgres__course_catalog_stafflist
+  - raw__open_discussions__app__postgres__course_catalog_stafflist_offered_by
+  - raw__open_discussions__app__postgres__course_catalog_stafflist_topics
+  - raw__open_discussions__app__postgres__course_catalog_stafflistitem
+  - raw__open_discussions__app__postgres__course_catalog_userlist
+  - raw__open_discussions__app__postgres__course_catalog_userlist_offered_by
+  - raw__open_discussions__app__postgres__course_catalog_userlist_topics
+  - raw__open_discussions__app__postgres__course_catalog_userlistitem
+  - raw__open_discussions__app__postgres__course_catalog_video
+  - raw__open_discussions__app__postgres__course_catalog_video_offered_by
+  - raw__open_discussions__app__postgres__course_catalog_video_topics
+  - raw__open_discussions__app__postgres__course_catalog_videochannel
+  - raw__open_discussions__app__postgres__course_catalog_videochannel_offered_by
+  - raw__open_discussions__app__postgres__course_catalog_videochannel_topics
+  - raw__open_discussions__app__postgres__discussions_channel
+  - raw__open_discussions__app__postgres__django_admin_log
+  - raw__open_discussions__app__postgres__django_content_type
+  - raw__open_discussions__app__postgres__django_migrations
+  - raw__open_discussions__app__postgres__django_session
+  - raw__open_discussions__app__postgres__django_site
+  - raw__open_discussions__app__postgres__external_asset_cache
+  - raw__open_discussions__app__postgres__guardian_groupobjectpermission
+  - raw__open_discussions__app__postgres__guardian_userobjectpermission
+  - raw__open_discussions__app__postgres__interactions_contenttypeinteraction
+  - raw__open_discussions__app__postgres__keycloak_user_export_userexporttokeycloak
+  - raw__open_discussions__app__postgres__moira_lists_moiralist
+  - raw__open_discussions__app__postgres__moira_lists_moiralist_users
+  - raw__open_discussions__app__postgres__notifications_commentevent
+  - raw__open_discussions__app__postgres__notifications_emailnotification
+  - raw__open_discussions__app__postgres__notifications_notificationsettings
+  - raw__open_discussions__app__postgres__notifications_postevent
+  - raw__open_discussions__app__postgres__profiles_profile
+  - raw__open_discussions__app__postgres__profiles_userwebsite
+  - raw__open_discussions__app__postgres__sites_authenticatedsite
+  - raw__open_discussions__app__postgres__social_auth_association
+  - raw__open_discussions__app__postgres__social_auth_partial
+  - raw__open_discussions__app__postgres__social_auth_usersocialauth
+  - raw__open_discussions__app__postgres__widgets_widgetinstance
+  - raw__open_discussions__app__postgres__widgets_widgetlist
+  retired_on: '2026-02-02'
+  reason: >-
+    Left out of the dlt migration by the owner's decision of 2026-12-04
+    (tk-retire-the-inactive-open-discussions-airbyte-con-c5e3d2). The Airbyte
+    connection "Open Discussions App Postgres Production → S3 Data Lake" was
+    already inactive, and dbt never modeled any of these tables. The date is
+    when the last data landed: course_catalog_contentfile's newest Iceberg
+    commit, 2026-02-02T16:01Z, is the newest across the 93. 27 last changed
+    that day, 3 on 2026-01-27, 4 on 2026-01-20 and 59 on 2026-01-07. 74 hold
+    rows, 182,472,395 in all. Measured in production raw on 2026-12-04. Frozen
+    until someone checks whether they hold anything no other copy holds and
+    signs off on dropping them.
+  frozen: true
+  modeled: false

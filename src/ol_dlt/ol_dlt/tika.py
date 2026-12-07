@@ -5,7 +5,8 @@ That is a Dagster resource, which ol_dlt must not import, so this is the client
 for a dlt source. It calls ``/rmeta/text`` and joins the text of the document
 and everything embedded in it, which is what MIT Learn's tika-python client
 does, so the text here is byte-for-byte the text Learn stores and the MD5 of
-it equals ``ContentFile.checksum``.
+it equals ``ContentFile.checksum``, except for the PDF pages OCR reads (see
+``OCR_STRATEGY``).
 
 The qa and production profiles read the token from Vault at
 ``secret-operations/tika/access-token``, the path the tika stack in
@@ -14,14 +15,21 @@ ol-infrastructure writes in every environment. Any other profile reads
 ``TIKA_BASE_URL`` says otherwise.
 """
 
+import logging
 import os
+import socket
+import sys
 import threading
+from typing import Any
 
 import requests
 from requests.adapters import HTTPAdapter
+from urllib3.connection import HTTPConnection
 from urllib3.util.retry import Retry
 
 from ol_dlt import config, vault
+
+logger = logging.getLogger(__name__)
 
 TIKA_VAULT_MOUNT = "secret-operations"
 TIKA_VAULT_PATH = "tika/access-token"
@@ -29,17 +37,57 @@ TIKA_VAULT_PATH = "tika/access-token"
 _BASE_URLS = {"production": "https://tika-production.ol.mit.edu"}
 _DEFAULT_BASE_URL = "https://tika-qa.ol.mit.edu"
 
-# Large PDFs take 60-120 s, as for TikaResource.
-TIMEOUT_SECONDS = 300
+# Seconds a parse may take. OCR runs at roughly 6.7 s per scanned page, so this
+# allows about 130. It sits under Tika's task timeout (960 s) and the APISIX read
+# timeout (990 s) in ol-infrastructure applications/tika, so the client gives up
+# first and gets a read timeout, which falls back to no_ocr. If Tika stopped the
+# parse first, its watchdog restart would answer with a 502 that is retried with
+# OCR instead. ol_orchestrate.resources.tika keeps its own copy of this timeout,
+# the keepalive options and the no_ocr fallback (this package doesn't depend on
+# ol-orchestrate-lib), so change both together.
+TIMEOUT_SECONDS = 900
+
+# The AWS NLB in front of APISIX drops a TCP flow after 350 s with no packets.
+# A parse sends nothing until it answers, so keepalives keep the flow open.
+# macOS names the idle-time option TCP_KEEPALIVE.
+if sys.platform == "darwin":
+    _TCP_KEEPIDLE = socket.TCP_KEEPALIVE
+else:
+    _TCP_KEEPIDLE = socket.TCP_KEEPIDLE
+KEEPALIVE_SOCKET_OPTIONS = [
+    (socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1),
+    (socket.IPPROTO_TCP, _TCP_KEEPIDLE, 60),
+    (socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 30),
+    (socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 5),
+]
 RETRIES = 3
 
-# What MIT Learn sends (TIKA_OCR_STRATEGY in main/settings_course_etl.py), so a
-# scanned PDF yields the same nothing here as it does there.
-OCR_STRATEGY = "no_ocr"
+# auto OCRs each page with almost no text layer: a scan, or an image-only page
+# (a photo, a diagram slide) in an otherwise born-digital PDF. A PDF whose pages
+# all have text parses as fast as with no_ocr. MIT Learn sends no_ocr
+# (TIKA_OCR_STRATEGY in main/settings_course_etl.py), so OCR text here is a
+# known difference from Learn's ContentFile.
+OCR_STRATEGY = "auto"
+NO_OCR = "no_ocr"
+GATEWAY_TIMEOUT_STATUS = 504
 
 CONTENT_FIELD = "X-TIKA:content"
 
 DROPPED_CONNECTION_ATTEMPTS = 2
+
+
+class _KeepaliveAdapter(HTTPAdapter):
+    def init_poolmanager(self, *args: Any, **kwargs: Any) -> None:
+        kwargs["socket_options"] = [
+            *HTTPConnection.default_socket_options,
+            *KEEPALIVE_SOCKET_OPTIONS,
+        ]
+        super().init_poolmanager(*args, **kwargs)
+
+
+def _is_pdf(body: bytes) -> bool:
+    # The PDF header may follow up to 1 KB of leading junk.
+    return b"%PDF-" in body[:1024]
 
 
 class TikaClient:
@@ -79,11 +127,13 @@ class TikaClient:
                 # MaxRetryError, which requests raises as ConnectionError.
                 read=False,
                 backoff_factor=2,
-                status_forcelist=(502, 503, 504),
+                # Not 504: that is the gateway timing out one slow parse, and
+                # sending it again costs another full timeout.
+                status_forcelist=(502, 503),
                 allowed_methods=("PUT",),
             )
-            session.mount("https://", HTTPAdapter(max_retries=retry))
-            session.mount("http://", HTTPAdapter(max_retries=retry))
+            session.mount("https://", _KeepaliveAdapter(max_retries=retry))
+            session.mount("http://", _KeepaliveAdapter(max_retries=retry))
             self._local.session = session
         return session
 
@@ -95,6 +145,9 @@ class TikaClient:
     ) -> str | None:
         """Return the document's text, or None when Tika finds none.
 
+        A PDF that times out with OCR is read once more without it, so a long
+        scan comes back with its text layer (often none) rather than failing.
+
         :param body: The document.
         :param timeout: Seconds to wait for Tika.
         :param content_type: The document's MIME type. Left unset Tika detects
@@ -103,13 +156,38 @@ class TikaClient:
         :returns: The text as Tika gives it, unstripped, or None when empty.
         :raises requests.RequestException: Tika refused or failed the document.
         """
+        headers = {"Content-Type": content_type} if content_type else {}
+        try:
+            response = self._put(body, timeout, headers)
+        # A read timeout or the gateway's 504 is the parse running long. A
+        # connect timeout is the network, which no_ocr doesn't help.
+        except (requests.ReadTimeout, requests.HTTPError) as error:
+            timed_out = isinstance(error, requests.ReadTimeout) or (
+                error.response is not None
+                and error.response.status_code == GATEWAY_TIMEOUT_STATUS
+            )
+            if not (timed_out and _is_pdf(body)):
+                raise
+            logger.warning("Tika timed out on a PDF with OCR; reading it without OCR")
+            response = self._put(
+                body, timeout, {**headers, "X-Tika-PDFOcrStrategy": NO_OCR}
+            )
+        return "".join(part.get(CONTENT_FIELD, "") for part in response.json()) or None
+
+    def _put(
+        self, body: bytes, timeout: float, headers: dict[str, str]
+    ) -> requests.Response:
+        """PUT the document to /rmeta/text, once more if the connection drops.
+
+        :raises requests.RequestException: Tika refused or failed the document.
+        """
         for attempt in range(1, DROPPED_CONNECTION_ATTEMPTS + 1):
             try:
                 response = self._session.put(
                     f"{self.base_url}/rmeta/text",
                     data=body,
                     timeout=timeout,
-                    headers={"Content-Type": content_type} if content_type else None,
+                    headers=headers,
                 )
             except requests.Timeout:
                 raise
@@ -120,7 +198,7 @@ class TikaClient:
                 continue
             break
         response.raise_for_status()
-        return "".join(part.get(CONTENT_FIELD, "") for part in response.json()) or None
+        return response
 
 
 def client_for_profile() -> TikaClient:

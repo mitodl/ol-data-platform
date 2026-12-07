@@ -51,3 +51,8 @@ sources:
       description: >
         str, the export object this row was read from, including the hour window
         in its name. Added by the loader, not by PostHog.
+    - name: _dlt_load_id
+      description: >
+        str, the dlt load that wrote the row: the unix time its extraction
+        started, as text, so text order is extraction order. A package retried
+        later keeps the id it was extracted under.

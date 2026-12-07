@@ -29,9 +29,8 @@ from collections.abc import Callable, Generator, Iterator
 from typing import Any
 
 import dlt
-import s3fs
 
-from ol_dlt import config
+from ol_dlt import config, s3
 
 logger = logging.getLogger(__name__)
 
@@ -102,8 +101,7 @@ def landing_zone_files(
 
     Args:
         name: The file name to read from every course folder.
-        fs: An fsspec filesystem; defaults to ``s3fs``, which refreshes IRSA
-            credentials itself (see ol_dlt.sources.edxorg_s3).
+        fs: An fsspec filesystem; defaults to ``ol_dlt.s3.filesystem()``.
         root: The folder holding one subfolder per course.
 
     Raises:
@@ -111,7 +109,7 @@ def landing_zone_files(
             Each load replaces the table, so a missing file would otherwise
             drop that course's history and still report success.
     """
-    fs = fs or s3fs.S3FileSystem()
+    fs = fs or s3.filesystem()
     courses = sorted(path for path in fs.glob(f"{root}/*") if fs.isdir(path))
     if not courses:
         msg = f"No course folders under {root}"

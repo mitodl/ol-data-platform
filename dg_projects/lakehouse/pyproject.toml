@@ -9,7 +9,7 @@ dependencies = [
     "dagster-k8s>=0.27.15",
     "dagster-postgres>=0.27.13",
     "dbt-duckdb >=1.10.0",
-    "dbt-starrocks>=1.9.0",
+    "dbt-starrocks>=1.12.3",
     "dbt-trino >=1.10.0",
     "httpx2 >= 2.2.0",
     # For ol_dbt_cli.lib.inventory, which the drift asset reads the inventory
@@ -71,5 +71,5 @@ override-dependencies = [
 constraint-dependencies = [
     "sqlalchemy<2.1",
     "certifi>=2026.10.19",  # eMudhra CA compromise: never resolve a certifi that trusts the compromised CAs
-    "filelock>=4.2.1",  # GHSA-v4x8-3wr5-3wq8
+    "filelock>=4.3.0",  # GHSA-v4x8-3wr5-3wq8, GHSA-22wc-j8c9-7gxg and the other 2026-12-04 advisories
 ]

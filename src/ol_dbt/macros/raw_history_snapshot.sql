@@ -40,7 +40,8 @@
     Args:
         raw_table: name of the table in the `ol_warehouse_raw_data` source.
         unique_key: the source table's primary key column(s).
-        absence: 'deleted' or 'aged_out', the unit's history.absence.
+        absence: 'deleted' or 'aged_out', the table's history.absence, or the
+            unit's when the table sets none.
         exclude_columns: columns not stored, on top of the defaults above.
         ignore_columns: columns stored but not compared, so a change to them
             alone writes no new version (strategy raw_history_check).

@@ -13,11 +13,12 @@ import os
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
 from ol_dbt_cli.lib.data_contracts import ENTITY_COLLECTIONS
-from ol_dbt_cli.lib.manifest import ManifestRegistry, find_manifest, load_manifest
+from ol_dbt_cli.lib.manifest import ManifestRegistry, find_manifest, registry_from_manifest
 
 HTTP_TIMEOUT_SECONDS = 60
 HTTP_NOT_FOUND = 404
@@ -45,17 +46,38 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(_NoRedirect)
 
 
-def load_catalog_manifest(dbt_dir: Path, manifest_path: str | None) -> ManifestRegistry:
+def default_database(nodes: Iterable[dict[str, Any]], database: str | None) -> None:
+    """Give each decoded manifest node or source that names no database *database*, in place.
+
+    dbt-starrocks leaves ``database`` null on relations in an external catalog,
+    so a StarRocks lake manifest names no database at all, while OpenMetadata
+    files the same tables under the Glue database (e.g.
+    ``ol_data_lake_production``). A dbt-trino manifest names it on every node,
+    and those are left alone.
+
+    :param database: ``--database``; None changes nothing.
+    """
+    if database:
+        for node in nodes:
+            if not node.get("database"):
+                node["database"] = database
+
+
+def load_catalog_manifest(dbt_dir: Path, manifest_path: str | None, database: str | None = None) -> ManifestRegistry:
     """Load the manifest that maps dbt bindings to the relations OpenMetadata catalogs.
 
     :param manifest_path: ``--manifest``; defaults to ``<dbt_dir>/target/manifest.json``.
+    :param database: ``--database``, for the relations the manifest names no database for
+        (see :func:`default_database`).
     :raises ValueError: when no manifest is given or found.
     """
     path = Path(manifest_path) if manifest_path else find_manifest(dbt_dir)
     if path is None:
         msg = "dbt bindings need a manifest built for the catalogs OpenMetadata ingests (production). Pass --manifest."
         raise ValueError(msg)
-    return load_manifest(path)
+    raw = json.loads(path.read_text())
+    default_database([*raw.get("nodes", {}).values(), *raw.get("sources", {}).values()], database)
+    return registry_from_manifest(raw)
 
 
 def quote_fqn(fqn: str) -> str:
