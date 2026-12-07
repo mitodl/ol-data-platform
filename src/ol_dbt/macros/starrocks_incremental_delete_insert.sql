@@ -1,9 +1,11 @@
 {#
-    dbt-starrocks 1.12.2 has no delete+insert strategy (its validator accepts
-    default, insert_overwrite, dynamic_overwrite and microbatch), but the 21
+    dbt-starrocks 1.12.3 has no delete+insert strategy (its validator accepts
+    default, append, merge, insert_overwrite, dynamic_overwrite and
+    microbatch, and refuses merge in an external catalog), but the 21
     incremental models in this project use delete+insert on Trino and replace
     rows by unique_key. None of the adapter's strategies does that on an
-    Iceberg table: default appends, so a reprocessed key is duplicated, and
+    Iceberg table: default and append insert, so a reprocessed key is
+    duplicated, and
     insert_overwrite / dynamic_overwrite are partition-scoped, so on an
     unpartitioned table they replace every row and on a partitioned one they
     replace whole partitions rather than keys. StarRocks can DELETE from an

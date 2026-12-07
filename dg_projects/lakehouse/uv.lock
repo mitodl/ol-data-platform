@@ -900,15 +900,15 @@ wheels = [
 
 [[package]]
 name = "dbt-starrocks"
-version = "1.12.2"
+version = "1.12.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "dbt-core" },
     { name = "mysql-connector-python" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/0c/f4/d45973727911b22e64660e30428a9842c2748e112255743ce52e4ba00876/dbt_starrocks-1.12.2.tar.gz", hash = "sha256:eccd2272fe1a2486382b832b737daea3773f08e98ceb160ad1f26d7c6ccf5d10", size = 36781, upload-time = "2026-09-15T17:33:00.359Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d6/10/929d7af6abc14cabcf73fea35842d38929bf33684cefaacfbf17b4cd50d5/dbt_starrocks-1.12.3.tar.gz", hash = "sha256:dc834350c8b388f838c3e80a41b9524419d697ffe310854c584e8b299c182a8d", size = 48917, upload-time = "2026-11-30T19:52:54.367Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/95/72/5163d68d8bfff8e25d40fa67756179f17949e405b937a1de2be388e5b0a7/dbt_starrocks-1.12.2-py3-none-any.whl", hash = "sha256:5a73b1e3ec501e3c1cfcf3795e11ecb14b1f3ef2cb4c735753f37e2c60282f9e", size = 49821, upload-time = "2026-09-15T17:32:59.139Z" },
+    { url = "https://files.pythonhosted.org/packages/a6/46/eca357be419dbf3cd1f45ef7972cb461fac694986638a37f25504ff0d39f/dbt_starrocks-1.12.3-py3-none-any.whl", hash = "sha256:b350b0605f89123dacd0e9c6531818d8bf46ace281ea6faf53083d9063c29eb7", size = 58098, upload-time = "2026-11-30T19:52:53.417Z" },
 ]
 
 [[package]]
