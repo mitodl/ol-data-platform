@@ -1195,11 +1195,15 @@ wheels = [
 
 [[package]]
 name = "dbt-starrocks"
-version = "1.12.2"
-source = { git = "https://github.com/blarghmatey/dbt-starrocks?rev=bb06a19b6030fe89a5dd889001c4e8f888e9e299#bb06a19b6030fe89a5dd889001c4e8f888e9e299" }
+version = "1.12.3"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "dbt-core" },
     { name = "mysql-connector-python" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/d6/10/929d7af6abc14cabcf73fea35842d38929bf33684cefaacfbf17b4cd50d5/dbt_starrocks-1.12.3.tar.gz", hash = "sha256:dc834350c8b388f838c3e80a41b9524419d697ffe310854c584e8b299c182a8d", size = 48917, upload-time = "2026-11-30T19:52:54.367Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a6/46/eca357be419dbf3cd1f45ef7972cb461fac694986638a37f25504ff0d39f/dbt_starrocks-1.12.3-py3-none-any.whl", hash = "sha256:b350b0605f89123dacd0e9c6531818d8bf46ace281ea6faf53083d9063c29eb7", size = 58098, upload-time = "2026-11-30T19:52:53.417Z" },
 ]
 
 [[package]]
@@ -3094,7 +3098,7 @@ requires-dist = [
     { name = "boto3", specifier = ">=1.42.42" },
     { name = "cyclopts", specifier = "~=5.5.1" },
     { name = "dbt-duckdb", specifier = ">=1.10.0" },
-    { name = "dbt-starrocks", git = "https://github.com/blarghmatey/dbt-starrocks?rev=bb06a19b6030fe89a5dd889001c4e8f888e9e299" },
+    { name = "dbt-starrocks", specifier = ">=1.12.3" },
     { name = "dbt-trino", specifier = ">=1.10.0" },
     { name = "httpx", specifier = ">=0.28" },
     { name = "hvac", extras = ["parser"], specifier = ">=2.0.0,<3" },
