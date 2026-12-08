@@ -1492,13 +1492,11 @@ retired:
     The "OL Salesforce → S3 Data Lake" connection is inactive, and the owner
     decided on 2026-12-04 to retire it rather than build a dlt source. The
     date is the last load: each table's current and only retained Iceberg
-    snapshot was
-    committed 2026-06-16T00:14Z (read from production raw on 2026-12-08;
-    Opportunity holds 20,311 physical rows and 13,938 equality deletes,
-    OpportunityLineItem 8,016 and 5,573). stg__salesforce__opportunity and
-    stg__salesforce__opportunitylineitem still model them, so the Salesforce
-    branches downstream stay frozen as of that day. The tables stay in place,
-    read-only.
+    snapshot was committed 2026-06-16T00:14Z (read from production raw on
+    2026-12-08). stg__salesforce__opportunity and
+    stg__salesforce__opportunitylineitem still model them, so
+    int__salesforce__opportunity and int__salesforce__opportunitylineitem stay
+    frozen as of that day. The tables stay in place, read-only.
   frozen: true
 - deployment: salesforce
   layer: api
@@ -1508,8 +1506,7 @@ retired:
   reason: >-
     Retired with the rest of the Salesforce connection (see the entry above).
     No dbt model reads it. Kept for now; dropping it needs its own sign-off.
-    27,998 physical rows and 22,012 equality deletes in its only retained
-    Iceberg snapshot, committed 2026-06-16T00:14Z.
+    Its only retained Iceberg snapshot was committed 2026-06-16T00:14Z.
   frozen: true
   modeled: false
 - deployment: salesforce
@@ -1519,9 +1516,10 @@ retired:
   - raw__thirdparty__salesforce___destination_v2__lead
   retired_on: '2025-03-22'
   reason: >-
-    Streams the Salesforce destination_v2 connection loaded before its stream
-    list was cut to Account, Opportunity and OpportunityLineItem. Their only
-    retained Iceberg snapshots were committed 2025-03-22T06:07Z: contract
+    Two streams of the Salesforce destination_v2 connection that the unit
+    never declared (it declared only Account, Opportunity and
+    OpportunityLineItem). Their only retained Iceberg snapshots were committed
+    2025-03-22T06:07Z, the last load of either: contract
     holds 34,758 rows and lead 7,691 (read from production raw on
     2026-12-08). No dbt model reads them. Kept as raw history until the owner
     decides whether to drop them. Glue lowercases their names, so they are
@@ -1761,9 +1759,10 @@ retired:
     rows since 2026-05-04 and no further data is expected (confirmed
     2026-11-05). The owner decided on 2026-12-04 to retire the connection
     rather than build a dlt source. This table is the only copy of what the
-    vendor sent: 143,740 rows appended by full_refresh_append syncs, extracted
+    vendor sent: 71,870 rows appended by full_refresh_append syncs, extracted
     from 2025-03-26 to 2026-05-04 (read from production raw on 2026-12-08).
     stg__global_alumni__api__bigquery__user_enrollments still dedups over it,
-    so dim_user's Global Alumni branch stays as of 2026-05-04. The table stays
+    so the Global Alumni branches of dim_user, dim_course, dim_course_run and
+    tfact_enrollment stay as of 2026-05-04. The table stays
     in place, read-only, and is never dropped while staging reads it.
   frozen: true
