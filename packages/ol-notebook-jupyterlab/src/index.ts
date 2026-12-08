@@ -116,8 +116,7 @@ const plugin: JupyterFrontEndPlugin<void> = {
 
     app.commands.addCommand(COMMAND, {
       label: 'Publish notebook…',
-      caption:
-        'Publish this marimo notebook as an app behind MIT Open Learning Keycloak login',
+      caption: PUBLISH_TOOLTIP,
       isVisible: args =>
         args.fromPalette === true ||
         typeof args.path === 'string' ||
