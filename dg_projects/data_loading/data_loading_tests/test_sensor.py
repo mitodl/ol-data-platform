@@ -4,12 +4,13 @@ against Dagster's own run-records/cursor semantics, not our assumptions about
 them.
 """
 
+import json
+
 import dagster as dg
 import pytest
 from dagster._core.test_utils import create_run_for_test
 from data_loading.defs.ingestion.sensor import (
     _BATCH_ID_TAG,
-    _EDXORG_UPSTREAM_ASSET_KEYS,
     edxorg_s3_ingest_job,
     edxorg_upstream_changes_sensor,
 )
@@ -47,18 +48,25 @@ def instance() -> dg.DagsterInstance:
 
 
 def _evaluate(
-    instance: dg.DagsterInstance, cursor: str | None
-) -> tuple[dg.RunRequest | dg.SkipReason, str]:
-    """Run one sensor tick and return (result, cursor to pass to the next tick)."""
-    context = dg.build_multi_asset_sensor_context(
-        monitored_assets=_EDXORG_UPSTREAM_ASSET_KEYS,
-        instance=instance,
-        cursor=cursor,
-        definitions=_TEST_DEFINITIONS,
-    )
-    result = edxorg_upstream_changes_sensor(context)
-    context.update_cursor_after_evaluation()
-    return result, context.cursor
+    instance: dg.DagsterInstance,
+    cursor: str | None,
+    definitions: dg.Definitions = _TEST_DEFINITIONS,
+) -> tuple[dg.RunRequest | dg.SkipReason, str | None]:
+    """Run one sensor tick and return (result, cursor to pass to the next tick).
+
+    Goes through evaluate_tick, the path the sensor daemon takes, rather than
+    calling the sensor function directly. A direct call skips Dagster's checks
+    on the result: the multi_asset_sensor this replaced passed every test here
+    while each production tick failed one of those checks.
+    """
+    with dg.build_sensor_context(
+        instance=instance, cursor=cursor, definitions=definitions
+    ) as context:
+        data = edxorg_upstream_changes_sensor.evaluate_tick(context)
+    if data.run_requests:
+        (run_request,) = data.run_requests
+        return run_request, data.cursor
+    return dg.SkipReason(data.skip_message), data.cursor
 
 
 def _create_attempt(
@@ -153,6 +161,24 @@ def test_in_flight_run_is_not_retried(instance: dg.DagsterInstance) -> None:
     assert isinstance(second, dg.SkipReason)
 
 
+def test_multi_asset_sensor_cursor_reads_as_nothing_ingested(
+    instance: dg.DagsterInstance,
+) -> None:
+    """Production's stored cursor was written by the multi_asset_sensor version,
+    keyed by AssetKey.to_string() with [partition, storage_id, trailing] values.
+    The first tick after deploy must launch an ingest, not fail to parse it or
+    treat the upstream materializations as already ingested.
+    """
+    dg.materialize([_archive_table_a], instance=instance)
+    (record,) = instance.fetch_materializations(_TABLE_A_KEY, limit=1).records
+    legacy_cursor = json.dumps(
+        {_TABLE_A_KEY.to_string(): [None, record.storage_id, {}]}
+    )
+
+    result, _ = _evaluate(instance, cursor=legacy_cursor)
+    assert isinstance(result, dg.RunRequest)
+
+
 def test_new_materialization_during_a_failure_retries_the_combined_batch(
     instance: dg.DagsterInstance,
 ) -> None:
@@ -193,13 +219,7 @@ def test_batch_id_and_run_key_stay_under_postgres_index_limit_at_full_scale(
     )
     dg.materialize(assets, instance=instance)
 
-    context = dg.build_multi_asset_sensor_context(
-        monitored_assets=_EDXORG_UPSTREAM_ASSET_KEYS,
-        instance=instance,
-        cursor=None,
-        definitions=definitions,
-    )
-    result = edxorg_upstream_changes_sensor(context)
+    result, _ = _evaluate(instance, cursor=None, definitions=definitions)
 
     assert isinstance(result, dg.RunRequest)
     assert len(result.run_key) < _POSTGRES_BTREE_INDEX_ROW_LIMIT
