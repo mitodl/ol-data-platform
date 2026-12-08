@@ -463,6 +463,7 @@ with micromasters_courseruns as (
         this,
         ['courserun_readable_id', 'platform'],
         [
+            'course_fk',
             'courserun_title',
             'courserun_start_on',
             'courserun_end_on',
