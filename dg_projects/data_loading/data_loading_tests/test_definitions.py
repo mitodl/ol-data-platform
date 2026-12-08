@@ -26,6 +26,7 @@ from data_loading.defs.ingestion.assets import (
     QA_FIRST_APP_DATABASE_ENVIRONMENTS,
     QA_FIRST_APP_DATABASES,
     XPRO_APP_DLT_ENVIRONMENTS,
+    ZENDESK_DLT_ENVIRONMENTS,
 )
 from ol_dlt.sources import (
     edxapp,
@@ -38,6 +39,7 @@ from ol_dlt.sources import (
     ocw_studio_app,
     ovs_app,
     xpro_app,
+    zendesk,
 )
 from sqlalchemy.engine import URL
 
@@ -440,6 +442,37 @@ def test_hubspot_dlt_does_not_run_outside_its_environments(environment: str) -> 
         assert asset_keys, f"code location exposed no assets under {environment}"
         assert not [key for key in asset_keys if "__hubspot__api__" in key]
         assert not [s.name for s in repo.schedule_defs if s.name.startswith("hubspot_")]
+
+
+_ZENDESK_ASSET_KEYS = {f"ol_warehouse_raw_data/{table}" for table in zendesk.SCHEMAS}
+
+
+@pytest.mark.parametrize("environment", sorted(ZENDESK_DLT_ENVIRONMENTS))
+def test_zendesk_assets_load_where_dlt_owns_the_unit(environment: str) -> None:
+    with _repository_for(environment) as repo:
+        asset_keys = {key.to_user_string() for key in repo.assets_defs_by_key}
+        assert asset_keys >= _ZENDESK_ASSET_KEYS
+        schedule = repo.get_schedule_def("zendesk_ingest_schedule")
+        scheduled = {
+            key.to_user_string()
+            for key in repo.get_job(schedule.job_name).asset_layer.selected_asset_keys
+        }
+        assert scheduled == _ZENDESK_ASSET_KEYS
+        # Daily like the Airbyte connection, and stopped until the cutover.
+        assert schedule.cron_schedule == "50 5 * * *"
+        assert schedule.default_status == dg.DefaultScheduleStatus.STOPPED
+
+
+@pytest.mark.parametrize("environment", ["dev", "qa", "production"])
+def test_zendesk_dlt_does_not_run_outside_its_environments(environment: str) -> None:
+    """Airbyte still loads the unit in production under the same keys, and the
+    unit is `qa: mirror` and `local: fixture`.
+    """
+    with _repository_for(environment) as repo:
+        asset_keys = {key.to_user_string() for key in repo.assets_defs_by_key}
+        assert asset_keys, f"code location exposed no assets under {environment}"
+        assert not asset_keys & _ZENDESK_ASSET_KEYS
+        assert "zendesk_ingest_schedule" not in {s.name for s in repo.schedule_defs}
 
 
 class _FakeInstance:
