@@ -154,7 +154,7 @@ def _consumed_storage_ids(cursor: str | None) -> dict[str, int]:
     """Parse the cursor: the storage id of the last ingested materialization per key.
 
     Keys are ``AssetKey.to_user_string()``. The multi_asset_sensor this sensor
-    replaced keyed its cursor by ``AssetKey.to_string()``, so a cursor it left
+    replaced keyed its cursor by ``str(AssetKey)``, so a cursor it left
     behind matches no key here and reads as nothing ingested yet. That first
     tick then launches an ingest, which loads only the files dlt's own
     ``modification_date`` cursor has not seen.
@@ -208,18 +208,30 @@ def edxorg_upstream_changes_sensor(
     if not new_records:
         return dg.SkipReason("No new upstream edxorg materializations since last check")
 
+    # Any in-flight run of the job blocks a launch, not only one for this batch:
+    # a materialization landing mid-run changes the batch id, and two runs that
+    # start from the same dlt cursor append the same files twice. This also
+    # covers a run launched by hand, which carries no batch tag.
+    in_flight = context.instance.get_run_records(
+        dg.RunsFilter(
+            job_name=edxorg_s3_ingest_job.name,
+            statuses=list(IN_FLIGHT_RUN_STATUSES),
+        ),
+        limit=1,
+    )
+    if in_flight:
+        run = in_flight[0].dagster_run
+        return dg.SkipReason(
+            f"edxorg_s3_ingest_job run {run.run_id} is still {run.status.value}; "
+            "waiting for it to finish."
+        )
+
     batch_id = _batch_id(new_records)
     attempts = _attempts_for_batch(context.instance, batch_id)
 
     if attempts:
         latest_attempt = attempts[-1]
         status = latest_attempt.dagster_run.status
-        if status in IN_FLIGHT_RUN_STATUSES:
-            return dg.SkipReason(
-                f"edxorg_s3 ingest for this batch (run_id="
-                f"{latest_attempt.dagster_run.run_id}) is still {status.value}; "
-                "waiting for it to finish."
-            )
         if status == dg.DagsterRunStatus.SUCCESS:
             upstream_keys = {
                 key.to_user_string() for key in _EDXORG_UPSTREAM_ASSET_KEYS
