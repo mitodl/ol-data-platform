@@ -321,9 +321,10 @@ models:
 
 - name: int__google_ads__campaign_names
   description: Each Google Ads campaign's latest name, from the newest campaign snapshot
-    or daily report fetch, plus each earlier name it had in an API rename event. ad_opt_v2
-    pulls its panels with current names and maps older names to them (current_names
-    in parse_change_history); the other models here do the same with this table.
+    or daily report fetch, plus each earlier name it had in an API rename event or
+    in google_ads_campaign_renames. ad_opt_v2 pulls its panels with current names
+    and maps older names to them (current_names in parse_change_history); the other
+    models here do the same with this table.
   columns:
   - name: account_id
     description: str, Google Ads client account id
@@ -352,9 +353,9 @@ models:
 
 - name: int__google_ads__campaign_courses
   description: Each Google Ads campaign's course, the key the other models group by.
-    google_ads_campaign_courses maps a campaign by its campaign_id, or else by a pattern
-    its latest name matches (Program - UAI - %). A campaign that matches no row is
-    not here, and the other models keep its rows with no course.
+    google_ads_campaign_courses maps a campaign by a pattern its latest name matches
+    (Program - UAI - %). A campaign that matches no row is not here, and the other
+    models keep its rows with no course.
   config:
     meta:
       # Both Google Ads units are omitted from QA.
