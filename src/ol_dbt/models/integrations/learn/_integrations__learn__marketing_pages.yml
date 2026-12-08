@@ -1,0 +1,356 @@
+---
+version: 2
+
+models:
+- name: integrations__learn__marketing_pages
+  config:
+    tags: [qa_scheduled]
+    meta:
+      qa_branches:
+      - mitxonline/app_postgres
+      - ocw/app_postgres
+      - ocw/s3
+  description: >
+    One markdown page per MIT Learn course or program, built from the platform's
+    copy of what the resource's public page renders, to replace the pages Learn
+    scrapes (marketing_page_for_resources: a run-less ContentFile with file_type
+    marketing_page, extension .md and the URL as key, embedded split on its
+    headings). Unions one model per source; OCW and MITx Online so far.
+  tests:
+  - dbt_expectations.expect_compound_columns_to_be_unique:
+      arguments:
+        column_list: [etl_source, readable_id, key]
+        quote_columns: true
+  columns: &marketing_page_columns
+  - name: etl_source
+    description: str, Learn's ETL source for the resource, e.g. ocw or mitxonline.
+    tests: [not_null]
+  - name: platform_code
+    description: str, Learn's platform.code for the resource.
+    tests: [not_null]
+  - name: resource_type
+    description: str, course or program.
+    tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values: [course, program]
+  - name: readable_id
+    description: str, the resource's readable_id as Learn keys it with etl_source.
+    tests: [not_null]
+  - name: key
+    description: str, the URL of the resource's page, as Learn keys a marketing page.
+    quote: true
+    tests: [not_null]
+  - name: url
+    description: str, the URL of the resource's page.
+    tests: [not_null]
+  - name: title
+    description: str, the resource's title, the page's "#" heading.
+    tests: [not_null]
+  - name: content
+    description: >
+      str, the page as markdown: the title as "#", one "##" section per part of
+      the page, and headings from the source's rich text as "###". Empty
+      sections are left out.
+    tests: [not_null]
+  - name: checksum
+    description: str, MD5 of content as 32 lowercase hex characters.
+    tests: [not_null]
+  - name: file_type
+    description: str, always marketing_page.
+  - name: file_extension
+    description: str, always .md.
+
+- name: integrations__learn__ocw_marketing_pages
+  description: >
+    One markdown page per OCW course in integrations__learn__ocw_courses, from
+    its data.json (description, instructors, level, topics, learning resource
+    types, departments) and its ocw-studio nav menu, the "Browse Course
+    Material" sections of the course page.
+  config:
+    tags: [qa_scheduled]
+    meta:
+      qa_branches:
+      - ocw/app_postgres
+      - ocw/s3
+  columns: *marketing_page_columns
+
+- name: integrations__learn__mitxonline_marketing_pages
+  config:
+    tags: [qa_scheduled]
+  description: >
+    One markdown page per published MITx Online course and program with a
+    product page, from its Wagtail CMS page: description, about, what you'll
+    learn, prerequisites, length, effort, pace, certificate, a program's
+    courses and tracks, instructors with their titles and bios, and FAQs.
+  columns: *marketing_page_columns
+
+unit_tests:
+- name: test_integrations__learn__ocw_marketing_pages_renders_the_course_page
+  description: >
+    The description's paragraphs and list items survive as markdown, entities
+    are decoded, department numbers become names, and the nav menu lists the
+    course's sections. A menu edited since the site's last publish is left out.
+  model: integrations__learn__ocw_marketing_pages
+  given:
+  - input: ref('integrations__learn__ocw_courses')
+    format: sql
+    rows: |
+      select
+          '18.075+fall_2004' as readable_id
+          , 'Advanced Calculus for Engineers' as title
+          , 'https://ocw.mit.edu/courses/18-075-advanced-calculus-for-engineers-fall-2004/' as url
+          , 'courses/18-075-advanced-calculus-for-engineers-fall-2004' as slug
+          , '18.075' as course_number
+          , 'Fall' as term
+          , 2004 as year
+          , concat(
+              '<p>This course covers&nbsp;<em>methods</em>:</p><ul><li>Bessel functions</li><li>', chr(10)
+              , '<p>Laplace &amp; Fourier </p>', chr(10), '</li></ul>'
+          ) as description
+          , cast(null as varchar) as image_description
+          , 'A blackboard of equations.' as image_alt
+          , '[{"title": "Prof. Hung Cheng", "first_name": "Hung"}]' as instructors
+          , ['18'] as departments
+          , ['Undergraduate'] as level
+          , ['Mathematics', 'Calculus'] as ocw_topics
+          , ['Lecture Notes'] as content_tags
+      union all
+      select
+          '6.001+spring_2005', 'Structure and Interpretation of Computer Programs'
+          , 'https://ocw.mit.edu/courses/6-001-structure-and-interpretation-spring-2005/'
+          , 'courses/6-001-structure-and-interpretation-spring-2005', '6.001', 'Spring', 2005
+          , '<p>Programs.</p>', null, '', '[]', ['6'], ['Undergraduate'], ['Computer Science']
+          , ['Lecture Notes']
+  - input: ref('int__ocw__live_courses')
+    # chr(123) is "{": dbt renders fixtures as Jinja, which would read the shortcode
+    format: sql
+    rows: |
+      select
+          '18-075-advanced-calculus-for-engineers-fall-2004' as course_slug
+          , concat(
+              'Bessel functions on a ', chr(123), chr(123)
+              , '% resource_link "0f45-uuid" "blackboard" %}}. (Image courtesy of&nbsp;OCW.)'
+          ) as course_image_caption
+  - input: ref('stg__ocw__studio__postgres__websites_websitecontent')
+    rows:
+    - website_uuid: w1
+      websitecontent_type: navmenu
+      websitecontent_deleted_on:
+      websitecontent_updated_on: '2025-01-01T00:00:00Z'
+      websitecontent_metadata: '{"leftnav": [{"name": "Syllabus", "weight": 10}, {"name":
+        "Calendar", "weight": 20}]}'
+    - website_uuid: w1
+      websitecontent_type: sitemetadata
+      websitecontent_deleted_on:
+      websitecontent_updated_on: '2025-01-01T00:00:00Z'
+      websitecontent_metadata: '{"leftnav": [{"name": "Not a menu"}]}'
+    - website_uuid: w2
+      websitecontent_type: navmenu
+      websitecontent_deleted_on:
+      websitecontent_updated_on: '2025-03-01T00:00:00Z'
+      websitecontent_metadata: '{"leftnav": [{"name": "Unpublished section"}]}'
+  - input: ref('stg__ocw__studio__postgres__websites_website')
+    rows:
+    - website_uuid: w1
+      website_url_path: courses/18-075-advanced-calculus-for-engineers-fall-2004
+      website_publish_date_updated_on: '2025-02-01T00:00:00Z'
+    - website_uuid: w2
+      website_url_path: courses/6-001-structure-and-interpretation-spring-2005
+      website_publish_date_updated_on: '2025-02-01T00:00:00Z'
+  expect:
+    rows:
+    - etl_source: ocw
+      resource_type: course
+      readable_id: 18.075+fall_2004
+      key: https://ocw.mit.edu/courses/18-075-advanced-calculus-for-engineers-fall-2004/
+      content: |-
+        # Advanced Calculus for Engineers
+        18.075 | Fall 2004
+
+        ## Course description
+        This course covers methods:
+
+        - Bessel functions
+        - Laplace & Fourier
+
+        ## Course image
+        Bessel functions on a blackboard. (Image courtesy of OCW.)
+        Image: A blackboard of equations.
+
+        ## Instructors
+        - Prof. Hung Cheng
+
+        ## Departments
+        Mathematics
+
+        ## Level
+        Undergraduate
+
+        ## Topics
+        Mathematics, Calculus
+
+        ## Learning resource types
+        Lecture Notes
+
+        ## Course material
+        Syllabus, Calendar
+    - etl_source: ocw
+      resource_type: course
+      readable_id: 6.001+spring_2005
+      key: https://ocw.mit.edu/courses/6-001-structure-and-interpretation-spring-2005/
+      content: |-
+        # Structure and Interpretation of Computer Programs
+        6.001 | Spring 2005
+
+        ## Course description
+        Programs.
+
+        ## Departments
+        Electrical Engineering and Computer Science
+
+        ## Level
+        Undergraduate
+
+        ## Topics
+        Computer Science
+
+        ## Learning resource types
+        Lecture Notes
+
+- name: test_integrations__learn__mitxonline_marketing_pages_renders_courses_and_programs
+  description: >
+    A course page has its CMS sections, instructors and FAQs in the pages API's
+    order, with source headings as "###"; a program page lists its courses, and
+    its child programs not shown as courses as tracks, and leaves out empty
+    sections; an unpublished course gets no page.
+  model: integrations__learn__mitxonline_marketing_pages
+  given:
+  - input: ref('integrations__learn__mitxonline_courses')
+    format: sql
+    rows: |
+      select
+          'course-v1:MITxT+SC0x' as readable_id
+          , 'Supply Chain Analytics' as title
+          , '<p>Learn the analytics.</p>' as description
+          , '<p>First paragraph.</p><h2>Topics</h2><p>Demand</p>' as about
+          , '<ul><li>Forecasting</li></ul>' as what_you_learn
+          , cast(null as varchar) as prerequisites
+          , '14 weeks' as duration
+          , '10-12 hours per week' as time_commitment
+          , ['self_paced'] as pace
+          , 'Certificate of Completion' as certification_type
+          , true as published
+          , true as has_page
+      union all
+      select
+          'course-v1:MITxT+OLD', 'Retired', null, null, null, null, null, null
+          , ['self_paced'], 'Certificate of Completion', false, true
+  - input: ref('integrations__learn__mitxonline_programs')
+    rows:
+    - readable_id: program-v1:MITxT+SCM
+      title: Supply Chain Management
+      display_mode:
+      certification_type: MicroMasters Credential
+      published: true
+      has_page: true
+    - readable_id: program-v1:MITxT+SCM-Track
+      title: Analytics Track
+      description: <p>Focus on analytics.</p>
+      display_mode:
+      certification_type:
+      published: true
+      has_page: true
+  - input: ref('int__mitxonline__catalog_pages')
+    rows:
+    - {course_id: 1, program_id: null, wagtail_page_id: 100}
+  - input: ref('stg__mitxonline__app__postgres__courses_course')
+    rows:
+    - {course_id: 1, course_readable_id: course-v1:MITxT+SC0x}
+  - input: ref('stg__mitxonline__app__postgres__courses_program')
+    rows:
+    - {program_id: 9, program_readable_id: program-v1:MITxT+SCM}
+  - input: ref('stg__mitxonline__app__postgres__cms_instructorpagelink')
+    rows:
+    - {instructorpagelink_id: 1, wagtail_page_id: 100, instructor_wagtail_page_id: 200}
+  - input: ref('stg__mitxonline__app__postgres__cms_instructorpage')
+    rows:
+    - wagtail_page_id: 200
+      instructor_name: Chris Caplice
+      instructor_title: Executive Director
+      instructor_bio_long: <p>Chris leads CTL.</p>
+  - input: ref('stg__mitxonline__app__postgres__cms_productpagefaq')
+    rows:
+    - productpagefaq_id: 1
+      wagtail_page_id: 100
+      productpagefaq_sort_order: 2
+      productpagefaq_question: Is it free?
+      productpagefaq_answer: <p>Yes.</p>
+    - productpagefaq_id: 2
+      wagtail_page_id: 100
+      productpagefaq_sort_order: 1
+      productpagefaq_question: Who teaches it?
+      productpagefaq_answer: <p>MIT faculty.</p>
+  - input: ref('integrations__learn__mitxonline_program_children')
+    rows:
+    - {readable_id: program-v1:MITxT+SCM, child_readable_id: course-v1:MITxT+SC0x,
+      child_resource_type: course, child_display_mode: null, child_position: 1, child_program_order: null}
+    - {readable_id: program-v1:MITxT+SCM, child_readable_id: program-v1:MITxT+SCM-Track,
+      child_resource_type: program, child_display_mode: null, child_position: null,
+      child_program_order: 0}
+  expect:
+    rows:
+    - resource_type: course
+      readable_id: course-v1:MITxT+SC0x
+      key: https://learn.mit.edu/courses/course-v1:MITxT+SC0x
+      content: |-
+        # Supply Chain Analytics
+        Learn the analytics.
+
+        ## About
+        First paragraph.
+
+        ### Topics
+        Demand
+
+        ## What you'll learn
+        - Forecasting
+
+        ## Format
+        - Length: 14 weeks
+        - Effort: 10-12 hours per week
+        - Pace: Self-paced
+        - Certificate: Certificate of Completion
+
+        ## Instructors
+        ### Chris Caplice
+        Executive Director
+        Chris leads CTL.
+
+        ## Frequently asked questions
+        ### Who teaches it?
+        MIT faculty.
+
+        ### Is it free?
+        Yes.
+    - resource_type: program
+      readable_id: program-v1:MITxT+SCM
+      key: https://learn.mit.edu/programs/program-v1:MITxT+SCM
+      content: |-
+        # Supply Chain Management
+
+        ## Format
+        - Certificate: MicroMasters Credential
+
+        ## Courses in this program
+        - Supply Chain Analytics: Learn the analytics.
+
+        ## Tracks in this program
+        - Analytics Track: Focus on analytics.
+    - resource_type: program
+      readable_id: program-v1:MITxT+SCM-Track
+      key: https://learn.mit.edu/programs/program-v1:MITxT+SCM-Track
+      content: |-
+        # Analytics Track
+        Focus on analytics.
