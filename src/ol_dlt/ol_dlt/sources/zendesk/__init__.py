@@ -27,13 +27,14 @@ read the time-based ticket event export, the only form it has, from the
 
 The tables keep the names Airbyte gave them, and each column keeps the type
 Airbyte's table has: an object is its JSON text, a list of ids or strings is a
-native list, a list of objects is a list of JSON texts, and times are UTC
-timestamps. Staging reads those shapes (``json_query_string`` on ``via``,
-unnesting ``custom_fields`` and ``tags``), so each table is built as an Arrow
-table from its declared schema rather than left to dlt's inference, which would
-split objects into columns and lists into child tables. Fields a schema does not
-declare are not loaded, as Airbyte did not load fields outside its stream
-schema.
+native list (except ``brands.ticket_form_ids`` and ``ticket_comments.uploads``,
+which Airbyte's tables hold as JSON text), a list of objects is a list of JSON
+texts, and times are UTC timestamps. Staging reads those shapes
+(``json_query_string`` on ``via``, unnesting ``custom_fields`` and ``tags``), so
+each table is built as an Arrow table from its declared schema rather than left
+to dlt's inference, which would split objects into columns and lists into child
+tables. Fields a schema does not declare are not loaded, as Airbyte did not load
+fields outside its stream schema.
 
 The tables keep Airbyte's names because Zendesk cannot re-read the ticket
 versions Airbyte appended, only each ticket's current state, so the spec's
@@ -679,18 +680,6 @@ def zendesk_source(  # noqa: PLR0913
 zendesk_pipeline = config.pipeline_for("zendesk")
 
 
-def _start_from_env(name: str) -> datetime | None:
-    raw = os.getenv(name)
-    if not raw:
-        return None
-    start = datetime.fromisoformat(raw)
-    # A naive time would be read in the container's local zone.
-    if start.tzinfo is None:
-        msg = f"{name} needs a UTC offset, got {raw!r}"
-        raise ValueError(msg)
-    return start
-
-
 def build_source() -> Any:  # noqa: ANN401
     """Instantiate the source with the account URL and start points from the env.
 
@@ -701,8 +690,8 @@ def build_source() -> Any:  # noqa: ANN401
     return config.with_nullable_load_id(
         zendesk_source(
             api_url=os.getenv("ZENDESK_API_URL", ZENDESK_API_URL),
-            tickets_start=_start_from_env("ZENDESK_TICKETS_START")
+            tickets_start=config.start_from_env("ZENDESK_TICKETS_START")
             or TICKETS_DEFAULT_START,
-            comments_start=_start_from_env("ZENDESK_COMMENTS_START"),
+            comments_start=config.start_from_env("ZENDESK_COMMENTS_START"),
         )
     )

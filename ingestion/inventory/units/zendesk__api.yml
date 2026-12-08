@@ -25,9 +25,11 @@ history:
 # Loads nowhere yet: data_loading builds its assets in CI only. Production is
 # still the Airbyte connection below. The dlt source loads the eight modeled
 # tables. Tickets and ticket_comments append (the other six are replaced), so
-# the dlt tables keep these names and the cutover archives, unregisters and
-# compares them (INGESTION_INVENTORY_SPEC.md "An appending dlt source gets
-# tables of its own too").
+# the dlt tables keep these names and the cutover archives and compares them
+# (INGESTION_INVENTORY_SPEC.md "An appending dlt source gets tables of its own
+# too"). unregister-airbyte refuses an api unit, so the Glue entries are removed
+# by hand, after saving each one's location and metadata location to a backup
+# file.
 dlt:
   source_module: ol_dlt.sources.zendesk
   write_disposition: append

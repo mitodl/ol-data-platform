@@ -14,8 +14,9 @@ import pytest
 import requests
 from pyiceberg.catalog import load_catalog
 
-from ol_dlt import config, vault
+from ol_dlt import config
 from ol_dlt.sources import zendesk
+from tests.conftest import use_vault_oauth_client
 
 API_URL = "https://example.zendesk.com"
 TOKEN_URL = f"{API_URL}/oauth/tokens"
@@ -365,20 +366,16 @@ def test_requests_carry_the_client_credentials_token(
 def test_deployed_profiles_read_the_client_from_vault(
     fake_zendesk: FakeZendesk, monkeypatch: pytest.MonkeyPatch, profile: str
 ) -> None:
-    for name in ("CLIENT_ID", "CLIENT_SECRET", "ACCESS_TOKEN_URL"):
-        monkeypatch.delenv(f"ZENDESK_{name}")
-    monkeypatch.setenv("DLT_PROFILE", profile)
-    reads: list[tuple[str, str]] = []
-
-    def _read_kv_secret(mount: str, path: str, **_kw: Any) -> dict[str, str]:
-        reads.append((mount, path))
-        return {
+    reads = use_vault_oauth_client(
+        monkeypatch,
+        profile=profile,
+        env_prefix="ZENDESK",
+        secret={
             "id": "vault-id",
             "secret": "vault-secret",  # pragma: allowlist secret
             "token_url": TOKEN_URL,
-        }
-
-    monkeypatch.setattr(vault, "read_kv_secret", _read_kv_secret)
+        },
+    )
     list(_source().resources[zendesk.GROUPS_TABLE])
     assert reads == [("secret-data", "pipelines/zendesk")]
     (token_request,) = fake_zendesk.requests_to("/oauth/tokens")
