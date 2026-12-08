@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from ol_dbt_cli.lib.inventory import Unit
@@ -110,22 +111,22 @@ def _read_metadata(s3: Any, location: str) -> dict[str, Any]:
     return json.loads(body)
 
 
-def _current_snapshot(metadata: dict[str, Any]) -> tuple[int | None, datetime | None]:
-    """Return the current snapshot's live row count and time, or ``(None, None)`` without one.
+@dataclass(frozen=True)
+class _SnapshotSummary:
+    records: int
+    """``total-records``: every row in the snapshot's data files, deleted or not."""
+    position_deletes: int
+    taken_at: datetime
 
-    ``total-records`` counts every row in the snapshot's data files, including
-    rows a position delete file has removed. A Trino merge-on-read update leaves
-    the old rows in place and adds position deletes for them, so production's
-    raw__global_alumni__bigquery__api_enrollments read 143,740 total-records
-    against 71,870 rows in a scan, with 71,870 position deletes. Live rows are
-    therefore total-records minus total-position-deletes. An equality delete row
-    can remove any number of rows, so a snapshot with equality deletes has no
-    live count in its summary and fails the observation rather than over-count.
+
+def _current_snapshot(metadata: dict[str, Any]) -> _SnapshotSummary | None:
+    """Return the current snapshot's record totals and time, or ``None`` without one.
 
     The totals are optional summary statistics in the Iceberg spec. Defaulting
     any of them to 0 would miscount silently (a populated table recorded as
     empty could be baselined as a QA gap), so a snapshot without them fails the
-    observation.
+    observation. So does one with equality deletes: an equality delete row can
+    remove any number of rows, and pyiceberg cannot apply them in a scan.
     """
     current = metadata.get("current-snapshot-id")
     for snapshot in metadata.get("snapshots") or []:
@@ -137,11 +138,38 @@ def _current_snapshot(metadata: dict[str, Any]) -> tuple[int | None, datetime | 
                     msg = f"{where} has no {statistic} statistic"
                     raise ValueError(msg)
             if int(summary["total-equality-deletes"]):
-                msg = f"{where} has equality deletes, so its summary gives no live row count"
+                msg = f"{where} has equality deletes, so its row count cannot be read"
                 raise ValueError(msg)
-            rows = int(summary["total-records"]) - int(summary["total-position-deletes"])
-            return rows, datetime.fromtimestamp(snapshot["timestamp-ms"] / 1000, tz=UTC)
-    return None, None
+            return _SnapshotSummary(
+                records=int(summary["total-records"]),
+                position_deletes=int(summary["total-position-deletes"]),
+                taken_at=datetime.fromtimestamp(snapshot["timestamp-ms"] / 1000, tz=UTC),
+            )
+    return None
+
+
+def _scan_row_count(metadata_location: str, region: str) -> int:
+    """Count a table's live rows by scanning one column, with its deletes applied."""
+    from pyiceberg.table import StaticTable  # noqa: PLC0415
+
+    table = StaticTable.from_metadata(metadata_location, properties={"s3.region": region})
+    column = table.schema().fields[0].name
+    return sum(batch.num_rows for batch in table.scan(selected_fields=(column,)).to_arrow_batch_reader())
+
+
+def _live_rows(snapshot: _SnapshotSummary, scan: Callable[[], int]) -> int:
+    """Return the snapshot's live row count, scanning only when the summary can't give it.
+
+    ``total-records`` includes rows a position delete has removed: a Trino
+    merge-on-read update leaves the old rows in place behind position deletes,
+    so production's raw__global_alumni__bigquery__api_enrollments read 143,740
+    total-records against 71,870 rows in a scan. Subtracting
+    ``total-position-deletes`` is not exact either, because pyiceberg's
+    overwrite keeps delete files whose data files it removed, so a replace load
+    after such an update would leave the total too low, down to 0 or below.
+    Hence the scan, which only tables with position deletes pay for.
+    """
+    return scan() if snapshot.position_deletes else snapshot.records
 
 
 def observe_glue(tables: set[str], database: str = QA_GLUE_DATABASE, region: str = "us-east-1") -> Observation:
@@ -169,8 +197,12 @@ def observe_glue(tables: set[str], database: str = QA_GLUE_DATABASE, region: str
         params = table.get("Parameters") or {}
         if params.get("table_type", "").upper() != "ICEBERG":
             return TableState(present=True)
-        rows, snapshot_at = _current_snapshot(_read_metadata(s3, params["metadata_location"]))
-        return TableState(present=True, iceberg=True, rows=rows, snapshot_at=snapshot_at)
+        location = params["metadata_location"]
+        snapshot = _current_snapshot(_read_metadata(s3, location))
+        if snapshot is None:
+            return TableState(present=True, iceberg=True)
+        rows = _live_rows(snapshot, lambda: _scan_row_count(location, region))
+        return TableState(present=True, iceberg=True, rows=rows, snapshot_at=snapshot.taken_at)
 
     names = sorted(tables)
     with ThreadPoolExecutor(max_workers=_METADATA_FETCH_WORKERS) as pool:

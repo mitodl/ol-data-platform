@@ -27,6 +27,8 @@ from ol_dbt_cli.lib.qa_observation import (
     Observation,
     TableState,
     _current_snapshot,
+    _live_rows,
+    _SnapshotSummary,
     load_observation,
     observation_drift,
     observed_tables,
@@ -716,15 +718,22 @@ class TestObservation:
                 {"snapshot-id": 2, "timestamp-ms": 1_758_153_600_000, "summary": self._totals(0)},
             ],
         }
-        assert _current_snapshot(metadata) == (0, datetime(2025, 9, 18, tzinfo=UTC))
+        assert _current_snapshot(metadata) == _SnapshotSummary(0, 0, datetime(2025, 9, 18, tzinfo=UTC))
 
     def test_no_current_snapshot(self) -> None:
-        assert _current_snapshot({"current-snapshot-id": -1, "snapshots": []}) == (None, None)
+        assert _current_snapshot({"current-snapshot-id": -1, "snapshots": []}) is None
 
-    def test_position_deleted_rows_are_not_counted(self) -> None:
-        # The production Global Alumni table's totals after a Trino merge-on-read update.
-        metadata = self._one_snapshot(self._totals(143_740, position_deletes=71_870))
-        assert _current_snapshot(metadata)[0] == 71_870
+    def test_a_table_without_position_deletes_is_counted_from_its_summary(self) -> None:
+        snapshot = _current_snapshot(self._one_snapshot(self._totals(10)))
+        assert snapshot is not None
+        assert _live_rows(snapshot, scan=lambda: pytest.fail("scanned a table with no deletes")) == 10
+
+    def test_a_table_with_position_deletes_is_counted_by_scan(self) -> None:
+        # Neither the total nor total minus deletes: a dangling delete file
+        # (pyiceberg's overwrite keeps them) makes the subtraction too low.
+        snapshot = _current_snapshot(self._one_snapshot(self._totals(10, position_deletes=12)))
+        assert snapshot is not None
+        assert _live_rows(snapshot, scan=lambda: 7) == 7
 
     def test_equality_deletes_fail_instead_of_over_counting(self) -> None:
         metadata = self._one_snapshot(self._totals(10, equality_deletes=3))
