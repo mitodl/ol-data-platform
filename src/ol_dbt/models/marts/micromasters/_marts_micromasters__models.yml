@@ -35,8 +35,10 @@ models:
     description: str, the learner's full name, from dim_user.full_name
   - name: user_email
     description: >
-      str, the learner's email, from dim_user.email (lowercased, and taken from the
-      account they used most recently). Null, as are the other user columns, for
+      str, the learner's email on the platforms, from dim_user.platform_email
+      (lowercased, and taken from the account they used most recently). It finds the
+      learner on MicroMasters and MITx Online, and can differ from the email on their
+      Keycloak account (dim_user.email). Null, as are the other user columns, for
       the few MicroMasters grades whose account dim_user does not hold.
   - name: proctoredexamgrade_passing_grade
     description: float, passing grade for the exam run, range between 0 to 1. Null

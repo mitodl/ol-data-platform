@@ -6,7 +6,8 @@ unit_tests:
     course run keeps only the MicroMasters grade. A MITx Online grade with no
     MicroMasters grade for that learner and run is kept, as are a Pearson-era grade
     (no course run) and an embedded-exam grade, which take semester and passing
-    grade from their exam offering. User columns come from dim_user.
+    grade from their exam offering. User columns come from dim_user, and user_email
+    is the platform email, not the Keycloak email.
   model: marts__micromasters_dedp_exam_grades
   given:
   - input: ref('tfact_exam_grade')
@@ -63,12 +64,14 @@ unit_tests:
   - input: ref('dim_user')
     rows:
     - user_pk: "u-1"
-      email: "one@example.com"
+      email: "one-keycloak@example.com"
+      platform_email: "one@example.com"
       full_name: "Learner One"
       user_edxorg_username: "one_edx"
       user_mitxonline_username: "one_mxo"
     - user_pk: "u-2"
       email: "two@example.com"
+      platform_email: "two@example.com"
       full_name: "Learner Two"
       user_edxorg_username:
       user_mitxonline_username: "two_mxo"
