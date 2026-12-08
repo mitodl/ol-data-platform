@@ -111,20 +111,36 @@ def _read_metadata(s3: Any, location: str) -> dict[str, Any]:
 
 
 def _current_snapshot(metadata: dict[str, Any]) -> tuple[int | None, datetime | None]:
-    """Return the current snapshot's row count and time, or ``(None, None)`` without one.
+    """Return the current snapshot's live row count and time, or ``(None, None)`` without one.
 
-    ``total-records`` is an optional summary statistic in the Iceberg spec.
-    Defaulting it to 0 would record a populated table as empty and let it be
-    baselined as a QA gap, so a snapshot without it fails the observation.
+    ``total-records`` counts every row in the snapshot's data files, including
+    rows a position delete file has removed. A Trino merge-on-read update leaves
+    the old rows in place and adds position deletes for them, so production's
+    raw__global_alumni__bigquery__api_enrollments read 143,740 total-records
+    against 71,870 rows in a scan, with 71,870 position deletes. Live rows are
+    therefore total-records minus total-position-deletes. An equality delete row
+    can remove any number of rows, so a snapshot with equality deletes has no
+    live count in its summary and fails the observation rather than over-count.
+
+    The totals are optional summary statistics in the Iceberg spec. Defaulting
+    any of them to 0 would miscount silently (a populated table recorded as
+    empty could be baselined as a QA gap), so a snapshot without them fails the
+    observation.
     """
     current = metadata.get("current-snapshot-id")
     for snapshot in metadata.get("snapshots") or []:
         if snapshot["snapshot-id"] == current:
             summary = snapshot.get("summary") or {}
-            if "total-records" not in summary:
-                msg = f"snapshot {current} of {metadata.get('location')} has no total-records statistic"
+            where = f"snapshot {current} of {metadata.get('location')}"
+            for statistic in ("total-records", "total-position-deletes", "total-equality-deletes"):
+                if statistic not in summary:
+                    msg = f"{where} has no {statistic} statistic"
+                    raise ValueError(msg)
+            if int(summary["total-equality-deletes"]):
+                msg = f"{where} has equality deletes, so its summary gives no live row count"
                 raise ValueError(msg)
-            return int(summary["total-records"]), datetime.fromtimestamp(snapshot["timestamp-ms"] / 1000, tz=UTC)
+            rows = int(summary["total-records"]) - int(summary["total-position-deletes"])
+            return rows, datetime.fromtimestamp(snapshot["timestamp-ms"] / 1000, tz=UTC)
     return None, None
 
 

@@ -692,12 +692,28 @@ class TestObservation:
         assert "raw__mailgun__api__events" not in tables
         assert "raw__emeritus__bigquery__api_enrollments" in tables
 
+    @staticmethod
+    def _totals(records: int, position_deletes: int = 0, equality_deletes: int = 0) -> dict[str, str]:
+        return {
+            "total-records": str(records),
+            "total-position-deletes": str(position_deletes),
+            "total-equality-deletes": str(equality_deletes),
+        }
+
+    @staticmethod
+    def _one_snapshot(summary: dict[str, str]) -> dict[str, Any]:
+        return {
+            "location": "s3://lake/raw/t",
+            "current-snapshot-id": 1,
+            "snapshots": [{"snapshot-id": 1, "timestamp-ms": 0, "summary": summary}],
+        }
+
     def test_current_snapshot_reads_the_current_one(self) -> None:
         metadata = {
             "current-snapshot-id": 2,
             "snapshots": [
-                {"snapshot-id": 1, "timestamp-ms": 0, "summary": {"total-records": "5"}},
-                {"snapshot-id": 2, "timestamp-ms": 1_758_153_600_000, "summary": {"total-records": "0"}},
+                {"snapshot-id": 1, "timestamp-ms": 0, "summary": self._totals(5)},
+                {"snapshot-id": 2, "timestamp-ms": 1_758_153_600_000, "summary": self._totals(0)},
             ],
         }
         assert _current_snapshot(metadata) == (0, datetime(2025, 9, 18, tzinfo=UTC))
@@ -705,14 +721,21 @@ class TestObservation:
     def test_no_current_snapshot(self) -> None:
         assert _current_snapshot({"current-snapshot-id": -1, "snapshots": []}) == (None, None)
 
-    def test_missing_total_records_fails_instead_of_reading_as_empty(self) -> None:
-        metadata = {
-            "location": "s3://lake/raw/t",
-            "current-snapshot-id": 1,
-            "snapshots": [{"snapshot-id": 1, "timestamp-ms": 0, "summary": {"operation": "append"}}],
-        }
-        with pytest.raises(ValueError, match="has no total-records statistic"):
+    def test_position_deleted_rows_are_not_counted(self) -> None:
+        # The production Global Alumni table's totals after a Trino merge-on-read update.
+        metadata = self._one_snapshot(self._totals(143_740, position_deletes=71_870))
+        assert _current_snapshot(metadata)[0] == 71_870
+
+    def test_equality_deletes_fail_instead_of_over_counting(self) -> None:
+        metadata = self._one_snapshot(self._totals(10, equality_deletes=3))
+        with pytest.raises(ValueError, match="has equality deletes"):
             _current_snapshot(metadata)
+
+    @pytest.mark.parametrize("statistic", ["total-records", "total-position-deletes", "total-equality-deletes"])
+    def test_missing_total_fails_instead_of_miscounting(self, statistic: str) -> None:
+        summary = {key: value for key, value in self._totals(5).items() if key != statistic}
+        with pytest.raises(ValueError, match=f"has no {statistic} statistic"):
+            _current_snapshot(self._one_snapshot(summary))
 
     def test_new_rows_and_new_snapshots_alone_are_not_drift(self) -> None:
         later = TableState(present=True, iceberg=True, rows=99, snapshot_at=OBSERVED_AT + timedelta(hours=6))
