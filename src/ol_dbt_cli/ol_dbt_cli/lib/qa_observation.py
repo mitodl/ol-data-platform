@@ -149,12 +149,17 @@ def _current_snapshot(metadata: dict[str, Any]) -> _SnapshotSummary | None:
 
 
 def _scan_row_count(metadata_location: str, region: str) -> int:
-    """Count a table's live rows by scanning one column, with its deletes applied."""
+    """Count a table's live rows with its position deletes applied.
+
+    ``DataScan.count`` takes ``record_count`` from the manifest for a data file
+    no delete file touches, and reads only the files that have deletes, here
+    one primitive column of them.
+    """
     from pyiceberg.table import StaticTable  # noqa: PLC0415
 
     table = StaticTable.from_metadata(metadata_location, properties={"s3.region": region})
-    column = table.schema().fields[0].name
-    return sum(batch.num_rows for batch in table.scan(selected_fields=(column,)).to_arrow_batch_reader())
+    column = next(field.name for field in table.schema().fields if field.field_type.is_primitive)
+    return table.scan(selected_fields=(column,)).count()
 
 
 def _live_rows(snapshot: _SnapshotSummary, scan: Callable[[], int]) -> int:
