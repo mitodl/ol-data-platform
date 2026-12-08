@@ -57,7 +57,7 @@ def _evaluate(
     Goes through evaluate_tick, the path the sensor daemon takes, rather than
     calling the sensor function directly. A direct call skips Dagster's checks
     on the result: the multi_asset_sensor this replaced passed every test here
-    while each production tick failed one of those checks.
+    while each production tick that requested a run failed one of those checks.
     """
     with dg.build_sensor_context(
         instance=instance, cursor=cursor, definitions=definitions

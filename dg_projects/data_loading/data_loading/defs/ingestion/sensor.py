@@ -195,8 +195,9 @@ def edxorg_upstream_changes_sensor(
 
     This is a plain sensor with its own cursor, not a multi_asset_sensor,
     because Dagster fails any multi_asset_sensor tick that returns a
-    RunRequest without advancing the cursor. That check failed every tick of
-    the multi_asset_sensor version, so it never launched a run.
+    RunRequest without advancing the cursor. That check rejected every tick on
+    which the multi_asset_sensor version requested a run, so it never launched
+    one.
 
     Whether the current batch of unconsumed materializations has already been
     attempted, and with what outcome, comes from run records tagged with
