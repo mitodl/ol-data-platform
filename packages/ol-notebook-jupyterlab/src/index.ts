@@ -12,8 +12,10 @@ import {
 import { IDocumentManager } from '@jupyterlab/docmanager';
 import { DocumentWidget } from '@jupyterlab/docregistry';
 import { IFileBrowserFactory } from '@jupyterlab/filebrowser';
+import { infoIcon } from '@jupyterlab/ui-components';
 import { ReadonlyPartialJSONObject } from '@lumino/coreutils';
 
+import { PUBLISH_TOOLTIP, showAboutPublishing } from './about';
 import { publishNotebook } from './publish';
 
 const COMMAND = 'ol-notebook:publish';
@@ -156,17 +158,33 @@ const plugin: JupyterFrontEndPlugin<void> = {
         if (!(widget instanceof DocumentWidget)) {
           return;
         }
-        const button = new ToolbarButton({
-          label: 'Publish',
-          tooltip:
-            'Publish this notebook as an app behind MIT Open Learning Keycloak login',
-          className: 'jp-OlNotebook-publishButton',
-          onClick: () => {
-            void app.commands.execute(COMMAND, { path: context.path });
-          }
-        });
-        widget.toolbar.insertItem(0, 'ol-notebook-publish', button);
-        return button;
+        const publish = (): void => {
+          void app.commands.execute(COMMAND, { path: context.path });
+        };
+        // The toolbar owns both buttons and disposes them with the tab.
+        widget.toolbar.insertItem(
+          0,
+          'ol-notebook-publish',
+          new ToolbarButton({
+            label: 'Publish',
+            tooltip: PUBLISH_TOOLTIP,
+            className: 'jp-OlNotebook-publishButton',
+            onClick: publish
+          })
+        );
+        widget.toolbar.insertItem(
+          1,
+          'ol-notebook-publish-about',
+          new ToolbarButton({
+            icon: infoIcon,
+            tooltip: 'What does Publish do?',
+            onClick: async () => {
+              if (await showAboutPublishing()) {
+                publish();
+              }
+            }
+          })
+        );
       }
     });
   }

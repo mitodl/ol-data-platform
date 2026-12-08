@@ -20,6 +20,14 @@
   font-weight: 600;
 }
 
+.jp-OlNotebook-about {
+  max-width: 480px;
+}
+
+.jp-OlNotebook-about li {
+  margin-bottom: 6px;
+}
+
 .jp-OlNotebook-publish {
   max-width: 560px;
 }
