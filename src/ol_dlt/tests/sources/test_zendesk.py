@@ -72,6 +72,22 @@ def _event(event_id: int, ticket_id: int, timestamp: int) -> dict[str, Any]:
     }
 
 
+def _organization(org_id: int, updated: int, *, deleted: bool) -> dict[str, Any]:
+    stamp = datetime.fromtimestamp(updated, tz=UTC).isoformat().replace("+00:00", "Z")
+    return {
+        "id": org_id,
+        "name": f"Org {org_id}",
+        "domain_names": ["mit.edu"],
+        "tags": [],
+        "updated_at": stamp,
+        "deleted_at": stamp if deleted else None,
+    }
+
+
+def _updated_at(record: dict[str, Any]) -> int:
+    return int(datetime.fromisoformat(record["updated_at"]).timestamp())
+
+
 class FakeZendesk:
     """Serves the token endpoint and the eight endpoints as Zendesk pages them.
 
@@ -94,9 +110,6 @@ class FakeZendesk:
                     "restriction": {"type": "Group", "ids": [4]},
                 }
             ],
-            "organizations": [
-                {"id": 5, "name": "MIT", "domain_names": ["mit.edu"], "tags": []}
-            ],
             "ticket_fields": [
                 {
                     "id": 360001,
@@ -105,6 +118,11 @@ class FakeZendesk:
                 }
             ],
         }
+        self.organizations = [
+            _organization(5, T0, deleted=False),
+            _organization(6, T0 + 1, deleted=True),
+            _organization(7, T0 + 2, deleted=False),
+        ]
         self.users = [
             {"id": n, "email": f"u{n}@example.edu", "photo": {"url": "x"}}
             for n in range(5)
@@ -133,8 +151,15 @@ class FakeZendesk:
             body = self._cursor_page(
                 "tickets", self.tickets, params, key="generated_timestamp"
             )
+        elif path == "incremental/organizations":
+            body = self._time_page(
+                "organizations", self.organizations, params, key=_updated_at
+            )
         elif path == "incremental/ticket_events":
-            body = self._events_page(params)
+            assert params["include"] == "comment_events"
+            body = self._time_page(
+                "ticket_events", self.events, params, key=lambda e: e["timestamp"]
+            )
         else:
             msg = f"unexpected request {request.url}"
             raise AssertionError(msg)
@@ -173,25 +198,30 @@ class FakeZendesk:
         else:
             start, offset = int(params["start_time"]), 0
         in_range = [r for r in records if key is None or r[key] >= start]
-        query = urlencode({"per_page": size, "cursor": f"{start}:{offset + size}"})
+        # The URL carries the cursor only, so per_page has to be sent again.
+        query = urlencode({"cursor": f"{start}:{offset + size}"})
         return {
             name: in_range[offset : offset + size],
             "after_url": f"{API_URL}/api/v2/incremental/{name}/cursor?{query}",
             "end_of_stream": offset + size >= len(in_range),
         }
 
-    def _events_page(self, params: dict[str, str]) -> dict[str, Any]:
+    def _time_page(
+        self,
+        name: str,
+        records: list[dict[str, Any]],
+        params: dict[str, str],
+        *,
+        key: Any,  # noqa: ANN401
+    ) -> dict[str, Any]:
         size, start = int(params["per_page"]), int(params["start_time"])
-        assert params["include"] == "comment_events"
-        page = [e for e in self.events if e["timestamp"] >= start][:size]
-        last = page[-1]["timestamp"] if page else start
-        query = urlencode(
-            {"start_time": last, "include": "comment_events", "per_page": size}
-        )
+        page = [r for r in records if key(r) >= start][:size]
+        last = key(page[-1]) if page else start
+        # As Zendesk's example shows it, the next page carries start_time only.
         return {
-            "ticket_events": page,
+            name: page,
             "count": len(page),
-            "next_page": f"{API_URL}/api/v2/incremental/ticket_events?{query}",
+            "next_page": f"{API_URL}/api/v2/incremental/{name}?start_time={last}",
             "end_of_stream": len(page) < size,
         }
 
@@ -432,6 +462,8 @@ def test_a_second_load_resumes_and_replaces(
     assert sorted(users.column("id").to_pylist()) == [0, 1, 2, 3]
     # Nested values stay in their columns, with no child tables.
     assert set(pipeline.default_schema.data_table_names()) == set(zendesk.SCHEMAS)
+    # One token for the run's eight resources.
+    assert len(fake_zendesk.requests_to("/oauth/tokens")) == 1
 
 
 @pytest.mark.integration
@@ -445,6 +477,8 @@ def test_a_truncated_read_does_not_replace_the_table(
         pipeline.run(_source())
     users = pipeline.dataset()[zendesk.USERS_TABLE].arrow()
     assert users.num_rows == len(range(5))
+    # The refused extract left nothing behind for a later run to load.
+    assert not pipeline.has_pending_data
 
 
 @pytest.mark.integration
@@ -478,3 +512,78 @@ def test_iceberg_keeps_the_airbyte_column_types(
     assert types["via"] == "string"
     assert types["created_at"] == "timestamptz"
     assert types["generated_timestamp"] == "long"
+
+
+def test_organizations_read_the_export_once_per_id(
+    fake_zendesk: FakeZendesk,
+) -> None:
+    rows = _rows(zendesk.ORGANIZATIONS_TABLE).to_pylist()
+    # The export repeats each page's last second, and each id loads once.
+    assert sorted(row["id"] for row in rows) == [5, 6, 7]
+    deleted = {row["id"]: row["deleted_at"] for row in rows}
+    assert deleted[6] == datetime.fromtimestamp(T0 + 1, tz=UTC)
+    assert deleted[5] is None
+    pages = fake_zendesk.requests_to("/api/v2/incremental/organizations")
+    assert _query(pages[0]) == {"start_time": "0", "per_page": "2"}
+    assert all(_query(r)["per_page"] == "2" for r in pages)
+
+
+def test_later_export_pages_resend_the_dropped_parameters(
+    fake_zendesk: FakeZendesk,
+) -> None:
+    """Zendesk's next_page carries start_time only; include goes on every page."""
+    list(_source().resources[zendesk.TICKET_COMMENTS_TABLE])
+    pages = fake_zendesk.requests_to("/api/v2/incremental/ticket_events")
+    assert len(pages) > 1
+    for request in pages[1:]:
+        query = _query(request)
+        assert query["include"] == "comment_events"
+        assert query["per_page"] == "2"
+        assert "start_time" in query
+
+
+def test_a_list_response_without_cursor_paging_fails(
+    fake_zendesk: FakeZendesk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An endpoint falling back to offset pages would stop after the first."""
+    page = {"groups": [{"id": 1}], "next_page": f"{API_URL}/api/v2/groups?page=2"}
+    monkeypatch.setattr(fake_zendesk, "_list_page", lambda *_args: page)
+    with pytest.raises(Exception, match="did not page by cursor"):
+        list(_source().resources[zendesk.GROUPS_TABLE])
+
+
+def test_a_value_of_the_wrong_type_fails_naming_the_column() -> None:
+    with pytest.raises(ValueError, match=r"__groups\.deleted: expected a boolean"):
+        zendesk.to_arrow(zendesk.GROUPS_TABLE, [{"id": 1, "deleted": "false"}])
+    with pytest.raises(ValueError, match=r"__groups\.id: expected an integer"):
+        zendesk.to_arrow(zendesk.GROUPS_TABLE, [{"id": 1.5}])
+    with pytest.raises(ValueError, match=r"__tickets\.tags: expected a list"):
+        zendesk.to_arrow(zendesk.TICKETS_TABLE, [{"id": 1, "tags": "billing"}])
+
+
+@pytest.mark.parametrize(
+    ("response", "seconds"),
+    [({"expires_in": 7200}, 6900), ({"expires_in": None}, 1500), ({}, 1500)],
+)
+def test_tokens_are_renewed_before_they_expire(
+    response: dict[str, Any], seconds: int
+) -> None:
+    auth = zendesk.ZendeskClientCredentials(
+        access_token_url=TOKEN_URL,
+        client_id="client-id",
+        client_secret=CLIENT_SECRET,
+        default_token_expiration=1800,
+    )
+    assert auth.parse_expiration_in_seconds(response) == seconds
+
+
+def test_small_tables_replace_after_an_ordinary_delete(
+    fake_zendesk: FakeZendesk, test_profile: Path
+) -> None:
+    pipeline = config.pipeline_for("zendesk")
+    source = _source().with_resources(zendesk.BRANDS_TABLE)
+    assert not pipeline.run(source).has_failed_jobs
+    fake_zendesk.lists["brands"] = fake_zendesk.lists["brands"][:1]
+    source = _source().with_resources(zendesk.BRANDS_TABLE)
+    assert not pipeline.run(source).has_failed_jobs
+    assert pipeline.dataset()[zendesk.BRANDS_TABLE].arrow().num_rows == 1

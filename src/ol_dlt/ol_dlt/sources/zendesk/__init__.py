@@ -8,21 +8,22 @@ the same records. Tables are raw__thirdparty__zendesk_support__<name>:
     /api/v2/brands                      -> brands
     /api/v2/groups                      -> groups
     /api/v2/macros                      -> macros
-    /api/v2/organizations               -> organizations
+    /api/v2/incremental/organizations   -> organizations
     /api/v2/ticket_fields               -> ticket_fields
     /api/v2/incremental/users/cursor    -> users
     /api/v2/incremental/tickets/cursor  -> tickets
     /api/v2/incremental/ticket_events   -> ticket_comments
         (with include=comment_events, keeping the Comment child events)
 
-The first six are read whole and replace their table on every run, behind
-``config.guard_against_replace_truncation``, so a record missing from a load was
-deleted in Zendesk. Tickets and comments append. Tickets read the cursor-based
-export from the ``generated_timestamp`` of the newest ticket already loaded:
-Zendesk compares ``start_time`` with ``generated_timestamp``, which moves on
-every change to a ticket, including the system changes that leave
-``updated_at`` alone. Comments read the time-based ticket event export, the only
-form it has, from the ``timestamp`` of the newest comment already loaded.
+The first six are read whole and replace their table on every run, so a record
+missing from a load was deleted in Zendesk. Users and organizations, the two
+large ones, are behind ``config.guard_against_replace_truncation``. Tickets
+and comments append. Tickets read the cursor-based export from the
+``generated_timestamp`` of the newest ticket already loaded: Zendesk compares
+``start_time`` with ``generated_timestamp``, which moves on every change to a
+ticket, including the system changes that leave ``updated_at`` alone. Comments
+read the time-based ticket event export, the only form it has, from the
+``timestamp`` of the newest comment already loaded.
 
 The tables keep the names Airbyte gave them, and each column keeps the type
 Airbyte's table has: an object is its JSON text, a list of ids or strings is a
@@ -59,13 +60,15 @@ import os
 from collections.abc import Callable, Generator, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 import dlt
 import pyarrow as pa
+from dlt.common.configuration import configspec
 from dlt.sources.helpers.rest_client import RESTClient
 from dlt.sources.helpers.rest_client.auth import OAuth2ClientCredentials
 from dlt.sources.helpers.rest_client.paginators import JSONLinkPaginator
-from requests import Response
+from requests import Request, Response
 
 from ol_dlt import config, oauth
 from ol_dlt.json_text import as_text
@@ -83,6 +86,9 @@ TOKEN_LIFETIME = timedelta(hours=2)
 # Zendesk's token response may leave out expires_in. A client created after
 # 2026-04-30 then issues 30-minute tokens, so the client renews that often.
 TOKEN_FALLBACK_LIFETIME = timedelta(minutes=30)
+# How long before its expiry a token is renewed, longer than any Retry-After
+# wait Zendesk asks for on the export endpoints.
+TOKEN_RENEWAL_MARGIN = timedelta(minutes=5)
 
 TABLE_PREFIX = "raw__thirdparty__zendesk_support__"
 BRANDS_TABLE = f"{TABLE_PREFIX}brands"
@@ -321,14 +327,47 @@ def _time(value: Any) -> datetime:  # noqa: ANN401
     return datetime.fromisoformat(value).astimezone(UTC)
 
 
+def _int(value: Any) -> int:  # noqa: ANN401
+    if isinstance(value, bool) or not isinstance(value, int):
+        msg = f"expected an integer, got {value!r}"
+        raise TypeError(msg)
+    return value
+
+
+def _bool(value: Any) -> bool:  # noqa: ANN401
+    if not isinstance(value, bool):
+        msg = f"expected a boolean, got {value!r}"
+        raise TypeError(msg)
+    return value
+
+
+def _list(value: Any) -> list[Any]:  # noqa: ANN401
+    if not isinstance(value, list):
+        msg = f"expected a list, got {value!r}"
+        raise TypeError(msg)
+    return value
+
+
+# A value of another type than its column's fails the load rather than being
+# coerced: bool("false") is True, and int() truncates a float.
 _CONVERTERS: dict[pa.DataType, Callable[[Any], Any]] = {
     TEXT: as_text,
-    INT: int,
-    BOOL: bool,
+    INT: _int,
+    BOOL: _bool,
     TIME: _time,
-    TEXTS: lambda values: [as_text(value) for value in values],
-    INTS: lambda values: [int(value) for value in values],
+    TEXTS: lambda values: [as_text(value) for value in _list(values)],
+    INTS: lambda values: [_int(value) for value in _list(values)],
 }
+
+
+def _convert(table_name: str, field: pa.Field, value: Any) -> Any:  # noqa: ANN401
+    if value is None:
+        return None
+    try:
+        return _CONVERTERS[field.type](value)
+    except (TypeError, ValueError) as error:
+        msg = f"{table_name}.{field.name}: {error}"
+        raise ValueError(msg) from error
 
 
 def to_arrow(table_name: str, records: list[dict[str, Any]]) -> pa.Table:
@@ -342,9 +381,7 @@ def to_arrow(table_name: str, records: list[dict[str, Any]]) -> pa.Table:
     schema = SCHEMAS[table_name]
     rows = [
         {
-            field.name: None
-            if record.get(field.name) is None
-            else _CONVERTERS[field.type](record[field.name])
+            field.name: _convert(table_name, field, record.get(field.name))
             for field in schema
         }
         for record in records
@@ -352,11 +389,28 @@ def to_arrow(table_name: str, records: list[dict[str, Any]]) -> pa.Table:
     return pa.Table.from_pylist(rows, schema=schema)
 
 
+@configspec
+class ZendeskClientCredentials(OAuth2ClientCredentials):
+    """Client credentials that renew a token ``TOKEN_RENEWAL_MARGIN`` early.
+
+    dlt's client renews only once the expiry has passed, and its retries resend
+    a request with the header it was first sent with, so a token that expires
+    during a ``Retry-After`` wait would fail the retry with a 401.
+    """
+
+    def parse_expiration_in_seconds(self, response_json: Any) -> int:  # noqa: ANN401
+        """Return the token's lifetime less the renewal margin."""
+        lifetime = response_json.get("expires_in") or self.default_token_expiration
+        return int(lifetime) - int(TOKEN_RENEWAL_MARGIN.total_seconds())
+
+
 class ListPaginator(JSONLinkPaginator):
     """Follow ``links.next`` while ``meta.has_more`` says there is more.
 
     Zendesk's cursor pagination for list endpoints
     (https://developer.zendesk.com/api-reference/introduction/pagination/).
+    A response without ``meta`` was not paged this way, and reading on would
+    stop after its first page, so it fails the load.
     """
 
     def __init__(self) -> None:
@@ -365,22 +419,40 @@ class ListPaginator(JSONLinkPaginator):
     def update_state(self, response: Response, data: list[Any] | None = None) -> None:
         """Take the next URL, or stop once ``meta.has_more`` is false."""
         super().update_state(response, data)
-        if not response.json().get("meta", {}).get("has_more"):
+        body = response.json()
+        if "meta" not in body:
+            msg = f"{response.url} did not page by cursor (no meta in the response)"
+            raise ValueError(msg)
+        if not body["meta"]["has_more"]:
             self._next_reference = None
 
 
 class ExportPaginator(JSONLinkPaginator):
     """Follow an incremental export's next URL until ``end_of_stream``.
 
-    The cursor exports name it ``after_url`` and the time-based ticket event
-    export ``next_page``. Both still return a next URL on the last page.
+    The cursor exports name it ``after_url`` and the time-based exports
+    ``next_page``. Both still return a next URL on the last page. dlt sends a
+    next URL as it is, and Zendesk's carries the cursor or ``start_time`` but
+    not necessarily the other parameters, so ``params`` go back on every page
+    whose URL lacks them. Without ``include=comment_events`` a ticket event
+    export page holds no comment bodies.
     """
+
+    def __init__(self, next_url_path: str, params: dict[str, Any]) -> None:
+        super().__init__(next_url_path=next_url_path)
+        self.params = params
 
     def update_state(self, response: Response, data: list[Any] | None = None) -> None:
         """Take the next URL, or stop at the end of the stream."""
         super().update_state(response, data)
         if response.json().get("end_of_stream"):
             self._next_reference = None
+
+    def update_request(self, request: Request) -> None:
+        """Point the request at the next URL, keeping ``params`` on it."""
+        super().update_request(request)
+        sent = parse_qs(urlparse(str(request.url)).query)
+        request.params = {k: v for k, v in self.params.items() if k not in sent}
 
 
 def comments_from_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -436,41 +508,55 @@ def zendesk_source(  # noqa: PLR0913
     comments_initial = int(
         (comments_start or datetime.now(tz=UTC) - COMMENTS_DEFAULT_LOOKBACK).timestamp()
     )
+    # One client, and so one Vault read and one token, for every resource.
+    clients: list[RESTClient] = []
 
     def _client() -> RESTClient:
-        creds = oauth.resolve_client_credentials(
-            vault_path=ZENDESK_OAUTH_VAULT_PATH,
-            env_prefix="ZENDESK",
-            client_id=client_id,
-            client_secret=client_secret,
-            access_token_url=access_token_url,
-        )
-        return RESTClient(
-            base_url=f"{api_url.rstrip('/')}/api/v2",
-            auth=OAuth2ClientCredentials(
-                access_token_url=creds["access_token_url"],
-                client_id=creds["client_id"],
-                client_secret=creds["client_secret"],
-                access_token_request_data={
-                    "scope": OAUTH_SCOPE,
-                    "expires_in": int(TOKEN_LIFETIME.total_seconds()),
-                },
-                default_token_expiration=int(TOKEN_FALLBACK_LIFETIME.total_seconds()),
-            ),
-        )
+        if not clients:
+            creds = oauth.resolve_client_credentials(
+                vault_path=ZENDESK_OAUTH_VAULT_PATH,
+                env_prefix="ZENDESK",
+                client_id=client_id,
+                client_secret=client_secret,
+                access_token_url=access_token_url,
+            )
+            clients.append(
+                RESTClient(
+                    base_url=f"{api_url.rstrip('/')}/api/v2",
+                    auth=ZendeskClientCredentials(
+                        access_token_url=creds["access_token_url"],
+                        client_id=creds["client_id"],
+                        client_secret=creds["client_secret"],
+                        access_token_request_data={
+                            "scope": OAUTH_SCOPE,
+                            "expires_in": int(TOKEN_LIFETIME.total_seconds()),
+                        },
+                        default_token_expiration=int(
+                            TOKEN_FALLBACK_LIFETIME.total_seconds()
+                        ),
+                    ),
+                )
+            )
+        return clients[0]
 
-    def _replace(
-        table_name: str, pages: Iterator[list[dict[str, Any]]]
-    ) -> Iterator[pa.Table]:
-        # Every page is read before any is yielded, so a read that fails part
-        # way leaves the table as the last load wrote it.
-        tables = [to_arrow(table_name, page) for page in pages]
-        config.guard_against_replace_truncation(
-            table_name, sum(table.num_rows for table in tables)
+    def _export(
+        path: str, data_selector: str, next_url_path: str, **params: Any
+    ) -> Iterator[list[dict[str, Any]]]:
+        params["per_page"] = EXPORT_PAGE_SIZE
+        return _client().paginate(
+            path,
+            params=params,
+            paginator=ExportPaginator(
+                next_url_path,
+                {k: v for k, v in params.items() if k != "start_time"},
+            ),
+            data_selector=data_selector,
         )
-        yield from tables
 
     def _list_resource(table_name: str, path: str) -> Any:  # noqa: ANN401
+        # Small tables are not behind the replace guard: one ordinary delete
+        # in a table of a few rows drops it below its floor and would fail
+        # every resource's load until someone reset its state.
         @dlt.resource(
             name=table_name,
             primary_key="id",
@@ -479,17 +565,35 @@ def zendesk_source(  # noqa: PLR0913
             schema_contract=config.JSON_API_SCHEMA_CONTRACT,
         )
         def resource() -> Iterator[pa.Table]:
-            yield from _replace(
-                table_name,
-                _client().paginate(
-                    path,
-                    params={"page[size]": LIST_PAGE_SIZE},
-                    paginator=ListPaginator(),
-                    data_selector=path,
-                ),
-            )
+            for page in _client().paginate(
+                path,
+                params={"page[size]": LIST_PAGE_SIZE},
+                paginator=ListPaginator(),
+                data_selector=path,
+            ):
+                yield to_arrow(table_name, page)
 
         return resource
+
+    @dlt.resource(
+        name=ORGANIZATIONS_TABLE,
+        primary_key="id",
+        write_disposition="replace",
+        table_format=config.active_table_format(),
+        schema_contract=config.JSON_API_SCHEMA_CONTRACT,
+    )
+    def organizations() -> Iterator[pa.Table]:
+        # The organization export, the endpoint Airbyte reads, so the two hold
+        # the same organizations (staging reads deleted_at). It is time-based,
+        # so a page repeats the last second of the one before; the last version
+        # read of each id is kept.
+        latest: dict[int, dict[str, Any]] = {}
+        for page in _export(
+            "incremental/organizations", "organizations", "next_page", start_time=0
+        ):
+            latest.update((record["id"], record) for record in page)
+        config.guard_against_replace_truncation(ORGANIZATIONS_TABLE, len(latest))
+        yield to_arrow(ORGANIZATIONS_TABLE, list(latest.values()))
 
     @dlt.resource(
         name=USERS_TABLE,
@@ -500,16 +604,16 @@ def zendesk_source(  # noqa: PLR0913
     )
     def users() -> Iterator[pa.Table]:
         # The whole account on every run, so a user missing from a load was
-        # deleted.
-        yield from _replace(
-            USERS_TABLE,
-            _client().paginate(
-                "incremental/users/cursor",
-                params={"start_time": 0, "per_page": EXPORT_PAGE_SIZE},
-                paginator=ExportPaginator(next_url_path="after_url"),
-                data_selector="users",
-            ),
-        )
+        # deleted. Pages are yielded as they are read, which dlt writes to
+        # disk; the guard raising after the last one fails the extract, and
+        # nothing is loaded.
+        count = 0
+        for page in _export(
+            "incremental/users/cursor", "users", "after_url", start_time=0
+        ):
+            count += len(page)
+            yield to_arrow(USERS_TABLE, page)
+        config.guard_against_replace_truncation(USERS_TABLE, count)
 
     @dlt.resource(
         name=TICKETS_TABLE,
@@ -525,11 +629,8 @@ def zendesk_source(  # noqa: PLR0913
     ) -> Iterator[pa.Table]:
         start = int(generated_timestamp.start_value)
         logger.info("Fetching Zendesk tickets changed since %s", start)
-        for page in _client().paginate(
-            "incremental/tickets/cursor",
-            params={"start_time": start, "per_page": EXPORT_PAGE_SIZE},
-            paginator=ExportPaginator(next_url_path="after_url"),
-            data_selector="tickets",
+        for page in _export(
+            "incremental/tickets/cursor", "tickets", "after_url", start_time=start
         ):
             yield to_arrow(TICKETS_TABLE, page)
 
@@ -550,15 +651,12 @@ def zendesk_source(  # noqa: PLR0913
         # A time-based export starts each page at the last timestamp of the one
         # before, so events of that second come twice.
         seen: set[int] = set()
-        for page in _client().paginate(
+        for page in _export(
             "incremental/ticket_events",
-            params={
-                "start_time": start,
-                "include": "comment_events",
-                "per_page": EXPORT_PAGE_SIZE,
-            },
-            paginator=ExportPaginator(next_url_path="next_page"),
-            data_selector="ticket_events",
+            "ticket_events",
+            "next_page",
+            start_time=start,
+            include="comment_events",
         ):
             comments = []
             for comment in comments_from_events(page):
@@ -571,7 +669,7 @@ def zendesk_source(  # noqa: PLR0913
     yield _list_resource(BRANDS_TABLE, "brands")
     yield _list_resource(GROUPS_TABLE, "groups")
     yield _list_resource(MACROS_TABLE, "macros")
-    yield _list_resource(ORGANIZATIONS_TABLE, "organizations")
+    yield organizations
     yield _list_resource(TICKET_FIELDS_TABLE, "ticket_fields")
     yield users
     yield tickets
