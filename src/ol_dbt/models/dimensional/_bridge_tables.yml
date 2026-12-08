@@ -70,7 +70,6 @@ models:
       qa_branches:
       - edxorg/api
       - emeritus/bigquery
-      - global_alumni/bigquery
       - irx/bigquery
       - micromasters/app_postgres
       - mitxonline/app_postgres
@@ -127,7 +126,6 @@ models:
       qa_branches:
       - edxorg/api
       - emeritus/bigquery
-      - global_alumni/bigquery
       - irx/bigquery
       - micromasters/app_postgres
       - mitxonline/app_postgres
@@ -265,7 +263,6 @@ models:
     meta:
       qa_branches:
       - emeritus/bigquery
-      - global_alumni/bigquery
       - irx/bigquery
       - micromasters/app_postgres
       - mitlearn/app_postgres
@@ -315,7 +312,6 @@ models:
     meta:
       qa_branches:
       - emeritus/bigquery
-      - global_alumni/bigquery
       - irx/bigquery
       - micromasters/app_postgres
       - mitlearn/app_postgres

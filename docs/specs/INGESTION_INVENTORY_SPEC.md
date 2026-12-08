@@ -1119,13 +1119,13 @@ Local app is the directory under `ol-infrastructure/local-dev/apps/` that runs t
 | 23 | `zendesk/api` | none | 17 | 0 | |
 | 24 | `mailgun/api` | none | 0 | 0 | No modeled table |
 
-Five units have no active connection and are not in the order: `salesforce/api` (4 models
-downstream), `mitxonline/hubspot`, `xpro/hubspot`, `mitxonline/openedx_notes` and
-`open_discussions/app_postgres`. None gets a dlt source unless its load is wanted again. RFC
-12319 step 7 names Salesforce and HubSpot as sources to migrate; this departs from it because
-their connections are inactive. The owner decided on 2026-12-04 to retire `salesforce/api` (last
-load 2026-06-16), and the unit is gone, with Opportunity and OpportunityLineItem kept as frozen
-history for the models that read them (`retired.yml`).
+Three units have no active connection and are not in the order: `mitxonline/hubspot`,
+`xpro/hubspot` and `mitxonline/openedx_notes`. None gets a dlt source unless its load is wanted
+again. RFC 12319 step 7 names Salesforce and HubSpot as sources to migrate; this departs from it
+because their connections are inactive. Two more inactive units have been retired:
+`open_discussions/app_postgres` (#3648) and `salesforce/api`, which the owner decided on
+2026-12-04 to retire (last load 2026-06-16). Salesforce's Opportunity and OpportunityLineItem stay
+as frozen history for the 4 models that read them (`retired.yml`).
 
 How the order was built:
 
