@@ -1,0 +1,37 @@
+cache_timeout: -1
+certification_details: null
+certified_by: null
+dataset_uuid: 18eb56ef-09a7-4ed4-8fcc-2386140cdf86  # data_freshness
+description: null
+params:
+  adhoc_filters:
+  - clause: WHERE
+    comparator:
+    - order_revenue_report
+    expressionType: SIMPLE
+    operator: IN
+    subject: table_name
+  all_columns:
+  - expressionType: SQL
+    label: table
+    sqlExpression: table_name
+  - expressionType: SQL
+    label: last_updated_on (in UTC)
+    sqlExpression: last_built_at
+  allow_render_html: true
+  color_pn: true
+  extra_form_data: {}
+  groupby: []
+  order_by_cols: []
+  percent_metrics: []
+  query_mode: raw
+  row_limit: 1000
+  show_cell_bars: false
+  table_timestamp_format: smart_date
+  temporal_columns_lookup:
+    last_built_at: true
+  viz_type: table
+slice_name: Order Revenue (Last Updated)
+uuid: 070c0e89-314f-4a79-abcd-e97656113610
+version: 1.0.0
+viz_type: table
