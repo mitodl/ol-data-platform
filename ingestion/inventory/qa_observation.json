@@ -502,6 +502,7 @@
     "raw__thirdparty__zendesk_support__tags": {"iceberg": false, "present": false, "rows": null, "snapshot_at": null},
     "raw__thirdparty__zendesk_support__ticket_activities": {"iceberg": false, "present": false, "rows": null, "snapshot_at": null},
     "raw__thirdparty__zendesk_support__ticket_audits": {"iceberg": false, "present": false, "rows": null, "snapshot_at": null},
+    "raw__thirdparty__zendesk_support__ticket_audits_per_ticket": {"iceberg": false, "present": false, "rows": null, "snapshot_at": null},
     "raw__thirdparty__zendesk_support__ticket_comments": {"iceberg": true, "present": true, "rows": 1521219, "snapshot_at": "2026-11-01T06:11:05.962000+00:00"},
     "raw__thirdparty__zendesk_support__ticket_events": {"iceberg": false, "present": false, "rows": null, "snapshot_at": null},
     "raw__thirdparty__zendesk_support__ticket_fields": {"iceberg": true, "present": true, "rows": 722, "snapshot_at": "2026-11-01T06:11:11.095000+00:00"},

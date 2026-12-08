@@ -1766,3 +1766,29 @@ retired:
     tfact_enrollment stay as of 2026-05-04. The table stays
     in place, read-only, and is never dropped while staging reads it.
   frozen: true
+- deployment: zendesk
+  layer: api
+  raw_tables:
+  - raw__thirdparty__zendesk_support__article_votes
+  - raw__thirdparty__zendesk_support__attribute_definitions
+  - raw__thirdparty__zendesk_support__audit_logs
+  - raw__thirdparty__zendesk_support__automations
+  - raw__thirdparty__zendesk_support__custom_roles
+  - raw__thirdparty__zendesk_support__organization_memberships
+  - raw__thirdparty__zendesk_support__post_comments
+  - raw__thirdparty__zendesk_support__post_votes
+  - raw__thirdparty__zendesk_support__posts
+  retired_on: '2026-12-08'
+  reason: >-
+    Streams the Zendesk Support connection once selected and that never loaded
+    a row: each Iceberg table has no snapshot at all (read from production raw
+    on 2026-12-08). Glue created posts on 2026-03-25 and the other eight on
+    2025-07-22. None is selected now: the production airbyte_inventory_drift
+    run of 2026-12-08 names ticket_audits_per_ticket as the connection's only
+    undeclared stream. Their later metadata commits are the daily rewrite
+    every raw table got through 2026-10-14, not loads, so when the streams
+    were deselected is not recorded; the date is when they were retired. No
+    unit, dbt source or Dagster code declares them. Not frozen: an empty table
+    is no history, so the drop waits only on the owner's sign-off. If the Help
+    Center community comes into use, posts, post_comments and post_votes
+    belong in the dlt Zendesk source (#3686).

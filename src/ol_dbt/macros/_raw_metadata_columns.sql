@@ -587,6 +587,7 @@
         'raw__thirdparty__zendesk_support__tags': '_airbyte_extracted_at',
         'raw__thirdparty__zendesk_support__ticket_activities': '_airbyte_extracted_at',
         'raw__thirdparty__zendesk_support__ticket_audits': '_airbyte_extracted_at',
+        'raw__thirdparty__zendesk_support__ticket_audits_per_ticket': '_airbyte_extracted_at',
         'raw__thirdparty__zendesk_support__ticket_comments': '_airbyte_extracted_at',
         'raw__thirdparty__zendesk_support__ticket_events': '_airbyte_extracted_at',
         'raw__thirdparty__zendesk_support__ticket_fields': '_airbyte_extracted_at',
