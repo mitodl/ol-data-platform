@@ -187,7 +187,9 @@ applies to what you put in a prompt too.
 ## Limits
 
 Standard is 2 CPU / 8 GB, Large is 4 CPU / 32 GB. Home is 5 GB and persists.
-Kernels are culled after 4 hours idle; there is no absolute session limit.
+After 4 hours idle your whole server is stopped, not only its kernels; there is
+no absolute session limit. Your home directory survives; anything only in memory
+doesn't.
 
 ## Troubleshooting
 
@@ -204,14 +206,30 @@ Kernels are culled after 4 hours idle; there is no absolute session limit.
 
 ## Sharing
 
-`marimo run --sandbox <file>.py` serves the notebook as an app with the code
-hidden. Export to self-contained HTML, or to `.ipynb` for a Jupyter
-collaborator. The notebook is a `.py` file, so it commits and code-reviews like
-source.
+**A link, for someone with a server here.** `~/shared_nb/` has one folder per
+user, and you can write only to yours (named from your username, e.g.
+`jdoe-mit-edu---1a2b3c4d`). Copy the notebook there and send
+`https://<this hub>/hub/user-redirect/marimo/?file=shared_nb/<your folder>/<notebook>.py`.
+It opens in the viewer's own server and runs as them.
 
-`--sandbox` is what builds the environment from the `/// script` header. Without
-it marimo runs in the base environment, which has none of the notebook
-packages.
+**A published app, for anyone with an MIT OL login.** Click **Publish** on the
+marimo editor tab's toolbar, right-click a `.py` file > **Publish notebook…**,
+or run `ol-notebook publish <file>.py --name <name>` in a terminal. The app is
+served at `https://apps.<this hub>/<name>/` with its code hidden, behind SSO.
+Publishing waits until it serves, up to a few minutes while it installs the
+`/// script` packages. Publishing again under the same app name updates it.
+
+- Queries in the app run as the viewer, with their StarRocks roles, so they may
+  see less than you do. The app's code runs with each viewer's token, so publish
+  only code you would run on a colleague's behalf.
+- Apps have no home directory: read data from the warehouse, not from files.
+- Up to ten apps each. Manage them at `/services/notebook-publisher/` on the
+  hub (status, logs, unpublish), or with `ol-notebook list`, `status`, `logs`
+  and `unpublish`.
+- Public apps (no login) aren't available yet.
+
+You can also export to self-contained HTML, or to `.ipynb` for a Jupyter
+collaborator.
 
 ## Versioning with GitHub
 

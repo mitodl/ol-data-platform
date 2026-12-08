@@ -914,7 +914,7 @@ def _(mo):
       environment from the `/// script` header and adds marimo itself. Plain
       `python demo.py` ignores that header and fails on the first import,
       because this image installs no notebook-level packages.
-    - The kernel is culled after 4 hours idle. Your home directory persists;
+    - After 4 hours idle your whole server is stopped. Your home directory persists;
       anything held only in memory does not.
     """)
     return
