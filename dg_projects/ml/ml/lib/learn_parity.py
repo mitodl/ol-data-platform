@@ -11,7 +11,7 @@ and that noise is wider than the model alone suggests (see the thresholds).
 """
 
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 
@@ -44,6 +44,12 @@ QDRANT_BATCH_SIZE = 256
 # Learn's per-resource metadata chunks share the content files collection; the
 # platform does not build them (docs/learn_embedding_config.md).
 COURSE_METADATA_FILE_TYPE = "course_metadata"
+# Points per page when a whole content-file collection is counted: 15,491,317 in
+# production on 2026-12-02. Only two small payload keys come back per point.
+COVERAGE_BATCH_SIZE = 5_000
+COVERAGE_COUNT_SCHEMA = pl.Schema(
+    {"platform_code": pl.String, "file_type": pl.String, "points": pl.Int64}
+)
 
 
 @dataclass(frozen=True)
@@ -417,6 +423,71 @@ def content_file_run_filter(platform_code: str, run_readable_id: str) -> models.
                 key="run_readable_id", match=models.MatchValue(value=run_readable_id)
             ),
         ],
+    )
+
+
+def point_counts_by_category(
+    client: QdrantClient,
+    collection: str,
+    *,
+    batch_size: int = COVERAGE_BATCH_SIZE,
+) -> pl.DataFrame:
+    """Count a content-file collection's points per platform code and file type.
+
+    Both are read from scrolled payloads: strict mode refuses a count or facet
+    filtered on ``file_type``, which has no payload index, so every point is read.
+
+    :param client: a client for Learn's cluster
+    :param collection: the collection
+    :param batch_size: points per page
+    :returns: ``COVERAGE_COUNT_SCHEMA`` rows, null where a point has no
+        ``platform.code`` or ``file_type``
+    :rtype: pl.DataFrame
+    """
+    counts: Counter[tuple[str | None, str | None]] = Counter()
+    offset = None
+    while True:
+        records, offset = client.scroll(
+            collection,
+            limit=batch_size,
+            offset=offset,
+            with_payload=["platform", "file_type"],
+            with_vectors=False,
+        )
+        for record in records:
+            payload = record.payload or {}
+            platform = payload.get("platform") or {}
+            counts[platform.get("code"), payload.get("file_type")] += 1
+        if offset is None:
+            return pl.DataFrame(
+                [(code, file_type, n) for (code, file_type), n in counts.items()],
+                schema=COVERAGE_COUNT_SCHEMA,
+                orient="row",
+            )
+
+
+def collection_coverage(learn: pl.DataFrame, platform: pl.DataFrame) -> pl.DataFrame:
+    """Set the two collections' counts side by side, per category.
+
+    :param learn: ``COVERAGE_COUNT_SCHEMA`` rows of Learn's collection
+    :param platform: ``COVERAGE_COUNT_SCHEMA`` rows of the platform's
+    :returns: ``platform_code``, ``file_type``, ``learn_points`` and
+        ``platform_points`` rows, 0 where a collection has none of a category,
+        most of Learn's points first, then by name with unnamed ones last
+    :rtype: pl.DataFrame
+    """
+    keys = ["platform_code", "file_type"]
+    return (
+        learn.rename({"points": "learn_points"})
+        .join(
+            platform.rename({"points": "platform_points"}),
+            on=keys,
+            how="full",
+            coalesce=True,
+            nulls_equal=True,
+        )
+        .with_columns(pl.col("learn_points", "platform_points").fill_null(0))
+        .sort(["learn_points", *keys], descending=[True, False, False], nulls_last=True)
     )
 
 

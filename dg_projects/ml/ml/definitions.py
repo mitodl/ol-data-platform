@@ -215,9 +215,9 @@ dynamic_partitions_io_manager = PolarsIcebergIOManager(
 
 # The smokechecks of the Learn vectors against Learn's Qdrant run with every
 # build of the vector assets. Dev has no Learn cluster, so it has neither the
-# checks nor their resource.
-learn_parity_resources, learn_parity_checks = learn_parity_definitions(
-    vault, DAGSTER_ENV
+# checks, the collection coverage asset nor their resource.
+learn_parity_resources, learn_parity_assets, learn_parity_checks = (
+    learn_parity_definitions(vault, DAGSTER_ENV)
 )
 
 # Create unified definitions
@@ -305,6 +305,7 @@ defs = Definitions(
             topic_embedding_chunks,
             topic_embedding_vectors,
             embedding_strategies,
+            *learn_parity_assets,
         ]
     ),
     asset_checks=learn_parity_checks,
