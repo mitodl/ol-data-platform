@@ -211,7 +211,9 @@ def edxorg_upstream_changes_sensor(
     # Any in-flight run of the job blocks a launch, not only one for this batch:
     # a materialization landing mid-run changes the batch id, and two runs that
     # start from the same dlt cursor append the same files twice. This also
-    # covers a run launched by hand, which carries no batch tag.
+    # covers a run of this job launched by hand, which carries no batch tag. A
+    # materialization started from the asset graph runs as __ASSET_JOB and is
+    # not covered.
     in_flight = context.instance.get_run_records(
         dg.RunsFilter(
             job_name=edxorg_s3_ingest_job.name,
