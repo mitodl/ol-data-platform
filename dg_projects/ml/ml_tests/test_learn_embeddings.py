@@ -1730,7 +1730,14 @@ def test_coverage_names_only_the_categories_with_no_platform_points(learn_qdrant
     category_points(
         learn_qdrant,
         PLATFORM_CONTENT_FILES,
-        [("mitxonline", None), ("ocw", "marketing_page"), ("ocw", "marketing_page")],
+        [
+            ("mitxonline", None),
+            ("ocw", "marketing_page"),
+            ("ocw", "marketing_page"),
+            # The platform's code for no platform is "", Learn's point has none,
+            # so this does not cover Learn's (none)/course_metadata.
+            ("", "course_metadata"),
+        ],
     )
 
     result = materialize(
@@ -1738,6 +1745,12 @@ def test_coverage_names_only_the_categories_with_no_platform_points(learn_qdrant
         resources={"learn_qdrant": fake_qdrant()},
     )
 
+    (materialization,) = result.asset_materializations_for_node(
+        "learn_embeddings__learn_content_file_collection_coverage"
+    )
+    assert '| "" | course_metadata | 0 | 1 |' in str(
+        materialization.metadata["categories"].value
+    )
     evaluation = coverage_evaluation(result)
     assert not evaluation.passed
     assert evaluation.metadata["uncovered_categories"].value == 3

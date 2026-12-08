@@ -15,9 +15,15 @@ vectors are under ``MIN_COSINE_SIMILARITY`` too often to be noise
 differently.
 
 The checks have no automation condition, so they run with every materialization
-of their asset: automation's, backfills' and the UI's. They read Learn's cluster
-through the ``learn_qdrant`` resource, which dev has no access to, so
-:func:`learn_parity_definitions` defines both only outside dev.
+of their asset: automation's, backfills' and the UI's.
+
+The coverage asset counts every point of Learn's content-file collection and the
+platform's by category, for the categories the per-run checks never see. It has
+its own group, so materializing the embedding group does not start it.
+
+All of them read Learn's cluster through the ``learn_qdrant`` resource, which dev
+has no access to, so :func:`learn_parity_definitions` defines them only outside
+dev.
 """
 
 import os
@@ -343,12 +349,17 @@ CONTENT_FILE_COVERAGE_KEY = AssetKey(
     [GROUP_NAME, "learn_content_file_collection_coverage"]
 )
 COVERAGE_CHECK_NAME = "platform_collection_covers_learn"
+# Not GROUP_NAME: a materialization of that group would scroll every point.
+COVERAGE_GROUP_NAME = "learn_embedding_coverage"
 
 
 def _label(value: str | None) -> str:
-    # Learn gives a resource with no platform the code "", and a file with no
-    # type has none in its payload; either way the category has no name.
-    return value or "(none)"
+    # A point can have no platform or file type in its payload (null), and the
+    # platform's payload gives a resource with no platform the code "". They are
+    # different join keys, so they print differently.
+    if value is None:
+        return "(none)"
+    return value or '""'
 
 
 def _coverage_table(coverage: pl.DataFrame) -> str:
@@ -406,7 +417,7 @@ def coverage_check_result(coverage: pl.DataFrame) -> AssetCheckResult:
 
 @asset(
     key=CONTENT_FILE_COVERAGE_KEY,
-    group_name=GROUP_NAME,
+    group_name=COVERAGE_GROUP_NAME,
     check_specs=[
         AssetCheckSpec(
             COVERAGE_CHECK_NAME,
@@ -419,7 +430,7 @@ def coverage_check_result(coverage: pl.DataFrame) -> AssetCheckResult:
     ],
     description=(
         "Point counts per platform.code and file_type in Learn's content_files "
-        "collection and the platform's learn_v1_content_files collection, so the "
+        "collection and the platform's platform_content_files collection, so the "
         "categories the platform does not build are visible before Learn reads "
         "the platform's collection. Scrolls both collections, so it is "
         "materialized by hand."

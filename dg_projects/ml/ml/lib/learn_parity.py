@@ -17,6 +17,7 @@ from dataclasses import dataclass
 
 import numpy as np
 import polars as pl
+from dagster import get_dagster_logger
 from qdrant_client import QdrantClient, models
 
 # The two providers' vectors of one text differ in noise. On the 23,572 chunks of
@@ -47,6 +48,10 @@ COURSE_METADATA_FILE_TYPE = "course_metadata"
 # Points per page when a whole content-file collection is counted: 15,491,317 in
 # production on 2026-12-02. Only two small payload keys come back per point.
 COVERAGE_BATCH_SIZE = 5_000
+# Each page reads on-disk payloads on every shard; the resource's 10 second
+# deadline is for single lookups.
+COVERAGE_PAGE_TIMEOUT_SECONDS = 120
+COVERAGE_PAGES_PER_LOG = 100
 COVERAGE_COUNT_SCHEMA = pl.Schema(
     {"platform_code": pl.String, "file_type": pl.String, "points": pl.Int64}
 )
@@ -446,6 +451,7 @@ def point_counts_by_category(
     """
     counts: Counter[tuple[str | None, str | None]] = Counter()
     offset = None
+    pages = 0
     while True:
         records, offset = client.scroll(
             collection,
@@ -453,7 +459,13 @@ def point_counts_by_category(
             offset=offset,
             with_payload=["platform", "file_type"],
             with_vectors=False,
+            timeout=COVERAGE_PAGE_TIMEOUT_SECONDS,
         )
+        pages += 1
+        if pages % COVERAGE_PAGES_PER_LOG == 0:
+            get_dagster_logger().info(
+                "Counted %s points of %s", f"{counts.total():,}", collection
+            )
         for record in records:
             payload = record.payload or {}
             platform = payload.get("platform") or {}
