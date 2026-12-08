@@ -31,8 +31,9 @@ commit.
 `ol-notebook list`, `ol-notebook status <name>`, `ol-notebook logs <name>` and
 `ol-notebook unpublish <name>` act on the notebooks you published.
 
-In JupyterLab, "Publish notebook…" in the file browser's context menu for a
-`.py` file, or in the command palette, does the same from a dialog
+In JupyterLab, the Publish button on a marimo editor tab's toolbar, or
+"Publish notebook…" in the file browser's context menu for a `.py` file or in
+the command palette, does the same from a dialog
 (packages/ol-notebook-jupyterlab). Both publish through
 `ol_notebook.publisher`.
 
