@@ -60,7 +60,10 @@ with ocw_courses as (
         readable_id
         , {{ array_join(
             array_filter_nonempty(
-                "array[image_caption_markdown, case when image_alt != '' then concat('Image: ', image_alt) end]"
+                array_of([
+                    "image_caption_markdown"
+                    , "case when image_alt != '' then concat('Image: ', image_alt) end"
+                ])
             )
             , '\n'
         ) }} as image_markdown
@@ -106,9 +109,12 @@ with ocw_courses as (
             , {{ dbt.concat([
                 array_join(
                     array_filter_nonempty(
-                        "array[courses.course_number, " ~ strip_whitespace(
-                            "concat(coalesce(courses.term, ''), ' ', coalesce(cast(courses.year as varchar), ''))"
-                        ) ~ "]"
+                        array_of([
+                            "courses.course_number"
+                            , strip_whitespace(
+                                "concat(coalesce(courses.term, ''), ' ', coalesce(cast(courses.year as varchar), ''))"
+                            )
+                        ])
                     )
                     , ' | '
                 )

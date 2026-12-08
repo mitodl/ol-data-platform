@@ -16,7 +16,8 @@
     {%- set dropped = "'(?is)<!--.*?-->|<(script|style)\\b[^>]*>.*?</(script|style)>'" -%}
     {%- set text = regexp_replace_all(html, dropped, "' '") -%}
     {%- set text = regexp_replace_all(text, "'(?i)<h[1-6]\\b[^>]*>'", "'\n\n### '") -%}
-    {%- set text = regexp_replace_all(text, "'(?i)<li\\b[^>]*>'", "'\n- '") -%}
+    {#- A paragraph opening an item stays on the bullet's line -#}
+    {%- set text = regexp_replace_all(text, "'(?i)<li\\b[^>]*>\\s*(<p\\b[^>]*>\\s*)?'", "'\n- '") -%}
     {%- set text = regexp_replace_all(
         text, "'(?i)<br\\s*/?>|</(p|div|h[1-6]|ul|ol|table|tr|blockquote|section)>'", "'\n'"
     ) -%}
@@ -31,11 +32,12 @@
 {% macro markdown_tidy(text) -%}
     {%- set text = "replace(replace(replace(replace(" ~ text
         ~ ", '&hellip;', '...'), '&lt;', '<'), '&gt;', '>'), '&amp;', '&')" -%}
-    {#- Not \s or \v, which match the newlines being kept on some engines. One anchor per
-        pass, because StarRocks applies only the first branch of '^ +| +$'. -#}
+    {#- Not \s or \v, which match the newlines being kept on some engines. No ^ or $:
+        StarRocks applies only the first branch of '^ +| +$', and leaves some spaces
+        before a newline that '(?m) +$' matches on Trino. -#}
     {%- set text = regexp_replace_all(text, "'[ \\t\\r\\f]+'", "' '") -%}
-    {%- set text = regexp_replace_all(text, "'(?m)^ +'", "''") -%}
-    {%- set text = regexp_replace_all(text, "'(?m) +$'", "''") -%}
+    {%- set text = regexp_replace_all(text, "'\\n +'", "'\n'") -%}
+    {%- set text = regexp_replace_all(text, "' +\\n'", "'\n'") -%}
     {%- set text = regexp_replace_all(text, "'\\n{3,}'", "'\n\n'") -%}
     {{ strip_whitespace(text) }}
 {%- endmacro %}

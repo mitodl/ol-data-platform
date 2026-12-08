@@ -227,12 +227,12 @@ with courses as (
             , {{ markdown_list_section(
                 'Format'
                 , array_filter_nonempty(
-                    "array["
-                    ~ "case when resources.duration != '' then concat('Length: ', resources.duration) end"
-                    ~ ", case when resources.time_commitment != '' then concat('Effort: ', resources.time_commitment) end"
-                    ~ ", case when resources.pace != '' then concat('Pace: ', resources.pace) end"
-                    ~ ", case when resources.certification_type != '' then concat('Certificate: ', resources.certification_type) end"
-                    ~ "]"
+                    array_of([
+                        "case when resources.duration != '' then concat('Length: ', resources.duration) end"
+                        , "case when resources.time_commitment != '' then concat('Effort: ', resources.time_commitment) end"
+                        , "case when resources.pace != '' then concat('Pace: ', resources.pace) end"
+                        , "case when resources.certification_type != '' then concat('Certificate: ', resources.certification_type) end"
+                    ])
                 )
                 , bullets=true
             ) }}

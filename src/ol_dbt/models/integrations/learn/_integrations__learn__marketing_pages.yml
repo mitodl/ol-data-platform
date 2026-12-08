@@ -105,7 +105,10 @@ unit_tests:
           , '18.075' as course_number
           , 'Fall' as term
           , 2004 as year
-          , '<p>This course covers&nbsp;<em>methods</em>:</p><ul><li>Bessel functions</li><li>Laplace &amp; Fourier</li></ul>' as description
+          , concat(
+              '<p>This course covers&nbsp;<em>methods</em>:</p><ul><li>Bessel functions</li><li>', chr(10)
+              , '<p>Laplace &amp; Fourier </p>', chr(10), '</li></ul>'
+          ) as description
           , cast(null as varchar) as image_description
           , 'A blackboard of equations.' as image_alt
           , '[{"title": "Prof. Hung Cheng", "first_name": "Hung"}]' as instructors
