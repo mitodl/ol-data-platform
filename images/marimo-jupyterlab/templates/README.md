@@ -217,7 +217,7 @@ marimo editor tab's toolbar, right-click a `.py` file > **Publish notebook…**,
 or run `ol-notebook publish <file>.py --name <name>` in a terminal. The app is
 served at `https://apps.<this hub>/<name>/` with its code hidden, behind SSO.
 Publishing waits until it serves, up to a few minutes while it installs the
-`/// script` packages. Publishing again under your name updates it.
+`/// script` packages. Publishing again under the same app name updates it.
 
 - Queries in the app run as the viewer, with their StarRocks roles, so they may
   see less than you do. The app's code runs with each viewer's token, so publish
