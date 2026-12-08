@@ -161,19 +161,46 @@ def test_in_flight_run_is_not_retried(instance: dg.DagsterInstance) -> None:
     assert isinstance(second, dg.SkipReason)
 
 
+def test_new_materialization_during_an_in_flight_run_waits(
+    instance: dg.DagsterInstance,
+) -> None:
+    """A materialization landing mid-run makes a new batch id. It must still wait
+    for the running ingest, since two runs from the same dlt cursor append the
+    same files twice.
+    """
+    dg.materialize([_archive_table_a], instance=instance)
+    first, cursor = _evaluate(instance, cursor=None)
+    assert isinstance(first, dg.RunRequest)
+    _create_attempt(instance, first, dg.DagsterRunStatus.STARTED)
+
+    dg.materialize([_archive_table_a], instance=instance)
+    second, _ = _evaluate(instance, cursor=cursor)
+    assert isinstance(second, dg.SkipReason)
+
+
+def test_run_launched_by_hand_blocks_a_launch(instance: dg.DagsterInstance) -> None:
+    dg.materialize([_archive_table_a], instance=instance)
+    create_run_for_test(
+        instance,
+        job_name=edxorg_s3_ingest_job.name,
+        status=dg.DagsterRunStatus.STARTED,
+    )
+
+    result, _ = _evaluate(instance, cursor=None)
+    assert isinstance(result, dg.SkipReason)
+
+
 def test_multi_asset_sensor_cursor_reads_as_nothing_ingested(
     instance: dg.DagsterInstance,
 ) -> None:
     """Production's stored cursor was written by the multi_asset_sensor version,
-    keyed by AssetKey.to_string() with [partition, storage_id, trailing] values.
-    The first tick after deploy must launch an ingest, not fail to parse it or
-    treat the upstream materializations as already ingested.
+    keyed by str(AssetKey) with [partition, storage_id, trailing] values. The
+    first tick after deploy must launch an ingest, not fail to parse it or treat
+    the upstream materializations as already ingested.
     """
     dg.materialize([_archive_table_a], instance=instance)
     (record,) = instance.fetch_materializations(_TABLE_A_KEY, limit=1).records
-    legacy_cursor = json.dumps(
-        {_TABLE_A_KEY.to_string(): [None, record.storage_id, {}]}
-    )
+    legacy_cursor = json.dumps({str(_TABLE_A_KEY): [None, record.storage_id, {}]})
 
     result, _ = _evaluate(instance, cursor=legacy_cursor)
     assert isinstance(result, dg.RunRequest)
