@@ -3,7 +3,11 @@ version: 2
 
 models:
 - name: int__salesforce__opportunity
-  description: Salesforce opportunity data
+  description: >
+    Salesforce opportunity data.
+
+    Frozen as of 2026-06-16: the Salesforce Airbyte connection was retired and
+    nothing loads the raw table any more (ingestion/inventory/retired.yml).
   columns:
   - name: opportunity_id
     description: string, globally unique string that identifies an opportunity
@@ -99,7 +103,11 @@ models:
       arguments:
         compare_model: ref('stg__salesforce__opportunity')
 - name: int__salesforce__opportunitylineitem
-  description: Salesforce opportunity product line items
+  description: >
+    Salesforce opportunity product line items.
+
+    Frozen as of 2026-06-16: the Salesforce Airbyte connection was retired and
+    nothing loads the raw table any more (ingestion/inventory/retired.yml).
   columns:
   - name: opportunitylineitem_id
     description: string, unique string that identifies this opportunity product line

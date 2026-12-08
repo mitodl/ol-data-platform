@@ -2594,7 +2594,11 @@ sources:
         by it to pick the copy from the latest sync.
 
   - name: raw__global_alumni__bigquery__api_enrollments
-    description: xPro course enrollments that are offered on the Global Alumni platform
+    description: >-
+      xPro course enrollments that are offered on the Global Alumni platform.
+      Frozen history: the vendor feed ended, its last rows were extracted
+      2026-05-04, and nothing loads this table any more. The record is the frozen
+      global_alumni/bigquery entry in ingestion/inventory/retired.yml.
     columns:
     - name: batch_id
       description: str, course run ID on the Global Alumni platform, e.g. B-33210
