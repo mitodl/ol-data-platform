@@ -298,7 +298,7 @@ models:
     description: bigint, enabled phrase keywords in enabled ad groups
   - name: exact_keyword_count
     description: bigint, enabled exact keywords in enabled ad groups
-  - name: unique_keyword_count
+  - name: positive_keyword_count
     description: bigint, distinct enabled keyword texts in enabled ad groups
   - name: ad_group_negative_keyword_count
     description: bigint, enabled negative keywords in enabled ad groups
@@ -398,8 +398,9 @@ models:
     every day from its first keyword row, and consecutive days with the same budget,
     serving status, keywords and negative keywords form one version. Non-serving versions
     without keyword rows, and versions with no known budget, are left out. Keyword
-    lists are the configured keywords for campaigns created inside the history, and
-    otherwise the keywords with rows in the keyword-day panel.
+    lists are the configured keywords for campaigns created inside the history with
+    keywords added that day, and otherwise the keywords with rows in the keyword-day
+    panel.
   config:
     meta:
       # Both Google Ads units are omitted from QA.
@@ -446,13 +447,13 @@ models:
   - name: match_types
     description: str, the match types with keywords, in the order Broad; Phrase; Exact
   - name: keyword_source
-    description: str, configured (from the change history) or clicked (from the keyword-day
-      panel)
+    description: str, configured (from the change history, for a campaign created
+      there with keywords added that day) or clicked (from the keyword-day panel)
     tests:
     - accepted_values:
         arguments:
           values: [configured, clicked]
-  - name: unique_keyword_count
+  - name: positive_keyword_count
     description: bigint, distinct positive keywords across match types
   - name: broad_keyword_count
     description: bigint, broad match keywords
@@ -474,7 +475,7 @@ models:
     description: str, phrase match negative keywords, sorted and joined with "; "
   - name: negative_exact_keywords
     description: str, exact match negative keywords, sorted and joined with "; "
-  - name: unique_keywords
+  - name: positive_keywords
     description: str, every positive keyword, sorted and joined with "; "
   - name: negative_keywords
     description: str, every negative keyword, sorted and joined with "; "
@@ -515,7 +516,7 @@ models:
     description: str, phrase match keywords, sorted and joined with "; "
   - name: exact_keywords
     description: str, exact match keywords, sorted and joined with "; "
-  - name: unique_keywords
+  - name: positive_keywords
     description: str, every positive keyword, sorted and joined with "; "
   - name: negative_broad_keywords
     description: str, broad match negative keywords
