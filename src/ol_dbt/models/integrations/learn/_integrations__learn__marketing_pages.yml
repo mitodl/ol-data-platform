@@ -83,7 +83,7 @@ models:
     One markdown page per published MITx Online course and program with a
     product page, from its Wagtail CMS page: description, about, what you'll
     learn, prerequisites, length, effort, pace, certificate, a program's
-    courses, instructors with their titles and bios, and FAQs.
+    courses and tracks, instructors with their titles and bios, and FAQs.
   columns: *marketing_page_columns
 
 unit_tests:
@@ -91,7 +91,7 @@ unit_tests:
   description: >
     The description's paragraphs and list items survive as markdown, entities
     are decoded, department numbers become names, and the nav menu lists the
-    course's sections.
+    course's sections. A menu edited since the site's last publish is left out.
   model: integrations__learn__ocw_marketing_pages
   given:
   - input: ref('integrations__learn__ocw_courses')
@@ -116,6 +116,13 @@ unit_tests:
           , ['Undergraduate'] as level
           , ['Mathematics', 'Calculus'] as ocw_topics
           , ['Lecture Notes'] as content_tags
+      union all
+      select
+          '6.001+spring_2005', 'Structure and Interpretation of Computer Programs'
+          , 'https://ocw.mit.edu/courses/6-001-structure-and-interpretation-spring-2005/'
+          , 'courses/6-001-structure-and-interpretation-spring-2005', '6.001', 'Spring', 2005
+          , '<p>Programs.</p>', null, '', '[]', ['6'], ['Undergraduate'], ['Computer Science']
+          , ['Lecture Notes']
   - input: ref('int__ocw__live_courses')
     # chr(123) is "{": dbt renders fixtures as Jinja, which would read the shortcode
     format: sql
@@ -139,9 +146,19 @@ unit_tests:
       websitecontent_deleted_on:
       websitecontent_updated_on: '2025-01-01T00:00:00Z'
       websitecontent_metadata: '{"leftnav": [{"name": "Not a menu"}]}'
+    - website_uuid: w2
+      websitecontent_type: navmenu
+      websitecontent_deleted_on:
+      websitecontent_updated_on: '2025-03-01T00:00:00Z'
+      websitecontent_metadata: '{"leftnav": [{"name": "Unpublished section"}]}'
   - input: ref('stg__ocw__studio__postgres__websites_website')
     rows:
-    - {website_uuid: w1, website_url_path: courses/18-075-advanced-calculus-for-engineers-fall-2004}
+    - website_uuid: w1
+      website_url_path: courses/18-075-advanced-calculus-for-engineers-fall-2004
+      website_publish_date_updated_on: '2025-02-01T00:00:00Z'
+    - website_uuid: w2
+      website_url_path: courses/6-001-structure-and-interpretation-spring-2005
+      website_publish_date_updated_on: '2025-02-01T00:00:00Z'
   expect:
     rows:
     - etl_source: ocw
@@ -179,12 +196,35 @@ unit_tests:
 
         ## Course material
         Syllabus, Calendar
+    - etl_source: ocw
+      resource_type: course
+      readable_id: 6.001+spring_2005
+      key: https://ocw.mit.edu/courses/6-001-structure-and-interpretation-spring-2005/
+      content: |-
+        # Structure and Interpretation of Computer Programs
+        6.001 | Spring 2005
+
+        ## Course description
+        Programs.
+
+        ## Departments
+        Electrical Engineering and Computer Science
+
+        ## Level
+        Undergraduate
+
+        ## Topics
+        Computer Science
+
+        ## Learning resource types
+        Lecture Notes
 
 - name: test_integrations__learn__mitxonline_marketing_pages_renders_courses_and_programs
   description: >
     A course page has its CMS sections, instructors and FAQs in the pages API's
-    order, with source headings as "###"; a program page lists its courses and
-    leaves out empty sections; an unpublished course gets no page.
+    order, with source headings as "###"; a program page lists its courses, and
+    its child programs not shown as courses as tracks, and leaves out empty
+    sections; an unpublished course gets no page.
   model: integrations__learn__mitxonline_marketing_pages
   given:
   - input: ref('integrations__learn__mitxonline_courses')
@@ -213,6 +253,13 @@ unit_tests:
       title: Supply Chain Management
       display_mode:
       certification_type: MicroMasters Credential
+      published: true
+      has_page: true
+    - readable_id: program-v1:MITxT+SCM-Track
+      title: Analytics Track
+      description: <p>Focus on analytics.</p>
+      display_mode:
+      certification_type:
       published: true
       has_page: true
   - input: ref('int__mitxonline__catalog_pages')
@@ -248,7 +295,10 @@ unit_tests:
   - input: ref('integrations__learn__mitxonline_program_children')
     rows:
     - {readable_id: program-v1:MITxT+SCM, child_readable_id: course-v1:MITxT+SC0x,
-      child_position: 1, child_program_order: null}
+      child_resource_type: course, child_display_mode: null, child_position: 1, child_program_order: null}
+    - {readable_id: program-v1:MITxT+SCM, child_readable_id: program-v1:MITxT+SCM-Track,
+      child_resource_type: program, child_display_mode: null, child_position: null,
+      child_program_order: 0}
   expect:
     rows:
     - resource_type: course
@@ -295,3 +345,12 @@ unit_tests:
 
         ## Courses in this program
         - Supply Chain Analytics: Learn the analytics.
+
+        ## Tracks in this program
+        - Analytics Track: Focus on analytics.
+    - resource_type: program
+      readable_id: program-v1:MITxT+SCM-Track
+      key: https://learn.mit.edu/programs/program-v1:MITxT+SCM-Track
+      content: |-
+        # Analytics Track
+        Focus on analytics.

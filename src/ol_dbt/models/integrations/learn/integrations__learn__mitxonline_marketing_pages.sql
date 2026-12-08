@@ -12,7 +12,8 @@
 
   The page has the CMS sections Learn's product page renders: description,
   about, what you'll learn, prerequisites, instructors with their titles and
-  bios, length, effort, pace, certificate, a program's courses, and FAQs.
+  bios, length, effort, pace, certificate, a program's courses and tracks, and
+  FAQs.
   Left out: prices (resource metadata has them; the certificate price is a run's
   ecommerce product), the "How you'll learn" cards, whose text is constant in
   MITx Online's code, and the page's boilerplate.
@@ -186,23 +187,44 @@ with courses as (
 )
 
 -- Each child of a program with its description on one line, as the program page
--- lists its courses
-, program_courses as (
+-- lists its courses. A child program shown as a course is listed with the
+-- courses; any other child program (e.g. a track of the Statistics and Data
+-- Science program) has its courses listed under the parent already, so it goes
+-- in a section of its own.
+, child_lines as (
     select
         children.readable_id
-        , array_agg(
-            {{ dbt.concat([
-                "child_pages.title"
-                , "case when child_pages.description != '' then concat(': ', "
-                ~ regexp_replace_all("child_pages.description", "'\\s*\\n+\\s*'", "' '")
-                ~ ") else '' end"
-            ]) }}
-            order by children.child_position nulls last, children.child_program_order nulls last
-        ) as course_lines
+        , children.child_position
+        , children.child_program_order
+        , children.child_resource_type = 'program' and coalesce(children.child_display_mode, '') != 'course'
+            as is_track
+        , {{ dbt.concat([
+            "child_pages.title"
+            , "case when child_pages.description != '' then concat(': ', "
+            ~ regexp_replace_all("child_pages.description", "'\\s*\\n+\\s*'", "' '")
+            ~ ") else '' end"
+        ]) }} as child_line
     from {{ ref('integrations__learn__mitxonline_program_children') }} as children
     inner join converted as child_pages
         on children.child_readable_id = child_pages.readable_id
-    group by children.readable_id
+)
+
+, program_courses as (
+    select
+        readable_id
+        , array_agg(child_line order by child_position nulls last, child_program_order nulls last) as course_lines
+    from child_lines
+    where not is_track
+    group by readable_id
+)
+
+, program_tracks as (
+    select
+        readable_id
+        , array_agg(child_line order by child_program_order nulls last) as track_lines
+    from child_lines
+    where is_track
+    group by readable_id
 )
 
 , pages as (
@@ -237,6 +259,7 @@ with courses as (
                 , bullets=true
             ) }}
             , {{ markdown_list_section('Courses in this program', 'program_courses.course_lines', bullets=true) }}
+            , {{ markdown_list_section('Tracks in this program', 'program_tracks.track_lines', bullets=true) }}
             , {{ markdown_text_section('Instructors', strip_whitespace('instructors.instructors_markdown')) }}
             , {{ markdown_text_section('Frequently asked questions', strip_whitespace('faqs.faqs_markdown')) }}
         ) as page_markdown
@@ -246,6 +269,8 @@ with courses as (
     left join faqs on cms_pages.wagtail_page_id = faqs.wagtail_page_id
     left join program_courses
         on resources.resource_type = 'program' and resources.readable_id = program_courses.readable_id
+    left join program_tracks
+        on resources.resource_type = 'program' and resources.readable_id = program_tracks.readable_id
 )
 
 -- Every section ends in a newline; the page does not.

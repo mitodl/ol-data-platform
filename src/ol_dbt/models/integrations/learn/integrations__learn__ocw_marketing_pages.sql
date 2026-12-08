@@ -11,8 +11,9 @@
   learning resource types and the "Browse Course Material" menu. The caption is
   image_metadata.caption, or the legacy course_image_metadata.description when
   that is empty; a resource_link shortcode in it is replaced by its link text,
-  as the page renders it. The menu is the site's navmenu in ocw-studio, which is
-  the draft, so a menu edited since the last publish shows the edit. Left out:
+  as the page renders it. The menu is the site's navmenu in ocw-studio. Studio
+  keeps only the draft, so the menu is left out while it has an edit made since
+  the site's last publish, rather than show labels ocw.mit.edu doesn't. Left out:
   the page's boilerplate (navigation, footer, donation and social links).
 #}
 
@@ -90,6 +91,11 @@ with ocw_courses as (
             partition by websites.website_url_path
             order by contents.websitecontent_updated_on desc nulls last
         ) as menu_rank
+        , coalesce(
+            {{ from_iso8601_timestamp('contents.websitecontent_updated_on') }}
+            <= {{ from_iso8601_timestamp('websites.website_publish_date_updated_on') }}
+            , false
+        ) as menu_is_published
     from {{ ref('stg__ocw__studio__postgres__websites_websitecontent') }} as contents
     inner join {{ ref('stg__ocw__studio__postgres__websites_website') }} as websites
         on contents.website_uuid = websites.website_uuid
@@ -134,7 +140,8 @@ with ocw_courses as (
     from courses
     left join course_images on courses.readable_id = course_images.readable_id
     left join departments on courses.readable_id = departments.readable_id
-    left join menus on courses.slug = menus.website_url_path and menus.menu_rank = 1
+    left join menus
+        on courses.slug = menus.website_url_path and menus.menu_rank = 1 and menus.menu_is_published
 )
 
 -- Every section ends in a newline; the page does not.
