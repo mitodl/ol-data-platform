@@ -70,7 +70,7 @@ def _(mo):
     |---|---|
     | `STARROCKS_HOST` | StarRocks frontend for this environment |
     | `STARROCKS_PORT` | Unset; `ol-notebook` defaults to 9030 |
-    | `STARROCKS_CATALOG` | This environment's data lake catalog, e.g. `ol_data_lake_production` |
+    | `STARROCKS_CATALOG` | This environment's data lake catalog, e.g. `ol_governed_lake_production` |
 
     There is no token to manage and no login step. Queries run as you, with
     the Keycloak token JupyterHub got when you signed in to it, and the hub
@@ -100,10 +100,10 @@ def _():
 
     # A StarRocks connection starts in default_catalog, not the lake, so every
     # table name in a SQL cell is catalog.schema.table. dbt names the schemas
-    # after the same environment as the catalog: ol_data_lake_qa holds
-    # ol_warehouse_qa_dimensional.
+    # after the environment the catalog name ends in: ol_governed_lake_qa
+    # holds ol_warehouse_qa_dimensional.
     catalog = os.environ["STARROCKS_CATALOG"]
-    schema_prefix = f"ol_warehouse_{catalog.removeprefix('ol_data_lake_')}"
+    schema_prefix = f"ol_warehouse_{catalog.rsplit('_', 1)[-1]}"
     dimensional = f"{catalog}.{schema_prefix}_dimensional"
     return dimensional, engine
 
