@@ -1,0 +1,29 @@
+/*
+    See the JupyterLab Developer Guide for useful CSS Patterns:
+
+    https://jupyterlab.readthedocs.io/en/stable/developer/css.html
+*/
+
+.jp-OlNotebook-publish {
+  max-width: 560px;
+}
+
+.jp-OlNotebook-publish progress {
+  width: 100%;
+}
+
+.jp-OlNotebook-publish pre {
+  max-height: 320px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.jp-OlNotebook-publish-url {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.jp-OlNotebook-publish-url input {
+  flex: 1;
+}

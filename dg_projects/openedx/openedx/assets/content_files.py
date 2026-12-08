@@ -253,8 +253,9 @@ def static_references(html_bytes: bytes) -> list[str]:
 # all have text parses as fast as with no_ocr. MIT Learn sends no_ocr (its
 # TIKA_OCR_STRATEGY default), so OCR text here is a known difference from
 # Learn's ContentFile. The same strategy as ol_dlt.tika. A PDF whose OCR runs
-# past the timeout is read again without it (TikaResource.extract_text), so a
-# long scan comes back empty, as before, rather than failing the course.
+# past the timeout, or whose pages PDFBox cannot render for OCR, is read again
+# without it (TikaResource.extract_text), so it comes back with its text layer,
+# as before, rather than failing.
 TIKA_PDF_OCR_STRATEGY = "auto"
 
 # Statuses that mean the caller is not allowed to use Tika at all, rather than

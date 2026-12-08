@@ -16,8 +16,12 @@ table_prefix: raw__thirdparty__zendesk_support__
 # raw; a deleted user shows in its own `active` and `permanently_deleted`.
 # macros also syncs incrementally, so a macro deleted in Zendesk stays in raw as
 # its last version and its history snapshot records no delete.
+# Live in production on the Airbyte tables ahead of the dlt cutover, which needs
+# at least one load cycle of history first (INGESTION_INVENTORY_SPEC.md, "10.4
+# Keeping history across a production cutover").
 history:
   absence: deleted
+  live: true
 airbyte:
   source_kind: source-zendesk-support
   replication_method: n/a

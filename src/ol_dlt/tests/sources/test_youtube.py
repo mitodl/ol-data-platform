@@ -54,7 +54,9 @@ def test_resolve_api_key_reads_vault_in_deployed_profiles(monkeypatch, profile):
     monkeypatch.setenv("YOUTUBE_DEVELOPER_KEY", "env-key")
     reads: list[tuple[str, str]] = []
 
-    def _read_kv_secret(mount: str, path: str) -> dict[str, str]:
+    def _read_kv_secret(
+        mount: str, path: str, *, kv_version: int = 1
+    ) -> dict[str, str]:
         reads.append((mount, path))
         return {"developer_key": "vault-key"}
 
@@ -1267,7 +1269,7 @@ def test_channels_resource_builds_record(monkeypatch):
     assert rows[0]["channel_id"] == "CHAN"
     assert rows[0]["offered_by"] == "ocw"
     assert rows[0]["config_file"] == "channels.yaml"
-    assert rows[0]["etl_source"] == "youtube"
+    assert "etl_source" not in rows[0]
     assert rows[0]["snippet"]["title"] == "A channel"
 
 

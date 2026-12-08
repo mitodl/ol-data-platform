@@ -19,7 +19,12 @@ reopening the browser. Use --refresh to force a new browser session.
 
 Use --port-forward to tunnel the StarRocks MySQL port (9030) from the EKS
 cluster to localhost via kubectl. Required for local development since the
-NLB is internal to the data VPC.
+NLB is internal to the data VPC. The local end is --local-port (or
+$STARROCKS_LOCAL_PORT) when given, else 9030 when it is free, else 19030 when
+free, else a free port. STARROCKS_PORT carries it to the program you run, and
+--output exec also sets DBT_STARROCKS_PORT for dbt. --output env doesn't: the
+tunnel closes when this script exits, and every StarRocks profile, the local
+lake's included, would keep reading the dead port.
 
 --- dbt workflow (Vault dynamic credentials, recommended for service/automation) ---
 
@@ -31,7 +36,7 @@ NLB is internal to the data VPC.
   dbt run --select my_model
 
   Vault role choices (--vault-role):  readonly | app (default) | admin
-  Emits: STARROCKS_USER, STARROCKS_PASSWORD, STARROCKS_HOST
+  Emits: STARROCKS_USER, STARROCKS_PASSWORD, STARROCKS_HOST, STARROCKS_PORT
 
 --- Interactive SQL (OIDC, human users) ---
 
@@ -41,12 +46,14 @@ NLB is internal to the data VPC.
   # Shell session with OIDC token exported (e.g. for DBeaver / DataGrip via JDBC)
   eval "$(starrocks-auth --env qa --port-forward --output env)"
   Emits: STARROCKS_USER, STARROCKS_TOKEN, STARROCKS_HOST, STARROCKS_<ENV>_HOST,
-         STARROCKS_ID_TOKEN_FILE and STARROCKS_<ENV>_ID_TOKEN_FILE
+         STARROCKS_PORT, STARROCKS_DEV_NAME (what ol-dbt names your developer
+         copies after), STARROCKS_ID_TOKEN_FILE and STARROCKS_<ENV>_ID_TOKEN_FILE
 
   Both token-file variables name the id_token written to
   ~/.cache/starrocks-auth/<env>.id_token (mode 0600), with at least ten minutes
   left. mysql-connector-python reads it as openid_token_file, e.g.
-  mysql.connector.connect(host=..., port=9030, user=os.environ["STARROCKS_USER"],
+  mysql.connector.connect(host=..., port=int(os.environ["STARROCKS_PORT"]),
+      user=os.environ["STARROCKS_USER"],
       auth_plugin="authentication_openid_connect_client",
       openid_token_file=os.environ["STARROCKS_ID_TOKEN_FILE"])
   StarRocks checks the token at every connect, and nothing refreshes the file
@@ -59,7 +66,7 @@ NLB is internal to the data VPC.
   starrocks-auth --env qa --port-forward --output exec -- \
       dbt build --target starrocks_qa --select my_model
 
-  # Your own copy of a lake, named after your login (starrocks_dev_production
+  # Your own copy of a lake, named after STARROCKS_DEV_NAME (starrocks_dev_production
   # for production). ol-dbt starrocks starts its own port-forward, so leave
   # --port-forward off.
   starrocks-auth --env qa --output exec -- \
@@ -106,6 +113,7 @@ StarRocks has two disjoint authentication paths:
 import argparse
 import atexit
 import base64
+import collections
 import hashlib
 import http.server
 import json
@@ -182,8 +190,15 @@ _CLI_CLIENT_ID = "ol-starrocks-cli"
 _SVC_CLIENT_ID = "ol-starrocks-client"
 
 _CALLBACK_PORT = 18080
+# How much of the user id tells apart two non-MIT addresses that normalize alike.
+_DEV_NAME_ID_CHARS = 8
 _REDIRECT_URI = f"http://localhost:{_CALLBACK_PORT}/callback"
+# The FE's MySQL port, and the local end of a port-forward unless that is taken.
 _STARROCKS_PORT = 9030
+_LOCAL_PORT_ENV_VAR = "STARROCKS_LOCAL_PORT"
+# Tried before an OS-picked port. dbt re-parses the whole project when the
+# profile's port changes, so a port that stays the same run to run is cheaper.
+_FALLBACK_LOCAL_PORT = 19030
 _VAULT_CALLBACK_PORT = 8250
 _VAULT_REDIRECT_URI = f"http://localhost:{_VAULT_CALLBACK_PORT}/oidc/callback"
 _VAULT_OIDC_ROLE = "developer"
@@ -217,22 +232,82 @@ def _port_is_free(port: int) -> bool:
         return True
 
 
-def _start_port_forward(env_cfg: dict[str, str]) -> "subprocess.Popen[bytes]":
-    """Start kubectl port-forward and block until port 9030 is accepting connections."""
+def _local_port(requested: int | None) -> int:
+    """Return the local port for a port-forward to the FE.
+
+    A port asked for with --local-port or STARROCKS_LOCAL_PORT is used as given,
+    and refused when something already listens on it. Otherwise 9030 if it is
+    free, else 19030, else a port the OS picks, so a local StarRocks holding 9030
+    doesn't stop a session against a remote cluster.
+
+    Checking first is only for a clear error and for moving on to the next
+    candidate. What makes the port ours is kubectl binding it, which
+    _start_port_forward waits for.
+    """
+    if requested is None and _LOCAL_PORT_ENV_VAR in os.environ:
+        requested = int(os.environ[_LOCAL_PORT_ENV_VAR])
+    if requested is not None:
+        if not _port_is_free(requested):
+            sys.exit(
+                f"Port {requested} is already in use locally -- refusing to start a "
+                "port-forward on it. Stop what holds it "
+                f"(e.g. `lsof -i :{requested}`), or leave --local-port and "
+                f"{_LOCAL_PORT_ENV_VAR} unset to have a free port picked."
+            )
+        return requested
+    for port in (_STARROCKS_PORT, _FALLBACK_LOCAL_PORT):
+        if _port_is_free(port):
+            if port != _STARROCKS_PORT:
+                print(  # noqa: T201
+                    f"Port {_STARROCKS_PORT} is in use locally; "
+                    f"forwarding from {port}.",
+                    file=sys.stderr,
+                )
+            return port
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = int(probe.getsockname()[1])
+    print(  # noqa: T201
+        f"Port {_STARROCKS_PORT} is in use locally; forwarding from {port} instead.",
+        file=sys.stderr,
+    )
+    return port
+
+
+def _watch_port_forward(
+    proc: "subprocess.Popen[bytes]", port: int
+) -> "tuple[threading.Event, collections.deque[str]]":
+    """Drain kubectl's output for the tunnel's lifetime; flag when it binds ``port``.
+
+    "Forwarding from 127.0.0.1:<port>" is the only proof that this kubectl holds
+    the port. Something answering on it is not: two sessions that pick the same
+    port both see it free, the loser's kubectl fails to bind, and a connect test
+    would pass against the winner's tunnel, which may lead to another cluster.
+    kubectl also prints a line per connection, so the pipe is read until it
+    closes, or a long session would fill it and stall the tunnel.
+    """
+    bound = threading.Event()
+    recent: collections.deque[str] = collections.deque(maxlen=20)
+    expected = f"Forwarding from 127.0.0.1:{port} "
+
+    def drain() -> None:
+        assert proc.stdout is not None  # noqa: S101
+        for raw in proc.stdout:
+            line = raw.decode(errors="replace").rstrip()
+            recent.append(line)
+            if line.startswith(expected):
+                bound.set()
+
+    threading.Thread(target=drain, daemon=True).start()
+    return bound, recent
+
+
+def _start_port_forward(env_cfg: dict[str, str], local_port: int | None) -> int:
+    """Forward a local port to the FE's MySQL port and return the local port."""
     context = env_cfg["eks_context"]
     namespace = env_cfg["k8s_namespace"]
     service = env_cfg["fe_service"]
-
-    # Check before spawning kubectl, not after: the readiness poll below only
-    # tests "can I connect", which a stale/unrelated listener from a prior
-    # crashed run would satisfy instantly, before this run's kubectl even
-    # attempts to bind -- silently tunneling to the wrong process/environment.
-    if not _port_is_free(_STARROCKS_PORT):
-        sys.exit(
-            f"Port {_STARROCKS_PORT} is already in use locally -- refusing to start "
-            "a new port-forward. Check for a leftover `kubectl port-forward` from a "
-            "previous run (e.g. `lsof -i :9030`) and stop it first."
-        )
+    port = _local_port(local_port)
 
     proc = subprocess.Popen(  # noqa: S603
         [  # noqa: S607
@@ -242,37 +317,33 @@ def _start_port_forward(env_cfg: dict[str, str]) -> "subprocess.Popen[bytes]":
             "-n",
             namespace,
             "port-forward",
+            "--address",
+            "127.0.0.1",
             f"svc/{service}",
-            f"{_STARROCKS_PORT}:{_STARROCKS_PORT}",
+            f"{port}:{_STARROCKS_PORT}",
         ],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
     )
 
+    bound, output = _watch_port_forward(proc, port)
     deadline = time.monotonic() + _PORT_FORWARD_TIMEOUT
-    while time.monotonic() < deadline:
+    while not bound.wait(0.2):
         if proc.poll() is not None:
-            err = proc.stderr.read().decode().strip() if proc.stderr else ""
-            sys.exit(f"kubectl port-forward exited early: {err}")
-        try:
-            with socket.create_connection(("127.0.0.1", _STARROCKS_PORT), timeout=0.5):
-                break
-        except OSError:
-            time.sleep(0.2)
-    else:
-        proc.terminate()
-        sys.exit(
-            f"kubectl port-forward to {service}:{_STARROCKS_PORT} "
-            f"did not become ready within {_PORT_FORWARD_TIMEOUT}s"
-        )
+            sys.exit(f"kubectl port-forward exited early: {' '.join(output)}")
+        if time.monotonic() > deadline:
+            proc.terminate()
+            sys.exit(
+                f"kubectl port-forward to {service}:{_STARROCKS_PORT} "
+                f"did not become ready within {_PORT_FORWARD_TIMEOUT}s"
+            )
 
     print(  # noqa: T201
-        f"Port-forward active: localhost:{_STARROCKS_PORT} -> "
-        f"{service}:{_STARROCKS_PORT}",
+        f"Port-forward active: localhost:{port} -> {service}:{_STARROCKS_PORT}",
         file=sys.stderr,
     )
     atexit.register(proc.terminate)
-    return proc
+    return port
 
 
 # ---------------------------------------------------------------------------
@@ -329,21 +400,52 @@ def _login_name(access_token: str) -> str:
     """Return the StarRocks login name for a Keycloak user token.
 
     StarRocks compares the login name with the ``starrocks_username`` claim
-    (``principal_field`` on both security integrations), which Keycloak fills
-    from the short Touchstone uid. ``preferred_username`` is an email address in
-    this realm and is refused: "Login name ... is not matched to user ...".
+    (``principal_field`` on both security integrations), which Keycloak's
+    StarRocks clients fill from a value the user can't edit.
+    ``preferred_username`` is an email address in this realm and is refused:
+    "Login name ... is not matched to user ...".
     """
     if not _has_login_name(access_token):
         sys.exit(
             "The Keycloak token has no starrocks_username claim, so StarRocks has "
-            "no login name for this user. The claim comes from the saml_uid "
-            "attribute, which is set at Touchstone login."
+            "no login name for this user. Log in again with --refresh; if the "
+            "claim is still missing, the client's starrocks-username mapper is."
         )
     return _decode_jwt_payload(access_token)["starrocks_username"]
 
 
 def _has_login_name(access_token: str) -> bool:
     return "starrocks_username" in _decode_jwt_payload(access_token)
+
+
+def _dev_name(access_token: str) -> str:
+    """Return the name ol-dbt gives this user's developer copies of a lake.
+
+    The login name need not be readable (it may be the Keycloak user id) or a
+    valid Glue database name, so copies are named from ``preferred_username``
+    (an email address in this realm) instead. A plain ``[a-z0-9_]``
+    ``@mit.edu`` address gives its local part, which no other account shares.
+    Any other address is lowercased whole, each run of other characters turned
+    into one ``_`` and none left at either end, and the first characters of the
+    user id are appended: ``alice.smith@example.org`` and
+    ``alice-smith@example.org`` normalize alike, and ``jsmith@example.com``
+    must not share ``jsmith@mit.edu``'s copy, since either one's cleanup would
+    drop the other's tables. ``preferred_username`` is user-editable in
+    Keycloak, which is fine for a name: it grants nothing.
+    """
+    claims = _decode_jwt_payload(access_token)
+    username = claims.get("preferred_username", "")
+    local, _, domain = username.lower().partition("@")
+    if domain == "mit.edu" and re.fullmatch(r"[a-z0-9_]+", local):
+        return local
+    name = re.sub(r"[^a-z0-9]+", "_", username.lower()).strip("_")
+    if len(name) < 2:  # noqa: PLR2004
+        sys.exit(
+            f"Can't name your developer copies after preferred_username "
+            f"{username!r}: it leaves fewer than two letters or digits."
+        )
+    user_id = re.sub(r"[^a-z0-9]", "", claims["sub"].lower())
+    return f"{name}_{user_id[:_DEV_NAME_ID_CHARS]}"
 
 
 def _token_request(url: str, data: dict[str, str]) -> dict[str, Any]:
@@ -385,7 +487,7 @@ def _try_refresh(
 
     access_token = token_response["access_token"]
     if not _has_login_name(access_token):
-        # saml_uid is written at Touchstone login, so a session that predates it
+        # A session from before the client had its starrocks-username mapper
         # refreshes into a token without the claim. A new browser login can fix
         # that; exiting here would not let the caller try one.
         return None
@@ -803,9 +905,11 @@ def _output_env(  # noqa: PLR0913
     username: str,
     token: str,
     host: str,
+    port: int,
     env_name: str,
     password: str | None = None,
     id_token_file: Path | None = None,
+    dev_name: str | None = None,
     **_,
 ) -> None:
     # shlex.quote (not repr) — this output is eval'd by a shell, and repr's
@@ -815,6 +919,7 @@ def _output_env(  # noqa: PLR0913
     print(f"export STARROCKS_USER={shlex.quote(username)}")  # noqa: T201
     print(f"export STARROCKS_HOST={shlex.quote(host)}")  # noqa: T201
     print(f"export {_host_env_var(env_name)}={shlex.quote(host)}")  # noqa: T201
+    print(f"export STARROCKS_PORT={port}")  # noqa: T201
     if password is not None:
         # Vault dynamic credentials — native-password auth (dbt / service accounts)
         print(f"export STARROCKS_PASSWORD={shlex.quote(password)}")  # noqa: T201  # nosec B106 — intentional: output is eval'd by shell, not a log sink
@@ -825,33 +930,45 @@ def _output_env(  # noqa: PLR0913
         quoted = shlex.quote(str(id_token_file))
         print(f"export STARROCKS_ID_TOKEN_FILE={quoted}")  # noqa: T201
         print(f"export {_id_token_env_var(env_name)}={quoted}")  # noqa: T201
+    if dev_name is not None:
+        print(f"export STARROCKS_DEV_NAME={shlex.quote(dev_name)}")  # noqa: T201
+    else:
+        # --mode vault/ci names no copy; one left by an earlier browser-mode
+        # eval would name a copy after someone other than this login.
+        print("unset STARROCKS_DEV_NAME")  # noqa: T201
 
 
 def _output_exec(  # noqa: PLR0913
     username: str,
     token: str,
     host: str,
+    port: int,
     cmd: list[str],
     env_name: str,
     issuer: str | None = None,
     password: str | None = None,
     id_token_file: Path | None = None,
+    dev_name: str | None = None,
     **_,
 ) -> None:
     if not cmd:
         sys.exit("--output exec requires a command after --")
-    # Drop every environment's token path and host inherited from an earlier
-    # `eval`, so the child sees only those of the environment this run logged
-    # in to.
+    # Drop every environment's token path and host, and the developer-copy
+    # name, inherited from an earlier `eval`, so the child sees only those of
+    # the login this run made.
     env = {
         key: value
         for key, value in os.environ.items()
-        if not re.fullmatch(r"STARROCKS_(\w*ID_TOKEN_FILE|\w+_HOST)", key)
+        if not re.fullmatch(r"STARROCKS_(\w*ID_TOKEN_FILE|\w+_HOST|DEV_NAME)", key)
     }
+    if dev_name is not None:
+        env["STARROCKS_DEV_NAME"] = dev_name
     env |= {
         "STARROCKS_USER": username,
         "STARROCKS_HOST": host,
         _host_env_var(env_name): host,
+        "STARROCKS_PORT": str(port),
+        "DBT_STARROCKS_PORT": str(port),
     }
     if password is not None:
         env["STARROCKS_PASSWORD"] = password
@@ -865,7 +982,7 @@ def _output_exec(  # noqa: PLR0913
         ).start()
     # A child process rather than exec: exec replaces this interpreter, so the
     # atexit hook that stops --port-forward's kubectl never runs and the tunnel
-    # outlives the command, holding port 9030 against the next run.
+    # outlives the command, holding its local port against the next run.
     result = subprocess.run(cmd, env=env, check=False)  # noqa: S603
     sys.exit(result.returncode)
 
@@ -906,6 +1023,7 @@ def _output_mysql(  # noqa: PLR0913
     username: str,
     token: str,
     host: str,
+    port: int,
     env_name: str,
     *,
     mode: str,
@@ -946,7 +1064,7 @@ def _output_mysql(  # noqa: PLR0913
                 [  # noqa: S607
                     "mysql",
                     f"-h{host}",
-                    f"-P{_STARROCKS_PORT}",
+                    f"-P{port}",
                     f"-u{username}",
                     # The plugin refuses to send the token over a plaintext
                     # connection.
@@ -969,7 +1087,7 @@ def _output_mysql(  # noqa: PLR0913
             [  # noqa: S607
                 "mysql",
                 f"-h{host}",
-                f"-P{_STARROCKS_PORT}",
+                f"-P{port}",
                 f"-u{username}",
                 *_mysql_tls_args(ver_str, tls=tls),
             ],
@@ -1038,6 +1156,15 @@ def main() -> None:
         ),
     )
     parser.add_argument(
+        "--local-port",
+        type=int,
+        default=None,
+        help=(
+            "Local end of --port-forward (default: $STARROCKS_LOCAL_PORT, else 9030 "
+            "when free, else 19030 when free, else a free port)"
+        ),
+    )
+    parser.add_argument(
         "--refresh",
         action="store_true",
         help="Force a new browser login, ignoring any cached session",
@@ -1060,14 +1187,18 @@ def main() -> None:
         )
 
     # Resolve the effective host: localhost when port-forwarding, remote NLB otherwise
+    if args.local_port is not None and not args.port_forward:
+        sys.exit("--local-port needs --port-forward")
     if args.port_forward:
-        _start_port_forward(env_cfg)
+        port = _start_port_forward(env_cfg, args.local_port)
         host = "127.0.0.1"
     else:
+        port = _STARROCKS_PORT
         host = env_cfg["host"]
 
     password: str | None = None
     id_token_file: Path | None = None
+    dev_name: str | None = None
     if args.mode == "browser":
         username, token = _get_browser_token(
             issuer, args.env, force_refresh=args.refresh
@@ -1079,6 +1210,7 @@ def main() -> None:
             # The refresh or login above may have replaced the access token too.
             username, token = _get_browser_token(issuer, args.env, force_refresh=False)
             id_token_file = _write_id_token_file(args.env)
+            dev_name = _dev_name(token)
     elif args.mode == "ci":
         username, token = _client_credentials(issuer)
     else:  # vault
@@ -1103,6 +1235,7 @@ def main() -> None:
         username=username,
         token=token,
         host=host,
+        port=port,
         cmd=cmd,
         env_name=args.env,
         mode=args.mode,
@@ -1110,6 +1243,7 @@ def main() -> None:
         issuer=issuer,
         password=password,
         id_token_file=id_token_file,
+        dev_name=dev_name,
     )
 
 

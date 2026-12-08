@@ -20,6 +20,7 @@ import pytest
 import yaml
 from data_loading.definitions import defs
 from data_loading.defs.ingestion.assets import (
+    MAILGUN_DLT_ENVIRONMENTS,
     MITXONLINE_APP_DLT_ENVIRONMENTS,
     QA_FIRST_APP_DATABASE_ENVIRONMENTS,
     QA_FIRST_APP_DATABASES,
@@ -28,10 +29,12 @@ from data_loading.defs.ingestion.assets import (
 from ol_dlt.sources import (
     edxapp,
     learn_ai_app,
+    mailgun,
     micromasters_app,
     mitlearn_app,
     mitxonline_app,
     ocw_studio_app,
+    ovs_app,
     xpro_app,
 )
 from sqlalchemy.engine import URL
@@ -135,7 +138,6 @@ def test_code_location_builds() -> None:
     for expected in (
         "ol_warehouse_raw_data/raw__oll__google_sheets__courses",
         "ol_warehouse_raw_data/raw__edxorg__s3__tables__auth_user",
-        "ol_warehouse_raw_data/raw__edxorg__discovery__api__programs",
         "ol_warehouse_raw_data/raw__edxorg__discovery__api__program",
         "ol_warehouse_raw_data/raw__edxorg__discovery__api__program_course",
         "ol_warehouse_raw_data/raw__edxorg__discovery__api__mitx_course",
@@ -285,6 +287,7 @@ _QA_FIRST_SPECS = {
     "learn_ai_app": learn_ai_app.LEARN_AI_APP_SPEC,
     "ocw_studio_app": ocw_studio_app.OCW_STUDIO_APP_SPEC,
     "micromasters_app": micromasters_app.MICROMASTERS_APP_SPEC,
+    "ovs_app": ovs_app.OVS_APP_SPEC,
     **{spec.name: spec for spec in edxapp.EDXAPP_SPECS.values()},
 }
 
@@ -367,6 +370,40 @@ def test_xpro_app_dlt_does_not_run_in_production() -> None:
         assert asset_keys, "code location exposed no assets under production"
         assert not [key for key in asset_keys if "raw__xpro__app__postgres__" in key]
         assert "xpro_app_ingest_schedule" not in {s.name for s in repo.schedule_defs}
+
+
+_MAILGUN_ASSET_KEYS = {
+    f"ol_warehouse_raw_data/{table}"
+    for table in (mailgun.DOMAINS_TABLE, mailgun.EVENTS_TABLE)
+}
+
+
+@pytest.mark.parametrize("environment", sorted(MAILGUN_DLT_ENVIRONMENTS))
+def test_mailgun_assets_load_where_dlt_owns_the_unit(environment: str) -> None:
+    with _repository_for(environment) as repo:
+        asset_keys = {key.to_user_string() for key in repo.assets_defs_by_key}
+        assert asset_keys >= _MAILGUN_ASSET_KEYS
+        schedule = repo.get_schedule_def("mailgun_ingest_schedule")
+        scheduled = {
+            key.to_user_string()
+            for key in repo.get_job(schedule.job_name).asset_layer.selected_asset_keys
+        }
+        assert scheduled == _MAILGUN_ASSET_KEYS
+        # Daily like the Airbyte connection, and stopped until the cutover.
+        assert schedule.cron_schedule == "40 5 * * *"
+        assert schedule.default_status == dg.DefaultScheduleStatus.STOPPED
+
+
+@pytest.mark.parametrize("environment", ["dev", "qa", "production"])
+def test_mailgun_dlt_does_not_run_outside_its_environments(environment: str) -> None:
+    """Airbyte still loads the unit in production under the same keys, and the
+    unit is `qa: omit` and `local: fixture`.
+    """
+    with _repository_for(environment) as repo:
+        asset_keys = {key.to_user_string() for key in repo.assets_defs_by_key}
+        assert asset_keys, f"code location exposed no assets under {environment}"
+        assert not asset_keys & _MAILGUN_ASSET_KEYS
+        assert "mailgun_ingest_schedule" not in {s.name for s in repo.schedule_defs}
 
 
 class _FakeInstance:

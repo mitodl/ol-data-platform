@@ -25,6 +25,7 @@ from jsonschema import Draft202012Validator
 
 from ol_dbt_cli.lib import git_utils
 from ol_dbt_cli.lib.validation import Severity, ValidationReport
+from ol_dbt_cli.lib.yaml_load import load_yaml
 
 CHECK = "inventory"
 REMOVAL_CHECK = "inventory_removal"
@@ -142,7 +143,7 @@ def load_vocabulary(inventory_dir: Path) -> Vocabulary:
     if not path.exists():
         msg = f"No vocabulary at {path}"
         raise FileNotFoundError(msg)
-    raw = yaml.safe_load(path.read_text()) or {}
+    raw = load_yaml(path.read_text()) or {}
     return Vocabulary(
         deployments=set(raw.get("deployments") or []),
         layers=set(raw.get("layers") or []),
@@ -156,7 +157,7 @@ def load_units(inventory_dir: Path) -> list[Unit]:
         return []
     units = []
     for path in sorted(units_dir.glob("*.yml")):
-        parsed = yaml.safe_load(path.read_text())
+        parsed = load_yaml(path.read_text())
         units.append(Unit(path=path, data=parsed if isinstance(parsed, dict) else {}))
     return units
 
@@ -560,16 +561,19 @@ def _check_cross_unit(units: list[Unit], report: ValidationReport) -> None:
 
 def _check_history(unit: Unit, report: ValidationReport) -> None:
     """Check the raw history settings the snapshot generator reads (§11)."""
-    in_scope = [table for table in unit.tables if history_in_scope(table)]
-    if in_scope and history_absence(unit) is None:
+    undeclared = [
+        table for table in unit.tables if history_in_scope(table) and "absence" not in (table.get("history") or {})
+    ]
+    if undeclared and history_absence(unit) is None:
         report.add(
             CHECK,
             Severity.ERROR,
             unit.key,
-            f"{len(in_scope)} table(s) are in history scope but the unit states no history.absence",
+            f"{len(undeclared)} table(s) are in history scope but neither they nor the unit "
+            "state a history.absence (the unit states no history.absence)",
             "Only a database unit defaults to `deleted`. Say whether a record that stops "
             "appearing in this source was deleted (`deleted`) or only aged out of what the "
-            "source returns (`aged_out`).",
+            "source returns (`aged_out`), on the unit or on each table.",
         )
 
     names = {str(table.get("name")) for table in unit.tables}
@@ -815,7 +819,7 @@ def load_retired(inventory_dir: Path) -> list[dict[str, Any]]:
     path = inventory_dir / RETIRED_FILENAME
     if not path.exists():
         return []
-    raw = yaml.safe_load(path.read_text())
+    raw = load_yaml(path.read_text())
     if not isinstance(raw, dict):
         return []
     entries = raw.get("retired")
@@ -857,7 +861,7 @@ def _check_retired(inventory_dir: Path, units: list[Unit], report: ValidationRep
     if not path.exists():
         return
     schema_path = inventory_dir / RETIRED_SCHEMA_PATH
-    raw = yaml.safe_load(path.read_text())
+    raw = load_yaml(path.read_text())
     validator = Draft202012Validator(json.loads(schema_path.read_text()))
     for error in sorted(
         validator.iter_errors(raw),
@@ -912,7 +916,7 @@ def load_snapshot_at_ref(inventory_dir: Path, ref: str, repo_root: Path | None =
         if content is None:
             continue
         try:
-            parsed = yaml.safe_load(content)
+            parsed = load_yaml(content)
         except yaml.YAMLError:
             continue
         units.append(Unit(path=path, data=parsed if isinstance(parsed, dict) else {}))
@@ -921,7 +925,7 @@ def load_snapshot_at_ref(inventory_dir: Path, ref: str, repo_root: Path | None =
     content = git_utils.get_file_at_ref(inventory_dir / RETIRED_FILENAME, ref, repo_root)
     if content:
         try:
-            raw = yaml.safe_load(content)
+            raw = load_yaml(content)
         except yaml.YAMLError:
             raw = None
         if isinstance(raw, dict) and isinstance(raw.get("retired"), list):

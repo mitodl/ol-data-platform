@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -10,9 +12,9 @@ import pytest
 from ol_dbt_cli.commands import diff as diff_mod
 from ol_dbt_cli.commands.diff import (
     InvalidIdentifierError,
+    TypeDifference,
     Verdict,
     _column_bucket_aliases,
-    _compare_columns_sql,
     _compare_relations_sql,
     _extract_show_rows,
     _format_sample_mismatches,
@@ -24,9 +26,38 @@ from ol_dbt_cli.commands.diff import (
     _summarize_relations,
     _surrogate_alias,
     _validate_identifiers,
+    column_type_differences,
     diff,
     reconcile_columns,
+    utc_normalized_columns,
 )
+
+# Kept before the autouse fixture below replaces it on the module.
+_real_resolve_column_types = diff_mod._resolve_column_types
+
+
+def _plain(sql: str) -> str:
+    """Strip ``adapter.quote`` from generated SQL, leaving the bare column names.
+
+    The per-column query quotes every column through dbt; with the quoting
+    stripped, its shape can be asserted and its SQL run on DuckDB without dbt.
+    ``TestColumnQuoting`` covers the quoting itself.
+    """
+    sql = re.sub(r"\{\{ adapter\.quote\('(\w+)'\) \}\}", r"\1", sql)
+    return re.sub(r"adapter\.quote\('(\w+)'\)", r"'\1'", sql)
+
+
+def _compare_columns_sql(*args: Any, **kwargs: Any) -> str:
+    return _plain(diff_mod._compare_columns_sql(*args, **kwargs))
+
+
+@pytest.fixture(autouse=True)
+def _no_column_types(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Skip the column-types query, which the command tests' blanket ``_run_dbt_show`` stubs can't answer.
+
+    Tests of the type handling patch ``_resolve_column_types`` themselves.
+    """
+    monkeypatch.setattr(diff_mod, "_resolve_column_types", lambda *a, **k: ({}, {}))
 
 
 def _is_column_query(inline_sql: str) -> bool:
@@ -726,14 +757,13 @@ class TestDiffCommand:
         monkeypatch.setattr(diff_mod, "_run_dbt_show", fake_show)
         diff(old="m_old", new="m_new", primary_key=("id",), dbt_dir_path=str(dbt_dir))
         assert len(compared) == 1
-        assert "a_query.name = b_query.name" in compared[0]
-        assert "a_query.id = b_query.id then" not in compared[0]
+        assert "a_query.name = b_query.name" in _plain(compared[0])
+        assert "a_query.id = b_query.id then" not in _plain(compared[0])
         assert "c1_mismatched" not in compared[0]
 
     def test_every_column_of_a_wide_model_is_compared_in_one_query(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        import json
 
         columns = [f"col{n:02d}" for n in range(30)]
         select = "select 1 as id, " + ", ".join(f"1 as {c}" for c in columns)
@@ -788,9 +818,9 @@ class TestDiffCommand:
 
         # Only `name` is compared -- both key columns were recognised as keys.
         assert len(seen) == 1
-        assert "a_query.name = b_query.name" in seen[0]
+        assert "a_query.name = b_query.name" in _plain(seen[0])
         assert "c1_mismatched" not in seen[0]
-        assert "diff_composite_key(['k1', 'k2'])" in seen[0]
+        assert "diff_composite_key(['k1', 'k2'])" in _plain(seen[0])
 
     def test_comma_and_repeated_primary_key_produce_identical_sql(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -930,7 +960,6 @@ class TestDiffCommand:
     def test_json_output_schema(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        import json
 
         dbt_dir = _make_project(
             tmp_path,
@@ -959,13 +988,12 @@ class TestDiffCommand:
             "new_label",
         ):
             assert key in payload
-        assert set(payload["column_reconciliation"]) == {"only_in_old", "only_in_new", "compared"}
+        assert set(payload["column_reconciliation"]) == {"only_in_old", "only_in_new", "compared", "type_differences"}
         assert payload["row_counts"] == {"old": 10, "new": 10, "delta": 0}
 
     def test_sample_mismatches_respect_limit(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        import json
 
         dbt_dir = _make_project(
             tmp_path,
@@ -1135,3 +1163,345 @@ class TestDiffCommandLabels:
         diff(old="glue__x__y", new="m_new", old_raw=True, dbt_dir_path=str(dbt_dir))
         out = capsys.readouterr().out
         assert "glue__x__y (raw) → m_new" in out
+
+
+class TestColumnTypes:
+    @pytest.mark.parametrize(
+        ("data_type", "kind"),
+        [
+            ("timestamp with time zone", "zoned"),
+            ("timestamptz", "zoned"),
+            ("timestamp(6) with time zone", "zoned"),
+            ("timestamp", "plain"),
+            ("timestamp(6)", "plain"),
+            ("timestamp without time zone", "plain"),
+            ("varchar", None),
+            ("date", None),
+            ("timestamp with time zone[]", None),
+            ("datetime", None),
+        ],
+    )
+    def test_timestamp_kind(self, data_type: str, kind: str | None) -> None:
+        assert diff_mod._timestamp_kind(data_type) == kind
+
+    def test_type_differences_cover_compared_columns_only(self) -> None:
+        old = {"id": "bigint", "ts": "timestamp with time zone", "amount": "double", "gone": "varchar"}
+        new = {"id": "bigint", "ts": "timestamp", "amount": "decimal(38,5)", "added": "varchar"}
+        diffs = column_type_differences(old, new, ["amount", "id", "ts"])
+        assert [(d.column, d.old_type, d.new_type) for d in diffs] == [
+            ("amount", "double", "decimal(38,5)"),
+            ("ts", "timestamp with time zone", "timestamp"),
+        ]
+
+    def test_utc_normalized_columns_pick_the_zoned_side(self) -> None:
+        diffs = [
+            TypeDifference("a", "timestamp with time zone", "timestamp"),
+            TypeDifference("b", "timestamp(6)", "timestamp(6) with time zone"),
+            TypeDifference("c", "double", "decimal(38,5)"),
+            TypeDifference("d", "timestamp", "varchar"),
+        ]
+        assert utc_normalized_columns(diffs) == (frozenset({"a"}), frozenset({"b"}))
+
+    def test_resolve_column_types_splits_rows_by_side(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        seen: list[str] = []
+
+        def fake_show(inline_sql: str, *a: Any, **k: Any) -> list[dict[str, Any]]:
+            seen.append(inline_sql)
+            return [
+                {"side": "old", "column_name": "ID", "data_type": "BIGINT"},
+                {"side": "old", "column_name": "ts", "data_type": "TIMESTAMP WITH TIME ZONE "},
+                {"side": "new", "column_name": "id", "data_type": "BIGINT"},
+                {"side": "new", "column_name": "ts", "data_type": "TIMESTAMP"},
+            ]
+
+        monkeypatch.setattr(diff_mod, "_run_dbt_show", fake_show)
+        old, new = _real_resolve_column_types("a_tbl", "b_tbl", tmp_path, "dev_local", old_raw=True)
+        assert old == {"id": "bigint", "ts": "timestamp with time zone"}
+        assert new == {"id": "bigint", "ts": "timestamp"}
+        assert "adapter.get_columns_in_relation" in seen[0]
+        assert "api.Relation.create(database=target.database, schema=target.schema, identifier='a_tbl')" in seen[0]
+        assert "ref('b_tbl')" in seen[0]
+
+
+class TestColumnQuoting:
+    def test_per_column_query_quotes_every_column(self) -> None:
+        sql = diff_mod._compare_columns_sql("a", "b", ["id"], ["end"], old_utc=frozenset({"end"}))
+        assert "{{ diff_timestamptz_as_utc(adapter.quote('end')) }} as {{ adapter.quote('end') }}" in sql
+        assert "a_query.{{ adapter.quote('end') }} = b_query.{{ adapter.quote('end') }}" in sql
+        assert "on a_query.{{ adapter.quote('id') }} = b_query.{{ adapter.quote('id') }}" in sql
+
+    def test_composite_key_components_are_quoted(self) -> None:
+        sql = diff_mod._compare_columns_sql("a", "b", ["id", "end"], ["v"])
+        assert "{{ diff_composite_key([adapter.quote('id'), adapter.quote('end')]) }}" in sql
+
+
+class TestUtcNormalizedSql:
+    def test_compare_relations_unchanged_without_utc_columns(self) -> None:
+        sql = _compare_relations_sql("a", "b", ["id"], [], summarize=True, columns=["id", "ts"])
+        assert sql.startswith("{{ audit_helper.compare_relations(")
+
+    def test_compare_queries_converts_only_the_zoned_side(self) -> None:
+        sql = _compare_relations_sql(
+            "a", "b", ["id"], [], summarize=False, columns=["id", "ts"], new_utc=frozenset({"ts"})
+        )
+        assert (
+            "{% set a_query %}select {{ adapter.quote('id') }}, {{ adapter.quote('ts') }}"
+            " from {{ ref('a') }}{% endset %}" in sql
+        )
+        assert (
+            "{% set b_query %}select {{ adapter.quote('id') }},"
+            " {{ diff_timestamptz_as_utc(adapter.quote('ts')) }} as {{ adapter.quote('ts') }}"
+            " from {{ ref('b') }}{% endset %}" in sql
+        )
+        assert (
+            "audit_helper.compare_queries(a_query=a_query, b_query=b_query, primary_key='id', summarize=false)" in sql
+        )
+
+    def test_composite_key_converts_the_zoned_component(self) -> None:
+        sql = _compare_columns_sql("a", "b", ["id", "ts"], ["v"], new_utc=frozenset({"ts"}))
+        assert "{{ diff_composite_key(['id', 'ts']) }}" in sql
+        assert "{{ diff_composite_key(['id', diff_timestamptz_as_utc('ts')]) }}" in sql
+
+    def test_compare_columns_converts_only_the_zoned_side(self) -> None:
+        sql = _compare_columns_sql("a", "b", ["id"], ["ts"], old_utc=frozenset({"ts"}))
+        assert "a_query as (select id, {{ diff_timestamptz_as_utc('ts') }} as ts from" in sql
+        assert "b_query as (select id, ts from" in sql
+
+
+class TestUtcNormalizedSqlOnDuckDB:
+    """Zoned vs plain timestamps holding the same instants, compared under a non-UTC session zone."""
+
+    def _buckets(self, primary_key: list[str], columns: list[str], old_utc: frozenset[str]) -> tuple[int, ...]:
+        import duckdb
+
+        con = duckdb.connect()
+        con.execute("set TimeZone = 'America/New_York'")
+        con.execute("create table zoned (id int, ts timestamptz, v int)")
+        con.execute("create table plain (id int, ts timestamp, v int)")
+        con.execute(
+            "insert into zoned values"
+            " (1, '2025-01-18 19:49:36.76991-05:00', 10), (2, '2025-07-26 01:43:24.815507+00', 20)"
+        )
+        con.execute(
+            "insert into plain values (1, '2025-01-19 00:49:36.76991', 10), (2, '2025-07-26 01:43:24.815507', 20)"
+        )
+        # Rendering the macros needs dbt, so their DuckDB expansions stand in:
+        # duckdb__diff_timestamptz_as_utc, and a reduced diff_composite_key.
+        sql = (
+            _compare_columns_sql("old_m", "new_m", primary_key, columns, old_utc=old_utc)
+            .replace("{{ ref('old_m') }}", "zoned")
+            .replace("{{ ref('new_m') }}", "plain")
+            .replace(
+                "{{ diff_composite_key(['id', diff_timestamptz_as_utc('ts')]) }}",
+                "md5(cast(id as varchar) || '|' || cast(timezone('UTC', ts) as varchar))",
+            )
+            .replace("{{ diff_composite_key(['id', 'ts']) }}", "md5(cast(id as varchar) || '|' || cast(ts as varchar))")
+            .replace("{{ diff_timestamptz_as_utc('ts') }}", "timezone('UTC', ts)")
+        )
+        assert "{{" not in sql
+        cursor = con.execute(sql)
+        row = dict(zip([d[0] for d in cursor.description], cursor.fetchone() or (), strict=True))
+        return (row["total_rows"], *(row[alias] for alias in _column_bucket_aliases(0)))
+
+    def test_unconverted_comparison_misses_every_row(self) -> None:
+        # (total_rows, mismatched, missing_in_old, missing_in_new)
+        assert self._buckets(["id"], ["ts"], frozenset()) == (2, 2, 0, 0)
+
+    def test_utc_conversion_matches_every_row(self) -> None:
+        assert self._buckets(["id"], ["ts"], frozenset({"ts"})) == (2, 0, 0, 0)
+
+    def test_unconverted_composite_key_pairs_no_row(self) -> None:
+        _, mismatched, missing_in_old, missing_in_new = self._buckets(["id", "ts"], ["v"], frozenset())
+        assert (mismatched, missing_in_old, missing_in_new) == (0, 2, 2)
+
+    def test_converted_composite_key_pairs_every_row(self) -> None:
+        assert self._buckets(["id", "ts"], ["v"], frozenset({"ts"})) == (2, 0, 0, 0)
+
+
+class TestDiffCommandColumnTypes:
+    def test_reports_type_differences_and_compares_zoned_timestamps_in_utc(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        dbt_dir = _make_project(tmp_path, "select 1 as id, ts, amount", "select 1 as id, ts, amount")
+        monkeypatch.setattr(
+            diff_mod,
+            "_resolve_column_types",
+            lambda *a, **k: (
+                {"id": "integer", "ts": "timestamp with time zone", "amount": "double"},
+                {"id": "integer", "ts": "timestamp", "amount": "decimal(38,5)"},
+            ),
+        )
+        queries: list[str] = []
+
+        def fake_show(inline_sql: str, *a: Any, **k: Any) -> list[dict[str, Any]]:
+            queries.append(inline_sql)
+            if _is_column_query(inline_sql):
+                return [_all_match_row(2, 5)]
+            return [{"in_a": True, "in_b": True, "count": 5}]
+
+        monkeypatch.setattr(diff_mod, "_run_dbt_show", fake_show)
+        diff(old="m_old", new="m_new", primary_key=("id",), output_format="json", dbt_dir_path=str(dbt_dir))
+        result = json.loads(capsys.readouterr().out)
+        assert result["verdict"] == "match"
+        # In the old relation's column order.
+        assert result["column_reconciliation"]["type_differences"] == [
+            {"column": "ts", "old_type": "timestamp with time zone", "new_type": "timestamp"},
+            {"column": "amount", "old_type": "double", "new_type": "decimal(38,5)"},
+        ]
+        assert any("Compared as UTC timestamps" in n and "ts" in n for n in result["notes"])
+        assert any(n.startswith("2 compared column(s) have different types") for n in result["notes"])
+        # The row-level and the per-column queries both convert the zoned (old) side.
+        assert queries
+        assert all("diff_timestamptz_as_utc(" in q for q in queries)
+        assert "audit_helper.compare_queries(" in queries[0]
+
+    def test_types_are_checked_when_static_columns_do_not_resolve(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        # Neither model file exists, so the static schema gate is skipped; the
+        # warehouse types still drive the conversion and the row-level columns.
+        dbt_dir = _make_project(tmp_path, "select 1 as id", "select 1 as id")
+        monkeypatch.setattr(
+            diff_mod,
+            "_resolve_column_types",
+            lambda *a, **k: (
+                {"id": "integer", "ts": "timestamp(6) with time zone", "note": "varchar"},
+                {"id": "integer", "ts": "timestamp(6)", "note": "varchar"},
+            ),
+        )
+        queries: list[str] = []
+
+        def fake_show(inline_sql: str, *a: Any, **k: Any) -> list[dict[str, Any]]:
+            queries.append(inline_sql)
+            return [{"in_a": True, "in_b": True, "count": 3}]
+
+        monkeypatch.setattr(diff_mod, "_run_dbt_show", fake_show)
+        diff(old="not_a_model", new="also_not", output_format="json", dbt_dir_path=str(dbt_dir))
+        result = json.loads(capsys.readouterr().out)
+        assert result["column_reconciliation"]["type_differences"] == [
+            {"column": "ts", "old_type": "timestamp(6) with time zone", "new_type": "timestamp(6)"}
+        ]
+        assert "{{ adapter.quote('note') }}" in queries[0]
+        assert "diff_timestamptz_as_utc(adapter.quote('ts'))" in queries[0]
+
+    def test_unreadable_types_leave_a_note_and_compare_as_before(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        dbt_dir = _make_project(tmp_path, "select 1 as id", "select 1 as id")
+
+        def no_types(*a: Any, **k: Any) -> tuple[dict[str, str], dict[str, str]]:
+            msg = "dbt show failed: boom"
+            raise RuntimeError(msg)
+
+        monkeypatch.setattr(diff_mod, "_resolve_column_types", no_types)
+        monkeypatch.setattr(diff_mod, "_run_dbt_show", lambda *a, **k: [{"in_a": True, "in_b": True, "count": 1}])
+        diff(old="m_old", new="m_new", output_format="json", dbt_dir_path=str(dbt_dir))
+        result = json.loads(capsys.readouterr().out)
+        assert result["verdict"] == "match"
+        assert result["column_reconciliation"]["type_differences"] == []
+        assert any("Column types could not be read" in n for n in result["notes"])
+
+    @staticmethod
+    def _no_comparison(*a: Any, **k: Any) -> list[dict[str, Any]]:
+        msg = "comparison should be skipped on schema divergence"
+        raise AssertionError(msg)
+
+    def test_a_live_only_column_is_a_divergence(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        # The static column sets match (as with a stale manifest), but the new
+        # relation has lost `ts` in the warehouse.
+        dbt_dir = _make_project(tmp_path, "select 1 as id, ts", "select 1 as id, ts")
+        monkeypatch.setattr(
+            diff_mod,
+            "_resolve_column_types",
+            lambda *a, **k: ({"id": "integer", "ts": "timestamp with time zone"}, {"id": "integer"}),
+        )
+        monkeypatch.setattr(diff_mod, "_run_dbt_show", self._no_comparison)
+        with pytest.raises(SystemExit) as exc:
+            diff(old="m_old", new="m_new", output_format="json", dbt_dir_path=str(dbt_dir))
+        assert exc.value.code == 1
+        result = json.loads(capsys.readouterr().out)
+        assert result["verdict"] == "schema_divergence"
+        assert result["column_reconciliation"]["only_in_old"] == ["ts"]
+
+    def test_an_excluded_live_only_column_is_not_a_divergence(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        dbt_dir = _make_project(tmp_path, "select 1 as id", "select 1 as id")
+        monkeypatch.setattr(
+            diff_mod, "_resolve_column_types", lambda *a, **k: ({"id": "integer", "ts": "timestamp"}, {"id": "integer"})
+        )
+        monkeypatch.setattr(diff_mod, "_run_dbt_show", lambda *a, **k: [{"in_a": True, "in_b": True, "count": 1}])
+        diff(old="m_old", new="m_new", exclude_columns=("ts",), output_format="json", dbt_dir_path=str(dbt_dir))
+        assert json.loads(capsys.readouterr().out)["verdict"] == "match"
+
+    def test_static_divergence_still_reports_type_differences(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        dbt_dir = _make_project(tmp_path, "select 1 as id, ts", "select 1 as id, ts, 2 as extra")
+        monkeypatch.setattr(
+            diff_mod,
+            "_resolve_column_types",
+            lambda *a, **k: (
+                {"id": "integer", "ts": "timestamp with time zone"},
+                {"id": "integer", "ts": "timestamp", "extra": "integer"},
+            ),
+        )
+        monkeypatch.setattr(diff_mod, "_run_dbt_show", self._no_comparison)
+        with pytest.raises(SystemExit):
+            diff(old="m_old", new="m_new", output_format="json", dbt_dir_path=str(dbt_dir))
+        result = json.loads(capsys.readouterr().out)
+        assert result["verdict"] == "schema_divergence"
+        assert result["column_reconciliation"]["only_in_new"] == ["extra"]
+        assert [d["column"] for d in result["column_reconciliation"]["type_differences"]] == ["ts"]
+
+    def test_an_excluded_zoned_key_is_still_converted(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        dbt_dir = _make_project(tmp_path, "select 1 as id, ts, v", "select 1 as id, ts, v")
+        monkeypatch.setattr(
+            diff_mod,
+            "_resolve_column_types",
+            lambda *a, **k: (
+                {"id": "integer", "ts": "timestamp with time zone", "v": "integer"},
+                {"id": "integer", "ts": "timestamp", "v": "integer"},
+            ),
+        )
+        queries: list[str] = []
+
+        def fake_show(inline_sql: str, *a: Any, **k: Any) -> list[dict[str, Any]]:
+            queries.append(inline_sql)
+            if _is_column_query(inline_sql):
+                return [_all_match_row(1, 3)]
+            return [{"in_a": True, "in_b": True, "count": 3}]
+
+        monkeypatch.setattr(diff_mod, "_run_dbt_show", fake_show)
+        diff(
+            old="m_old",
+            new="m_new",
+            primary_key=("id,ts",),
+            exclude_columns=("ts",),
+            output_format="json",
+            dbt_dir_path=str(dbt_dir),
+        )
+        assert json.loads(capsys.readouterr().out)["column_reconciliation"]["type_differences"] == []
+        column_query = next(q for q in queries if _is_column_query(q))
+        assert "diff_composite_key([adapter.quote('id'), diff_timestamptz_as_utc(adapter.quote('ts'))])" in column_query
+        assert "diff_composite_key([adapter.quote('id'), adapter.quote('ts')])" in column_query
+
+    def test_an_unsafe_warehouse_column_name_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        dbt_dir = _make_project(tmp_path, "select 1 as id", "select 1 as id")
+        bad = "x') }}{{ run_query('drop table y') }}{{ ('"
+        monkeypatch.setattr(
+            diff_mod,
+            "_resolve_column_types",
+            lambda *a, **k: ({"id": "integer", bad: "int"}, {"id": "integer", bad: "int"}),
+        )
+        monkeypatch.setattr(diff_mod, "_run_dbt_show", self._no_comparison)
+        with pytest.raises(SystemExit) as exc:
+            diff(old="m_old", new="m_new", dbt_dir_path=str(dbt_dir))
+        assert exc.value.code == 1
+        assert "--exclude-columns" in capsys.readouterr().err

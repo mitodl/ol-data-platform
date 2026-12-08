@@ -13,15 +13,18 @@
     those keep the same `updated_on` (a loader difference, or a bulk update
     Django's auto_now did not stamp), how many loaded values do not cast to
     the archive's type, and whether raw
-    holds the column with no value at all (dlt writes into the Airbyte table's
-    schema, so a column dlt does not load stays there, null).
+    holds the column with no value at all. dlt writes a table of its own (the
+    cutover takes the Airbyte table out of the catalog first), so a column
+    dlt does not load is listed as in the archive only.
 
     Loader columns (`_airbyte_*`, `_ab_*`, `_dlt_*`) are left out, and so are
     the columns the archive itself leaves out (raw_history_secret_patterns()
     and the table's `exclude_columns`). A side that has `_airbyte_extracted_at`
     is read at its latest row per key, so an append table compares its current
-    version. A column whose type on either side is nested or binary is listed
-    and not compared, since some of those pairs do not cast at all.
+    version. So is the raw side of a unit whose dlt source appends, by
+    `_dlt_load_id`, so a key loaded twice counts once. A column whose type on
+    either side is nested or binary is listed and not compared, since some of
+    those pairs do not cast at all.
 
     Expected differences: keys deleted at the source since Airbyte first read
     them are in the archive only, and rows changed between the last Airbyte
@@ -31,9 +34,10 @@
     the run then fails.
 
     Args:
-        tables: list of {raw_table, primary_key, exclude_columns}. A table
-            with no primary_key, or one whose key is not in both tables, gets
-            row counts only.
+        tables: list of {raw_table, primary_key, exclude_columns,
+            dlt_appends}. A table with no primary_key, or one whose key is not
+            in both tables, gets row counts only. dlt_appends (default false)
+            reads raw at its latest load per key.
 -#}
 {% macro diff_airbyte_archive(tables) %}
     {%- set schemas = airbyte_archive_schemas() -%}
@@ -54,7 +58,7 @@
         {%- endif -%}
         {%- set excluded = table.get('exclude_columns', []) | map('lower') | list -%}
         {%- set archive_side = airbyte_archive_diff_columns(archive_relation, patterns, excluded) -%}
-        {%- set raw_side = airbyte_archive_diff_columns(raw_relation, patterns, excluded) -%}
+        {%- set raw_side = airbyte_archive_diff_columns(raw_relation, patterns, excluded, table.get('dlt_appends', false)) -%}
         {%- set archive_columns = archive_side['columns'] -%}
         {%- set raw_columns = raw_side['columns'] -%}
         {%- set common = [] -%}
@@ -127,8 +131,8 @@
                 select {{ aggregates | join(', ') }}
                 from (
                     select {{ selected | join(', ') }}
-                    from ({{ airbyte_archive_diff_side(archive_relation, key, compared, archive_side['ordered']) }}) as archived
-                    full outer join ({{ airbyte_archive_diff_side(raw_relation, key, compared, raw_side['ordered']) }}) as loaded
+                    from ({{ airbyte_archive_diff_side(archive_relation, key, compared, archive_side['order_by']) }}) as archived
+                    full outer join ({{ airbyte_archive_diff_side(raw_relation, key, compared, raw_side['order_by']) }}) as loaded
                         on {{ joins | join(' and ') }}
                 ) as joined
             {%- endset -%}
@@ -184,10 +188,13 @@
 {% endmacro %}
 
 
-{#- {'columns': {lowercased name: column}, 'ordered': whether the side has
-    _airbyte_extracted_at, 'dlt_loaded': whether it has _dlt_load_id}, with
-    loader columns and the archive's exclusions left out of 'columns'. -#}
-{% macro airbyte_archive_diff_columns(relation, patterns, excluded) %}
+{#- {'columns': {lowercased name: column}, 'order_by': the column that orders
+    the side's rows per key, or none, 'dlt_loaded': whether it has
+    _dlt_load_id}, with loader columns and the archive's exclusions left out of
+    'columns'. _airbyte_extracted_at orders a side that has it. _dlt_load_id
+    orders one that dlt appends to (dlt_appends); dlt's load ids increase with
+    time (dlt.common.storages.load_package.create_load_id). -#}
+{% macro airbyte_archive_diff_columns(relation, patterns, excluded, dlt_appends=false) %}
     {%- set columns = {} -%}
     {%- set names = [] -%}
     {%- for column in adapter.get_columns_in_relation(relation) -%}
@@ -201,9 +208,16 @@
             {%- do columns.update({name: column}) -%}
         {%- endif -%}
     {%- endfor -%}
+    {%- if '_airbyte_extracted_at' in names -%}
+        {%- set order_by = '_airbyte_extracted_at' -%}
+    {%- elif dlt_appends and '_dlt_load_id' in names -%}
+        {%- set order_by = '_dlt_load_id' -%}
+    {%- else -%}
+        {%- set order_by = none -%}
+    {%- endif -%}
     {{ return({
         'columns': columns,
-        'ordered': '_airbyte_extracted_at' in names,
+        'order_by': order_by,
         'dlt_loaded': '_dlt_load_id' in names,
     }) }}
 {% endmacro %}
@@ -215,18 +229,18 @@
 
 
 {#- One side of the comparison: the key and compared columns, at the latest
-    row per key when the side has _airbyte_extracted_at. -#}
-{% macro airbyte_archive_diff_side(relation, key, columns, ordered) %}
+    row per key when order_by names a column. -#}
+{% macro airbyte_archive_diff_side(relation, key, columns, order_by) %}
     {%- set selected = [] -%}
     {%- for name in key + columns -%}
         {%- do selected.append(adapter.quote(name)) -%}
     {%- endfor -%}
-    {%- if ordered -%}
+    {%- if order_by -%}
         select {{ selected | join(', ') }} from (
             select {{ selected | join(', ') }},
                 row_number() over (
                     partition by {% for name in key %}{{ ', ' if not loop.first }}{{ adapter.quote(name) }}{% endfor %}
-                    order by _airbyte_extracted_at desc
+                    order by {{ adapter.quote(order_by) }} desc
                 ) as archive_diff_rank
             from {{ relation }}
         ) as ranked

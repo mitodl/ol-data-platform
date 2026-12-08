@@ -8,6 +8,8 @@ from typing import Any
 
 import yaml
 
+from ol_dbt_cli.lib.yaml_load import load_yaml
+
 
 @dataclass(frozen=True)
 class DataTest:
@@ -173,12 +175,22 @@ def _parse_columns(raw_columns: list[Any]) -> dict[str, YamlColumn]:
     return columns
 
 
+class SchemaFileError(ValueError):
+    """A YAML file under the models directory that does not parse."""
+
+
 def _parse_yaml_file(path: Path) -> tuple[list[YamlModel], list[YamlSource]]:
-    """Parse a single _*.yml file and return ``(models, sources)``."""
+    """Parse a single _*.yml file and return ``(models, sources)``.
+
+    :raises SchemaFileError: when the file is not valid YAML. Skipping it would
+        drop every model and source it declares, and the caller would report
+        them as undeclared without naming the file.
+    """
     try:
-        raw: dict[str, Any] = yaml.safe_load(path.read_text()) or {}
-    except yaml.YAMLError:
-        return [], []
+        raw: dict[str, Any] = load_yaml(path.read_text()) or {}
+    except yaml.YAMLError as error:
+        msg = f"{path}: {error}"
+        raise SchemaFileError(msg) from error
 
     models: list[YamlModel] = []
     models_raw = raw.get("models", [])
@@ -254,6 +266,8 @@ def build_yaml_registry(models_dir: Path) -> YamlRegistry:
     changed but never resolve to a model, so ``validate --changed-only`` would
     skip it. Non-schema YAML is harmless — :func:`_parse_yaml_file` only reads
     ``models:``/``sources:`` keys and yields nothing for anything else.
+
+    :raises SchemaFileError: when a file under *models_dir* is not valid YAML.
     """
     registry = YamlRegistry()
     yaml_paths = sorted({*models_dir.rglob("*.yml"), *models_dir.rglob("*.yaml")})
@@ -270,7 +284,7 @@ def build_yaml_registry(models_dir: Path) -> YamlRegistry:
     return registry
 
 
-def collect_source_tables(models_dir: Path, source_name: str) -> set[str]:
+def collect_source_table_definitions(models_dir: Path, source_name: str) -> dict[str, YamlSourceTable]:
     """Every table declared under *source_name*, unioned across all schema files.
 
     :func:`build_yaml_registry` keys sources by name, so the last file declaring
@@ -278,10 +292,24 @@ def collect_source_tables(models_dir: Path, source_name: str) -> set[str]:
     model's source reference at a time, but wrong for enumeration:
     ``ol_warehouse_raw_data`` is re-declared in each staging directory's sources
     file, so reading its tables off the registry yields the last directory's
-    handful instead of all 374.
+    handful instead of all 374. A table declared in two files takes the last
+    file's definition, in path order; its columns are not merged.
+
+    :param models_dir: the dbt project's models directory.
+    :param source_name: the source whose tables to collect.
+    :returns: each table's definition, keyed by table name.
+    :rtype: dict[str, YamlSourceTable]
+    :raises SchemaFileError: when a file under *models_dir* is not valid YAML.
     """
-    tables: set[str] = set()
+    tables: dict[str, YamlSourceTable] = {}
     for yaml_path in sorted({*models_dir.rglob("*.yml"), *models_dir.rglob("*.yaml")}):
         _, sources = _parse_yaml_file(yaml_path)
-        tables.update(*(source.tables for source in sources if source.name == source_name), set())
+        for source in sources:
+            if source.name == source_name:
+                tables.update(source.tables)
     return tables
+
+
+def collect_source_tables(models_dir: Path, source_name: str) -> set[str]:
+    """Return the names of the tables :func:`collect_source_table_definitions` collects."""
+    return set(collect_source_table_definitions(models_dir, source_name))

@@ -1,0 +1,59 @@
+---
+unit_tests:
+- name: test_currencyexchangerate_history_periods_run_to_the_next_set
+  description: >
+    A rate is in effect until the next rate for its currency, whichever day that
+    set came. Each id keeps its latest version: id 1's second version stands for the
+    delete marker the 2026-12-02 allow-list run wrote for every old rate, and id 2's
+    for an admin correcting the rate before the next replacement.
+  model: int__mitxonline__flexiblepricing_currencyexchangerate_history
+  given:
+  - input: ref('snapshot_raw__mitxonline__app__postgres__flexiblepricing_currencyexchangerate')
+    rows:
+    - id: 1
+      currency_code: EUR
+      description: Euro
+      exchange_rate: 0.92
+      created_on: "2026-12-01 03:00:00"
+      dbt_valid_from: "2026-12-01 04:00:00"
+    - id: 1
+      currency_code: EUR
+      description: Euro
+      exchange_rate: 0.92
+      created_on: "2026-12-01 03:00:00"
+      dbt_valid_from: "2026-12-02 21:00:00"
+    - id: 2
+      currency_code: INR
+      description: Indian Rupee
+      exchange_rate: 92.5
+      created_on: "2026-12-01 03:00:00"
+      dbt_valid_from: "2026-12-01 04:00:00"
+    - id: 2
+      currency_code: INR
+      description: Indian Rupee
+      exchange_rate: 92.7
+      created_on: "2026-12-01 03:00:00"
+      dbt_valid_from: "2026-12-01 16:00:00"
+    - id: 3
+      currency_code: EUR
+      description: Euro
+      exchange_rate: 0.93
+      created_on: "2026-12-03 03:00:00"
+      dbt_valid_from: "2026-12-03 04:00:00"
+  expect:
+    rows:
+    - currencyexchangerate_id: 1
+      currencyexchangerate_currency_code: EUR
+      currencyexchangerate_exchange_rate: 0.92
+      currencyexchangerate_effective_from: "2026-12-01T03:00:00.000000Z"
+      currencyexchangerate_effective_to: "2026-12-03T03:00:00.000000Z"
+    - currencyexchangerate_id: 2
+      currencyexchangerate_currency_code: INR
+      currencyexchangerate_exchange_rate: 92.7
+      currencyexchangerate_effective_from: "2026-12-01T03:00:00.000000Z"
+      currencyexchangerate_effective_to:
+    - currencyexchangerate_id: 3
+      currencyexchangerate_currency_code: EUR
+      currencyexchangerate_exchange_rate: 0.93
+      currencyexchangerate_effective_from: "2026-12-03T03:00:00.000000Z"
+      currencyexchangerate_effective_to:

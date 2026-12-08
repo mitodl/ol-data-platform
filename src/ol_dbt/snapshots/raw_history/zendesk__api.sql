@@ -9,7 +9,7 @@
 {{ raw_history_snapshot(
     'raw__thirdparty__zendesk_support__brands',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -17,7 +17,7 @@
 {{ raw_history_snapshot(
     'raw__thirdparty__zendesk_support__macros',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -25,7 +25,7 @@
 {{ raw_history_snapshot(
     'raw__thirdparty__zendesk_support__organizations',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -33,6 +33,6 @@
 {{ raw_history_snapshot(
     'raw__thirdparty__zendesk_support__users',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}

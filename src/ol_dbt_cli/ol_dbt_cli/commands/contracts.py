@@ -104,7 +104,7 @@ _MANIFEST = Parameter(
 )
 _SERVICE = Parameter(
     name=["--service"],
-    help='OpenMetadata database service that dbt relations live under, e.g. "Starburst Galaxy".',
+    help='OpenMetadata database service that dbt relations live under, e.g. "Data Lake".',
 )
 _NAMES = Parameter(name=["--contract", "-c"], help="Only these contracts (by contract name). Repeatable.")
 

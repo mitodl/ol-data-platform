@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import re
 import textwrap
 from pathlib import Path
 
 import pytest
 
-from ol_dbt_cli.lib.yaml_registry import build_yaml_registry
+from ol_dbt_cli.lib.yaml_registry import SchemaFileError, build_yaml_registry
 
 
 @pytest.fixture()
@@ -99,11 +100,12 @@ class TestYamlRegistry:
         registry = build_yaml_registry(tmp_path)
         assert len(registry.models) == 0
 
-    def test_invalid_yaml_is_skipped(self, tmp_path: Path) -> None:
+    def test_invalid_yaml_raises_naming_the_file(self, tmp_path: Path) -> None:
         (tmp_path / "staging").mkdir()
-        (tmp_path / "staging" / "_bad.yml").write_text("{ invalid yaml: [")
-        registry = build_yaml_registry(tmp_path)
-        assert len(registry.models) == 0
+        bad = tmp_path / "staging" / "_bad.yml"
+        bad.write_text("{ invalid yaml: [")
+        with pytest.raises(SchemaFileError, match=re.escape(str(bad))):
+            build_yaml_registry(tmp_path)
 
     def test_indexes_schema_files_regardless_of_name_or_extension(self, tmp_path: Path) -> None:
         # A schema file that does not follow the _*.yml convention (no leading

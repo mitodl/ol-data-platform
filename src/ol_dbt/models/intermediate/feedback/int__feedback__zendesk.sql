@@ -25,7 +25,7 @@ select
     'zendesk' as source_slug
     , requester_turns.comment_created_at as occurred_at
     , cast(requester_turns.comment_id as varchar) as source_record_ref
-    , requester_turns.comment_body as text
+    , requester_turns.comment_body as {{ adapter.quote('text') }}
     , ticket.ticket_subject as title
     , cast(requester_turns.ticket_id as varchar) as conversation_ref
     , requester_turns.turn_index

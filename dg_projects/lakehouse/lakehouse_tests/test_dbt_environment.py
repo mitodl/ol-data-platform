@@ -172,7 +172,12 @@ def test_an_override_cannot_cross_between_local_and_vault(target, environment):
 
 def test_data_lake_env_values_are_real_catalogs():
     """Values are interpolated into `ol_data_lake_<env>`, so typos are silent."""
-    assert set(DATA_LAKE_ENV_MAP.values()) <= {"local", "qa", "production"}
+    assert set(DATA_LAKE_ENV_MAP.values()) <= {"local", "ci", "qa", "production"}
+
+
+def test_ci_reads_its_own_lake():
+    """vault-ci has no QA logins, and a CI build must not read QA's changing data."""
+    assert DATA_LAKE_ENV_MAP["ci"] == "ci"
 
 
 @ALL_MAPS
@@ -274,7 +279,7 @@ def test_iceberg_maintenance_engine_per_environment():
     """
     assert ICEBERG_MAINTENANCE_ENGINE_MAP == {
         "dev": "trino",
-        "ci": "trino",
+        "ci": "starrocks",
         "qa": "starrocks",
         "production": "trino",
     }

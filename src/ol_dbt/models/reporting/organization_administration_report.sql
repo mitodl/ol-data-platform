@@ -19,24 +19,15 @@ with enrollment_detail as (
     select * from {{ ref('int__combined__user_course_roles') }}
 )
 
-, chatbot_events as (
-    select * from {{ ref('tfact_chatbot_events') }}
+-- Engagement counts come from the daily activity fact, which defines them (see
+-- metrics/): problems_attempted counts problem_check only, and a learner is active
+-- on a day when the fact has a row for it, so a certificate day is not activity.
+, daily_activity as (
+    select * from {{ ref('afact_learner_courserun_daily_activity') }}
 )
 
-, video_events as (
-    select * from {{ ref('tfact_video_events') }}
-)
-
-, problem_events as (
-    select * from {{ ref('tfact_problem_events') }}
-)
-
-, discussion_events as (
-    select * from {{ ref('tfact_discussion_events') }}
-)
-
-, navigation_events as (
-    select * from {{ ref('tfact_course_navigation_events') }}
+, dates as (
+    select * from {{ ref('dim_date') }}
 )
 
 , users as (
@@ -129,185 +120,61 @@ with enrollment_detail as (
         , courserun_readable_id
 )
 
-
-, chatbot_data as (
+-- The fact is keyed on user_fk and this report on email, so the learner is the
+-- dim_user.email of the fact's user_fk.
+, activity_data as (
     select
         users.email as user_email
-        , cast(chatbot_events.event_timestamp as date) as activity_date
-        , chatbot_events.courserun_readable_id
-        , count(distinct {{ dbt.concat(["chatbot_events.session_id", "chatbot_events.block_id"]) }}) as chatbot_used_count
-    from chatbot_events
+        , dates.date as activity_date
+        , daily_activity.courserun_readable_id
+        , daily_activity.chatbot_interactions
+        , daily_activity.videos_played
+        , daily_activity.problems_attempted
+    from daily_activity
     inner join users
-        on chatbot_events.user_fk = users.user_pk
-    where chatbot_events.event_type = 'ol_openedx_chat.drawer.submit'
-    group by
-        users.email
-        , cast(chatbot_events.event_timestamp as date)
-        , chatbot_events.courserun_readable_id
-)
-
-, video_data as (
-    select
-        users.email as user_email
-        , cast(video_events.event_timestamp as date) as activity_date
-        , video_events.courserun_readable_id
-        , count(distinct video_events.video_block_fk) as videos_watched
-    from video_events
-    inner join users
-        on video_events.user_fk = users.user_pk
-    where video_events.event_type = 'play_video'
-    group by
-        users.email
-        , cast(video_events.event_timestamp as date)
-        , video_events.courserun_readable_id
-)
-
-, problem_data as (
-    select
-        users.email as user_email
-        , cast(problem_events.event_timestamp as date) as activity_date
-        , problem_events.courserun_readable_id
-        , count(distinct problem_events.problem_block_fk) as problems_count
-    from problem_events
-    inner join users
-        on problem_events.user_fk = users.user_pk
-    group by
-        users.email
-        , cast(problem_events.event_timestamp as date)
-        , problem_events.courserun_readable_id
-)
-
-, navigation_data as (
-    select
-        users.email as user_email
-        , cast(navigation_events.event_timestamp as date) as activity_date
-        , navigation_events.courserun_readable_id
-        , count(*) as navigation_count
-    from navigation_events
-    inner join users
-        on navigation_events.user_fk = users.user_pk
-    group by
-        users.email
-        , cast(navigation_events.event_timestamp as date)
-        , navigation_events.courserun_readable_id
-)
-
-, discussion_data as (
-    select
-        users.email as user_email
-        , cast(discussion_events.event_timestamp as date) as activity_date
-        , discussion_events.courserun_readable_id
-        , count(*) as discussion_count
-    from discussion_events
-    inner join users
-        on discussion_events.user_fk = users.user_pk
-    group by
-        users.email
-        , cast(discussion_events.event_timestamp as date)
-        , discussion_events.courserun_readable_id
+        on daily_activity.user_fk = users.user_pk
+    inner join dates
+        on daily_activity.activity_date_key = dates.date_key
 )
 
 , combined_data as (
     select
-        distinct user_email
+        user_email
         , activity_date
         , courserun_readable_id
-        , chatbot_used_count
+        , chatbot_interactions
+        , videos_played
+        , problems_attempted
+        , 1 as active_count
         , 0 as certificate_count
-        , 0 as videos_watched
-        , 0 as problems_count
-        , 0 as navigation_count
-        , 0 as discussion_count
         , 0 as enrolled_count
-    from chatbot_data
+    from activity_data
 
-    union
+    union all
 
     select
-        distinct user_email
+        user_email
         , certificate_created_date as activity_date
         , courserun_readable_id
-        , 0 as chatbot_used_count
+        , 0 as chatbot_interactions
+        , 0 as videos_played
+        , 0 as problems_attempted
+        , 0 as active_count
         , 1 as certificate_count
-        , 0 as videos_watched
-        , 0 as problems_count
-        , 0 as navigation_count
-        , 0 as discussion_count
         , 0 as enrolled_count
     from certificate_org_data
 
-    union
+    union all
 
     select
-        distinct user_email
-        , activity_date
-        , courserun_readable_id
-        , 0 as chatbot_used_count
-        , 0 as certificate_count
-        , videos_watched
-        , 0 as problems_count
-        , 0 as navigation_count
-        , 0 as discussion_count
-        , 0 as enrolled_count
-    from video_data
-
-    union
-
-    select
-        distinct user_email
-        , activity_date
-        , courserun_readable_id
-        , 0 as chatbot_used_count
-        , 0 as certificate_count
-        , 0 as videos_watched
-        , problems_count
-        , 0 as navigation_count
-        , 0 as discussion_count
-        , 0 as enrolled_count
-    from problem_data
-
-    union
-
-    select
-        distinct user_email
-        , activity_date
-        , courserun_readable_id
-        , 0 as chatbot_used_count
-        , 0 as certificate_count
-        , 0 as videos_watched
-        , 0 as problems_count
-        , navigation_count
-        , 0 as discussion_count
-        , 0 as enrolled_count
-    from navigation_data
-
-    union
-
-    select
-        distinct user_email
-        , activity_date
-        , courserun_readable_id
-        , 0 as chatbot_used_count
-        , 0 as certificate_count
-        , 0 as videos_watched
-        , 0 as problems_count
-        , 0 as navigation_count
-        , discussion_count
-        , 0 as enrolled_count
-    from discussion_data
-
-    union
-
-    select
-        distinct user_email
+        user_email
         , enroll_date as activity_date
         , courserun_readable_id
-        , 0 as chatbot_used_count
+        , 0 as chatbot_interactions
+        , 0 as videos_played
+        , 0 as problems_attempted
+        , 0 as active_count
         , 0 as certificate_count
-        , 0 as videos_watched
-        , 0 as problems_count
-        , 0 as navigation_count
-        , 0 as discussion_count
         , 1 as enrolled_count
     from enroll_activity
 )
@@ -317,11 +184,10 @@ with enrollment_detail as (
         user_email
         , activity_date
         , courserun_readable_id
-        , sum(chatbot_used_count) as chatbot_used_count
-        , sum(videos_watched) as videos_watched
-        , sum(problems_count) as problems_count
-        , sum(navigation_count) as navigation_count
-        , sum(discussion_count) as discussion_count
+        , sum(chatbot_interactions) as chatbot_interactions
+        , sum(videos_played) as videos_played
+        , sum(problems_attempted) as problems_attempted
+        , max(active_count) as active_count
         , max(certificate_count) as certificate_count
         , max(enrolled_count) as enrolled_count
     from combined_data
@@ -330,7 +196,6 @@ with enrollment_detail as (
         , activity_date
         , courserun_readable_id
 )
-
 
 select
     enroll_data.courserun_readable_id
@@ -341,17 +206,13 @@ select
     , enrollment_organization.organization_name
     , activity_day_data.activity_date
     , substring(cast(activity_day_data.activity_date as varchar), 1, 7) as activity_year_and_month
-    , activity_day_data.chatbot_used_count
+    , activity_day_data.chatbot_interactions as chatbot_used_count
     , activity_day_data.certificate_count
-    , activity_day_data.videos_watched
-    , activity_day_data.problems_count
-    , case when activity_day_data.navigation_count > 0
-        or activity_day_data.discussion_count > 0
-        or activity_day_data.videos_watched > 0
-        or activity_day_data.problems_count > 0
-        or activity_day_data.chatbot_used_count > 0
-        or activity_day_data.certificate_count > 0
-        then 1 else 0 end as active_count
+    , activity_day_data.videos_played as videos_watched
+    , activity_day_data.problems_attempted as problems_count
+    , coalesce(activity_day_data.active_count, 0) as active_count
+    , activity_day_data.videos_played
+    , activity_day_data.problems_attempted
 from enroll_data
 left join contract_courseruns
     on enroll_data.courserun_readable_id = contract_courseruns.courserun_readable_id

@@ -1,0 +1,130 @@
+---
+# Hand-written: this unit has no Airbyte connection, so bin/airbyte-inventory.py
+# cannot produce it. See docs/specs/INGESTION_INVENTORY_SPEC.md §3.
+#
+# Superset's own metadata database, for usage and download monitoring. `logs` is
+# read incrementally on its id and appended (Superset inserts log rows and never
+# updates them), at most 500,000 rows a run; every other table is replaced, which is the unit-level
+# write_disposition. The json and referrer columns of logs are rewritten at load to an
+# allow-list (ol_dlt.sources.superset_app.sanitize_logs). local-dev runs no
+# Superset, so there is nothing to read locally.
+schema_version: 1
+deployment: superset
+layer: app_postgres
+scope: scoped
+strategies:
+  qa: ingest
+  local: omit
+loader: dlt
+table_prefix: raw__superset__app__postgres__
+dlt:
+  source_module: ol_dlt.sources.superset_app
+  write_disposition: replace
+tables:
+- name: logs
+  raw_table: raw__superset__app__postgres__logs
+  namespace: public
+  sync_mode: incremental_append
+  cursor_field:
+  - id
+  primary_key:
+  - - id
+  modeled: false
+- name: slices
+  raw_table: raw__superset__app__postgres__slices
+  namespace: public
+  sync_mode: full_refresh_overwrite
+  primary_key:
+  - - id
+  excluded_columns:
+  - params
+  - query_context
+  modeled: false
+- name: dashboards
+  raw_table: raw__superset__app__postgres__dashboards
+  namespace: public
+  sync_mode: full_refresh_overwrite
+  primary_key:
+  - - id
+  excluded_columns:
+  - json_metadata
+  - position_json
+  - css
+  modeled: false
+- name: dashboard_slices
+  raw_table: raw__superset__app__postgres__dashboard_slices
+  namespace: public
+  sync_mode: full_refresh_overwrite
+  primary_key:
+  - - id
+  modeled: false
+- name: dashboard_user
+  raw_table: raw__superset__app__postgres__dashboard_user
+  namespace: public
+  sync_mode: full_refresh_overwrite
+  primary_key:
+  - - id
+  modeled: false
+- name: dashboard_roles
+  raw_table: raw__superset__app__postgres__dashboard_roles
+  namespace: public
+  sync_mode: full_refresh_overwrite
+  primary_key:
+  - - id
+  modeled: false
+- name: slice_user
+  raw_table: raw__superset__app__postgres__slice_user
+  namespace: public
+  sync_mode: full_refresh_overwrite
+  primary_key:
+  - - id
+  modeled: false
+- name: tables
+  raw_table: raw__superset__app__postgres__tables
+  namespace: public
+  sync_mode: full_refresh_overwrite
+  primary_key:
+  - - id
+  excluded_columns:
+  - sql
+  - params
+  - extra
+  - template_params
+  - fetch_values_predicate
+  modeled: false
+- name: dbs
+  raw_table: raw__superset__app__postgres__dbs
+  namespace: public
+  sync_mode: full_refresh_overwrite
+  primary_key:
+  - - id
+  excluded_columns:
+  - sqlalchemy_uri
+  - password
+  - extra
+  - encrypted_extra
+  - server_cert
+  modeled: false
+- name: ab_user
+  raw_table: raw__superset__app__postgres__ab_user
+  namespace: public
+  sync_mode: full_refresh_overwrite
+  primary_key:
+  - - id
+  excluded_columns:
+  - password
+  modeled: false
+- name: ab_role
+  raw_table: raw__superset__app__postgres__ab_role
+  namespace: public
+  sync_mode: full_refresh_overwrite
+  primary_key:
+  - - id
+  modeled: false
+- name: ab_user_role
+  raw_table: raw__superset__app__postgres__ab_user_role
+  namespace: public
+  sync_mode: full_refresh_overwrite
+  primary_key:
+  - - id
+  modeled: false

@@ -2802,6 +2802,37 @@ models:
       arguments:
         column_list: ["courserun_readable_id", "organization_id"]
 
+- name: stg__mitxpro__app__postgres__cms_wagtailcore_revision
+  description: Wagtail page revisions in the xPRO CMS
+  columns:
+  - name: wagtailcore_revision_id
+    description: int, primary key for wagtailcore_revision
+    tests:
+    - unique
+    - not_null
+  - name: wagtailcore_revision_content
+    description: str, content of the revision stored as a JSON string
+    tests:
+    - not_null
+  - name: user_id
+    description: int, foreign key to users_user representing the user who made the
+      revision
+  - name: wagtail_page_id
+    description: int, foreign key to wagtailcore_page representing the page being
+      revised
+    tests:
+    - not_null
+  - name: wagtail_page_title
+    description: str, title of the page being revised
+  - name: contenttype_id
+    description: int, foreign key to django_contenttype representing the type of page
+      being revised
+  - name: base_contenttype_id
+    description: int, foreign key to django_contenttype representing the base type
+      of page being revised
+  - name: wagtailcore_revision_created_on
+    description: str, ISO 8601 timestamp of when the revision was created
+
 unit_tests:
 - name: test_stg__mitxpro__openedx__api__course_structure_keeps_a_block_restored_by_a_later_retrieval
   description: >

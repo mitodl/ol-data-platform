@@ -509,7 +509,10 @@ models:
   - name: payment_key
     description: Surrogate key for payment
     tests:
-    - unique
+    - unique:
+        config:
+          # The model keeps no dedup, so any duplicate key is a lost grain upstream.
+          error_if: ">0"
     - not_null
   - name: payment_id
     description: Source system payment/transaction ID
@@ -526,9 +529,10 @@ models:
         field: date_key
   - name: user_fk
     description: >
-      Foreign key to dim_user, resolved via the payment's order_id → tfact_order →
-      dim_user chain. Null when no matching order exists for the payment or when the
-      order cannot be mapped to a user in dim_user.
+      Foreign key to dim_user. The payment's order_id finds the order's purchaser
+      in the platform's staging order table, and dim_user is matched on that
+      application user id. Null when no matching order exists for the payment or
+      when the purchaser cannot be mapped to a user in dim_user.
     tests:
     # warn until the post-cutover full refresh clears the user_fk values this table
     # persisted under the old email-derived key; raise to error afterwards.
@@ -949,8 +953,8 @@ unit_tests:
     - payment_method_pk: "PM_CARD"
       payment_method_code: "card"
   - input: this
-    # Carries the pre-rekey user_fk; payment's watermark uses `>` so a lone row already
-    # fails it, isolating the stale-user_fk check without needing an extra row.
+    # Carries the pre-rekey user_fk; an unrelated later-dated payment pushes the watermark
+    # past our row so only the stale-user_fk check can reselect it.
     rows:
     - payment_key: "53bc02a4e3704d46d59ab7f6f7924c47"  # pragma: allowlist secret
       payment_id: 90001
@@ -963,7 +967,12 @@ unit_tests:
       transaction_amount: 100.00
       transaction_type: "payment"
       transaction_status: "fulfilled"
+      is_successful: false
       transaction_created_on: "2024-01-15T00:00:00"
+    - payment_key: "unrelated-later-payment"
+      payment_id: 99999
+      platform: "mitxonline"
+      transaction_created_on: "2024-02-01T00:00:00"
   expect:
     rows:
     - payment_key: "53bc02a4e3704d46d59ab7f6f7924c47"  # pragma: allowlist secret
@@ -1118,10 +1127,58 @@ unit_tests:
       transaction_amount: 900.00
       is_successful: true
       transaction_created_on: "2024-01-15T00:00:00"
+    - payment_key: "unrelated-later-payment"
+      payment_id: 99999
+      platform: mitxonline
+      transaction_created_on: "2024-02-01T00:00:00"
   expect:
     rows:
     - {payment_id: 1, transaction_amount: 900.00, is_successful: true}
     - {payment_id: 2, transaction_amount: 500.00, is_successful: true}
+- name: test_tfact_payment_rewrites_a_key_the_target_holds_twice_as_one_row
+  description: >
+    A payment a past run wrote twice is re-selected and written once, so
+    delete+insert replaces both copies. Its timestamp is below the watermark and
+    nothing about it has changed, so nothing else would re-select it, and a
+    snapshot with both copies would write it twice again.
+  model: tfact_payment
+  overrides:
+    macros:
+      is_incremental: true
+  given:
+  - input: ref('int__mitxonline__ecommerce_transaction')
+    rows:
+    - {transaction_id: 1, transaction_amount: 900.00, transaction_type: payment, transaction_status: ACCEPT,
+      transaction_created_on: "2024-01-15T00:00:00"}
+  - input: ref('int__mitxpro__ecommerce_receipt')
+    rows: []
+  - input: ref('stg__mitxonline__app__postgres__ecommerce_order')
+    rows: []
+  - input: ref('stg__mitxpro__app__postgres__ecommerce_order')
+    rows: []
+  - input: ref('dim_user')
+    rows: []
+  - input: ref('dim_platform')
+    rows: []
+  - input: ref('dim_payment_method')
+    rows: []
+  - input: this
+    rows:
+    - &stored_payment_copy
+      payment_key: "1b16c8768900a8d2fb97398ef90eb5f9"  # pragma: allowlist secret
+      payment_id: 1
+      platform: mitxonline
+      transaction_amount: 900.00
+      is_successful: true
+      transaction_created_on: "2024-01-15T00:00:00"
+    - *stored_payment_copy
+    - payment_key: "unrelated-later-payment"
+      payment_id: 99999
+      platform: mitxonline
+      transaction_created_on: "2024-02-01T00:00:00"
+  expect:
+    rows:
+    - {payment_id: 1, transaction_amount: 900.00, is_successful: true}
 - name: test_tfact_certificate_refreshes_stale_user_fk_after_dim_user_rekey
   description: >
     Regression test for the dim_user re-key incident: when dim_user.user_pk changes

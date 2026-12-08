@@ -7,8 +7,9 @@ RSS feed.
 Data flow:
     GitHub (mitodl/open-podcast-data/podcasts/*.yaml)
         -> RSS feed URLs
-        -> raw__podcast__rss__channels  (one row per podcast)
-        -> raw__podcast__rss__episodes  (one row per episode across all podcasts)
+        -> raw__podcast__rss__channels     (one row per podcast)
+        -> raw__podcast__rss__episodes     (one row per episode across all podcasts)
+        -> raw__podcast__rss__feed_checks  (one row per config file per load)
 
 Run standalone:
     DLT_PROFILE=dev python -m ol_dlt.sources.podcast_rss
@@ -17,6 +18,7 @@ Run standalone:
 import base64
 import logging
 from collections.abc import Generator
+from enum import StrEnum
 from typing import Any
 from xml.etree.ElementTree import Element, register_namespace, tostring
 
@@ -51,6 +53,23 @@ _RSS_HEADERS = {
 }
 
 
+class FeedCheck(StrEnum):
+    """What one load found for one podcast config file.
+
+    The channels and episodes tables are merge-loaded, so a podcast that stops
+    loading keeps its old rows either way. These results let the Learn views
+    tell a podcast removed from open-podcast-data (its config file is gone)
+    from one that is configured but failing.
+    """
+
+    FETCHED = "fetched"
+    # The YAML doesn't parse, isn't a mapping, or names no rss_url.
+    CONFIG_UNREADABLE = "config_unreadable"
+    FETCH_FAILED = "fetch_failed"
+    FEED_UNPARSEABLE = "feed_unparseable"
+    NO_CHANNEL = "no_channel"
+
+
 def _github_headers(token: str | None) -> dict[str, str]:
     headers = {"Accept": "application/vnd.github.v3+json"}
     if token:
@@ -63,21 +82,22 @@ def _fetch_podcast_configs(
     folder: str,
     branch: str,
     token: str | None,
-) -> list[dict[str, Any]]:
+) -> list[tuple[str, dict[str, Any] | None]]:
     """Fetch and parse all podcast YAML config files from a GitHub repository.
 
-    Returns a list of validated config dicts. A config needs only a non-empty
-    ``rss_url``, as MIT Learn's podcast ETL requires; ``website`` is optional
-    and lands as null when absent.
+    Returns each config file's name with its config, or with None when the file
+    can't be used. A config needs only a non-empty ``rss_url``, as MIT Learn's
+    podcast ETL requires; ``website`` is optional and lands as null when absent.
     """
     headers = _github_headers(token)
     listing_url = f"{GITHUB_API_BASE}/repos/{repo}/contents/{folder}?ref={branch}"
     resp = requests.get(listing_url, headers=headers, timeout=30)
     resp.raise_for_status()
 
-    configs = []
+    configs: list[tuple[str, dict[str, Any] | None]] = []
     for file_meta in resp.json():
-        if not file_meta["name"].endswith(".yaml"):
+        name = file_meta["name"]
+        if not name.endswith(".yaml"):
             continue
 
         file_resp = requests.get(file_meta["url"], headers=headers, timeout=30)
@@ -87,19 +107,22 @@ def _fetch_podcast_configs(
         try:
             podcast_config = yaml.safe_load(raw_content)
         except yaml.YAMLError:
-            logger.exception("Failed to parse YAML config: %s", file_meta["name"])
+            logger.exception("Failed to parse YAML config: %s", name)
+            configs.append((name, None))
             continue
 
         if not isinstance(podcast_config, dict):
-            logger.warning("Skipping non-dict podcast config: %s", file_meta["name"])
+            logger.warning("Skipping non-dict podcast config: %s", name)
+            configs.append((name, None))
             continue
 
         rss_url = podcast_config.get("rss_url")
         if not isinstance(rss_url, str) or not rss_url.strip():
-            logger.warning("Skipping config without an rss_url: %s", file_meta["name"])
+            logger.warning("Skipping config without an rss_url: %s", name)
+            configs.append((name, None))
             continue
 
-        configs.append(podcast_config)
+        configs.append((name, podcast_config))
 
     logger.info("Loaded %d podcast configs from %s/%s", len(configs), repo, folder)
     return configs
@@ -115,10 +138,6 @@ def _parse_channel_record(
     channel_elem: Element, podcast_config: dict[str, Any]
 ) -> dict[str, Any]:
     """Extract channel-level fields from an RSS <channel> element."""
-    rss_url = podcast_config["rss_url"]
-    # Derive a stable readable_id from the URL path, matching Learn's convention
-    readable_id = rss_url.split("//")[-1].rstrip("/")
-
     # Prefer iTunes namespace image; fall back to standard <image><url>
     itunes_image = channel_elem.find(f"{{{ITUNES_NS}}}image")
     if itunes_image is not None:
@@ -129,8 +148,7 @@ def _parse_channel_record(
         image_url = url_elem.text if url_elem is not None else None
 
     return {
-        "readable_id": readable_id,
-        "rss_url": rss_url,
+        "rss_url": podcast_config["rss_url"],
         "website": podcast_config.get("website"),
         # YAML config may override the RSS channel title
         "title": (
@@ -144,31 +162,35 @@ def _parse_channel_record(
         "topics": podcast_config.get("topics"),
         "apple_podcasts_url": podcast_config.get("apple_podcasts_url"),
         "google_podcasts_url": podcast_config.get("google_podcasts_url"),
-        "etl_source": "podcast",
     }
 
 
 def _parse_episode_record(
     item_elem: Element,
-    channel_readable_id: str,
     channel_rss_url: str,
     channel_image_url: str | None,
 ) -> dict[str, Any] | None:
     """Extract episode fields from an RSS <item> element.
 
-    Returns None if the item has no <enclosure> (i.e. no audio file).
+    An item with no audio file is kept, flagged by ``has_enclosure``, so a
+    consumer other than MIT Learn can use it.
+
+    :returns: the record, or None for an item with no guid, link or audio URL,
+        since nothing identifies it.
     """
     enclosure = item_elem.find("enclosure")
-    if enclosure is None:
-        return None
-    audio_url = enclosure.get("url")
-    if not audio_url:
-        return None
-
+    audio_url = (enclosure.get("url") or None) if enclosure is not None else None
     episode_link = _elem_text(item_elem, "link")
     guid = _elem_text(item_elem, "guid")
-    # Use GUID as the stable readable_id; fall back to URL path
-    readable_id = guid or (episode_link or audio_url).split("//")[-1]
+    # A guid is unique only within its feed, so the key is (channel_rss_url,
+    # episode_key). RSS makes guid optional, and an item without one falls back
+    # to its link, then its audio URL.
+    episode_key = guid or episode_link or audio_url
+    if not episode_key:
+        logger.warning(
+            "Skipping an item with no guid, link or audio URL in %s", channel_rss_url
+        )
+        return None
 
     itunes_duration = item_elem.find(f"{{{ITUNES_NS}}}duration")
     itunes_image = item_elem.find(f"{{{ITUNES_NS}}}image")
@@ -177,9 +199,10 @@ def _parse_episode_record(
     )
 
     return {
-        "readable_id": readable_id,
-        "channel_readable_id": channel_readable_id,
         "channel_rss_url": channel_rss_url,
+        "episode_key": episode_key,
+        "guid": guid,
+        "has_enclosure": bool(audio_url),
         "title": _elem_text(item_elem, "title"),
         "description": _elem_text(item_elem, "description"),
         "url": episode_link or audio_url,
@@ -191,8 +214,11 @@ def _parse_episode_record(
         # The <item> fragment, stored by MIT Learn as PodcastEpisode.rss. Its
         # transcript job reads the <podcast:transcript> tags back out of it.
         "rss": tostring(item_elem, encoding="unicode"),
-        "etl_source": "podcast",
     }
+
+
+def _feed(config_file: str, rss_url: str | None, check: FeedCheck) -> dict[str, Any]:
+    return {"config_file": config_file, "rss_url": rss_url, "outcome": check.value}
 
 
 @dlt.source(name="podcast_rss_ingest")
@@ -204,9 +230,10 @@ def podcast_rss_source(  # noqa: C901
 ) -> Generator[Any]:
     """Load MIT Learn podcast data from RSS feeds configured in GitHub.
 
-    Yields normalized records into two tables:
+    Yields normalized records into three tables:
       raw__podcast__rss__channels - one record per configured podcast channel
       raw__podcast__rss__episodes - one record per episode across all channels
+      raw__podcast__rss__feed_checks - one record per config file per load
 
     Args:
         github_access_token: Optional GitHub PAT to raise the API rate limit.
@@ -220,9 +247,9 @@ def podcast_rss_source(  # noqa: C901
         """Fetch each configured podcast's RSS feed exactly once.
 
         Upstream-only (``selected=False``): not loaded to a table itself, just
-        piped into the ``podcast_channels``/``podcast_episodes`` transformers
-        below so the GitHub config listing and each feed's RSS XML are each
-        fetched and parsed a single time instead of once per output table.
+        piped into the transformers below so the GitHub config listing and each
+        feed's RSS XML are each fetched and parsed a single time instead of once
+        per output table. Yields every config file, with what checking it found.
         """
         configs = _fetch_podcast_configs(
             repo=github_repo,
@@ -230,7 +257,10 @@ def podcast_rss_source(  # noqa: C901
             branch=github_branch,
             token=github_access_token,
         )
-        for podcast_config in configs:
+        for config_file, podcast_config in configs:
+            if podcast_config is None:
+                yield _feed(config_file, None, FeedCheck.CONFIG_UNREADABLE)
+                continue
             rss_url = podcast_config["rss_url"]
             try:
                 resp = requests.get(rss_url, headers=_RSS_HEADERS, timeout=30)
@@ -238,6 +268,7 @@ def podcast_rss_source(  # noqa: C901
                 root = ET.fromstring(resp.content)
             except requests.RequestException:
                 logger.exception("Failed to fetch RSS feed: %s", rss_url)
+                yield _feed(config_file, rss_url, FeedCheck.FETCH_FAILED)
                 continue
             except (ET.ParseError, DefusedXmlException):
                 # DefusedXmlException (e.g. EntitiesForbidden) is raised instead
@@ -245,15 +276,17 @@ def podcast_rss_source(  # noqa: C901
                 # payload (entity expansion, external references, etc.) -- treat
                 # it the same as a parse failure: skip this feed, keep going.
                 logger.exception("Failed to parse RSS XML for: %s", rss_url)
+                yield _feed(config_file, rss_url, FeedCheck.FEED_UNPARSEABLE)
                 continue
 
             channel_elem = root.find("channel")
             if channel_elem is None:
                 logger.warning("No <channel> element in RSS for: %s", rss_url)
+                yield _feed(config_file, rss_url, FeedCheck.NO_CHANNEL)
                 continue
 
             yield {
-                "rss_url": rss_url,
+                **_feed(config_file, rss_url, FeedCheck.FETCHED),
                 "channel_elem": channel_elem,
                 "channel_record": _parse_channel_record(channel_elem, podcast_config),
             }
@@ -262,35 +295,48 @@ def podcast_rss_source(  # noqa: C901
         data_from=podcast_feeds,
         name="raw__podcast__rss__channels",
         write_disposition="merge",
-        primary_key="readable_id",
+        primary_key="rss_url",
         table_format=config.active_table_format(),
     )
     def podcast_channels(feed: dict[str, Any]) -> Generator[dict[str, Any]]:
         """Yield one record per configured podcast channel."""
-        yield feed["channel_record"]
+        if feed["outcome"] == FeedCheck.FETCHED:
+            yield feed["channel_record"]
 
     @dlt.transformer(
         data_from=podcast_feeds,
         name="raw__podcast__rss__episodes",
         write_disposition="merge",
-        primary_key="readable_id",
+        primary_key=["channel_rss_url", "episode_key"],
         table_format=config.active_table_format(),
     )
     def podcast_episodes(feed: dict[str, Any]) -> Generator[dict[str, Any]]:
         """Yield one record per episode across all configured podcasts."""
+        if feed["outcome"] != FeedCheck.FETCHED:
+            return
         channel_record = feed["channel_record"]
         for item_elem in feed["channel_elem"].findall("item"):
             episode = _parse_episode_record(
                 item_elem,
-                channel_readable_id=channel_record["readable_id"],
                 channel_rss_url=feed["rss_url"],
                 channel_image_url=channel_record["image_url"],
             )
             if episode is not None:
                 yield episode
 
+    @dlt.transformer(
+        data_from=podcast_feeds,
+        name="raw__podcast__rss__feed_checks",
+        write_disposition="append",
+        table_format=config.active_table_format(),
+    )
+    def podcast_feed_checks(feed: dict[str, Any]) -> Generator[dict[str, Any]]:
+        """Yield what this load found for each config file, failures included."""
+        yield {key: feed[key] for key in ("config_file", "rss_url", "outcome")}
+
     yield podcast_channels
     yield podcast_episodes
+    yield podcast_feed_checks
 
 
 # Bucket prefix is "podcast" (not "podcast_rss") to preserve the existing

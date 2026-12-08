@@ -11,11 +11,13 @@ classifiers = [
 ]
 dependencies = [
     "boto3>=1.42.42",
-    "cyclopts~=5.5.1",
+    "cyclopts~=5.7.3",
     "dbt-duckdb>=1.10.0",
     "httpx>=0.28",
     "hvac[parser]>=2.0.0,<3",
-    "dbt-starrocks>=1.9.0",
+    # 1.12.3 is the first release that passes openid_token_file through, which
+    # the starrocks_qa target's Keycloak login needs.
+    "dbt-starrocks>=1.12.3",
     "dbt-trino>=1.10.0",
     "pyyaml>=6.0",
     "rich>=13.0",
@@ -32,7 +34,10 @@ members = ["packages/*", "src/ol_dbt_cli"]
 # project so `cd src/ol_dlt && uv sync` produces a scoped, dlt-only venv (no
 # Dagster) for the pure-dlt dev/test loop. It is consumed by the data_loading
 # code location via a path source, not by this root workspace.
-exclude = ["src/ol_dlt"]
+# packages/ol-notebook-jupyterlab is a JupyterLab server extension installed
+# only in images/marimo-jupyterlab; its own lockfile keeps Jupyter Server out of
+# this one.
+exclude = ["src/ol_dlt", "packages/ol-notebook-jupyterlab"]
 
 [tool.uv]
 package = false  # This is a workspace root, not a package
@@ -83,11 +88,11 @@ override-dependencies = [
 constraint-dependencies = [
     "sqlalchemy<2.1",
     "certifi>=2026.10.19",  # eMudhra CA compromise: never resolve a certifi that trusts the compromised CAs
-    "filelock>=4.2.1",  # GHSA-v4x8-3wr5-3wq8; litellm 1.108.0-1.108.2 capped it below 4
+    "filelock>=4.3.0",  # GHSA-v4x8-3wr5-3wq8, GHSA-22wc-j8c9-7gxg and the other 2026-12-04 advisories; litellm 1.108.0-1.108.2 capped it below 4
 ]
 
 [dependency-groups]
-prek = ["prek==0.5.11"]
+prek = ["prek==0.5.12"]
 # The sqlfluff hooks run in this group (see bin/sqlfluff-dbt-hook.py).
 sqlfluff = [
     "dbt-core>=1.12",
@@ -96,7 +101,7 @@ sqlfluff = [
     "sqlfluff-templater-dbt>=4.4.0,<5",
 ]
 # The uv-lock hook runs bin/uv-operations.py in this group.
-uv-operations = ["cyclopts~=5.5.1"]
+uv-operations = ["cyclopts~=5.7.3"]
 dev = [
     {include-group = "prek"},
     "dagster-dg-cli>=1.12.10",
@@ -115,10 +120,6 @@ dev = [
 [tool.uv.sources]
 ol-dbt-cli = {workspace = true}
 ol-orchestrate-lib = { workspace = true }
-# dbt-starrocks 1.12.2 plus https://github.com/StarRocks/dbt-starrocks/pull/138,
-# which passes openid_token_file to mysql-connector-python so the starrocks_qa
-# target can log in through Keycloak. Drop this once a release carries it.
-dbt-starrocks = { git = "https://github.com/blarghmatey/dbt-starrocks", rev = "bb06a19b6030fe89a5dd889001c4e8f888e9e299" }  # pragma: allowlist secret
 
 # The ol_orchestrate package has been moved to packages/ol-orchestrate-lib/
 # and is managed as a workspace member package

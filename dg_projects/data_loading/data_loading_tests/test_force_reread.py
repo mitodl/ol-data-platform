@@ -3,19 +3,13 @@
 from typing import Any
 
 import pytest
-from dagster import AssetExecutionContext, asset, materialize
 from data_loading.defs.ingestion import assets
+
+from data_loading_tests.probe import in_tagged_run
 
 
 def _forced(tags: dict[str, str]) -> set[str] | None:
-    seen: list[set[str] | None] = []
-
-    @asset
-    def probe(context: AssetExecutionContext) -> None:
-        seen.append(assets.forced_canvas_courses(context))
-
-    assert materialize([probe], tags=tags).success
-    return seen[0]
+    return in_tagged_run(tags, assets.forced_canvas_courses)
 
 
 @pytest.mark.parametrize(
@@ -37,14 +31,9 @@ def test_a_tag_naming_no_course_fails_the_run(value: str) -> None:
 
 
 def _ocw_forced(tags: dict[str, str]) -> set[str] | None:
-    seen: list[set[str] | None] = []
-
-    @asset
-    def probe(context: AssetExecutionContext) -> None:
-        seen.append(assets.forced_ocw_courses(context, ["a-course"]))
-
-    assert materialize([probe], tags=tags).success
-    return seen[0]
+    return in_tagged_run(
+        tags, lambda context: assets.forced_ocw_courses(context, ["a-course"])
+    )
 
 
 @pytest.mark.parametrize(

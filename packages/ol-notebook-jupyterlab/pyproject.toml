@@ -1,0 +1,67 @@
+[build-system]
+requires = ["hatchling>=1.5.0", "hatch-nodejs-version>=0.3.2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ol-notebook-jupyterlab"
+readme = "README.md"
+license = "BSD-3-Clause"
+requires-python = ">=3.12"
+classifiers = [
+    "Framework :: Jupyter",
+    "Framework :: Jupyter :: JupyterLab",
+    "Framework :: Jupyter :: JupyterLab :: 4",
+    "Framework :: Jupyter :: JupyterLab :: Extensions",
+    "Framework :: Jupyter :: JupyterLab :: Extensions :: Prebuilt",
+    "Programming Language :: Python",
+    "Programming Language :: Python :: 3",
+]
+dependencies = [
+    "jupyter_server>=2.13.0,<3",
+    # The publisher client the `ol-notebook` command uses too.
+    "ol-notebook>=0.4.0",
+]
+# Version and description come from package.json, as in the JupyterLab
+# extension template, so the Python and JavaScript halves can't disagree.
+dynamic = ["version", "description", "authors", "urls", "keywords"]
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-jupyter[server]>=0.10"]
+# jlpm and jupyter-builder, which `jlpm build:prod` needs to build the
+# labextension (see README.md).
+build = ["jupyter-builder>=1.2.0,<2"]
+
+[tool.uv]
+constraint-dependencies = ["certifi>=2026.10.19"]  # eMudhra CA compromise: never resolve a certifi that trusts the compromised CAs
+
+[tool.uv.sources]
+ol-notebook = { path = "../ol-notebook", editable = true }
+
+[tool.hatch.version]
+source = "nodejs"
+
+[tool.hatch.metadata.hooks.nodejs]
+fields = ["description", "authors", "urls", "keywords"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["ol_notebook_jupyterlab"]
+
+[tool.hatch.build.targets.wheel.shared-data]
+"ol_notebook_jupyterlab/labextension" = "share/jupyter/labextensions/ol-notebook-jupyterlab"
+"install.json" = "share/jupyter/labextensions/ol-notebook-jupyterlab/install.json"
+"jupyter-config/server-config" = "etc/jupyter/jupyter_server_config.d"
+
+[tool.hatch.build.hooks.version]
+path = "ol_notebook_jupyterlab/_version.py"
+
+# The template's hook builds the labextension with jlpm as part of every
+# build, editable ones included, which would put Node.js and a yarn install in
+# front of `uv sync` and the pytest job. Here it has no build function and only
+# refuses to build a wheel without the labextension: run `jlpm build:prod`
+# first (README.md).
+[tool.hatch.build.hooks.jupyter-builder]
+dependencies = ["hatch-jupyter-builder>=0.5"]
+ensured-targets = [
+    "ol_notebook_jupyterlab/labextension/static/style.js",
+    "ol_notebook_jupyterlab/labextension/package.json",
+]

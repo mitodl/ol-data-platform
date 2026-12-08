@@ -798,7 +798,8 @@ class TestKeysetTables:
     def test_the_real_inventory_selects_bucket_1(self) -> None:
         """The 124 tables the 826b18 decision doc measured, plus courses_paidcourserun.
 
-        Less mitxonline/app_postgres's 29, which retired with its dlt cutover.
+        Less mitxonline/app_postgres's 29, which retired with its dlt cutover. Plus xpro
+        wagtailcore_revision once it was modeled.
         """
         selected = keyset_tables(load_units(REAL_INVENTORY))
         assert sorted(selected) == [
@@ -812,7 +813,7 @@ class TestKeysetTables:
             "xpro/app_postgres",
             "xpro/mysql",
         ]
-        assert sum(len(rows) for rows in selected.values()) == 97  # noqa: PLR2004
+        assert sum(len(rows) for rows in selected.values()) == 98  # noqa: PLR2004
 
     def test_learner_activity_tables_get_no_keyset(self) -> None:
         units = load_units(REAL_INVENTORY)

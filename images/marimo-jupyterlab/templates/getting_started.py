@@ -40,8 +40,11 @@ def _(mo):
     # Warehouse notebook
 
     A minimal starting point: connects you to the StarRocks data warehouse and
-    gives you an `engine` to query. Everything below the connection cell is
-    yours to replace.
+    gives you an `engine` to query. Make a copy to work in (right-click the file
+    in the file browser, then Duplicate) and replace everything below the
+    connection cell there. This file is replaced with the current template each
+    time your server starts; if you changed it, your version is moved to
+    `notebooks/template-backups/`.
 
     See `demo.py` for a tour of what this environment can do, and `README.md`
     for the data model.

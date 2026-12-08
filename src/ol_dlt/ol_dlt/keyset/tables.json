@@ -377,6 +377,10 @@
         "key": "id"
       },
       {
+        "table": "wagtailcore_revision",
+        "key": "id"
+      },
+      {
         "table": "wagtailimages_image",
         "key": "id"
       }
