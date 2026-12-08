@@ -412,7 +412,9 @@ seeds:
     tests:
     - not_null
   - name: name
-    description: str, the campaign's old name, as change history rows write it
+    description: str, the campaign's old name, as change history rows write it. Matched
+      exactly, so keep stray spaces such as the double space in "Prospecting  - SU
+      Interim".
     tests:
     - not_null
   tests:
