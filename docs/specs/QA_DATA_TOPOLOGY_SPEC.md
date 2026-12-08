@@ -488,7 +488,9 @@ edxorg/s3 (2/6, non-empty) and irx/bigquery (4/4, legacy JSON) are pre-existing 
 | zendesk/api | 26/26 | 2026-09-17 |
 
 A mirror copies production, so `mirror_max_age_days` measures time since the copy, not source
-freshness. global_alumni and salesforce are already months stale in production.
+freshness. global_alumni and salesforce are already months stale in production. Both units were
+retired as frozen history on 2026-12-08 (`retired.yml`), so their mirrors stopped and QA keeps
+the copies it made on 2026-11-01.
 
 ### `omit` (14)
 

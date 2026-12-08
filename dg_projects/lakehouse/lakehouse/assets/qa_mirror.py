@@ -1,6 +1,6 @@
 """Copy the singleton units' production raw tables into QA -- RFC 12711 step 6.
 
-A singleton (edxorg, emeritus, global_alumni, irx, salesforce, zendesk) has no
+A singleton (edxorg, emeritus, irx, zendesk) has no
 QA deployment to ingest from, so the QA lake holds a masked copy of production
 instead. One asset per unit; each rebuilds its tables with the CTAS that
 ``ol_dbt_cli.lib.qa_mirror`` renders from the inventory's ``mirror`` blocks.
