@@ -27,6 +27,7 @@ sources:
       description: str, the source-native turn id.
       tests:
       - not_null
+    # Sensitive: redaction keeps usernames, user IDs and IP addresses inside URLs
     - name: title_redacted
       description: str, PII-masked ticket subject/title. Null where the source turn's
         title was null.
@@ -34,7 +35,7 @@ sources:
         meta:
           openmetadata:
             tags:
-            - PII.NonSensitive
+            - PII.Sensitive
     - name: text_redacted
       description: str, PII-masked turn body. Null where the source turn's text was
         null.
@@ -42,7 +43,7 @@ sources:
         meta:
           openmetadata:
             tags:
-            - PII.NonSensitive
+            - PII.Sensitive
     - name: redaction_version
       description: str, the masking rules version (REDACTION_VERSION in ml.lib.redact)
         that produced this row. Null on rows redacted before the column existed.
@@ -171,7 +172,7 @@ sources:
         meta:
           openmetadata:
             tags:
-            - PII.NonSensitive
+            - PII.Sensitive
     - name: prompt_version
       description: str, the Opik version of the feedback-summary prompt that produced
         this row's summary. Null when the run used the prompt embedded in the code
