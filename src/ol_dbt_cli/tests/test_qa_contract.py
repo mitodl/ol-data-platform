@@ -8,6 +8,8 @@ from typing import Any
 
 import pytest
 import yaml
+from pyiceberg.schema import Schema
+from pyiceberg.types import ListType, NestedField, StringType
 
 from ol_dbt_cli.commands.validate import _check_qa_branch_contract, _update_qa_baseline
 from ol_dbt_cli.lib.dimensional_layering import load_baseline
@@ -26,6 +28,7 @@ from ol_dbt_cli.lib.qa_observation import (
     OBSERVATION_FILENAME,
     Observation,
     TableState,
+    _count_column,
     _current_snapshot,
     _live_rows,
     _SnapshotSummary,
@@ -745,6 +748,13 @@ class TestObservation:
         summary = {key: value for key, value in self._totals(5).items() if key != statistic}
         with pytest.raises(ValueError, match=f"has no {statistic} statistic"):
             _current_snapshot(self._one_snapshot(summary))
+
+    def test_a_schema_without_a_primitive_column_names_the_table(self) -> None:
+        schema = Schema(
+            NestedField(1, "tags", ListType(2, StringType(), element_required=False), required=False),
+        )
+        with pytest.raises(ValueError, match="s3://lake/raw/t has no top-level primitive column"):
+            _count_column(schema, "s3://lake/raw/t")
 
     def test_new_rows_and_new_snapshots_alone_are_not_drift(self) -> None:
         later = TableState(present=True, iceberg=True, rows=99, snapshot_at=OBSERVED_AT + timedelta(hours=6))

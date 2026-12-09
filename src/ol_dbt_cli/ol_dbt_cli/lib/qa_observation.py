@@ -28,6 +28,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
+    from pyiceberg.schema import Schema
+
     from ol_dbt_cli.lib.inventory import Unit
 
 OBSERVATION_FILENAME = "qa_observation.json"
@@ -158,8 +160,17 @@ def _scan_row_count(metadata_location: str, region: str) -> int:
     from pyiceberg.table import StaticTable  # noqa: PLC0415
 
     table = StaticTable.from_metadata(metadata_location, properties={"s3.region": region})
-    column = next(field.name for field in table.schema().fields if field.field_type.is_primitive)
+    column = _count_column(table.schema(), metadata_location)
     return table.scan(selected_fields=(column,)).count()
+
+
+def _count_column(schema: Schema, location: str) -> str:
+    """Pick the column a row-count scan reads: a top-level primitive one."""
+    for field in schema.fields:
+        if field.field_type.is_primitive:
+            return field.name
+    msg = f"{location} has no top-level primitive column to count its rows by"
+    raise ValueError(msg)
 
 
 def _live_rows(snapshot: _SnapshotSummary, scan: Callable[[], int]) -> int:
