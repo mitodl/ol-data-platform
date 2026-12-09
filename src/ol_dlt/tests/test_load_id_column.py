@@ -48,6 +48,7 @@ def test_every_source_package_is_covered() -> None:
         "edxorg_s3",
         "ga4_events",
         "google_ads",
+        "hubspot",
         "keycloak",
         "learn_ai_app",
         "mailgun",
