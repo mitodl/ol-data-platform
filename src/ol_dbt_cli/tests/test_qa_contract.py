@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 import yaml
 from pyiceberg.schema import Schema
-from pyiceberg.types import ListType, NestedField, StringType
+from pyiceberg.types import BinaryType, ListType, LongType, NestedField, StringType
 
 from ol_dbt_cli.commands.validate import _check_qa_branch_contract, _update_qa_baseline
 from ol_dbt_cli.lib.dimensional_layering import load_baseline
@@ -755,6 +755,16 @@ class TestObservation:
         )
         with pytest.raises(ValueError, match="s3://lake/raw/t has no top-level primitive column"):
             _count_column(schema, "s3://lake/raw/t")
+
+    @pytest.mark.parametrize(
+        ("fields", "column"),
+        [
+            ([NestedField(1, "payload", StringType()), NestedField(2, "id", LongType())], "id"),
+            ([NestedField(1, "payload", StringType()), NestedField(2, "blob", BinaryType())], "payload"),
+        ],
+    )
+    def test_the_count_reads_a_narrow_column_when_there_is_one(self, fields: list[NestedField], column: str) -> None:
+        assert _count_column(Schema(*fields), "s3://lake/raw/t") == column
 
     def test_new_rows_and_new_snapshots_alone_are_not_drift(self) -> None:
         later = TableState(present=True, iceberg=True, rows=99, snapshot_at=OBSERVED_AT + timedelta(hours=6))

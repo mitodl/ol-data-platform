@@ -165,12 +165,18 @@ def _scan_row_count(metadata_location: str, region: str) -> int:
 
 
 def _count_column(schema: Schema, location: str) -> str:
-    """Pick the column a row-count scan reads: a top-level primitive one."""
-    for field in schema.fields:
-        if field.field_type.is_primitive:
-            return field.name
-    msg = f"{location} has no top-level primitive column to count its rows by"
-    raise ValueError(msg)
+    """Pick the column a row-count scan reads: a top-level primitive one.
+
+    A string or binary column can hold a whole JSON document per row, so one of
+    another type is preferred, and the scan reads a few bytes a row instead.
+    """
+    from pyiceberg.types import BinaryType, StringType  # noqa: PLC0415
+
+    primitives = [field for field in schema.fields if field.field_type.is_primitive]
+    if not primitives:
+        msg = f"{location} has no top-level primitive column to count its rows by"
+        raise ValueError(msg)
+    return min(primitives, key=lambda field: isinstance(field.field_type, StringType | BinaryType)).name
 
 
 def _live_rows(snapshot: _SnapshotSummary, scan: Callable[[], int]) -> int:
