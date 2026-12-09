@@ -294,8 +294,7 @@ models:
     Learn's numbers unchanged.
 
     Counts cover what stg__posthog__learn__s3__learning_resource_events holds,
-    which starts on 2026-09-18. Until the older export hours are loaded these
-    counts are below Learn's for any resource viewed before then.
+    PostHog export hours from 2025-01-01 on.
   columns:
   - name: learning_resource_id
     description: bigint, MIT Learn's LearningResource primary key.
