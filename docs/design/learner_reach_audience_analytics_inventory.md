@@ -60,10 +60,9 @@ looks. The export is not retroactive, so an OCW history from GA4 can only
 start on the day a link is made; everything earlier stays a figure read from
 GA4's reports.
 
-UA history: OCW's UA property holds the long pre-2023 history a cumulative
-figure would need. Google announced the deletion of UA data starting in July
-2024, so unless someone exported it, that history is probably gone. Unverified:
-needs whoever owns `UA-5145472-1` to check.
+UA history: OCW's UA property is where the pre-GA4 history a cumulative
+figure would need was recorded. Whether any of it is still readable, in the
+property or in an export, is unknown and needs whoever owns `UA-5145472-1`.
 
 Consent: the OCW container has no consent-management template, no consent
 defaults, and the served HTML has no cookie banner. Nothing suppresses
