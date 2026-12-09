@@ -195,7 +195,8 @@ position:
       width: 6
     parents:
     - ROOT_ID
-    - GRID_ID
+    - TABS-enrolltrends
+    - TAB-enrolltrends
     - ROW-enrollcumulative
     type: CHART
   CHART-enrollcumulativebyrun:
@@ -209,7 +210,8 @@ position:
       width: 6
     parents:
     - ROOT_ID
-    - GRID_ID
+    - TABS-enrolltrends
+    - TAB-enrolltrends
     - ROW-enrollcumulative
     type: CHART
   CHART-enrolldaily:
@@ -223,8 +225,24 @@ position:
       width: 6
     parents:
     - ROOT_ID
-    - GRID_ID
+    - TABS-enrolltrends
+    - TAB-enrolltrends
     - ROW-enrollperiodic
+    type: CHART
+  CHART-enrolllastupdated:
+    children: []
+    id: CHART-enrolllastupdated
+    meta:
+      chartId: 900107
+      height: 19
+      sliceName: Latest Course Run Enrollment Activity Date
+      uuid: ec00808e-f000-4f3c-b810-66ae1b5884b1
+      width: 8
+    parents:
+    - ROOT_ID
+    - TABS-enrolltrends
+    - TAB-enrollhelp
+    - ROW-enrolllastupdated
     type: CHART
   CHART-enrollsummary:
     children: []
@@ -237,7 +255,8 @@ position:
       width: 12
     parents:
     - ROOT_ID
-    - GRID_ID
+    - TABS-enrolltrends
+    - TAB-enrolltrends
     - ROW-enrollsummary
     type: CHART
   CHART-enrolltotals:
@@ -251,7 +270,8 @@ position:
       width: 12
     parents:
     - ROOT_ID
-    - GRID_ID
+    - TABS-enrolltrends
+    - TAB-enrolltrends
     - ROW-enrolltotals
     type: CHART
   CHART-enrollweekly:
@@ -265,17 +285,13 @@ position:
       width: 6
     parents:
     - ROOT_ID
-    - GRID_ID
+    - TABS-enrolltrends
+    - TAB-enrolltrends
     - ROW-enrollperiodic
     type: CHART
   DASHBOARD_VERSION_KEY: v2
   GRID_ID:
-    children:
-    - ROW-enrollintro
-    - ROW-enrolltotals
-    - ROW-enrollcumulative
-    - ROW-enrollperiodic
-    - ROW-enrollsummary
+    children: []
     id: GRID_ID
     parents:
     - ROOT_ID
@@ -285,6 +301,35 @@ position:
     meta:
       text: Course Run Enrollment Trends
     type: HEADER
+  MARKDOWN-enrollchangelog:
+    children: []
+    id: MARKDOWN-enrollchangelog
+    meta:
+      code: |-
+        ### Change Log
+
+        **12/9/26**: First release.
+      height: 30
+      width: 8
+    parents:
+    - ROOT_ID
+    - TABS-enrolltrends
+    - TAB-enrollhelp
+    - ROW-enrollchangelog
+    type: MARKDOWN
+  MARKDOWN-enrolldocs:
+    children: []
+    id: MARKDOWN-enrolldocs
+    meta:
+      code: '[Column definitions](https://mitodl.github.io/ol-data-platform/#!/model/model.open_learning.courserun_enrollment_activity_report)'
+      height: 9
+      width: 8
+    parents:
+    - ROOT_ID
+    - TABS-enrolltrends
+    - TAB-enrollhelp
+    - ROW-enrolldocs
+    type: MARKDOWN
   MARKDOWN-enrollintro:
     children: []
     id: MARKDOWN-enrollintro
@@ -300,14 +345,26 @@ position:
       width: 12
     parents:
     - ROOT_ID
-    - GRID_ID
+    - TABS-enrolltrends
+    - TAB-enrolltrends
     - ROW-enrollintro
     type: MARKDOWN
   ROOT_ID:
     children:
-    - GRID_ID
+    - TABS-enrolltrends
     id: ROOT_ID
     type: ROOT
+  ROW-enrollchangelog:
+    children:
+    - MARKDOWN-enrollchangelog
+    id: ROW-enrollchangelog
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    parents:
+    - ROOT_ID
+    - TABS-enrolltrends
+    - TAB-enrollhelp
+    type: ROW
   ROW-enrollcumulative:
     children:
     - CHART-enrollcumulative
@@ -317,7 +374,19 @@ position:
       background: BACKGROUND_TRANSPARENT
     parents:
     - ROOT_ID
-    - GRID_ID
+    - TABS-enrolltrends
+    - TAB-enrolltrends
+    type: ROW
+  ROW-enrolldocs:
+    children:
+    - MARKDOWN-enrolldocs
+    id: ROW-enrolldocs
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    parents:
+    - ROOT_ID
+    - TABS-enrolltrends
+    - TAB-enrollhelp
     type: ROW
   ROW-enrollintro:
     children:
@@ -327,7 +396,19 @@ position:
       background: BACKGROUND_TRANSPARENT
     parents:
     - ROOT_ID
-    - GRID_ID
+    - TABS-enrolltrends
+    - TAB-enrolltrends
+    type: ROW
+  ROW-enrolllastupdated:
+    children:
+    - CHART-enrolllastupdated
+    id: ROW-enrolllastupdated
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    parents:
+    - ROOT_ID
+    - TABS-enrolltrends
+    - TAB-enrollhelp
     type: ROW
   ROW-enrollperiodic:
     children:
@@ -338,7 +419,8 @@ position:
       background: BACKGROUND_TRANSPARENT
     parents:
     - ROOT_ID
-    - GRID_ID
+    - TABS-enrolltrends
+    - TAB-enrolltrends
     type: ROW
   ROW-enrollsummary:
     children:
@@ -348,7 +430,8 @@ position:
       background: BACKGROUND_TRANSPARENT
     parents:
     - ROOT_ID
-    - GRID_ID
+    - TABS-enrolltrends
+    - TAB-enrolltrends
     type: ROW
   ROW-enrolltotals:
     children:
@@ -358,8 +441,48 @@ position:
       background: BACKGROUND_TRANSPARENT
     parents:
     - ROOT_ID
-    - GRID_ID
+    - TABS-enrolltrends
+    - TAB-enrolltrends
     type: ROW
+  TAB-enrollhelp:
+    children:
+    - ROW-enrolldocs
+    - ROW-enrolllastupdated
+    - ROW-enrollchangelog
+    id: TAB-enrollhelp
+    meta:
+      defaultText: Tab title
+      placeholder: Tab title
+      text: Help
+    parents:
+    - ROOT_ID
+    - TABS-enrolltrends
+    type: TAB
+  TAB-enrolltrends:
+    children:
+    - ROW-enrollintro
+    - ROW-enrolltotals
+    - ROW-enrollcumulative
+    - ROW-enrollperiodic
+    - ROW-enrollsummary
+    id: TAB-enrolltrends
+    meta:
+      defaultText: Tab title
+      placeholder: Tab title
+      text: Enrollment Trends
+    parents:
+    - ROOT_ID
+    - TABS-enrolltrends
+    type: TAB
+  TABS-enrolltrends:
+    children:
+    - TAB-enrolltrends
+    - TAB-enrollhelp
+    id: TABS-enrolltrends
+    meta: {}
+    parents:
+    - ROOT_ID
+    type: TABS
 published: true
 slug: course-run-enrollment-trends
 theme_uuid: null

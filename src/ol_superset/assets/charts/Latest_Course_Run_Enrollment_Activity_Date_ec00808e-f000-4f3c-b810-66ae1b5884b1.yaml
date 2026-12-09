@@ -1,0 +1,38 @@
+cache_timeout: null
+certification_details: null
+certified_by: null
+dataset_uuid: ac5fd987-80e7-46bc-85cd-56bdef2711d2  # courserun_enrollment_activity_report
+description: null
+params:
+  adhoc_filters:
+  - clause: WHERE
+    comparator: No filter
+    expressionType: SIMPLE
+    operator: TEMPORAL_RANGE
+    subject: activity_date
+  all_columns: []
+  extra_form_data: {}
+  groupby: []
+  metrics:
+  - aggregate: MAX
+    column:
+      column_name: activity_date
+      is_dttm: true
+      type: DATE
+    expressionType: SIMPLE
+    hasCustomLabel: true
+    label: Latest Activity Date
+    sqlExpression: null
+  order_by_cols: []
+  percent_metrics: []
+  query_mode: aggregate
+  row_limit: 1000
+  server_page_length: 10
+  table_timestamp_format: smart_date
+  temporal_columns_lookup:
+    activity_date: true
+  viz_type: table
+slice_name: Latest Course Run Enrollment Activity Date
+uuid: ec00808e-f000-4f3c-b810-66ae1b5884b1
+version: 1.0.0
+viz_type: table
