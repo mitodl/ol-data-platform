@@ -571,14 +571,15 @@ iceberg_dbt_layer_orphan_files_schedule = ScheduleDefinition(
 
 # Regenerate dbt docs artifacts (manifest.json + catalog.json) for OpenMetadata
 # once daily. Decoupled from model materialization because catalog generation
-# recompiles the whole project and queries every relation. Default STOPPED; enable
-# in production via the Dagster UI or Terraform after verifying the first run.
+# recompiles the whole project and queries every relation. Default RUNNING so it
+# starts on its first deploy to an environment that registers it (QA); production
+# keeps the state it was switched on with.
 dbt_docs_artifacts_schedule = ScheduleDefinition(
     name="dbt_docs_artifacts_daily",
     job=dbt_docs_artifacts_job,
     cron_schedule="0 4 * * *",
     execution_timezone="UTC",
-    default_status=DefaultScheduleStatus.STOPPED,
+    default_status=DefaultScheduleStatus.RUNNING,
 )
 
 # Builds the tag:starrocks dbt models against StarRocks, then refreshes their
