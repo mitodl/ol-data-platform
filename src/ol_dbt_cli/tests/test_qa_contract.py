@@ -8,6 +8,8 @@ from typing import Any
 
 import pytest
 import yaml
+from pyiceberg.schema import Schema
+from pyiceberg.types import BinaryType, ListType, LongType, NestedField, StringType
 
 from ol_dbt_cli.commands.validate import _check_qa_branch_contract, _update_qa_baseline
 from ol_dbt_cli.lib.dimensional_layering import load_baseline
@@ -26,7 +28,10 @@ from ol_dbt_cli.lib.qa_observation import (
     OBSERVATION_FILENAME,
     Observation,
     TableState,
+    _count_column,
     _current_snapshot,
+    _live_rows,
+    _SnapshotSummary,
     load_observation,
     observation_drift,
     observed_tables,
@@ -692,27 +697,74 @@ class TestObservation:
         assert "raw__mailgun__api__events" not in tables
         assert "raw__emeritus__bigquery__api_enrollments" in tables
 
+    @staticmethod
+    def _totals(records: int, position_deletes: int = 0, equality_deletes: int = 0) -> dict[str, str]:
+        return {
+            "total-records": str(records),
+            "total-position-deletes": str(position_deletes),
+            "total-equality-deletes": str(equality_deletes),
+        }
+
+    @staticmethod
+    def _one_snapshot(summary: dict[str, str]) -> dict[str, Any]:
+        return {
+            "location": "s3://lake/raw/t",
+            "current-snapshot-id": 1,
+            "snapshots": [{"snapshot-id": 1, "timestamp-ms": 0, "summary": summary}],
+        }
+
     def test_current_snapshot_reads_the_current_one(self) -> None:
         metadata = {
             "current-snapshot-id": 2,
             "snapshots": [
-                {"snapshot-id": 1, "timestamp-ms": 0, "summary": {"total-records": "5"}},
-                {"snapshot-id": 2, "timestamp-ms": 1_758_153_600_000, "summary": {"total-records": "0"}},
+                {"snapshot-id": 1, "timestamp-ms": 0, "summary": self._totals(5)},
+                {"snapshot-id": 2, "timestamp-ms": 1_758_153_600_000, "summary": self._totals(0)},
             ],
         }
-        assert _current_snapshot(metadata) == (0, datetime(2025, 9, 18, tzinfo=UTC))
+        assert _current_snapshot(metadata) == _SnapshotSummary(0, 0, datetime(2025, 9, 18, tzinfo=UTC))
 
     def test_no_current_snapshot(self) -> None:
-        assert _current_snapshot({"current-snapshot-id": -1, "snapshots": []}) == (None, None)
+        assert _current_snapshot({"current-snapshot-id": -1, "snapshots": []}) is None
 
-    def test_missing_total_records_fails_instead_of_reading_as_empty(self) -> None:
-        metadata = {
-            "location": "s3://lake/raw/t",
-            "current-snapshot-id": 1,
-            "snapshots": [{"snapshot-id": 1, "timestamp-ms": 0, "summary": {"operation": "append"}}],
-        }
-        with pytest.raises(ValueError, match="has no total-records statistic"):
+    def test_a_table_without_position_deletes_is_counted_from_its_summary(self) -> None:
+        snapshot = _current_snapshot(self._one_snapshot(self._totals(10)))
+        assert snapshot is not None
+        assert _live_rows(snapshot, scan=lambda: pytest.fail("scanned a table with no deletes")) == 10
+
+    def test_a_table_with_position_deletes_is_counted_by_scan(self) -> None:
+        # Neither the total nor total minus deletes: a dangling delete file
+        # (pyiceberg's overwrite keeps them) makes the subtraction too low.
+        snapshot = _current_snapshot(self._one_snapshot(self._totals(10, position_deletes=12)))
+        assert snapshot is not None
+        assert _live_rows(snapshot, scan=lambda: 7) == 7
+
+    def test_equality_deletes_fail_instead_of_over_counting(self) -> None:
+        metadata = self._one_snapshot(self._totals(10, equality_deletes=3))
+        with pytest.raises(ValueError, match="has equality deletes"):
             _current_snapshot(metadata)
+
+    @pytest.mark.parametrize("statistic", ["total-records", "total-position-deletes", "total-equality-deletes"])
+    def test_missing_total_fails_instead_of_miscounting(self, statistic: str) -> None:
+        summary = {key: value for key, value in self._totals(5).items() if key != statistic}
+        with pytest.raises(ValueError, match=f"has no {statistic} statistic"):
+            _current_snapshot(self._one_snapshot(summary))
+
+    def test_a_schema_without_a_primitive_column_names_the_table(self) -> None:
+        schema = Schema(
+            NestedField(1, "tags", ListType(2, StringType(), element_required=False), required=False),
+        )
+        with pytest.raises(ValueError, match="s3://lake/raw/t has no top-level primitive column"):
+            _count_column(schema, "s3://lake/raw/t")
+
+    @pytest.mark.parametrize(
+        ("fields", "column"),
+        [
+            ([NestedField(1, "payload", StringType()), NestedField(2, "id", LongType())], "id"),
+            ([NestedField(1, "payload", StringType()), NestedField(2, "blob", BinaryType())], "payload"),
+        ],
+    )
+    def test_the_count_reads_a_narrow_column_when_there_is_one(self, fields: list[NestedField], column: str) -> None:
+        assert _count_column(Schema(*fields), "s3://lake/raw/t") == column
 
     def test_new_rows_and_new_snapshots_alone_are_not_drift(self) -> None:
         later = TableState(present=True, iceberg=True, rows=99, snapshot_at=OBSERVED_AT + timedelta(hours=6))
