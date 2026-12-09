@@ -196,14 +196,28 @@ def test_multi_asset_sensor_cursor_reads_as_nothing_ingested(
     """Production's stored cursor was written by the multi_asset_sensor version,
     keyed by str(AssetKey) with [partition, storage_id, trailing] values. The
     first tick after deploy must launch an ingest, not fail to parse it or treat
-    the upstream materializations as already ingested.
+    the upstream materializations as already ingested. Once that ingest
+    succeeds, the cursor holds only this sensor's own keys.
     """
-    dg.materialize([_archive_table_a], instance=instance)
-    (record,) = instance.fetch_materializations(_TABLE_A_KEY, limit=1).records
-    legacy_cursor = json.dumps({str(_TABLE_A_KEY): [None, record.storage_id, {}]})
+    dg.materialize([_archive_table_a, _archive_table_b], instance=instance)
+    records = {
+        key: instance.fetch_materializations(key, limit=1).records[0]
+        for key in (_TABLE_A_KEY, _TABLE_B_KEY)
+    }
+    legacy_cursor = json.dumps(
+        {str(key): [None, r.storage_id, {}] for key, r in records.items()}
+    )
 
-    result, _ = _evaluate(instance, cursor=legacy_cursor)
-    assert isinstance(result, dg.RunRequest)
+    first, cursor = _evaluate(instance, cursor=legacy_cursor)
+    assert isinstance(first, dg.RunRequest)
+    _create_attempt(instance, first, dg.DagsterRunStatus.SUCCESS)
+
+    second, cursor = _evaluate(instance, cursor=cursor)
+    assert isinstance(second, dg.SkipReason)
+    assert cursor is not None
+    assert json.loads(cursor) == {
+        key.to_user_string(): r.storage_id for key, r in records.items()
+    }
 
 
 def test_new_materialization_during_a_failure_retries_the_combined_batch(
