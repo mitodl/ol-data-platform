@@ -442,6 +442,11 @@ def point_counts_by_category(
     Both are read from scrolled payloads: strict mode refuses a count or facet
     filtered on ``file_type``, which has no payload index, so every point is read.
 
+    Each page starts at the next point id, not at a position, so a point present
+    for the whole scroll is counted once however the collection changes. A point
+    written or deleted during the scroll may or may not be counted, so the counts
+    are approximate under concurrent writes.
+
     :param client: a client for Learn's cluster
     :param collection: the collection
     :param batch_size: points per page
