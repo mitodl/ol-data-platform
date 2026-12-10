@@ -64,10 +64,16 @@ def build_oll_definitions(
     ]
     run_assets = [oll_course_xml, *extraction_assets]
     failed_partition_checks = build_failed_partition_checks(run_assets)
+    # Running by default in production, so nothing has to be switched on by
+    # hand. Only production's landing zone holds archives.
+    in_production = DAGSTER_ENV == "production"
     production_only = (
         DefaultScheduleStatus.RUNNING
-        if DAGSTER_ENV == "production"
+        if in_production
         else DefaultScheduleStatus.STOPPED
+    )
+    production_sensor = (
+        DefaultSensorStatus.RUNNING if in_production else DefaultSensorStatus.STOPPED
     )
     return Definitions(
         assets=[oll_course_archive, *run_assets],
@@ -86,7 +92,7 @@ def build_oll_definitions(
                 ),
                 asset_selection=[oll_course_xml],
                 job=None,
-                default_status=DefaultSensorStatus.STOPPED,
+                default_status=production_sensor,
                 minimum_interval_seconds=24 * 60 * 60,
                 evaluation_fn=oll_course_archive_sensor,
             ),
@@ -94,6 +100,7 @@ def build_oll_definitions(
                 f"{OLL_DEPLOYMENT}_openedx_automation_sensor",
                 minimum_interval_seconds=300,
                 target=run_assets,
+                default_status=production_sensor,
             ),
         ],
         resources={
