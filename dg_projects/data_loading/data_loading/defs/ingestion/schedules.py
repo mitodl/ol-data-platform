@@ -230,8 +230,9 @@ xpro_app_ingest_schedule = (
     if xpro_app_assets
     else None
 )
-# Defined only where the assets are (see MAILGUN_DLT_ENVIRONMENTS). Daily, the
-# cadence of the Airbyte connection that loaded the unit before the dlt cutover.
+# Defined only where the assets are (see MAILGUN_DLT_ENVIRONMENTS). Daily (every
+# 24 hours), the cadence of the deleted Airbyte connection that loaded the unit
+# before the dlt cutover.
 # No default_status: it deploys stopped, and the production cutover starts it
 # after the first hand-run load is compared with the Airbyte archive.
 mailgun_ingest_schedule = (
