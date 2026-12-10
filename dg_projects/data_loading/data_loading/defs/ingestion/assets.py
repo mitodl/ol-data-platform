@@ -36,6 +36,7 @@ from ol_dlt.sources import (
     edxapp,
     edxorg_program_reports,
     edxorg_s3,
+    ga4_api,
     ga4_events,
     google_ads,
     keycloak,
@@ -903,6 +904,17 @@ search_console_api_assets = build_batched_assets(
     pipeline=search_console_api.search_console_api_pipeline,
     translator=RawDataDltTranslator(),
 )
+# Each GA4 property's days before its BigQuery export, read once from the Data
+# API and launched by hand: they have no schedule.
+ga4_api_assets = [
+    build_batched_assets(
+        name=f"ga4_api_{property_name}_ingest",
+        build_source=partial(ga4_api.build_source, property_name),
+        pipeline=ga4_api.ga4_api_pipeline_for(property_name),
+        translator=RawDataDltTranslator(),
+    )
+    for property_name in ga4_api.PROPERTIES
+]
 
 
 # One load covers at most ocw_content.BUDGET_BYTES of course files, and each
@@ -1046,6 +1058,7 @@ defs = Definitions(
             ga4_events_assets,
             *search_console_assets,
             search_console_api_assets,
+            *ga4_api_assets,
             ocw_content_assets,
             canvas_content_assets,
             ocw_course_load_assets,
