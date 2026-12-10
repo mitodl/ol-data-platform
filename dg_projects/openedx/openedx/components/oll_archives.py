@@ -34,6 +34,8 @@ from openedx.lib.assets_helper import (
 )
 from openedx.sensors.oll import oll_course_archive_sensor
 
+DEPLOYED_ENVIRONMENTS = ("qa", "production")
+
 # The Open edX extraction assets that work from a course export alone. The
 # deployments' others need the LMS (course_structure), Studio (course_xml) or
 # Learn's webhook, which OLL's archives replace.
@@ -64,16 +66,19 @@ def build_oll_definitions(
     ]
     run_assets = [oll_course_xml, *extraction_assets]
     failed_partition_checks = build_failed_partition_checks(run_assets)
-    # Running by default in production, so nothing has to be switched on by
-    # hand. Only production's landing zone holds archives.
-    in_production = DAGSTER_ENV == "production"
+    # The failed-partition inventory runs in production only, as for the
+    # deployments. The sensors run by default wherever the landing zone holds
+    # the archives (QA has a copy of production's), so nothing has to be
+    # switched on by hand.
     production_only = (
         DefaultScheduleStatus.RUNNING
-        if in_production
+        if DAGSTER_ENV == "production"
         else DefaultScheduleStatus.STOPPED
     )
-    production_sensor = (
-        DefaultSensorStatus.RUNNING if in_production else DefaultSensorStatus.STOPPED
+    deployed_sensor = (
+        DefaultSensorStatus.RUNNING
+        if DAGSTER_ENV in DEPLOYED_ENVIRONMENTS
+        else DefaultSensorStatus.STOPPED
     )
     return Definitions(
         assets=[oll_course_archive, *run_assets],
@@ -92,7 +97,7 @@ def build_oll_definitions(
                 ),
                 asset_selection=[oll_course_xml],
                 job=None,
-                default_status=production_sensor,
+                default_status=deployed_sensor,
                 minimum_interval_seconds=24 * 60 * 60,
                 evaluation_fn=oll_course_archive_sensor,
             ),
@@ -100,7 +105,7 @@ def build_oll_definitions(
                 f"{OLL_DEPLOYMENT}_openedx_automation_sensor",
                 minimum_interval_seconds=300,
                 target=run_assets,
-                default_status=production_sensor,
+                default_status=deployed_sensor,
             ),
         ],
         resources={
