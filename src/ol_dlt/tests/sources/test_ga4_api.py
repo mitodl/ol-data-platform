@@ -87,25 +87,26 @@ class FakeSession:
         last = date.fromisoformat(date_range["endDate"])
         if first.isoformat()[:7] in self.EMPTY_MONTHS:
             return FakeResponse(json_data={"rowCount": 0})
-        by_day = [d["name"] for d in json["dimensions"]] == ["date", "hostName"]
+        dimensions = [d["name"] for d in json["dimensions"]]
         days = (
             [
                 date.fromordinal(ordinal)
                 for ordinal in range(first.toordinal(), last.toordinal() + 1)
             ]
-            if by_day
+            if "date" in dimensions
             else [None]
         )
+        hosts = self.HOSTS if "hostName" in dimensions else (None,)
         report = [
             {
                 "dimensionValues": [
                     *([{"value": day.strftime("%Y%m%d")}] if day else []),
-                    {"value": host},
+                    *([{"value": host}] if host else []),
                 ],
                 "metricValues": [{"value": str(n)} for n in range(6)],
             }
             for day in days
-            for host in self.HOSTS
+            for host in hosts
         ]
         page = report[json["offset"] : json["offset"] + json["limit"]]
         return FakeResponse(json_data={"rows": page, "rowCount": len(report)})
@@ -140,16 +141,38 @@ def test_run_report_pages_until_row_count(monkeypatch: pytest.MonkeyPatch) -> No
 def test_user_counts_name_the_period_each_row_covers() -> None:
     session = FakeSession()
     december = (date(2021, 12, 1), date(2021, 12, 31))
-    daily = list(ga4_api.user_counts(session, "1", grain="day", period=december))
-    monthly = list(ga4_api.user_counts(session, "1", grain="month", period=december))
+    daily = list(
+        ga4_api.user_counts(session, "1", grain="day", period=december, by_host=True)
+    )
+    monthly = list(
+        ga4_api.user_counts(session, "1", grain="month", period=december, by_host=True)
+    )
     assert len(daily) == 62  # noqa: PLR2004
     assert daily[0]["period_start"] == daily[0]["period_end"] == date(2021, 12, 1)
     assert [(row["period_start"], row["period_end"]) for row in monthly] == [
         december,
         december,
     ]
+    assert monthly[0]["host_name"] == "ocw.mit.edu"
     assert monthly[0]["activeUsers"] == 0
     assert monthly[0]["eventCount"] == 5  # noqa: PLR2004
+
+
+def test_property_totals_are_read_without_the_host_dimension() -> None:
+    session = FakeSession()
+    december = (date(2021, 12, 1), date(2021, 12, 31))
+    (total,) = ga4_api.user_counts(
+        session, "1", grain="month", period=december, by_host=False
+    )
+    assert session.requests[0]["dimensions"] == []
+    assert total["host_name"] is None
+    assert (total["period_start"], total["period_end"]) == december
+    daily = list(
+        ga4_api.user_counts(session, "1", grain="day", period=december, by_host=False)
+    )
+    assert session.requests[1]["dimensions"] == [{"name": "date"}]
+    assert len(daily) == 31  # noqa: PLR2004
+    assert {row["host_name"] for row in daily} == {None}
 
 
 @dataclass
@@ -251,6 +274,37 @@ def test_a_property_without_an_export_ends_on_its_fixed_day(
     assert ("year", date(2022, 1, 1)) in {
         (row["grain"], row["period_start"]) for row in rows
     }
+
+
+@pytest.mark.integration
+def test_a_run_stopped_by_processing_reads_no_partial_year(
+    test_profile: Path,  # noqa: ARG001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A year is read only at its last month, not at the last processed one."""
+    monkeypatch.setattr(ga4_api, "authorized_session", FakeSession)
+    monkeypatch.setattr(ga4_api, "END_DATES", {"ocw": date(2022, 3, 31)})
+    pipeline = config.pipeline_for("ga4", pipeline_name="ga4_api_processing")
+
+    def run(processed: date) -> set[tuple[str, date, date, str | None]]:
+        monkeypatch.setattr(ga4_api, "processed_through", lambda _today: processed)
+        pipeline.run(ga4_api.ga4_api_source("ocw"), loader_file_format="parquet")
+        return {
+            (row["grain"], row["period_start"], row["period_end"], row["host_name"])
+            for row in _rows(pipeline)
+        }
+
+    # Processed through January: 2021 closes in December, 2022 is not read.
+    first = run(date(2022, 1, 31))
+    years = {(start, end) for grain, start, end, _ in first if grain == "year"}
+    assert years == {(START, date(2021, 12, 31))}
+    assert ("month", date(2022, 1, 1), date(2022, 1, 31), None) in first
+    # Once March is processed, 2022 closes at the configured end.
+    second = run(date(2022, 4, 30))
+    years = {(start, end) for grain, start, end, _ in second if grain == "year"}
+    assert years == {(START, date(2021, 12, 31)), (date(2022, 1, 1), date(2022, 3, 31))}
+    hosts = {host for grain, _, end, host in second if grain == "year"}
+    assert hosts == {None, *FakeSession.HOSTS}
 
 
 class EmptyStartSession(FakeSession):

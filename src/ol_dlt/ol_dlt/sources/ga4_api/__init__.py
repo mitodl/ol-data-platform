@@ -5,16 +5,23 @@ link on. The days before it are read once from the Data API's aggregated
 reports into ``raw__ga4__<property>__api__user_counts``, a table per property
 of its own, so the API's aggregates are never mixed with the export's events.
 
-A user count cannot be summed across days: a user active on three days of a
-month is in all three daily counts. So each month is read at up to three
-grains, each its own rows naming the period they cover:
+A user count cannot be summed across days or hosts: a user active on three
+days of a month is in all three daily counts, and one who reads two hosts
+(e.g. ocw.mit.edu and a mirror) is in both hosts' counts. So each month is
+read at up to three grains, each its own rows naming the period they cover:
 
-- ``day``: per day and host name.
-- ``month``: per host name over the whole month.
-- ``year``: per host name over the calendar year, read with its last month.
+- ``day``: per day.
+- ``month``: over the whole month.
+- ``year``: over the calendar year, read with the year's last month.
+
+Each grain is read twice: once for the whole property (``host_name`` null), the
+distinct count to report, and once per host name.
 
 Periods are clipped to the backfill's range, so the first and last month and
 year can be partial. ``period_start`` and ``period_end`` say what a row covers.
+A year is read only once its last month is: December, or the month of the
+range's configured end. A run that stops earlier, at the last processed month,
+reads no year, so no row covers part of a year the range goes on into.
 
 The range starts on the day the property was created (the Admin API's
 ``createTime``). A property in ``END_DATES`` ends on that day; any other ends
@@ -24,9 +31,10 @@ finished processing, so a month is never recorded as loaded while it is still
 being counted. A month the API returns nothing for still moves the cursor past
 it.
 
-The calling identity needs read access on the GA4 property. In QA and
-production that is ``dagster-loading-<tier>@mitol01``, added in GA4 Admin >
-Property access management. Locally it is whoever ran
+The calling identity needs read access on the GA4 property. In production that
+is ``dagster-loading-production@mitol01``, added as Viewer in GA4 Admin >
+Property access management (the inventory unit is ``qa: omit``). Locally it is
+whoever ran
 ``gcloud auth application-default login --scopes=openid,https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/analytics.readonly``.
 
 Run standalone:
@@ -207,6 +215,7 @@ def user_counts(
     *,
     grain: Grain,
     period: tuple[date, date],
+    by_host: bool,
 ) -> Iterator[dict[str, Any]]:
     """Yield one grain's rows for a period, as the raw table stores them.
 
@@ -215,11 +224,15 @@ def user_counts(
     :param grain: ``day`` reads a row per day; ``month`` and ``year`` read the
         whole period as one.
     :param period: ``(first, last)`` day, inclusive.
+    :param by_host: Read a row per host name, or one for the whole property
+        with ``host_name`` None.
 
     :returns: One dict per row.
     :rtype: Iterator[dict[str, Any]]
     """
-    dimensions = ("date", "hostName") if grain == "day" else ("hostName",)
+    dimensions = (("date",) if grain == "day" else ()) + (
+        ("hostName",) if by_host else ()
+    )
     for row in run_report(session, property_id, period=period, dimensions=dimensions):
         if grain == "day":
             day = datetime.strptime(row.pop("date"), "%Y%m%d").date()  # noqa: DTZ007
@@ -230,7 +243,7 @@ def user_counts(
             "grain": grain,
             "period_start": covered[0],
             "period_end": covered[1],
-            "host_name": row.pop("hostName"),
+            "host_name": row.pop("hostName") if by_host else None,
             **{metric: int(row[metric]) for metric in METRICS},
         }
 
@@ -319,12 +332,12 @@ def ga4_api_source(
         session = authorized_session()
         start = start_date or property_created(session, property_id)
         if end_date:
-            end = end_date
+            range_end = end_date
         elif property_name in END_DATES:
-            end = END_DATES[property_name]
+            range_end = END_DATES[property_name]
         else:
-            end = first_export_date(property_id) - timedelta(days=1)
-        end = min(end, processed_through(datetime.now(UTC).date()))
+            range_end = first_export_date(property_id) - timedelta(days=1)
+        end = min(range_end, processed_through(datetime.now(UTC).date()))
         stored = state.get(_STATE_KEY)
         months = months_to_load(
             last_loaded=date.fromisoformat(stored) if stored else None,
@@ -348,21 +361,28 @@ def ga4_api_source(
                 break
             retrieved_at = datetime.now(UTC)
             rows = 0
-            for row in user_counts(session, property_id, grain="day", period=month):
-                rows += 1
-                yield {**row, "retrieved_at": retrieved_at}
-            # A month with no daily rows has no monthly ones either.
-            periods: list[tuple[Grain, tuple[date, date]]] = (
-                [("month", month)] if rows else []
-            )
-            if year := year_period(month, start=start, end=end):
+            periods: list[tuple[Grain, tuple[date, date]]] = [
+                ("day", month),
+                ("month", month),
+            ]
+            # Against the configured end, not the processed one, so a run cut
+            # short by processing reads no year it has not reached the end of.
+            if year := year_period(month, start=start, end=range_end):
                 periods.append(("year", year))
             for grain, period in periods:
-                for row in user_counts(
-                    session, property_id, grain=grain, period=period
-                ):
-                    rows += 1
-                    yield {**row, "retrieved_at": retrieved_at}
+                # A month with no daily rows has no monthly ones either.
+                if grain == "month" and not rows:
+                    continue
+                for by_host in (False, True):
+                    for row in user_counts(
+                        session,
+                        property_id,
+                        grain=grain,
+                        period=period,
+                        by_host=by_host,
+                    ):
+                        rows += 1
+                        yield {**row, "retrieved_at": retrieved_at}
             months_with_rows += bool(rows)
             # dlt persists resource state with the load that carried these rows.
             state[_STATE_KEY] = month[0].replace(day=1).isoformat()
