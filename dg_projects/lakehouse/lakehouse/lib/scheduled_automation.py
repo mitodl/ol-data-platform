@@ -138,8 +138,9 @@ SCHEDULE_ENVIRONMENTS: Mapping[str, frozenset[str]] = {
     # without one.
     "dbt_docs_artifacts_daily": frozenset({"qa", "production"}),
     # `dbt source freshness`, publishing sources.json for OpenMetadata.
-    # Production-only: it reports on the production sources. Its job is
-    # registered in `jobs` in every environment, as the docs job is, so a
+    # Production-only. Since #2508 a QA run would report QA's raw sources;
+    # whether QA's OpenMetadata should carry that is not decided here. Its job
+    # is registered in `jobs` in every environment, as the docs job is, so a
     # deliberate run elsewhere stays possible.
     "dbt_source_freshness_daily": frozenset({"production"}),
     # The only execution path for the PostHog staging model: it is fed by a dlt

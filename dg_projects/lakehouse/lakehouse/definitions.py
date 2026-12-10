@@ -896,10 +896,9 @@ resources_dict = {
 if not SKIP_AIRBYTE:
     resources_dict["airbyte"] = airbyte_workspace
 
-# OpenMetadata catalogs production's lake relations. The sensors and schedule
-# these feed are registered in production only, and other environments' manifests
-# name other relations (QA's schemas are ol_warehouse_qa_*, which OpenMetadata
-# does not catalog). The service and database are set per deployment so the
+# The sensors and schedule these feed are registered in production only, so no
+# other environment reads the mapping, and the default database names
+# production's lake. The service and database are set per deployment so the
 # mapping can follow the lake to its new OpenMetadata service; the database fills
 # in for a StarRocks manifest, whose lake nodes name none.
 openmetadata_table_fqns = (

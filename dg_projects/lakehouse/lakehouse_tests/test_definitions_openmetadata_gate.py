@@ -1,11 +1,11 @@
 """definitions.py maps OpenMetadata tables in production only.
 
 Read statically, like test_definitions_schedule_ids.py, because nothing in CI
-imports the code location. QA's manifest names ol_warehouse_qa_* relations,
-which OpenMetadata does not catalog, so mapping them would only push results
-for tables that do not exist there. (Before the mapping took a database for
-StarRocks nodes, which name none, the 50a09c38 image crash-looped in QA on an
-ungated mapping.)
+imports the code location. The sensors that read the mapping register in
+production only, and its default database is production's lake, so a QA
+mapping would name production tables for QA's relations. (Before the mapping
+took a database for StarRocks nodes, which name none, the 50a09c38 image
+crash-looped in QA on an ungated mapping.)
 """
 
 import ast
