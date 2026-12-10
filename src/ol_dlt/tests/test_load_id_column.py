@@ -46,6 +46,7 @@ def test_every_source_package_is_covered() -> None:
         "edxapp",
         "edxorg_program_reports",
         "edxorg_s3",
+        "ga4_api",
         "ga4_events",
         "google_ads",
         "hubspot",

@@ -36,7 +36,7 @@ class FakeSession:
 
     EMPTY_DAYS: frozenset[str] = frozenset()
 
-    def __init__(self) -> None:
+    def __init__(self, *_scopes: object) -> None:
         self.requests: list[dict[str, Any]] = []
 
     def post(self, url: str, *, json: dict[str, Any], timeout: int) -> FakeResponse:  # noqa: ARG002
