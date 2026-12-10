@@ -46,10 +46,12 @@ Credentials are resolved at run time. The qa and production profiles read the
 portal's private app token from Vault (``HUBSPOT_VAULT_MOUNT``/
 ``HUBSPOT_VAULT_PATH``, key ``<deployment>_private_app_token``); any other
 profile reads HUBSPOT_PRIVATE_APP_TOKEN. The private app needs read access to
-everything below: the ``crm.objects.*.read`` and ``crm.schemas.*.read`` scopes
-for each object in ``CRM_OBJECTS``, ``crm.objects.owners.read``, ``e-commerce``
-(line items and products), ``tickets``, ``sales-email-read`` (email
-engagements) and ``forms``.
+everything below: ``crm.objects.<object>.read`` for each object in
+``CRM_OBJECTS`` (HubSpot's older names for products and tickets are
+``e-commerce`` and ``tickets``), ``crm.schemas.<object>.read`` for contacts,
+companies, deals and line items (the only objects that have one),
+``crm.objects.owners.read``, ``sales-email-read`` (email engagement content)
+and ``forms``.
 
 Run standalone:
     DLT_PROFILE=dev HUBSPOT_PRIVATE_APP_TOKEN=... \
@@ -72,8 +74,9 @@ logger = logging.getLogger(__name__)
 
 HUBSPOT_API_URL = "https://api.hubapi.com"
 
-# Written by hand, like the other secret-data/pipelines/* secrets. The dagster
-# policy grants secret-data/pipelines/*.
+# Written by ol-infrastructure's dagster stack, production only, from the SOPS
+# file src/bridge/secrets/ol_data/hubspot.production.yaml. The dagster policy
+# grants secret-data/pipelines/*.
 HUBSPOT_VAULT_MOUNT = "secret-data"
 HUBSPOT_VAULT_PATH = "pipelines/hubspot"
 
