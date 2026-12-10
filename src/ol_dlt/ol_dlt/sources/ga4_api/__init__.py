@@ -47,13 +47,13 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 
 import dlt
-import google.auth
 from dateutil.relativedelta import relativedelta
 from google.api_core.exceptions import NotFound
 from google.auth.transport.requests import AuthorizedSession
 
 from ol_dlt import config
 from ol_dlt.bigquery import EXPORT_PROJECT, bigquery_client
+from ol_dlt.google_api import authorized_session
 from ol_dlt.sources.ga4_events import GA4_PROPERTY_ID, export_dataset, table_date
 
 logger = logging.getLogger(__name__)
@@ -159,13 +159,38 @@ def year_period(
     return max(month_end.replace(month=1, day=1), start), month_end
 
 
+def report_quality(metadata: dict[str, Any]) -> dict[str, Any]:
+    """Return what a report's metadata says about how exact its counts are.
+
+    A sampled, thresholded or "(other)"-folded report undercounts or estimates,
+    and nothing in its rows says so, so each stored row carries these fields.
+
+    :param metadata: The ``metadata`` of a runReport response.
+
+    :returns: ``subject_to_thresholding`` and ``data_loss_from_other_row``
+        (False when the API leaves them out), and ``samples_read_count`` and
+        ``sampling_space_size`` (None for an unsampled report).
+    :rtype: dict[str, Any]
+    """
+    # One entry per date range when the report is sampled; we send one range.
+    (sampling,) = metadata.get("samplingMetadatas") or [{}]
+    return {
+        "subject_to_thresholding": metadata.get("subjectToThresholding", False),
+        "data_loss_from_other_row": metadata.get("dataLossFromOtherRow", False),
+        "samples_read_count": (int(sampling["samplesReadCount"]) if sampling else None),
+        "sampling_space_size": (
+            int(sampling["samplingSpaceSize"]) if sampling else None
+        ),
+    }
+
+
 def run_report(
     session: AuthorizedSession,
     property_id: str,
     *,
     period: tuple[date, date],
     dimensions: Sequence[str],
-) -> Iterator[dict[str, str]]:
+) -> Iterator[dict[str, Any]]:
     """Yield every row of one report, page by page.
 
     :param session: An authorized session with the analytics.readonly scope.
@@ -174,8 +199,9 @@ def run_report(
     :param dimensions: Dimension API names.
 
     :returns: One dict per row, keyed by dimension and metric API name, values
-        as the API returns them (strings).
-    :rtype: Iterator[dict[str, str]]
+        as the API returns them (strings), plus the report's ``report_quality``
+        fields.
+    :rtype: Iterator[dict[str, Any]]
     """
     first, last = period
     offset = 0
@@ -197,13 +223,18 @@ def run_report(
         response.raise_for_status()
         body = response.json()
         logger.debug("GA4 property quota: %s", body.get("propertyQuota"))
-        # `rows` is absent when the report is empty.
+        quality = report_quality(body.get("metadata", {}))
+        # The REST encoding leaves out empty repeated fields: `rows` when the
+        # report is empty, `dimensionValues` when it has no dimensions.
         rows = body.get("rows", [])
         for row in rows:
-            values = [value["value"] for value in row["dimensionValues"]] + [
+            values = [value["value"] for value in row.get("dimensionValues", [])] + [
                 value["value"] for value in row["metricValues"]
             ]
-            yield dict(zip((*dimensions, *METRICS), values, strict=True))
+            yield {
+                **dict(zip((*dimensions, *METRICS), values, strict=True)),
+                **quality,
+            }
         offset += len(rows)
         if not rows or offset >= int(body.get("rowCount", 0)):
             return
@@ -244,7 +275,8 @@ def user_counts(
             "period_start": covered[0],
             "period_end": covered[1],
             "host_name": row.pop("hostName") if by_host else None,
-            **{metric: int(row[metric]) for metric in METRICS},
+            **{metric: int(row.pop(metric)) for metric in METRICS},
+            **row,
         }
 
 
@@ -290,12 +322,6 @@ def property_created(session: AuthorizedSession, property_id: str) -> date:
     return datetime.fromisoformat(response.json()["createTime"]).date()
 
 
-def authorized_session() -> AuthorizedSession:
-    """Return a session authorized as the application default credentials."""
-    credentials, _ = google.auth.default(scopes=list(SCOPES))
-    return AuthorizedSession(credentials)
-
-
 @dlt.source(name="ga4_api_ingest")
 def ga4_api_source(
     property_name: str,
@@ -329,7 +355,7 @@ def ga4_api_source(
     )
     def counts() -> Generator[dict[str, Any]]:
         state = dlt.current.resource_state()
-        session = authorized_session()
+        session = authorized_session(SCOPES)
         start = start_date or property_created(session, property_id)
         if end_date:
             range_end = end_date

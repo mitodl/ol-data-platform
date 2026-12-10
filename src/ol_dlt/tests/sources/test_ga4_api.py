@@ -1,5 +1,6 @@
 """Unit + materialization tests for the GA4 Data API backfill source."""
 
+import runpy
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -73,8 +74,9 @@ class FakeSession:
 
     EMPTY_MONTHS: frozenset[str] = frozenset()
     HOSTS = ("ocw.mit.edu", "mitocw.ups.edu.ec")
+    METADATA: dict[str, Any] = {}  # noqa: RUF012
 
-    def __init__(self) -> None:
+    def __init__(self, *_scopes: object) -> None:
         self.requests: list[dict[str, Any]] = []
 
     def get(self, url: str, *, timeout: int) -> FakeResponse:  # noqa: ARG002
@@ -99,17 +101,30 @@ class FakeSession:
         hosts = self.HOSTS if "hostName" in dimensions else (None,)
         report = [
             {
-                "dimensionValues": [
-                    *([{"value": day.strftime("%Y%m%d")}] if day else []),
-                    *([{"value": host}] if host else []),
-                ],
+                # The REST encoding leaves an empty repeated field out.
+                **(
+                    {"dimensionValues": values}
+                    if (
+                        values := [
+                            *([{"value": day.strftime("%Y%m%d")}] if day else []),
+                            *([{"value": host}] if host else []),
+                        ]
+                    )
+                    else {}
+                ),
                 "metricValues": [{"value": str(n)} for n in range(6)],
             }
             for day in days
             for host in hosts
         ]
         page = report[json["offset"] : json["offset"] + json["limit"]]
-        return FakeResponse(json_data={"rows": page, "rowCount": len(report)})
+        return FakeResponse(
+            json_data={
+                "rows": page,
+                "rowCount": len(report),
+                "metadata": self.METADATA,
+            }
+        )
 
 
 def test_run_report_pages_until_row_count(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -135,7 +150,60 @@ def test_run_report_pages_until_row_count(monkeypatch: pytest.MonkeyPatch) -> No
         "sessions": "3",
         "screenPageViews": "4",
         "eventCount": "5",
+        "subject_to_thresholding": False,
+        "data_loss_from_other_row": False,
+        "samples_read_count": None,
+        "sampling_space_size": None,
     }
+
+
+class SampledSession(FakeSession):
+    METADATA = {  # noqa: RUF012
+        "subjectToThresholding": True,
+        "samplingMetadatas": [
+            {"samplesReadCount": "1000", "samplingSpaceSize": "50000"}
+        ],
+    }
+
+
+def test_rows_say_when_their_report_is_inexact() -> None:
+    (total,) = ga4_api.user_counts(
+        SampledSession(),
+        "1",
+        grain="year",
+        period=(date(2021, 1, 1), date(2021, 12, 31)),
+        by_host=False,
+    )
+    assert total["subject_to_thresholding"] is True
+    assert total["data_loss_from_other_row"] is False
+    assert total["samples_read_count"] == 1000  # noqa: PLR2004
+    assert total["sampling_space_size"] == 50000  # noqa: PLR2004
+
+
+def test_python_dash_m_runs_one_load(monkeypatch: pytest.MonkeyPatch) -> None:
+    runs: list[tuple[str, Any]] = []
+
+    class Pipeline:
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+        def run(self, source: Any, **_kwargs: Any) -> None:  # noqa: ANN401
+            runs.append((self.name, source))
+
+    monkeypatch.setattr(ga4_api, "ga4_api_pipeline_for", Pipeline)
+    monkeypatch.setattr(ga4_api, "build_source", lambda name: f"source:{name}")
+    monkeypatch.setattr("sys.argv", ["ga4_api", "ocw"])
+    runpy.run_module("ol_dlt.sources.ga4_api", run_name="__main__")
+    assert runs == [("ocw", "source:ocw")]
+
+
+@pytest.mark.parametrize("argv", [[], ["nope"], ["ocw", "learn"]])
+def test_python_dash_m_refuses_anything_but_one_property(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str]
+) -> None:
+    monkeypatch.setattr("sys.argv", ["ga4_api", *argv])
+    with pytest.raises(SystemExit, match="usage"):
+        runpy.run_module("ol_dlt.sources.ga4_api", run_name="__main__")
 
 
 def test_user_counts_name_the_period_each_row_covers() -> None:
