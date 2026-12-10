@@ -394,11 +394,9 @@ def test_mailgun_assets_load_where_dlt_owns_the_unit(environment: str) -> None:
         assert schedule.default_status == dg.DefaultScheduleStatus.STOPPED
 
 
-@pytest.mark.parametrize("environment", ["dev", "qa", "production"])
+@pytest.mark.parametrize("environment", ["dev", "qa"])
 def test_mailgun_dlt_does_not_run_outside_its_environments(environment: str) -> None:
-    """Airbyte still loads the unit in production under the same keys, and the
-    unit is `qa: omit` and `local: fixture`.
-    """
+    """The unit is `qa: omit` and `local: fixture`."""
     with _repository_for(environment) as repo:
         asset_keys = {key.to_user_string() for key in repo.assets_defs_by_key}
         assert asset_keys, f"code location exposed no assets under {environment}"
