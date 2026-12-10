@@ -416,7 +416,7 @@ def test_requests_carry_the_client_credentials_token(
         "grant_type": ["client_credentials"],
         "client_id": ["client-id"],
         "client_secret": [CLIENT_SECRET],
-        "scope": ["read hc:read"],
+        "scope": ["read"],
         "expires_in": ["7200"],
     }
     api = fake_zendesk.requests_to("/api/v2/groups")

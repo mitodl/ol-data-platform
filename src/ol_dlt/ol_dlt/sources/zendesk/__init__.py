@@ -91,10 +91,10 @@ logger = logging.getLogger(__name__)
 
 ZENDESK_API_URL = "https://odl.zendesk.com"
 ZENDESK_OAUTH_VAULT_PATH = "pipelines/zendesk"
-# Read-only access to everything the source reads. Zendesk's Help Center
-# endpoints name hc:read as their scope, so it is asked for as well. The
-# client's own scope list can narrow it further.
-OAUTH_SCOPE = "read hc:read"
+# Read-only access to every GET endpoint, Help Center's included (checked on
+# every brand's subdomain, 2026-12-10). The client's own scope list must allow
+# it.
+OAUTH_SCOPE = "read"
 # What the source asks a token to last, within Zendesk's 300 s to 2 day range,
 # long enough that a full users read does not have to renew one.
 TOKEN_LIFETIME = timedelta(hours=2)
