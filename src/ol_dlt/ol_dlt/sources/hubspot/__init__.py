@@ -4,8 +4,8 @@ Replaces the two Airbyte connections "HubSpot MITx Online → S3 Data Lake" and
 "HubSpot xPro → S3 Data Lake" (inventory units mitxonline/hubspot and
 xpro/hubspot). Their newest rows were extracted on 2025-04-10 and 2025-04-15,
 and no dbt model reads their tables, so the dlt tables get names of their own
-(``raw__<deployment>__hubspot__api__*``) and the Airbyte tables stay as the
-archive (retired.yml).
+(``raw__<deployment>__hubspot__api__*``) and the Airbyte tables that hold rows
+stay frozen as the archive (retired.yml).
 
 The deployments are separate portals: MITx Online's is ``PORTAL_IDS["mitxonline"]``
 and xPRO's is ``PORTAL_IDS["xpro"]``, which MIT Learn's production site also
