@@ -166,25 +166,26 @@ def partition_run(key: MultiPartitionKey) -> tuple[str, str]:
     return dimensions["etl_source"], dimensions["run"]
 
 
-def unbuilt_relations(etl_source: str) -> list[str]:
-    """Return the source's integrations models that have no table yet.
+def source_is_built(etl_source: str) -> bool:
+    """Return whether any of the source's integrations models has a table.
 
     An environment can lack a source's raw data, e.g. QA has no Canvas archives,
-    so its models are never built there.
+    so none of its models is built there. A source with only some of its models
+    built is broken rather than absent, and reading it fails.
 
     :param etl_source: the source
-    :rtype: list[str]
+    :rtype: bool
     """
     source = CONTENT_FILE_SOURCES[etl_source]
-    return [
-        relation
+    return any(
+        read_table(LAYER, relation) is not None
         for relation in (
             source.files_relation,
             source.runs_relation,
             source.waiting_runs_relation,
         )
-        if relation is not None and read_table(LAYER, relation) is None
-    ]
+        if relation is not None
+    )
 
 
 def waiting_runs(etl_source: str) -> pl.LazyFrame:

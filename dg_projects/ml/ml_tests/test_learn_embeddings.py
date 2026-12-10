@@ -24,6 +24,7 @@ from dagster import (
     AssetSelection,
     DagsterInstance,
     Definitions,
+    Failure,
     IOManager,
     MultiPartitionKey,
     build_sensor_context,
@@ -441,7 +442,7 @@ def test_ocw_chunks_take_the_course_as_resource(tables):
 def test_canvas_chunks_take_the_course_as_resource(tables):
     course = "14566-18.01"
     run = f"{course}+canvas"
-    key = "14566-18.01/syllabus"
+    key = "block-v1:14566-18.01+canvas+type@syllabus+block@syllabus"
     # A file at the root of the archive, which the view gives a leading /.
     path = "/syllabus.pdf"
     tables["integrations__learn__canvas_content_files"] = content_files(
@@ -1045,6 +1046,37 @@ def test_sensor_skips_a_source_whose_models_are_not_built(tables):
     context = build_sensor_context(instance=DagsterInstance.ephemeral())
 
     result: Any = learn_content_file_text_sensor(context)
+
+    assert result.dynamic_partitions_requests[0].partition_keys == [RUN]
+
+
+def test_sensor_fails_on_a_source_with_only_some_models_built(tables):
+    load_sources(tables, **{"block-v1:a": "Text."})
+    load_empty_xpro_and_ocw(tables)
+    del tables["integrations__learn__content_file_waiting_runs"]
+
+    with pytest.raises(Failure, match="content_file_waiting_runs"):
+        learn_content_file_text_sensor(
+            build_sensor_context(instance=DagsterInstance.ephemeral())
+        )
+
+
+def test_sensor_skips_a_run_id_with_the_partition_separator(tables):
+    load_sources(tables, **{"block-v1:a": "Text."})
+    load_empty_xpro_and_ocw(tables)
+    tables["integrations__learn__canvas_content_files"] = content_files(
+        **{"block-v1:b": "Text."}
+    ).with_columns(
+        pl.lit("canvas").alias("etl_source"),
+        pl.lit("1-6.S191 | IAP+canvas").alias("run_readable_id"),
+    )
+    tables["integrations__learn__canvas_courses"] = pl.DataFrame(
+        [{"readable_id": "1-6.S191 | IAP", "run_id": "1-6.S191 | IAP+canvas"}]
+    )
+
+    result: Any = learn_content_file_text_sensor(
+        build_sensor_context(instance=DagsterInstance.ephemeral())
+    )
 
     assert result.dynamic_partitions_requests[0].partition_keys == [RUN]
 
