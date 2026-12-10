@@ -55,7 +55,7 @@ def test_row_missing_a_field_fails() -> None:
 def test_openedx_lists_each_deployment_prefix() -> None:
     """A glob rooted at the bucket would make fsspec walk the whole landing zone."""
     prefixes = [glob.split("/", 1)[0] for glob in course_xml_blocks.OPENEDX.file_globs]
-    assert prefixes == ["mitx", "mitxonline", "xpro"]
+    assert prefixes == ["mitx", "mitxonline", "xpro", "oll"]
 
 
 def _write_version(root: Path, relative: str, blocks: list[dict[str, Any]]) -> None:
@@ -69,7 +69,7 @@ def test_openedx_loads_every_deployment_into_one_table(
     test_profile: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     landing = tmp_path / "landing"
-    for deployment in ("mitx", "mitxonline", "xpro"):
+    for deployment in ("mitx", "mitxonline", "xpro", "oll"):
         _write_version(
             landing,
             f"{deployment}/openedx/processed_data/course_xml_blocks/"
@@ -94,6 +94,7 @@ def test_openedx_loads_every_deployment_into_one_table(
     assert sorted(table.column("source_system").to_pylist()) == [
         "mitx",
         "mitxonline",
+        "oll",
         "xpro",
     ]
     assert {"_source_file", "_file_modified_at", *config.DLT_LOAD_ID_COLUMN} <= set(
@@ -111,7 +112,7 @@ def test_openedx_loads_every_deployment_into_one_table(
             bucket_url=landing.as_uri(),
         )
     )
-    assert pipeline.dataset()[course_xml_blocks.OPENEDX.raw_table].arrow().num_rows == 3
+    assert pipeline.dataset()[course_xml_blocks.OPENEDX.raw_table].arrow().num_rows == 4
 
 
 _DOCUMENT: dict[str, Any] = {
