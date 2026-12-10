@@ -90,10 +90,11 @@ def _updated_at(record: dict[str, Any]) -> int:
 
 
 class FakeZendesk:
-    """Serves the token endpoint and the eight endpoints as Zendesk pages them.
+    """Serves the token endpoint and the source's endpoints as Zendesk pages them.
 
     List endpoints page by ``page[size]``/``page[after]`` and return
-    ``links.next`` with ``meta.has_more``. The cursor exports return
+    ``links.next`` with ``meta.has_more``. Help Center endpoints answer only on
+    a brand's subdomain, with that brand's content. The cursor exports return
     ``after_url`` on every page and ``end_of_stream`` on the last. The ticket
     event export starts each page at the timestamp of the previous page's last
     event, so that second's events come twice.
@@ -101,7 +102,29 @@ class FakeZendesk:
 
     def __init__(self) -> None:
         self.lists: dict[str, list[dict[str, Any]]] = {
-            "brands": [{"id": n, "name": f"Brand {n}"} for n in range(3)],
+            "brands": [
+                {
+                    "id": 0,
+                    "name": "MITx Support",
+                    "subdomain": "support",
+                    "has_help_center": True,
+                    "help_center_state": "enabled",
+                },
+                {
+                    "id": 1,
+                    "name": "MIT xPRO",
+                    "subdomain": "xpro",
+                    "has_help_center": True,
+                    "help_center_state": "enabled",
+                },
+                {
+                    "id": 2,
+                    "name": "UAI Pilot",
+                    "subdomain": "pilot",
+                    "has_help_center": False,
+                    "help_center_state": "disabled",
+                },
+            ],
             "groups": [{"id": n, "name": f"Group {n}"} for n in range(2)],
             "macros": [
                 {
@@ -130,6 +153,29 @@ class FakeZendesk:
         ]
         self.tickets = [_ticket(n, T0 + n) for n in range(5)]
         self.events = [_event(n, 100 + n, T0 + n) for n in range(6)]
+        # Each brand's Help Center, by subdomain.
+        self.help_center: dict[str, dict[str, list[dict[str, Any]]]] = {
+            "support": {
+                "categories": [{"id": 10, "name": "Knowledge Base"}],
+                "sections": [{"id": 20, "category_id": 10, "name": "Accounts"}],
+                "articles": [
+                    {
+                        "id": 30 + n,
+                        "section_id": 20,
+                        "title": f"Article {n}",
+                        "body": "<p>Help</p>",
+                        "label_names": ["canvas"],
+                        "outdated": False,
+                    }
+                    for n in range(3)
+                ],
+            },
+            "xpro": {
+                "categories": [{"id": 11, "name": "Courses"}],
+                "sections": [{"id": 21, "category_id": 11, "name": "Payments"}],
+                "articles": [{"id": 40, "section_id": 21, "title": "Refunds"}],
+            },
+        }
         self.requests: list[requests.PreparedRequest] = []
 
     def send(self, request: requests.PreparedRequest) -> requests.Response:
@@ -144,8 +190,15 @@ class FakeZendesk:
                 "scope": "read",
                 "expires_in": 7200,
             }
+        elif path.startswith("help_center/"):
+            subdomain = url.netloc.split(".")[0]
+            name = path.removeprefix("help_center/")
+            items = self.help_center[subdomain][name]
+            base = f"{url.scheme}://{url.netloc}/api/v2/{path}"
+            body = self._list_page(name, items, base, params)
         elif path in self.lists:
-            body = self._list_page(path, params)
+            base = f"{API_URL}/api/v2/{path}"
+            body = self._list_page(path, self.lists[path], base, params)
         elif path == "incremental/users/cursor":
             body = self._cursor_page("users", self.users, params, key=None)
         elif path == "incremental/tickets/cursor":
@@ -172,17 +225,22 @@ class FakeZendesk:
         response.request = request
         return response
 
-    def _list_page(self, path: str, params: dict[str, str]) -> dict[str, Any]:
+    def _list_page(
+        self,
+        name: str,
+        items: list[dict[str, Any]],
+        base: str,
+        params: dict[str, str],
+    ) -> dict[str, Any]:
         size = int(params["page[size]"])
         after = int(params.get("page[after]", 0))
-        items = self.lists[path]
         more = after + size < len(items)
         query = urlencode({"page[size]": size, "page[after]": after + size})
         return {
-            path: items[after : after + size],
+            name: items[after : after + size],
             "meta": {"has_more": more},
             # Zendesk still returns a link on the last page.
-            "links": {"next": f"{API_URL}/api/v2/{path}?{query}"},
+            "links": {"next": f"{base}?{query}"},
         }
 
     def _cursor_page(
@@ -228,6 +286,9 @@ class FakeZendesk:
 
     def requests_to(self, path: str) -> list[requests.PreparedRequest]:
         return [r for r in self.requests if urlparse(str(r.url)).path == path]
+
+    def hosts_of(self, path: str) -> list[str]:
+        return [urlparse(str(r.url)).netloc for r in self.requests_to(path)]
 
 
 @pytest.fixture
@@ -355,7 +416,7 @@ def test_requests_carry_the_client_credentials_token(
         "grant_type": ["client_credentials"],
         "client_id": ["client-id"],
         "client_secret": [CLIENT_SECRET],
-        "scope": ["read"],
+        "scope": ["read hc:read"],
         "expires_in": ["7200"],
     }
     api = fake_zendesk.requests_to("/api/v2/groups")
@@ -459,7 +520,7 @@ def test_a_second_load_resumes_and_replaces(
     assert sorted(users.column("id").to_pylist()) == [0, 1, 2, 3]
     # Nested values stay in their columns, with no child tables.
     assert set(pipeline.default_schema.data_table_names()) == set(zendesk.SCHEMAS)
-    # One token for the run's eight resources.
+    # One token for the run's resources, on every brand's subdomain.
     assert len(fake_zendesk.requests_to("/oauth/tokens")) == 1
 
 
@@ -572,6 +633,49 @@ def test_tokens_are_renewed_before_they_expire(
         default_token_expiration=1800,
     )
     assert auth.parse_expiration_in_seconds(response) == seconds
+
+
+def test_help_center_rows_carry_their_brand(fake_zendesk: FakeZendesk) -> None:
+    """Each brand's Help Center is read on its subdomain and stamped with its id."""
+    source = _source()
+    articles = pa.concat_tables(list(source.resources[zendesk.ARTICLES_TABLE]))
+    sections = pa.concat_tables(list(source.resources[zendesk.SECTIONS_TABLE]))
+    categories = pa.concat_tables(list(source.resources[zendesk.CATEGORIES_TABLE]))
+    assert articles.schema == zendesk.SCHEMAS[zendesk.ARTICLES_TABLE]
+    brand_of = {
+        row["id"]: row["brand_id"]
+        for table in (articles, sections, categories)
+        for row in table.to_pylist()
+    }
+    assert brand_of == {30: 0, 31: 0, 32: 0, 40: 1, 20: 0, 21: 1, 10: 0, 11: 1}
+    # The brand without a Help Center is never asked for one, and articles
+    # page on the brand's own subdomain.
+    assert fake_zendesk.hosts_of("/api/v2/help_center/articles") == [
+        "support.zendesk.com",
+        "support.zendesk.com",
+        "xpro.zendesk.com",
+    ]
+    # The brands are listed once (two pages) for the three tables.
+    assert len(fake_zendesk.requests_to("/api/v2/brands")) == 2  # noqa: PLR2004
+    first = articles.to_pylist()[0]
+    assert first["body"] == "<p>Help</p>"
+    # Airbyte holds label_names as JSON text.
+    assert json.loads(first["label_names"]) == ["canvas"]
+    assert first["outdated"] is False
+
+
+def test_brand_subdomains_share_one_token(fake_zendesk: FakeZendesk) -> None:
+    list(_source().resources[zendesk.CATEGORIES_TABLE])
+    assert len(fake_zendesk.requests_to("/oauth/tokens")) == 1
+    requests_ = fake_zendesk.requests_to("/api/v2/help_center/categories")
+    assert {r.headers["Authorization"] for r in requests_} == {"Bearer token-1"}
+
+
+def test_brand_url_moves_the_api_url_to_the_brands_subdomain() -> None:
+    assert (
+        zendesk.brand_url("https://odl.zendesk.com", "mitlearn")
+        == "https://mitlearn.zendesk.com"
+    )
 
 
 def test_small_tables_replace_after_an_ordinary_delete(

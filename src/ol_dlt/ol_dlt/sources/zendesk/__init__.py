@@ -1,9 +1,10 @@
 """Zendesk Support ingestion via dlt.
 
 Replaces the Airbyte connection "Zendesk Support → S3 Data Lake" (inventory
-unit zendesk/api) for the eight tables staging reads. Each table reads the
-endpoint Airbyte's source-zendesk-support reads for its stream, so the two hold
-the same records. Tables are raw__thirdparty__zendesk_support__<name>:
+unit zendesk/api) for the eight tables staging reads, and loads the Help Center
+of every brand. Each of the eight reads the endpoint Airbyte's
+source-zendesk-support reads for its stream, so the two hold the same records.
+Tables are raw__thirdparty__zendesk_support__<name>:
 
     /api/v2/brands                      -> brands
     /api/v2/groups                      -> groups
@@ -14,10 +15,22 @@ the same records. Tables are raw__thirdparty__zendesk_support__<name>:
     /api/v2/incremental/tickets/cursor  -> tickets
     /api/v2/incremental/ticket_events   -> ticket_comments
         (with include=comment_events, keeping the Comment child events)
+    /api/v2/help_center/categories      -> categories  (on each brand's
+    /api/v2/help_center/sections        -> sections     subdomain, with the
+    /api/v2/help_center/articles        -> articles     brand's brand_id)
 
-The first six are read whole and replace their table on every run, so a record
-missing from a load was deleted in Zendesk. Users and organizations, the two
-large ones, are behind ``config.guard_against_replace_truncation``. Tickets
+Help Center content belongs to a brand, and each brand is a product (MIT xPRO,
+MITx Online, MIT Learn, OCW and so on), but a category, section or article names
+no brand. Zendesk serves a brand's Help Center only on that brand's subdomain,
+so the source lists the brands with an enabled Help Center and reads each one
+there, stamping its ``brand_id`` on every row; ``brands`` gives the name. Airbyte
+reads only the account's own subdomain, so its tables hold the default brand's
+Help Center (MITx Support) alone.
+
+All but tickets and comments are read whole and replace their table on every
+run, so a record missing from a load was deleted in Zendesk. Users and
+organizations, the two large ones, are behind
+``config.guard_against_replace_truncation``. Tickets
 and comments append. Tickets read the cursor-based export from the
 ``generated_timestamp`` of the newest ticket already loaded: Zendesk compares
 ``start_time`` with ``generated_timestamp``, which moves on every change to a
@@ -78,9 +91,10 @@ logger = logging.getLogger(__name__)
 
 ZENDESK_API_URL = "https://odl.zendesk.com"
 ZENDESK_OAUTH_VAULT_PATH = "pipelines/zendesk"
-# Read-only access to everything the source reads. The client's own scope list
-# can narrow it further.
-OAUTH_SCOPE = "read"
+# Read-only access to everything the source reads. Zendesk's Help Center
+# endpoints name hc:read as their scope, so it is asked for as well. The
+# client's own scope list can narrow it further.
+OAUTH_SCOPE = "read hc:read"
 # What the source asks a token to last, within Zendesk's 300 s to 2 day range,
 # long enough that a full users read does not have to renew one.
 TOKEN_LIFETIME = timedelta(hours=2)
@@ -100,6 +114,9 @@ TICKET_FIELDS_TABLE = f"{TABLE_PREFIX}ticket_fields"
 USERS_TABLE = f"{TABLE_PREFIX}users"
 TICKETS_TABLE = f"{TABLE_PREFIX}tickets"
 TICKET_COMMENTS_TABLE = f"{TABLE_PREFIX}ticket_comments"
+CATEGORIES_TABLE = f"{TABLE_PREFIX}categories"
+SECTIONS_TABLE = f"{TABLE_PREFIX}sections"
+ARTICLES_TABLE = f"{TABLE_PREFIX}articles"
 
 # The largest page each kind of endpoint serves.
 LIST_PAGE_SIZE = 100
@@ -320,6 +337,76 @@ SCHEMAS: dict[str, pa.Schema] = {
         attachments=TEXTS,
         via_reference_id=INT,
     ),
+    # Airbyte's columns for the Help Center tables, and the brand_id the
+    # source adds. Airbyte holds outdated, label_names, content_tag_ids and
+    # outdated_locales as text, so they stay text here.
+    CATEGORIES_TABLE: _schema(
+        id=INT,
+        url=TEXT,
+        name=TEXT,
+        locale=TEXT,
+        html_url=TEXT,
+        outdated=TEXT,
+        position=INT,
+        created_at=TIME,
+        updated_at=TIME,
+        description=TEXT,
+        source_locale=TEXT,
+        brand_id=INT,
+    ),
+    SECTIONS_TABLE: _schema(
+        id=INT,
+        url=TEXT,
+        name=TEXT,
+        locale=TEXT,
+        html_url=TEXT,
+        outdated=TEXT,
+        position=INT,
+        created_at=TIME,
+        updated_at=TIME,
+        category_id=INT,
+        description=TEXT,
+        source_locale=TEXT,
+        theme_template=TEXT,
+        parent_section_id=INT,
+        brand_id=INT,
+    ),
+    ARTICLES_TABLE: _schema(
+        id=INT,
+        url=TEXT,
+        body=TEXT,
+        name=TEXT,
+        draft=BOOL,
+        title=TEXT,
+        locale=TEXT,
+        html_url=TEXT,
+        outdated=BOOL,
+        position=INT,
+        promoted=BOOL,
+        vote_sum=INT,
+        author_id=INT,
+        edited_at=TIME,
+        created_at=TIME,
+        section_id=INT,
+        updated_at=TIME,
+        vote_count=INT,
+        label_names=TEXT,
+        source_locale=TEXT,
+        content_tag_ids=TEXT,
+        user_segment_id=INT,
+        outdated_locales=TEXT,
+        comments_disabled=BOOL,
+        permission_group_id=INT,
+        brand_id=INT,
+    ),
+}
+
+# The Help Center tables, each with the list endpoint it is read from on every
+# brand's subdomain (and the key the endpoint returns its records under).
+HELP_CENTER_TABLES: dict[str, str] = {
+    CATEGORIES_TABLE: "categories",
+    SECTIONS_TABLE: "sections",
+    ARTICLES_TABLE: "articles",
 }
 
 
@@ -456,6 +543,17 @@ class ExportPaginator(JSONLinkPaginator):
         request.params = {k: v for k, v in self.params.items() if k not in sent}
 
 
+def brand_url(api_url: str, subdomain: str) -> str:
+    """Return a brand's Zendesk URL: ``api_url`` on the brand's subdomain.
+
+    Zendesk serves each brand's Help Center API only there. A brand with a
+    host mapping (MIT Learn's support.learn.mit.edu) keeps its subdomain too.
+    """
+    parsed = urlparse(api_url)
+    domain = parsed.netloc.split(".", 1)[1]
+    return f"{parsed.scheme}://{subdomain}.{domain}"
+
+
 def comments_from_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Return the comments among ticket events, as Airbyte's ticket_comments rows.
 
@@ -490,7 +588,7 @@ def zendesk_source(  # noqa: PLR0913
     client_secret: str | None = None,
     access_token_url: str | None = None,
 ) -> Generator[Any]:
-    """Load the eight Zendesk Support tables staging reads.
+    """Load the eight Zendesk Support tables staging reads, and the Help Center.
 
     Args:
         api_url: The account's Zendesk URL.
@@ -509,11 +607,14 @@ def zendesk_source(  # noqa: PLR0913
     comments_initial = int(
         (comments_start or datetime.now(tz=UTC) - COMMENTS_DEFAULT_LOOKBACK).timestamp()
     )
-    # One client, and so one Vault read and one token, for every resource.
-    clients: list[RESTClient] = []
+    # One auth, and so one Vault read and one token, for every resource and
+    # every brand's subdomain; a client for each base URL.
+    auths: list[ZendeskClientCredentials] = []
+    clients: dict[str, RESTClient] = {}
+    help_center_brands: list[tuple[int, str]] = []
 
-    def _client() -> RESTClient:
-        if not clients:
+    def _auth() -> ZendeskClientCredentials:
+        if not auths:
             creds = oauth.resolve_client_credentials(
                 vault_path=ZENDESK_OAUTH_VAULT_PATH,
                 env_prefix="ZENDESK",
@@ -521,24 +622,48 @@ def zendesk_source(  # noqa: PLR0913
                 client_secret=client_secret,
                 access_token_url=access_token_url,
             )
-            clients.append(
-                RESTClient(
-                    base_url=f"{api_url.rstrip('/')}/api/v2",
-                    auth=ZendeskClientCredentials(
-                        access_token_url=creds["access_token_url"],
-                        client_id=creds["client_id"],
-                        client_secret=creds["client_secret"],
-                        access_token_request_data={
-                            "scope": OAUTH_SCOPE,
-                            "expires_in": int(TOKEN_LIFETIME.total_seconds()),
-                        },
-                        default_token_expiration=int(
-                            TOKEN_FALLBACK_LIFETIME.total_seconds()
-                        ),
+            auths.append(
+                ZendeskClientCredentials(
+                    access_token_url=creds["access_token_url"],
+                    client_id=creds["client_id"],
+                    client_secret=creds["client_secret"],
+                    access_token_request_data={
+                        "scope": OAUTH_SCOPE,
+                        "expires_in": int(TOKEN_LIFETIME.total_seconds()),
+                    },
+                    default_token_expiration=int(
+                        TOKEN_FALLBACK_LIFETIME.total_seconds()
                     ),
                 )
             )
-        return clients[0]
+        return auths[0]
+
+    def _client(base_url: str = api_url) -> RESTClient:
+        if base_url not in clients:
+            clients[base_url] = RESTClient(
+                base_url=f"{base_url.rstrip('/')}/api/v2", auth=_auth()
+            )
+        return clients[base_url]
+
+    def _list(path: str, data_selector: str, base_url: str = api_url) -> Any:  # noqa: ANN401
+        return _client(base_url).paginate(
+            path,
+            params={"page[size]": LIST_PAGE_SIZE},
+            paginator=ListPaginator(),
+            data_selector=data_selector,
+        )
+
+    def _help_center_brands() -> list[tuple[int, str]]:
+        # Read once for the three Help Center tables.
+        if not help_center_brands:
+            help_center_brands.extend(
+                (brand["id"], brand_url(api_url, brand["subdomain"]))
+                for page in _list("brands", "brands")
+                for brand in page
+                if brand.get("has_help_center")
+                and brand.get("help_center_state") == "enabled"
+            )
+        return help_center_brands
 
     def _export(
         path: str, data_selector: str, next_url_path: str, **params: Any
@@ -566,13 +691,28 @@ def zendesk_source(  # noqa: PLR0913
             schema_contract=config.JSON_API_SCHEMA_CONTRACT,
         )
         def resource() -> Iterator[pa.Table]:
-            for page in _client().paginate(
-                path,
-                params={"page[size]": LIST_PAGE_SIZE},
-                paginator=ListPaginator(),
-                data_selector=path,
-            ):
+            for page in _list(path, path):
                 yield to_arrow(table_name, page)
+
+        return resource
+
+    def _help_center_resource(table_name: str, name: str) -> Any:  # noqa: ANN401
+        # Small, like the list tables above, so not behind the replace guard.
+        # A brand whose Help Center the token cannot read fails the load with
+        # its HTTP error rather than loading no rows for it.
+        @dlt.resource(
+            name=table_name,
+            primary_key="id",
+            write_disposition="replace",
+            table_format=config.active_table_format(),
+            schema_contract=config.JSON_API_SCHEMA_CONTRACT,
+        )
+        def resource() -> Iterator[pa.Table]:
+            for brand_id, base_url in _help_center_brands():
+                for page in _list(f"help_center/{name}", name, base_url):
+                    rows = [{**record, "brand_id": brand_id} for record in page]
+                    if rows:
+                        yield to_arrow(table_name, rows)
 
         return resource
 
@@ -675,6 +815,8 @@ def zendesk_source(  # noqa: PLR0913
     yield users
     yield tickets
     yield ticket_comments
+    for table_name, name in HELP_CENTER_TABLES.items():
+        yield _help_center_resource(table_name, name)
 
 
 zendesk_pipeline = config.pipeline_for("zendesk")

@@ -24,7 +24,8 @@ history:
   live: true
 # Loads nowhere yet: data_loading builds its assets in CI only. Production is
 # still the Airbyte connection below. The dlt source loads the eight modeled
-# tables. Tickets and ticket_comments append (the other six are replaced), so
+# tables, and articles, sections and categories from every brand's Help Center,
+# each row with its brand_id (Airbyte reads the default brand's alone). Tickets and ticket_comments append (the other six are replaced), so
 # the dlt tables keep these names and the cutover archives and compares them
 # (INGESTION_INVENTORY_SPEC.md "An appending dlt source gets tables of its own
 # too"). unregister-airbyte refuses an api unit, so the Glue entries are removed
