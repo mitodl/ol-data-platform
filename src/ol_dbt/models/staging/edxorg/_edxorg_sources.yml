@@ -731,6 +731,9 @@ sources:
       description: timestamp, last-modified time of the report file when it was loaded.
         It does not follow the report date across the backlog, which was copied into
         the landing zone in bulk (1,580 reports on 2024-02-19)
+    - name: _dlt_load_id
+      description: str, dlt load id of the row, the load's unix timestamp as text.
+        stg__edxorg__s3__program_learner_report reads the loads since its last build
 
 
   - name: raw__edxorg__s3__tracking_logs
@@ -1355,6 +1358,13 @@ sources:
     - name: modified
       description: timestamp, datetime when this row was last updated. A change in
         this field implies that there was a state change.
+    - name: _file_modified_at
+      description: timestamp, last-modified time of the export file the row was loaded
+        from. stg__edxorg__s3__courseware_studentmodule keeps the row from the newest
+        file per course, learner and block
+    - name: _dlt_load_id
+      description: str, dlt load id of the row, the load's unix timestamp as text.
+        stg__edxorg__s3__courseware_studentmodule reads the loads since its last build
 
 - name: ol_warehouse_raw_data
   loader: dagster

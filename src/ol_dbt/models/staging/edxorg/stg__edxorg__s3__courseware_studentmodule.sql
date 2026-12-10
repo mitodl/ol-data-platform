@@ -1,5 +1,26 @@
+{#-
+  Incremental because the raw table appends every weekly export: 13.8B rows
+  for 621M keys (2026-12). A full rebuild on StarRocks spills to S3 and runs
+  past insert_timeout. An incremental build reads only the loads since the last
+  one, about 82M rows per export.
+
+  A batch row replaces the stored one only when its export file is at least as
+  new. The dlt backfill loads the landing zone in no particular order, so a
+  later load can carry an older export.
+-#}
+{{ config(
+    materialized="incremental",
+    unique_key=['courserun_readable_id', 'user_id', 'coursestructure_block_id'],
+    incremental_strategy='delete+insert',
+    on_schema_change='append_new_columns',
+    views_enabled=false
+) }}
+
+{%- set stored_load_id = stored_dlt_load_id('studentmodule_load_id') %}
+
 with source as (
     select * from {{ source('ol_warehouse_raw_data', 'raw__edxorg__s3__tables__courseware_studentmodule') }}
+    where {{ dlt_load_id_window(stored_load_id) }}
 )
 
 {{ deduplicate_raw_table(raw_table='raw__edxorg__s3__tables__courseware_studentmodule', partition_columns = 'course_id, student_id, module_id') }}
@@ -21,7 +42,23 @@ with source as (
         , {{ try_cast('max_grade', 'double') }} as studentmodule_problem_max_grade
         , {{ cast_timestamp_to_iso8601(date_parse("created", "'%Y-%m-%d %H:%i:%s'")) }} as studentmodule_created_on
         , {{ cast_timestamp_to_iso8601(date_parse("modified", "'%Y-%m-%d %H:%i:%s'")) }} as studentmodule_updated_on
+        , _file_modified_at as studentmodule_source_file_modified_at
+        , _dlt_load_id as studentmodule_load_id
     from most_recent_source
 )
 
+{% if stored_load_id is not none %}
+select cleaned.*
+from cleaned
+left join {{ this }} as stored
+    on
+        cleaned.courserun_readable_id = stored.courserun_readable_id
+        and cleaned.user_id = stored.user_id
+        and cleaned.coursestructure_block_id = stored.coursestructure_block_id
+-- The same order the dedup uses, newest file first and nulls last.
+where
+    stored.studentmodule_source_file_modified_at is null
+    or cleaned.studentmodule_source_file_modified_at >= stored.studentmodule_source_file_modified_at
+{% else %}
 select * from cleaned
+{% endif %}
