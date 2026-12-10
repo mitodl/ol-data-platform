@@ -231,10 +231,9 @@ xpro_app_ingest_schedule = (
     else None
 )
 # Defined only where the assets are (see MAILGUN_DLT_ENVIRONMENTS). Daily, the
-# cadence of the Airbyte connection "Mailgun → S3 Data Lake" (inventory unit
-# mailgun/api, sync_interval_hours: 24). No default_status: it deploys stopped,
-# and the production cutover starts it after the first hand-run load is
-# compared with the Airbyte archive.
+# cadence of the Airbyte connection that loaded the unit before the dlt cutover.
+# No default_status: it deploys stopped, and the production cutover starts it
+# after the first hand-run load is compared with the Airbyte archive.
 mailgun_ingest_schedule = (
     dg.ScheduleDefinition(
         name="mailgun_ingest_schedule",
