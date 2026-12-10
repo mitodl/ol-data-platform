@@ -97,7 +97,6 @@ with source as (
         , track as courserunenrollment_enrollment_mode
         , cast(user_id as integer) as user_id
         , cast(completed as boolean) as user_has_completed_course
-        , cast(completed_program as boolean) as user_has_completed_program
         , cast(currently_enrolled as boolean) as courserunenrollment_is_active
         , cast(purchased_as_bundle as boolean) as user_has_purchased_as_bundle
         , if(user_roles = 'null', null, user_roles) as user_roles -- noqa: ST10
