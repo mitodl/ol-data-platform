@@ -7,12 +7,16 @@ statements are only retried when the connection itself failed.
 
 import ssl
 import sys
+from types import SimpleNamespace
 from typing import Any, Self
 
 import pytest
+from dagster import build_init_resource_context
+from hvac.exceptions import Forbidden
 from lakehouse.resources import starrocks as starrocks_module
 from lakehouse.resources.starrocks import StarRocksResource
 from pymysql.err import OperationalError
+from requests import ConnectionError as RequestsConnectionError
 
 SERVER_LOST = 2013
 
@@ -414,3 +418,117 @@ def test_wait_for_login_does_not_pass_when_no_fe_is_reachable_directly(
         resource.wait_for_login("v-user", "pw")
 
     assert list(raised.value.refusing) == ["starrocks"]
+
+
+class FakeVaultClient:
+    """The parts of hvac.Client the resource calls, with leases numbered in order."""
+
+    def __init__(self, refuse: dict[str, Exception] | None = None) -> None:
+        self.issued = 0
+        self.revoked: list[str] = []
+        self.refuse = refuse or {}
+        self.secrets = SimpleNamespace(
+            database=SimpleNamespace(generate_credentials=self._generate)
+        )
+        self.sys = SimpleNamespace(revoke_lease=self._revoke)
+
+    def _generate(self, mount_point: str, name: str) -> dict[str, Any]:
+        self.issued += 1
+        return {
+            "lease_id": f"{mount_point}/creds/{name}/lease-{self.issued}",
+            "data": {
+                "username": f"v-user-{self.issued}",
+                "password": "pw",  # pragma: allowlist secret
+            },
+        }
+
+    def _revoke(self, lease_id: str) -> None:
+        if lease_id in self.refuse:
+            raise self.refuse[lease_id]
+        self.revoked.append(lease_id)
+
+
+class RecordingLog:
+    def __init__(self) -> None:
+        self.warnings: list[str] = []
+
+    def warning(self, msg: str, *args: object) -> None:
+        self.warnings.append(msg % args)
+
+
+def _vault_resource(client: FakeVaultClient) -> StarRocksResource:
+    return StarRocksResource.model_construct(
+        vault=SimpleNamespace(client=client),
+        vault_mount_point="database-starrocks",
+        vault_role="admin",
+        host="starrocks",
+        port=9030,
+        database="b2b_analytics",
+    )
+
+
+def test_teardown_revokes_every_login_the_step_created(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Two statements and a dbt credential handout each make their own login.
+    client = FakeVaultClient()
+    resource = _vault_resource(client)
+    _record_connect_kwargs(monkeypatch)
+
+    resource.execute("SELECT 1")
+    resource.fetch("SELECT 2")
+    resource.generate_credentials()
+    assert client.revoked == []
+
+    resource.teardown_after_execution(build_init_resource_context())
+
+    assert sorted(client.revoked) == [
+        f"database-starrocks/creds/admin/lease-{n}" for n in (1, 2, 3)
+    ]
+    resource.teardown_after_execution(build_init_resource_context())
+    assert len(client.revoked) == 3
+
+
+def test_a_failed_revocation_does_not_stop_the_others() -> None:
+    # Until Vault's policy for Dagster allows sys/leases/revoke on the mount,
+    # or while Vault is unreachable, the step must still finish, the other
+    # leases still go, and the run log names the ones left to expire on TTL.
+    denied = "database-starrocks/creds/admin/lease-1"
+    dropped = "database-starrocks/creds/admin/lease-3"
+    client = FakeVaultClient(
+        refuse={
+            denied: Forbidden("permission denied"),
+            dropped: RequestsConnectionError("connection reset"),
+        }
+    )
+    resource = _vault_resource(client)
+    for _ in range(4):
+        resource.generate_credentials()
+    context = SimpleNamespace(log=RecordingLog())
+
+    resource.teardown_after_execution(context)
+
+    assert sorted(client.revoked) == [
+        "database-starrocks/creds/admin/lease-2",
+        "database-starrocks/creds/admin/lease-4",
+    ]
+    assert sorted(w.split()[5].rstrip(":") for w in context.log.warnings) == [
+        denied,
+        dropped,
+    ]
+
+
+def test_a_static_login_has_no_lease_to_revoke() -> None:
+    local = StarRocksResource.model_construct(
+        vault_mount_point="database-starrocks",
+        vault_role="admin",
+        host="127.0.0.1",
+        port=9030,
+        database="b2b_analytics",
+        static_username="root",
+        static_password="",
+    )
+    local.generate_credentials()
+
+    # `vault` is unset, so any revocation attempt would raise.
+    local.teardown_after_execution(build_init_resource_context())

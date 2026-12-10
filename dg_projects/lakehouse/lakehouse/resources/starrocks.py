@@ -4,6 +4,11 @@ Modeled on VaultMySQLClientFactory (legacy_openedx/resources/mysql_db.py):
 credentials come from Vault's database secrets engine, generated fresh on each
 connection -- no passwords are held in Dagster config.
 
+Vault drops a dynamic login when its lease ends, and the database-starrocks
+mount issues 3-month leases. So the resource revokes every lease it took when
+the step that used it ends (`teardown_after_execution`); otherwise each
+connect leaves an admin login on the cluster for three months.
+
 The exception is ``static_username``, for a StarRocks that has no Vault mount
 (the local-dev cluster in ol-infrastructure, whose root takes no password).
 """
@@ -13,12 +18,15 @@ import ssl
 import time
 from typing import Any
 
-from dagster import ConfigurableResource, ResourceDependency
+from dagster import ConfigurableResource, InitResourceContext, ResourceDependency
+from hvac.exceptions import VaultError
 from ol_orchestrate.resources.secrets.vault import Vault
 from pydantic import Field as PydanticField
+from pydantic import PrivateAttr
 from pymysql import Connection, connect
 from pymysql.cursors import DictCursor
 from pymysql.err import OperationalError
+from requests import RequestException
 
 log = logging.getLogger(__name__)
 
@@ -107,6 +115,7 @@ class StarRocksResource(ConfigurableResource["StarRocksResource"]):
         default="",
         description="Password for static_username. The local-dev root has none.",
     )
+    _lease_ids: list[str] = PrivateAttr(default_factory=list)
 
     def generate_credentials(self) -> tuple[str, str]:
         """Return (username, password): fresh from Vault, or the static login.
@@ -114,14 +123,39 @@ class StarRocksResource(ConfigurableResource["StarRocksResource"]):
         Public so callers that need StarRocks credentials outside of `execute()`
         (e.g. injecting DBT_STARROCKS_USERNAME/PASSWORD for a dbt CLI invocation)
         can reuse the same Vault database secrets engine call.
+
+        The login lasts until the step ends, when `teardown_after_execution`
+        revokes it, so it stays valid for anything the step runs after
+        handing it out (dagster-dbt's metadata fetches after the dbt spawn).
         """
         if self.static_username is not None:
             return self.static_username, self.static_password
-        creds = self.vault.client.secrets.database.generate_credentials(
+        response = self.vault.client.secrets.database.generate_credentials(
             mount_point=self.vault_mount_point,
             name=self.vault_role,
-        )["data"]
-        return creds["username"], creds["password"]
+        )
+        self._lease_ids.append(response["lease_id"])
+        return response["data"]["username"], response["data"]["password"]
+
+    def teardown_after_execution(self, context: InitResourceContext) -> None:
+        """Revoke the lease of every login this resource had Vault create.
+
+        Revoking runs the role's revocation statement (DROP USER) now, rather
+        than when the 3-month lease ends. A revocation that Vault refuses or
+        that can't reach Vault is logged to the run and skipped, and the rest
+        are still revoked: the step's work is done, and the login still ends
+        with its lease, as every login did before this resource revoked them.
+        A step pod that is killed never gets here, so its logins also wait
+        out their leases.
+        """
+        while self._lease_ids:
+            lease_id = self._lease_ids.pop()
+            try:
+                self.vault.client.sys.revoke_lease(lease_id)
+            except (VaultError, RequestException) as exc:
+                context.log.warning(
+                    "Could not revoke StarRocks lease %s: %s", lease_id, exc
+                )
 
     def connect(self) -> Connection[DictCursor]:
         """Open a connection with fresh credentials and no retry.
