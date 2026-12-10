@@ -28,27 +28,34 @@
 
         Both bounds are literals, so Iceberg can skip every raw file outside them.
 
-        `raw_load_id_before` is for a first build too large for one query, e.g. on
-        StarRocks, where a full rebuild of a multi-billion-row raw table spills to
-        S3 and runs past insert_timeout. Build with a bound, then run again with
-        later bounds until the last run drops the var:
+        The vars are for a first build too large for one query, e.g. on StarRocks,
+        where a full rebuild of a multi-billion-row raw table spills to S3 and runs
+        past insert_timeout. Build the loads before a bound, then each later range
+        until the last run drops the vars:
 
-            ol-dbt starrocks build ... --select <model> --vars '{raw_load_id_before: "1790500000"}'
+            --vars '{raw_load_id_before: "1793120000"}'
+            --vars '{raw_load_id_from: "1793120000", raw_load_id_before: "1793121000"}'
 
-        Each run reads from the stored load id less the lookback, so the chunks
-        overlap a little and need not line up.
+        `raw_load_id_from` replaces the stored-load-id bound. A backfill loads a
+        file every minute or so, so the 3-hour lookback would re-read hundreds of
+        millions of rows on every chunk.
     -#}
     {%- set conditions = [] -%}
-    {%- if stored_load_id is not none -%}
-        {%- do conditions.append(load_column ~ " >= '" ~ dlt_load_id_floor(stored_load_id) ~ "'") -%}
-    {%- endif -%}
+    {%- set after = var('raw_load_id_from', none) -%}
     {%- set before = var('raw_load_id_before', none) -%}
-    {%- if before is not none -%}
-        {%- if not modules.re.fullmatch('[0-9]{10}(\\.[0-9]+)?', before | string) -%}
+    {%- for name, value in [('raw_load_id_from', after), ('raw_load_id_before', before)] -%}
+        {%- if value is not none and not modules.re.fullmatch('[0-9]{10}(\\.[0-9]+)?', value | string) -%}
             {{ exceptions.raise_compiler_error(
-                "raw_load_id_before must be a dlt load id (a unix timestamp such as 1790500000), got: " ~ before
+                name ~ " must be a dlt load id (a unix timestamp such as 1790500000), got: " ~ value
             ) }}
         {%- endif -%}
+    {%- endfor -%}
+    {%- if after is not none -%}
+        {%- do conditions.append(load_column ~ " >= '" ~ after ~ "'") -%}
+    {%- elif stored_load_id is not none -%}
+        {%- do conditions.append(load_column ~ " >= '" ~ dlt_load_id_floor(stored_load_id) ~ "'") -%}
+    {%- endif -%}
+    {%- if before is not none -%}
         {%- do conditions.append(load_column ~ " < '" ~ before ~ "'") -%}
     {%- endif -%}
     {{- conditions | join(' and ') if conditions else 'true' -}}
