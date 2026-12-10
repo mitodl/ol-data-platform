@@ -7,8 +7,7 @@
   headings). Here each source's page is built from the platform's copy of the
   data the page renders, one model per source.
 
-  Sources not here yet: xPRO and the Emeritus courses xPRO lists (from xPRO's
-  Wagtail child pages), MIT PE and MIT Sloan Executive Education (fetched as
+  Sources not here yet: MIT PE and MIT Sloan Executive Education (fetched as
   HTML) and OLL (its Open edX courses API).
 
   (etl_source, readable_id) is the resource as Learn keys it. checksum is the
@@ -18,3 +17,5 @@
 select * from {{ ref('integrations__learn__ocw_marketing_pages') }}
 union all
 select * from {{ ref('integrations__learn__mitxonline_marketing_pages') }}
+union all
+select * from {{ ref('integrations__learn__xpro_marketing_pages') }}

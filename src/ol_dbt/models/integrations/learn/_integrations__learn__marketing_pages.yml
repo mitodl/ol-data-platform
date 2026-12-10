@@ -10,12 +10,13 @@ models:
       - mitxonline/app_postgres
       - ocw/app_postgres
       - ocw/s3
+      - xpro/app_postgres
   description: >
     One markdown page per MIT Learn course or program, built from the platform's
     copy of what the resource's public page renders, to replace the pages Learn
     scrapes (marketing_page_for_resources: a run-less ContentFile with file_type
     marketing_page, extension .md and the URL as key, embedded split on its
-    headings). Unions one model per source; OCW and MITx Online so far.
+    headings). Unions one model per source; OCW, MITx Online and xPRO so far.
   tests:
   - dbt_expectations.expect_compound_columns_to_be_unique:
       arguments:
@@ -84,6 +85,21 @@ models:
     product page, from its Wagtail CMS page: description, about, what you'll
     learn, prerequisites, length, effort, pace, certificate, a program's
     courses and tracks, instructors with their titles and bios, and FAQs.
+  columns: *marketing_page_columns
+
+- name: integrations__learn__xpro_marketing_pages
+  config:
+    tags: [qa_scheduled]
+    meta:
+      qa_branches:
+      - xpro/app_postgres
+  description: >
+    One markdown page per published xPRO course and program, the Emeritus and
+    other partner courses xPRO lists included, from its Wagtail CMS page and the
+    first live child page of each section type, as xPRO's product page reads
+    them: subhead, overview, what you will learn, who should enroll, how you will
+    learn, learner testimonials, faculty, a program's courses, and the duration,
+    time commitment, format and CEUs.
   columns: *marketing_page_columns
 
 unit_tests:
@@ -354,3 +370,241 @@ unit_tests:
       content: |-
         # Analytics Track
         Focus on analytics.
+
+- name: test_integrations__learn__xpro_marketing_pages_renders_courses_and_programs
+  description: >
+    A course page has its subhead and each section from the first live child page
+    of the section's type, in tree order, with StreamField blocks in their order;
+    an overview page with no text falls back to the description, and a page with no
+    overview page has no overview; a program page with a course lineup page lists
+    its courses with live pages after the lineup text; an Emeritus course gets
+    Learn's emeritus platform; an unpublished course, and one on a platform Learn
+    does not map, get no page.
+  model: integrations__learn__xpro_marketing_pages
+  given:
+  - input: ref('integrations__learn__xpro_courses')
+    rows:
+    - readable_id: course-v1:xPRO+MLx1
+      title: Machine Learning Principles
+      url: https://xpro.mit.edu/courses/course-v1:xPRO+MLx1/
+      platform: xPRO
+      duration: 5 weeks
+      time_commitment: 4-6 hours per week
+      format: Online
+      continuing_ed_credits: 2.5
+      published: true
+    - readable_id: course-v1:xPRO+AIL
+      title: AI Leadership
+      url: https://xpro.mit.edu/courses/course-v1:xPRO+AIL/
+      platform: Emeritus
+      duration: 8 weeks
+      published: true
+    - readable_id: course-v1:xPRO+OLD
+      title: Retired
+      url: https://xpro.mit.edu/courses/course-v1:xPRO+OLD/
+      platform: xPRO
+      published: false
+    - readable_id: course-v1:xPRO+OTHER
+      title: Unmapped
+      url: https://xpro.mit.edu/courses/course-v1:xPRO+OTHER/
+      platform: Some Partner
+      published: true
+  - input: ref('integrations__learn__xpro_programs')
+    rows:
+    - readable_id: program-v1:xPRO+MLx
+      title: Machine Learning
+      url: https://xpro.mit.edu/programs/program-v1:xPRO+MLx/
+      platform: xPRO
+      continuing_ed_credits: 10.0
+      published: true
+  - input: ref('int__mitxpro__catalog_pages')
+    rows:
+    - course_id: 1
+      program_id:
+      wagtail_page_id: 10
+      page_is_live: true
+      page_title: Machine Learning Principles
+      page_subhead: Course 1 of 2 in the program Machine Learning
+      page_description: <p>Not shown.</p>
+    - course_id: 3
+      program_id:
+      wagtail_page_id: 11
+      page_is_live: true
+      page_title: AI Leadership
+      page_description: <p>Lead with AI.</p>
+    - course_id:
+      program_id: 9
+      wagtail_page_id: 12
+      page_is_live: true
+      page_title: Machine Learning
+      page_description: <p>Two courses.</p>
+    - course_id: 2
+      program_id:
+      wagtail_page_id: 13
+      page_is_live: true
+      page_title: Applying Machine Learning
+    - course_id: 4
+      program_id:
+      wagtail_page_id: 14
+      page_is_live: false
+      page_title: Draft course
+  - input: ref('stg__mitxpro__app__postgres__courses_course')
+    rows:
+    - {course_id: 1, course_readable_id: course-v1:xPRO+MLx1, program_id: 9, position_in_program: 1}
+    - {course_id: 2, course_readable_id: course-v1:xPRO+MLx2, program_id: 9, position_in_program: 2}
+    - {course_id: 3, course_readable_id: course-v1:xPRO+AIL, program_id: null, position_in_program: null}
+    - {course_id: 4, course_readable_id: course-v1:xPRO+MLx3, program_id: 9, position_in_program: 3}
+  - input: ref('stg__mitxpro__app__postgres__courses_program')
+    rows:
+    - {program_id: 9, program_readable_id: program-v1:xPRO+MLx}
+  - input: ref('stg__mitxpro__app__postgres__wagtail_page')
+    rows:
+    - {wagtail_page_id: 10, wagtail_page_path: '000100010001', wagtail_page_depth: 3,
+      wagtail_page_is_live: true}
+    - {wagtail_page_id: 11, wagtail_page_path: '000100010002', wagtail_page_depth: 3,
+      wagtail_page_is_live: true}
+    - {wagtail_page_id: 12, wagtail_page_path: '000100010003', wagtail_page_depth: 3,
+      wagtail_page_is_live: true}
+    - {wagtail_page_id: 13, wagtail_page_path: '000100010004', wagtail_page_depth: 3,
+      wagtail_page_is_live: true}
+    - {wagtail_page_id: 20, wagtail_page_path: '0001000100010001', wagtail_page_depth: 4,
+      wagtail_page_is_live: true}
+    - {wagtail_page_id: 21, wagtail_page_path: '0001000100010002', wagtail_page_depth: 4,
+      wagtail_page_is_live: true}
+    - {wagtail_page_id: 22, wagtail_page_path: '0001000100010003', wagtail_page_depth: 4,
+      wagtail_page_is_live: true}
+    - {wagtail_page_id: 23, wagtail_page_path: '0001000100010004', wagtail_page_depth: 4,
+      wagtail_page_is_live: true}
+    - {wagtail_page_id: 27, wagtail_page_path: '0001000100010005', wagtail_page_depth: 4,
+      wagtail_page_is_live: false}
+    - {wagtail_page_id: 25, wagtail_page_path: '0001000100010006', wagtail_page_depth: 4,
+      wagtail_page_is_live: true}
+    - {wagtail_page_id: 24, wagtail_page_path: '0001000100010007', wagtail_page_depth: 4,
+      wagtail_page_is_live: true}
+    - {wagtail_page_id: 26, wagtail_page_path: '0001000100010008', wagtail_page_depth: 4,
+      wagtail_page_is_live: true}
+    - {wagtail_page_id: 30, wagtail_page_path: '0001000100020001', wagtail_page_depth: 4,
+      wagtail_page_is_live: true}
+    - {wagtail_page_id: 40, wagtail_page_path: '0001000100030001', wagtail_page_depth: 4,
+      wagtail_page_is_live: true}
+  - input: ref('stg__mitxpro__app__postgres__cms_courseoverviewpage')
+    rows:
+    - wagtail_page_id: 20
+      cms_courseoverviewpage_heading: A HANDS-ON APPROACH
+      cms_courseoverviewpage_overview: <p>Explore &amp; simulate.</p>
+    - wagtail_page_id: 30
+      cms_courseoverviewpage_heading:
+      cms_courseoverviewpage_overview: ''
+  - input: ref('stg__mitxpro__app__postgres__cms_learningoutcomespage')
+    rows:
+    - wagtail_page_id: 21
+      cms_learningoutcomespage_subheading: <p>Understand the tools.</p>
+      cms_learningoutcomespage_outcomes: '[{"type": "outcome", "value": "Simulate
+        processes."}, {"type": "outcome", "value": "Assess trade-offs."}]'
+    - wagtail_page_id: 26
+      cms_learningoutcomespage_subheading: ''
+      cms_learningoutcomespage_outcomes: '[{"type": "outcome", "value": "Not shown."}]'
+  - input: ref('stg__mitxpro__app__postgres__cms_whoshouldenrollpage')
+    rows:
+    - wagtail_page_id: 22
+      cms_whoshouldenrollpage_items: '[{"type": "item", "value": "<p>Engineers with
+        a degree:</p><ul><li>Mechanical</li><li>Civil</li></ul>"}]'
+  - input: ref('stg__mitxpro__app__postgres__cms_learningtechniquespage')
+    rows:
+    - wagtail_page_id: 23
+      cms_learningtechniquespage_techniques: '[{"type": "techniques", "value": {"heading":
+        "LEARN BY DOING", "sub_heading": "Practice methods.", "image": 5}}]'
+  - input: ref('stg__mitxpro__app__postgres__cms_usertestimonialspage')
+    rows:
+    - wagtail_page_id: 24
+      cms_usertestimonialspage_subhead: LEARNERS ARE CHANGE AGENTS.
+      cms_usertestimonialspage_testimonials: '[{"type": "testimonial", "value": {"name":
+        "Ana", "title": "Engineer at Acme", "quote": "Great course."}}, {"type": "testimonial",
+        "value": {"name": "Bo", "title": "", "quote": "Loved it."}}]'
+  - input: ref('stg__mitxpro__app__postgres__cms_facultymemberspage')
+    rows:
+    - wagtail_page_id: 27
+      cms_facultymemberspage_subhead: ''
+      cms_facultymemberspage_faculty: '[{"type": "member", "value": {"name": "Draft",
+        "description": ""}}]'
+    - wagtail_page_id: 25
+      cms_facultymemberspage_subhead: ''
+      cms_facultymemberspage_faculty: '[{"type": "member", "value": {"name": "Youssef
+        Marzouk", "image": 218, "description": "<p>Professor, MIT</p>"}}]'
+  - input: ref('stg__mitxpro__app__postgres__cms_coursesinprogrampage')
+    rows:
+    - wagtail_page_id: 40
+      cms_coursesinprogrampage_body: <p>Complete both courses.</p>
+  expect:
+    rows:
+    - platform_code: xpro
+      resource_type: course
+      readable_id: course-v1:xPRO+MLx1
+      key: https://xpro.mit.edu/courses/course-v1:xPRO+MLx1/
+      content: |-
+        # Machine Learning Principles
+        Course 1 of 2 in the program Machine Learning
+
+        ## Overview
+        ### A HANDS-ON APPROACH
+        Explore & simulate.
+
+        ## What you will learn
+        Understand the tools.
+
+        - Simulate processes.
+        - Assess trade-offs.
+
+        ## Who should enroll
+        - Engineers with a degree:
+          - Mechanical
+          - Civil
+
+        ## How you will learn
+        - LEARN BY DOING: Practice methods.
+
+        ## What learners are saying
+        LEARNERS ARE CHANGE AGENTS.
+
+        ### Ana, Engineer at Acme
+        Great course.
+
+        ### Bo
+        Loved it.
+
+        ## Faculty
+        ### Youssef Marzouk
+        Professor, MIT
+
+        ## Format
+        - Time commitment: 4-6 hours per week
+        - Duration: 5 weeks
+        - Format: Online
+        - CEUs: 2.5
+    - platform_code: emeritus
+      resource_type: course
+      readable_id: course-v1:xPRO+AIL
+      key: https://xpro.mit.edu/courses/course-v1:xPRO+AIL/
+      content: |-
+        # AI Leadership
+
+        ## Overview
+        Lead with AI.
+
+        ## Format
+        - Duration: 8 weeks
+    - platform_code: xpro
+      resource_type: program
+      readable_id: program-v1:xPRO+MLx
+      key: https://xpro.mit.edu/programs/program-v1:xPRO+MLx/
+      content: |-
+        # Machine Learning
+
+        ## Courses in this program
+        Complete both courses.
+
+        - Machine Learning Principles
+        - Applying Machine Learning
+
+        ## Format
+        - CEUs: 10
