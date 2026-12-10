@@ -54,7 +54,9 @@ def test_resolve_api_key_reads_vault_in_deployed_profiles(monkeypatch, profile):
     monkeypatch.setenv("YOUTUBE_DEVELOPER_KEY", "env-key")
     reads: list[tuple[str, str]] = []
 
-    def _read_kv_secret(mount: str, path: str) -> dict[str, str]:
+    def _read_kv_secret(
+        mount: str, path: str, *, kv_version: int = 1
+    ) -> dict[str, str]:
         reads.append((mount, path))
         return {"developer_key": "vault-key"}
 

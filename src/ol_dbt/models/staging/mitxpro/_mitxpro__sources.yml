@@ -1503,6 +1503,76 @@ sources:
       description: json, json of the course or program faculty, contains name and
         description
 
+  - name: raw__xpro__app__postgres__cms_courseoverviewpage
+    description: This table contains the overview section of a course or program page
+    columns:
+    - name: page_ptr_id
+      description: int, wagtailcore_page record corresponding to the course overview
+        page
+    - name: heading
+      description: str, heading of the section
+    - name: overview
+      description: str, rich text HTML of the overview. Blank means the page shows
+        its parent product page's description instead.
+
+  - name: raw__xpro__app__postgres__cms_learningoutcomespage
+    description: This table contains the "what you will learn" section of a course
+      or program page
+    columns:
+    - name: page_ptr_id
+      description: int, wagtailcore_page record corresponding to the learning outcomes
+        page
+    - name: heading
+      description: str, heading of the section
+    - name: sub_heading
+      description: str, rich text HTML shown above the outcomes
+    - name: outcome_items
+      description: json, Wagtail StreamField of outcome blocks, each with the outcome's
+        text as value
+
+  - name: raw__xpro__app__postgres__cms_whoshouldenrollpage
+    description: This table contains the "who should enroll" section of a course or
+      program page
+    columns:
+    - name: page_ptr_id
+      description: int, wagtailcore_page record corresponding to the who should enroll
+        page
+    - name: heading
+      description: str, heading of the section
+    - name: content
+      description: json, Wagtail StreamField of item blocks, each with rich text HTML
+        as value
+    - name: image_id
+      description: int, primary key of the section's image in wagtailimages_image
+    - name: switch_layout
+      description: boolean, whether the image is shown on the left
+
+  - name: raw__xpro__app__postgres__cms_learningtechniquespage
+    description: This table contains the "how you will learn" section of a course
+      or program page
+    columns:
+    - name: page_ptr_id
+      description: int, wagtailcore_page record corresponding to the learning techniques
+        page
+    - name: technique_items
+      description: json, Wagtail StreamField of technique blocks, each with a heading,
+        a sub_heading and an image id in its value
+
+  - name: raw__xpro__app__postgres__cms_usertestimonialspage
+    description: This table contains the learner testimonials section of a course
+      or program page
+    columns:
+    - name: page_ptr_id
+      description: int, wagtailcore_page record corresponding to the testimonials
+        page
+    - name: heading
+      description: str, heading of the section
+    - name: subhead
+      description: str, subheading of the section
+    - name: items
+      description: json, Wagtail StreamField of testimonial blocks, each with the
+        learner's name and title, a quote and an image id in its value
+
   - name: raw__xpro__openedx__mysql__auth_user
     description: xPro open edX users
     columns:
@@ -2594,7 +2664,11 @@ sources:
         by it to pick the copy from the latest sync.
 
   - name: raw__global_alumni__bigquery__api_enrollments
-    description: xPro course enrollments that are offered on the Global Alumni platform
+    description: >-
+      xPro course enrollments that are offered on the Global Alumni platform.
+      Frozen history: the vendor feed ended, its last rows were extracted
+      2026-05-04, and nothing loads this table any more. The record is the frozen
+      global_alumni/bigquery entry in ingestion/inventory/retired.yml.
     columns:
     - name: batch_id
       description: str, course run ID on the Global Alumni platform, e.g. B-33210
@@ -3100,3 +3174,36 @@ sources:
       description: timestamp, when the row was created
     - name: modified
       description: timestamp, when the row was last modified
+
+  - name: raw__xpro__app__postgres__wagtailcore_revision
+    description: Wagtail page revisions in the xPRO CMS
+    columns:
+    - name: id
+      data_type: bigint
+      description: primary key for wagtailcore_revision
+    - name: content
+      data_type: varchar
+      description: content of the revision stored as a JSON string
+    - name: user_id
+      data_type: bigint
+      description: foreign key to users_user representing the user who made the revision
+    - name: object_id
+      data_type: varchar
+      description: foreign key to wagtailcore_page representing the page being revised
+    - name: object_str
+      data_type: varchar
+      description: title of the page being revised
+    - name: content_type_id
+      data_type: bigint
+      description: foreign key to django_contenttype representing the type of page
+        being revised
+    - name: base_content_type_id
+      data_type: bigint
+      description: foreign key to django_contenttype representing the base type of
+        page being revised
+    - name: approved_go_live_at
+      data_type: timestamp(6) with time zone
+      description: timestamp for when the revision was approved to go live
+    - name: created_at
+      data_type: timestamp(6) with time zone
+      description: timestamp for when the revision was created

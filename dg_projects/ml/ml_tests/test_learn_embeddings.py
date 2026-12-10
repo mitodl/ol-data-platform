@@ -24,6 +24,7 @@ from dagster import (
     AssetSelection,
     DagsterInstance,
     Definitions,
+    Failure,
     IOManager,
     MultiPartitionKey,
     build_sensor_context,
@@ -32,8 +33,10 @@ from dagster import (
 from dagster._core.definitions.data_version import DATA_VERSION_TAG
 from ml.assets import learn_embeddings as assets
 from ml.assets.learn_embedding_checks import (
+    COVERAGE_CHECK_NAME,
     check_result,
     content_file_vectors_match_learn,
+    learn_content_file_collection_coverage,
     learn_parity_definitions,
     topic_vectors_match_learn,
 )
@@ -66,7 +69,12 @@ from ml.lib.learn_embeddings import (
     sibling_runs,
     strategies,
 )
-from ml.lib.learn_parity import CosineStats, LearnPoint, compare_with_learn
+from ml.lib.learn_parity import (
+    CosineStats,
+    LearnPoint,
+    compare_with_learn,
+    point_counts_by_category,
+)
 from ml.resources.learn_vectors import LearnVectorsResource
 from ml.sensors.learn_embeddings import (
     learn_content_file_text_sensor,
@@ -429,6 +437,40 @@ def test_ocw_chunks_take_the_course_as_resource(tables):
     assert row["point_id"] == learn_point_id("ocw", course, run, key, "0")
     assert row["doc_key"] == f"ocw/{run}/{key}"
     assert row["source_relation"] == "integrations__learn__ocw_content_files"
+
+
+def test_canvas_chunks_take_the_course_as_resource(tables):
+    course = "14566-18.01"
+    run = f"{course}+canvas"
+    key = "block-v1:14566-18.01+canvas+type@syllabus+block@syllabus"
+    # A file at the root of the archive, which the view gives a leading /.
+    path = "/syllabus.pdf"
+    tables["integrations__learn__canvas_content_files"] = content_files(
+        **{key: "Lecture notes."}
+    ).with_columns(
+        pl.lit("canvas").alias("etl_source"),
+        pl.lit(run).alias("run_readable_id"),
+        pl.lit(path).alias("source_path"),
+        pl.lit(".pdf").alias("file_extension"),
+    )
+    tables["integrations__learn__canvas_courses"] = pl.DataFrame(
+        [{"readable_id": course, "run_id": run}]
+    )
+    dagster_instance = DagsterInstance.ephemeral()
+    dagster_instance.add_dynamic_partitions("learn_content_file_run", [run])
+
+    result = materialize(
+        [content_file_embedding_chunks],
+        partition_key=MultiPartitionKey({"etl_source": "canvas", "run": run}),
+        instance=dagster_instance,
+        resources={"learn_embeddings_io_manager": Warehouse(tables)},
+    )
+
+    assert result.success
+    row = tables[CONTENT_FILE_CHUNKS_KEY.path[-1]].row(0, named=True)
+    assert row["point_id"] == learn_point_id("canvas", course, run, key, "0")
+    assert row["doc_key"] == f"canvas/{run}//syllabus.pdf"
+    assert row["source_relation"] == "integrations__learn__canvas_content_files"
 
 
 XPRO_RUN = "course-v1:xPRO+EMX1+R1"
@@ -994,6 +1036,49 @@ def test_sensor_registers_runs_then_observes_them(tables):
     (observation,) = second.asset_events
     assert observation.asset_key == CONTENT_FILE_TEXT_KEY
     assert observation.partition == PARTITION
+
+
+def test_sensor_skips_a_source_whose_models_are_not_built(tables):
+    """QA has no Canvas archives, so its Canvas models never exist there."""
+    load_sources(tables, **{"block-v1:a": "Text."})
+    load_empty_xpro_and_ocw(tables)
+    assert "integrations__learn__canvas_courses" not in tables
+    context = build_sensor_context(instance=DagsterInstance.ephemeral())
+
+    result: Any = learn_content_file_text_sensor(context)
+
+    assert result.dynamic_partitions_requests[0].partition_keys == [RUN]
+
+
+def test_sensor_fails_on_a_source_with_only_some_models_built(tables):
+    load_sources(tables, **{"block-v1:a": "Text."})
+    load_empty_xpro_and_ocw(tables)
+    del tables["integrations__learn__content_file_waiting_runs"]
+
+    with pytest.raises(Failure, match="content_file_waiting_runs"):
+        learn_content_file_text_sensor(
+            build_sensor_context(instance=DagsterInstance.ephemeral())
+        )
+
+
+def test_sensor_skips_a_run_id_with_the_partition_separator(tables):
+    load_sources(tables, **{"block-v1:a": "Text."})
+    load_empty_xpro_and_ocw(tables)
+    tables["integrations__learn__canvas_content_files"] = content_files(
+        **{"block-v1:b": "Text."}
+    ).with_columns(
+        pl.lit("canvas").alias("etl_source"),
+        pl.lit("1-6.S191 | IAP+canvas").alias("run_readable_id"),
+    )
+    tables["integrations__learn__canvas_courses"] = pl.DataFrame(
+        [{"readable_id": "1-6.S191 | IAP", "run_id": "1-6.S191 | IAP+canvas"}]
+    )
+
+    result: Any = learn_content_file_text_sensor(
+        build_sensor_context(instance=DagsterInstance.ephemeral())
+    )
+
+    assert result.dynamic_partitions_requests[0].partition_keys == [RUN]
 
 
 def load_mitxonline_runs(tables: dict[str, pl.DataFrame], count: int) -> list[str]:
@@ -1623,6 +1708,158 @@ def test_topics_are_compared_by_topic_uuid(tables, learn_qdrant):
     assert "checksum_matches" not in metadata
 
 
+# ------------------------------------------------------------- collection coverage
+PLATFORM_CONTENT_FILES = f"{LEARN_BASE}.platform_content_files"
+
+
+def category_points(
+    client: QdrantClient,
+    collection: str,
+    categories: Sequence[tuple[str | None, str | None]],
+) -> None:
+    client.upsert(
+        collection,
+        points=[
+            models.PointStruct(
+                id=str(uuid.uuid4()),
+                vector={DENSE: fake_vector("text")},
+                payload={
+                    "platform": None if code is None else {"code": code},
+                    "file_type": file_type,
+                },
+            )
+            for code, file_type in categories
+        ],
+    )
+
+
+LEARN_CATEGORIES = [
+    ("mitxonline", None),
+    ("mitxonline", None),
+    ("mitxonline", "course_metadata"),
+    ("ocw", "marketing_page"),
+    ("oll", None),
+    (None, "course_metadata"),
+]
+
+
+def coverage_evaluation(result: Any) -> Any:
+    (evaluation,) = result.get_asset_check_evaluations()
+    assert evaluation.check_name == COVERAGE_CHECK_NAME
+    return evaluation
+
+
+def test_point_counts_by_category_reads_every_page(learn_qdrant):
+    category_points(learn_qdrant, f"{LEARN_BASE}.content_files", LEARN_CATEGORIES)
+
+    counts = point_counts_by_category(
+        learn_qdrant, f"{LEARN_BASE}.content_files", batch_size=2
+    )
+
+    assert sorted(counts.iter_rows(), key=str) == sorted(
+        [
+            ("mitxonline", None, 2),
+            ("mitxonline", "course_metadata", 1),
+            ("ocw", "marketing_page", 1),
+            ("oll", None, 1),
+            (None, "course_metadata", 1),
+        ],
+        key=str,
+    )
+
+
+def test_coverage_without_a_platform_collection_leaves_everything_uncovered(
+    learn_qdrant,
+):
+    category_points(learn_qdrant, f"{LEARN_BASE}.content_files", LEARN_CATEGORIES)
+
+    result = materialize(
+        [learn_content_file_collection_coverage],
+        resources={"learn_qdrant": fake_qdrant()},
+    )
+
+    assert result.success
+    (materialization,) = result.asset_materializations_for_node(
+        "learn_embeddings__learn_content_file_collection_coverage"
+    )
+    metadata = {key: value.value for key, value in materialization.metadata.items()}
+    assert metadata["platform_collection"] == PLATFORM_CONTENT_FILES
+    assert metadata["platform_collection_exists"] is False
+    assert (metadata["learn_points"], metadata["platform_points"]) == (6, 0)
+    assert "| mitxonline | (none) | 2 | 0 |" in metadata["categories"]
+    evaluation = coverage_evaluation(result)
+    assert not evaluation.passed
+    assert evaluation.severity == AssetCheckSeverity.WARN
+    assert evaluation.metadata["uncovered_categories"].value == 5
+
+
+def test_coverage_names_only_the_categories_with_no_platform_points(learn_qdrant):
+    category_points(learn_qdrant, f"{LEARN_BASE}.content_files", LEARN_CATEGORIES)
+    learn_qdrant.create_collection(
+        PLATFORM_CONTENT_FILES,
+        vectors_config={
+            DENSE: models.VectorParams(
+                size=VECTOR_LENGTH, distance=models.Distance.COSINE
+            )
+        },
+    )
+    # Fewer points than Learn's in a category still covers it: the platform
+    # chunks OLX text it approximates.
+    category_points(
+        learn_qdrant,
+        PLATFORM_CONTENT_FILES,
+        [
+            ("mitxonline", None),
+            ("ocw", "marketing_page"),
+            ("ocw", "marketing_page"),
+            # The platform's code for no platform is "", Learn's point has none,
+            # so this does not cover Learn's (none)/course_metadata.
+            ("", "course_metadata"),
+        ],
+    )
+
+    result = materialize(
+        [learn_content_file_collection_coverage],
+        resources={"learn_qdrant": fake_qdrant()},
+    )
+
+    (materialization,) = result.asset_materializations_for_node(
+        "learn_embeddings__learn_content_file_collection_coverage"
+    )
+    assert '| "" | course_metadata | 0 | 1 |' in str(
+        materialization.metadata["categories"].value
+    )
+    evaluation = coverage_evaluation(result)
+    assert not evaluation.passed
+    assert evaluation.metadata["uncovered_categories"].value == 3
+    assert evaluation.metadata["uncovered_learn_points"].value == 3
+    assert evaluation.description == (
+        "3 platform.code/file_type categories of Learn's content_files, 3 points, "
+        "have no points in the platform's collection: mitxonline/course_metadata, "
+        "oll/(none), (none)/course_metadata."
+    )
+
+
+def test_coverage_passes_when_every_category_has_platform_points(learn_qdrant):
+    category_points(learn_qdrant, f"{LEARN_BASE}.content_files", LEARN_CATEGORIES)
+    learn_qdrant.create_collection(
+        PLATFORM_CONTENT_FILES,
+        vectors_config={
+            DENSE: models.VectorParams(
+                size=VECTOR_LENGTH, distance=models.Distance.COSINE
+            )
+        },
+    )
+    category_points(learn_qdrant, PLATFORM_CONTENT_FILES, LEARN_CATEGORIES)
+
+    result = materialize(
+        [learn_content_file_collection_coverage],
+        resources={"learn_qdrant": fake_qdrant()},
+    )
+
+    assert coverage_evaluation(result).passed
+
+
 # ------------------------------------------------------------ vectors from Learn
 class UnreachableQdrant(QdrantResource):
     def get_client(self) -> QdrantClient:
@@ -1869,11 +2106,14 @@ def test_learn_vectors_reads_only_until_a_checksum_is_found():
 def test_learn_embedding_definitions_load(dagster_env, monkeypatch):
     monkeypatch.setenv("LEARN_QDRANT_COLLECTION_BASE", "mitlearn-qa")
     vault = Vault(vault_addr="https://vault.example.com", vault_auth_type="token")
-    resources, checks = learn_parity_definitions(vault, dagster_env)
+    resources, parity_assets, checks = learn_parity_definitions(vault, dagster_env)
 
     # Dev has no Learn cluster, so its vector builds run without the checks and
-    # take no vectors from Learn.
+    # take no vectors from Learn, and it has no collection coverage.
     assert len(checks) == (0 if dagster_env == "dev" else 2)
+    assert parity_assets == (
+        [] if dagster_env == "dev" else [learn_content_file_collection_coverage]
+    )
     assert set(resources) == (
         {"learn_vectors"} if dagster_env == "dev" else {"learn_qdrant", "learn_vectors"}
     )
@@ -1888,6 +2128,7 @@ def test_learn_embedding_definitions_load(dagster_env, monkeypatch):
             topic_embedding_chunks,
             topic_embedding_vectors,
             embedding_strategies,
+            *parity_assets,
         ],
         asset_checks=checks,
         sensors=[learn_content_file_text_sensor],
@@ -1899,7 +2140,9 @@ def test_learn_embedding_definitions_load(dagster_env, monkeypatch):
         },
     )
     definitions.resolve_all_job_defs()
-    assert len(definitions.resolve_asset_graph().asset_check_keys) == len(checks)
+    assert len(definitions.resolve_asset_graph().asset_check_keys) == len(checks) + len(
+        parity_assets
+    )
 
 
 def test_a_deployed_env_without_learns_collection_base_fails_to_load(monkeypatch):

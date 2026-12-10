@@ -488,16 +488,19 @@ edxorg/s3 (2/6, non-empty) and irx/bigquery (4/4, legacy JSON) are pre-existing 
 | zendesk/api | 26/26 | 2026-09-17 |
 
 A mirror copies production, so `mirror_max_age_days` measures time since the copy, not source
-freshness. global_alumni and salesforce are already months stale in production.
+freshness. global_alumni and salesforce are already months stale in production. Both units were
+retired as frozen history on 2026-12-08 (`retired.yml`), so their mirrors stopped and QA keeps
+the copies it made on 2026-11-01.
 
-### `omit` (15)
+### `omit` (14)
 
 mailgun/api, medium/rss, mit_climate/api, mitpe/api, mitxonline/hubspot, mitxonline/openedx_notes,
-ocw/s3, oll/google_sheets, open_discussions/app_postgres, openlearning/api, podcast/rss,
-posthog/s3, see/api, xpro/hubspot, youtube/api.
+ocw/s3, oll/google_sheets, openlearning/api, podcast/rss, posthog/s3, see/api, xpro/hubspot,
+youtube/api.
 
-The three mongodb forum units moved to `retired.yml` on 2026-10-07. QA still holds converted
-forum data for them (3 non-empty tables each). Nothing reads it. Scope for mailgun, posthog,
+The three mongodb forum units moved to `retired.yml` on 2026-10-07, and
+open_discussions/app_postgres on 2026-12-04. QA still holds converted
+forum data for the mongodb units (3 non-empty tables each). Nothing reads it. Scope for mailgun, posthog,
 podcast, oll, mit_climate and mitpe is still unaudited. It doesn't affect
 anything until a model declares one of them.
 

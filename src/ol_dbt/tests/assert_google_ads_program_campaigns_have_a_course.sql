@@ -1,7 +1,7 @@
 -- Program and Course Search campaigns with clicks in the last 30 days that no
 -- google_ads_campaign_courses row maps, so the optimizer leaves them out: usually a new
 -- course code that needs a row.
-{{ config(severity='warn') }}
+{{ config(severity='warn', meta={'dagster': {'ref': {'name': 'int__google_ads__campaign_courses'}}}) }}
 
 select names.account_id, names.campaign_id
 from {{ ref('int__google_ads__campaign_names') }} as names

@@ -16,6 +16,7 @@ from ml.assets.learn_embeddings import (
     CONTENT_FILE_RUNS,
     CONTENT_FILE_TEXT_KEY,
     content_file_text_versions,
+    source_is_built,
 )
 from ml.lib.learn_embeddings import CONTENT_FILE_SOURCES
 from ol_orchestrate.lib.dagster_helpers import contains_invalid_partition_strings
@@ -47,17 +48,25 @@ def learn_content_file_text_sensor(context: SensorEvaluationContext):
     registered = set(
         CONTENT_FILE_RUNS.get_partition_keys(dynamic_partitions_store=context.instance)
     )
+    built = []
+    for source in sorted(CONTENT_FILE_SOURCES):
+        if source_is_built(source):
+            built.append(source)
+        else:
+            context.log.warning("Skipping %s: none of its models is built", source)
+    if not built:
+        return SensorResult()
     versions = pl.concat(
-        [
-            content_file_text_versions(source, registered=registered)
-            for source in sorted(CONTENT_FILE_SOURCES)
-        ]
+        [content_file_text_versions(source, registered=registered) for source in built]
     )
     digest = md5_hex("\n".join("|".join(row) for row in versions.iter_rows()))
+    # A run id is one dimension of a multi-partition key, whose separator is |.
+    # Canvas run ids carry a course's free-text course code.
     valid = versions.filter(
         ~pl.col("run_readable_id").map_elements(
             contains_invalid_partition_strings, return_dtype=pl.Boolean
         )
+        & ~pl.col("run_readable_id").str.contains("|", literal=True)
     )
     new_runs = sorted(set(valid["run_readable_id"]) - registered)
     if digest == context.cursor and not new_runs:

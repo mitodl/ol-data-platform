@@ -32,7 +32,7 @@ dependencies = [
     "hvac>=2.3",
     # Backfill entrypoints (ol_dlt.sources.posthog_events.__main__) take real
     # arguments -- a date window and a chunk size -- rather than env vars.
-    "cyclopts~=5.5.1",
+    "cyclopts~=5.7.3",
     "google-ads>=35,<36",
     # The GA4 and Search Console exports in mitol01's BigQuery
     # (ol_dlt.bigquery), read as Arrow through the Storage Read API.

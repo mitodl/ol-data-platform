@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 import yaml
 
+from ol_dbt_cli.commands import inventory as inventory_command
 from ol_dbt_cli.lib.inventory import (
     LEARNER_ACTIVITY_TABLES,
     RenderError,
@@ -184,19 +185,21 @@ class TestCommittedFiles:
         assert tuple(re.findall(r"'([^']*)'", patterns.group(1))) == SECRET_PATTERNS
 
     def test_real_scope(self) -> None:
-        """339 tables: 339 on 2026-11-10, plus mitxonline courses_paidcourserun.
+        """343 tables: 339 on 2026-11-10, plus mitxonline courses_paidcourserun.
 
         Less mitx's five unmodeled assessment_ai* tables, plus zendesk macros once
         it synced incremental_deduped_history, plus ocw external_resources_externalresourcestate
         once it was modeled, plus micromasters roles_role, plus youtube transcripts
-        once it was modeled.
+        once it was modeled, plus xpro wagtailcore_revision once it was modeled, less
+        salesforce Opportunity and OpportunityLineItem when the unit was retired, plus xpro's
+        five product page section tables once they were modeled.
         """
         selected = history_tables(load_units(REAL_INVENTORY))
         raw_tables = {table.raw_table for rows in selected.values() for table in rows}
-        assert len(raw_tables) == 339  # noqa: PLR2004
+        assert len(raw_tables) == 343  # noqa: PLR2004
         assert not raw_tables & LEARNER_ACTIVITY_TABLES
 
-    def test_live_snapshots_are_mitxonline_xpro_and_podcasts(self) -> None:
+    def test_live_snapshots_are_mitxonline_xpro_podcasts_and_zendesk(self) -> None:
         """Renaming a pilot snapshot would orphan its production table."""
         selected = history_tables(load_units(REAL_INVENTORY))
         live = {table.snapshot_name for rows in selected.values() for table in rows if table.live}
@@ -204,8 +207,9 @@ class TestCommittedFiles:
         xpro = {table.snapshot_name for table in selected["xpro/app_postgres"]}
         mitxonline = {table.snapshot_name for table in selected["mitxonline/app_postgres"]}
         podcasts = {table.snapshot_name for table in selected["podcast/rss"]}
+        zendesk = {table.snapshot_name for table in selected["zendesk/api"]}
         assert pilots <= xpro
-        assert live == xpro | mitxonline | podcasts
+        assert live == xpro | mitxonline | podcasts | zendesk
 
 
 class TestScope:
@@ -420,6 +424,23 @@ class TestRender:
     def test_a_history_table_no_dbt_source_declares_stops_the_render(self) -> None:
         with pytest.raises(RenderError, match="no dbt source declares"):
             render_history([_unit(DB_UNIT)], {})
+
+    def test_a_sources_file_that_does_not_parse_is_named(
+        self, tmp_path: Path, inventory: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Skipping it would leave its tables undeclared, and the render would blame the unit instead."""
+        (inventory / "units" / "mitxonline__mysql.yml").write_text(yaml.safe_dump(DB_UNIT, sort_keys=False))
+        staging = tmp_path / "src" / "ol_dbt" / "models" / "staging"
+        staging.mkdir(parents=True)
+        bad = staging / "_mitxonline__sources.yml"
+        bad.write_text("sources:\n  - name: ol_warehouse_raw_data\n    tables: [\n")
+        monkeypatch.setattr(inventory_command, "get_repo_root", lambda _start: tmp_path)
+        with pytest.raises(SystemExit) as exc:
+            inventory_command.history(inventory_dir=inventory)
+        assert exc.value.code == 1
+        err = capsys.readouterr().err.replace("\n", "")
+        assert str(bad) in err
+        assert "no dbt source declares" not in err
 
     def test_composite_key_is_a_list(self) -> None:
         data = copy.deepcopy(DB_UNIT)

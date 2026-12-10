@@ -270,6 +270,7 @@ def scaffold_from_tests(fixture: UnitFixture, unit: Unit, dbt_dir: Path) -> Scaf
     :param dbt_dir: The dbt project, whose staging models read the unit's tables.
     :returns: The module's source, the drafted document and what was not mapped.
     :rtype: Scaffold
+    :raises SchemaFileError: If a schema file under the dbt models does not parse.
     :raises ValueError: If no staging model reads a table of ``fixture``.
     """
     models, notes = _models_from_tests(fixture, unit, dbt_dir)

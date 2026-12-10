@@ -1051,8 +1051,21 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
             show_default=False,
         ),
     ] = None,
-    execute: Annotated[bool, Parameter(help="Drop the tables and schemas (default: list them only).")] = False,
+    execute: Annotated[
+        bool,
+        Parameter(
+            help="Drop the tables and schemas, and with --vault-admin revoke the grants (default: list them only)."
+        ),
+    ] = False,
     yes: Annotated[bool, Parameter(help="Skip the typed confirmation (not with --suffix).")] = False,
+    vault_admin: Annotated[
+        bool,
+        Parameter(
+            name="--vault-admin",
+            help="Also find and revoke the grants that name the copy, with an admin login from Vault "
+            "(Vault OIDC role admin). Your own login can't read or revoke grants.",
+        ),
+    ] = False,
 ) -> None:
     """Drop your developer copy of a lake: the ``starrocks_dev_<env>`` schemas named after you.
 
@@ -1068,10 +1081,18 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
     lists only the Iceberg tables of a Glue database, so a schema that also
     holds a Trino view fails to drop; it is reported and left in place.
 
+    StarRocks keeps a table's grants on an Iceberg catalog after DROP TABLE,
+    still naming the table. Only a login with
+    GRANT on SYSTEM can read or revoke them, which a developer's own login
+    lacks, so ``--vault-admin`` fetches an admin credential from Vault and
+    revokes every grant naming one of the copy's schemas, including the grants
+    of a copy already dropped. Without it, cleanup prints the command an admin
+    runs to finish.
+
     Runs as you, under ``bin/starrocks-auth``::
 
         bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa
-        bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa --execute
+        bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa --execute --vault-admin
     """
     target, lake = _DEV_LAKE_TARGETS[env]
     _require_live_id_token(target, env)
@@ -1091,30 +1112,95 @@ def cleanup(  # noqa: C901, PLR0912, PLR0913, PLR0915
     _refuse_cleanup_prefix(lake, prefix, layers)
 
     env_cfg = _ENVS[env]
+    admin_login = (
+        fetch_vault_db_credentials(env_cfg["vault_addr"], env_cfg["vault_mount"], env, "admin", "admin")
+        if vault_admin
+        else None
+    )
     host = "127.0.0.1" if port_forward else env_cfg["host"]
     port = _start_port_forward(env_cfg, local_port) if port_forward else _STARROCKS_PORT
     console.print(
         f"[bold]ol-dbt starrocks cleanup[/] — {lake.catalog}.{lake.schema}_{prefix}[_*] as "
-        f"[cyan]{os.environ['STARROCKS_USER']}[/], mode: [cyan]{'EXECUTE' if execute else 'LIST'}[/]"
+        f"[cyan]{os.environ['STARROCKS_USER']}[/]"
+        + (f", grants as [cyan]{admin_login[0]}[/]" if admin_login else "")
+        + f", mode: [cyan]{'EXECUTE' if execute else 'LIST'}[/]"
     )
     connection = _lake_connection(lake, host, port)
+    admin = None
     try:
+        if admin_login is not None:
+            import mysql.connector  # noqa: PLC0415
+
+            admin = mysql.connector.connect(
+                host=host, port=port, autocommit=True, user=admin_login[0], password=admin_login[1]
+            )
         cursor = connection.cursor()
         tables = list_copy(cursor, lake, prefix, layers)
-        if not tables:
+        revokes = list_copy_grants(admin.cursor(), lake, prefix, layers) if admin is not None else []
+        if not tables and not revokes:
+            if admin is None:
+                _print_grants_left(env, prefix)
             return
         if not execute:
-            console.print("Nothing dropped. Pass --execute to drop them.")
+            console.print("Nothing dropped or revoked. Pass --execute to do it.")
+            if admin is None:
+                _print_grants_left(env, prefix)
             return
         if not yes:
-            answer = input(f"Type {lake.schema}_{prefix} to drop these schemas and their data: ")
+            answer = input(f"Type {lake.schema}_{prefix} to drop these schemas and their data and revoke the grants: ")
             if answer.strip() != f"{lake.schema}_{prefix}":
                 console.print("Aborted; nothing dropped.")
                 sys.exit(1)
-        if not drop_copy(cursor, lake, tables):
+        dropped = drop_copy(cursor, lake, tables)
+        revoked = True
+        if admin is not None:
+            if not dropped:
+                # What failed to drop keeps its grants, so its readers keep access until a
+                # rerun drops it. The rest go: a schema still holding a Trino view fails to
+                # drop on every run, and its tables' grants would otherwise never be revoked.
+                left = _objects_left(cursor, lake, tables)
+                revokes = [revoke for revoke in revokes if _granted_object(revoke) not in left]
+            revoked = revoke_grants(admin.cursor(), revokes)
+            # Read back, so a grant the REVOKEs missed fails the run rather than passing unseen.
+            if dropped:
+                revoked = revoked and not list_copy_grants(admin.cursor(), lake, prefix, layers)
+        if admin is None:
+            _print_grants_left(env, prefix)
+        if not (dropped and revoked):
             sys.exit(1)
     finally:
         connection.close()
+        if admin is not None:
+            admin.close()
+
+
+def _objects_left(cursor: Any, lake: _LakeTarget, tables: dict[str, list[str]]) -> set[str]:  # noqa: ANN401
+    """Return the schemas of *tables* still in *lake*, and their tables as ``schema.table``."""
+    cursor.execute(f"SHOW DATABASES FROM `{lake.catalog}`")
+    existing = {str(name) for (name,) in cursor.fetchall()}
+    left: set[str] = set()
+    for schema in tables:
+        if schema in existing:
+            left.add(schema)
+            cursor.execute(f"SHOW TABLES FROM {qualified_name(lake.catalog, schema)}")
+            left |= {f"{schema}.{name}" for (name,) in cursor.fetchall()}
+    return left
+
+
+def _granted_object(revoke: str) -> str:
+    """Return the object a REVOKE from :func:`list_copy_grants` names: ``schema.table``, or a schema."""
+    return revoke.rsplit(" FROM ROLE ", 1)[0].rsplit(" ", 1)[-1].replace("`", "")
+
+
+def _print_grants_left(env: str, prefix: str) -> None:
+    console.print(
+        "Grants naming this copy's tables outlive the drop. Your login can't read or revoke them, "
+        "so rerun with --vault-admin (Vault's admin "
+        "OIDC role), or ask an admin to run "
+        f"`ol-dbt starrocks cleanup --env {env} --suffix {prefix} --vault-admin --execute`.",
+        markup=False,
+        highlight=False,
+    )
 
 
 def list_copy(cursor: Any, lake: _LakeTarget, prefix: str, layers: set[str]) -> dict[str, list[str]]:  # noqa: ANN401
@@ -1178,3 +1264,230 @@ def drop_copy(cursor: Any, lake: _LakeTarget, tables: dict[str, list[str]]) -> b
         for line in failed:
             err_console.print(f"  {line}", markup=False, highlight=False)
     return not failed
+
+
+# A row of SHOW GRANTS FOR ROLE, e.g. GRANT SELECT ON TABLE db.t TO ROLE 'r'.
+# The object's name is the last word of `grant`.
+_GRANT_STATEMENT = re.compile(r"GRANT (?P<grant>.+) TO ROLE (?P<role>'[^']+')(?: WITH GRANT OPTION)?")
+_IDENTIFIER = re.compile(r"[A-Za-z0-9_]+")
+
+
+def list_copy_grants(cursor: Any, lake: _LakeTarget, prefix: str, layers: set[str]) -> list[str]:  # noqa: ANN401
+    """Print and return a REVOKE for each grant that names a schema of the copy ``<base>_<prefix>``.
+
+    Read from every role's SHOW GRANTS rather than from the copy's tables, since
+    a dropped table's grants stay behind: a copy dropped earlier still has its
+    grants found.
+
+    A row in *lake*'s catalog that names one of the copy's schemas anywhere in
+    its statement but doesn't parse to a REVOKE on that schema (output in an
+    unexpected form, e.g. a three-part name) exits cleanup, since a grant it
+    can't revoke would otherwise be left unreported.
+
+    :param cursor: a cursor of a login with GRANT on SYSTEM
+    :returns: the REVOKE statements, to run in *lake*'s catalog
+    :rtype: list[str]
+    :raises SystemExit: when a row naming the copy doesn't parse to a REVOKE on it
+    """
+    cursor.execute(f"SET CATALOG `{lake.catalog}`")
+    cursor.execute("SHOW ROLES")
+    roles = [str(row[0]) for row in cursor.fetchall()]
+    revokes: list[str] = []
+    unparsed: list[str] = []
+    for role in roles:
+        cursor.execute(f"SHOW GRANTS FOR ROLE `{role}`")
+        for _, catalog, statement in cursor.fetchall():
+            if catalog != lake.catalog:
+                continue
+            # Whole names only, so a grant on alice_zendesk doesn't count as alice's.
+            names = _IDENTIFIER.findall(str(statement))
+            if not _developer_schemas(names, lake, prefix, layers)[0]:
+                continue
+            match = _GRANT_STATEMENT.fullmatch(str(statement))
+            schema = match["grant"].rsplit(" ", 1)[-1].replace("`", "").split(".")[0] if match else ""
+            if match and _developer_schemas([schema], lake, prefix, layers)[0]:
+                revokes.append(f"REVOKE {match['grant']} FROM ROLE {match['role']}")
+            else:
+                unparsed.append(str(statement))
+    if unparsed:
+        err_console.print(f"[red]{len(unparsed)} grant(s) name the copy in a form cleanup can't revoke:[/]")
+        for statement in unparsed:
+            err_console.print(f"  {statement}", markup=False, highlight=False)
+        sys.exit(1)
+    console.print(f"{len(revokes)} grant(s) naming the copy.")
+    for revoke in revokes:
+        console.print(f"  {revoke}", markup=False, highlight=False)
+    return revokes
+
+
+def revoke_grants(cursor: Any, revokes: list[str]) -> bool:  # noqa: ANN401
+    """Run each REVOKE in *revokes*, and print what failed.
+
+    A grant revoked since it was listed is not a failure: StarRocks rejects
+    the REVOKE of a grant that doesn't exist.
+
+    :returns: whether every grant is gone
+    :rtype: bool
+    """
+    from mysql.connector import errors  # noqa: PLC0415
+
+    failed: list[str] = []
+    for revoke in revokes:
+        try:
+            cursor.execute(revoke)
+        except errors.Error as exc:
+            if "There is no such grant defined" not in str(exc):
+                failed.append(f"{revoke}: {exc}")
+    if failed:
+        err_console.print(f"[red]{len(failed)} grant(s) not revoked:[/]")
+        for line in failed:
+            err_console.print(f"  {line}", markup=False, highlight=False)
+    else:
+        console.print(f"  revoked {len(revokes)} grant(s)")
+    return not failed
+
+
+# A grant on an object inside a database: ON TABLE db.t, ON DATABASE db,
+# ON ALL TABLES IN DATABASE db. SHOW GRANTS reports every other object type
+# under default_catalog, so these are the only forms a lake catalog's rows take.
+_DATABASE_GRANT = re.compile(
+    r"GRANT .+? ON (?P<kind>TABLE|DATABASE|ALL TABLES IN DATABASE) (?P<name>\S+) TO ROLE '[^']+'"
+    r"(?: WITH GRANT OPTION)?"
+)
+# A grant that names no database, so no DROP can leave it behind.
+_DATABASE_FREE_GRANT = re.compile(
+    r"GRANT .+ ON (?:CATALOG \S+|SYSTEM|ALL DATABASES|ALL [A-Z ]+ IN ALL DATABASES) TO ROLE '[^']+'"
+    r"(?: WITH GRANT OPTION)?"
+)
+
+
+def list_orphan_grants(cursor: Any, catalog: str, tables_from: str | None = None) -> list[str]:  # noqa: ANN401
+    """Print and return each role's grant on *catalog* that names a table or database it lacks.
+
+    A row on *catalog* that is neither a grant inside a database nor one that
+    names no database exits the command, since its object can't be checked.
+
+    :param cursor: a cursor of a login with GRANT on SYSTEM
+    :param catalog: the Iceberg catalog whose grants to check
+    :param tables_from: a catalog over the same lake to list databases and
+        tables from, when the login can't list *catalog* itself (defaults to
+        *catalog*)
+    :returns: the GRANT statements, as SHOW GRANTS prints them
+    :rtype: list[str]
+    :raises SystemExit: when a row doesn't parse
+    """
+    listed = tables_from or catalog
+    cursor.execute(f"SET CATALOG `{listed}`")
+    cursor.execute("SHOW ROLES")
+    roles = [str(row[0]) for row in cursor.fetchall()]
+    rows: list[str] = []
+    for role in roles:
+        cursor.execute(f"SHOW GRANTS FOR ROLE `{role}`")
+        rows += [str(statement) for _, grant_catalog, statement in cursor.fetchall() if grant_catalog == catalog]
+    # External catalog names match case-insensitively in grants.
+    cursor.execute(f"SHOW DATABASES FROM `{listed}`")
+    databases = {str(name).lower() for (name,) in cursor.fetchall()}
+    tables: dict[str, set[str]] = {}
+
+    def exists(database: str, table: str | None) -> bool:
+        if database not in databases:
+            return False
+        if table is None:
+            return True
+        if database not in tables:
+            cursor.execute(f"SHOW TABLES FROM {qualified_name(listed, database)}")
+            tables[database] = {str(name).lower() for (name,) in cursor.fetchall()}
+        return table in tables[database]
+
+    orphans: list[str] = []
+    unparsed: list[str] = []
+    for statement in rows:
+        if _DATABASE_FREE_GRANT.fullmatch(statement):
+            continue
+        match = _DATABASE_GRANT.fullmatch(statement)
+        parts = match["name"].replace("`", "").lower().split(".") if match else []
+        in_database = match is not None and "DATABASE" in match["kind"]
+        if not (match and len(parts) == (1 if in_database else 2) and all(map(_IDENTIFIER.fullmatch, parts))):
+            unparsed.append(statement)
+        elif not exists(parts[0], None if in_database else parts[1]):
+            orphans.append(statement)
+    if unparsed:
+        err_console.print(f"[red]{len(unparsed)} grant(s) in a form orphan-grants can't check:[/]")
+        for line in unparsed:
+            err_console.print(f"  {line}", markup=False, highlight=False)
+        sys.exit(1)
+    console.print(f"{len(orphans)} of the {len(rows)} grant(s) on {catalog} name a table or database it lacks.")
+    for statement in orphans:
+        console.print(f"  {statement}", markup=False, highlight=False)
+    return orphans
+
+
+@starrocks_app.command(name="orphan-grants")
+def orphan_grants(
+    *,
+    env: Annotated[
+        Literal["qa", "production", "ci"],
+        Parameter(name=["--env", "-e"], help="Environment whose cluster to check."),
+    ] = "qa",
+    port_forward: Annotated[
+        bool | None,
+        Parameter(
+            name="--port-forward",
+            help="Tunnel the FE's MySQL port with kubectl port-forward (default: true; false for ci).",
+        ),
+    ] = None,
+    local_port: Annotated[
+        int | None,
+        Parameter(
+            name="--local-port",
+            help="Local end of the port-forward (see `ol-dbt starrocks --help`).",
+            show_default=False,
+        ),
+    ] = None,
+) -> None:
+    """List the grants on the lake catalogs that name a table or database the lake lacks.
+
+    StarRocks keeps a table's grants on an Iceberg catalog after DROP TABLE.
+    ``cleanup --vault-admin`` revokes a developer copy's; this finds the rest,
+    e.g. the grants of a model deleted from the dbt project, left on its
+    canonical ``ol_warehouse_<env>_<layer>`` table. Reading grants takes GRANT
+    on SYSTEM, so it logs in with an admin credential from Vault (Vault OIDC
+    role ``admin``, or ``VAULT_AWS_AUTH_ROLE`` in a job with no browser).
+
+    It only reports. Not every grant it lists is stale: ol-infrastructure grants
+    each layer database and the tables in ``GOVERNANCE_TABLE_ACCESS`` before
+    they exist, and a table this environment hasn't built yet, or that a build
+    is replacing, is absent too. A grant ol-infrastructure made is revoked by
+    moving its table to ``RETIRED_TABLE_ACCESS`` there; a REVOKE by hand lasts
+    only until that grant SQL next changes.
+
+    Both catalogs over the lake are checked: the Glue one dbt builds in
+    (``ol_data_lake_<env>``) and the Gravitino one (``ol_governed_lake_<env>``),
+    where dbt applies the per-model grants. The Gravitino catalog lists
+    databases with the caller's own Gravitino token, which the Vault login has
+    none of, so its grants are checked against the Glue catalog's tables, which
+    are the same Iceberg tables.
+
+    ::
+
+        ol-dbt starrocks orphan-grants --env qa
+    """
+    import mysql.connector  # noqa: PLC0415
+
+    env_cfg = _ENVS[env]
+    if port_forward is None:
+        port_forward = env_cfg.get("port_forward", True)
+    catalog = next(lake.catalog for lake in _LAKE_TARGETS.values() if lake.env == env)
+    user, password = fetch_vault_db_credentials(env_cfg["vault_addr"], env_cfg["vault_mount"], env, "admin", "admin")
+    host = "127.0.0.1" if port_forward else env_cfg["host"]
+    port = _start_port_forward(env_cfg, local_port) if port_forward else _STARROCKS_PORT
+    # ol-infrastructure substructure/starrocks gravitino_catalog.catalog_name.
+    governed = catalog.replace("ol_data_lake_", "ol_governed_lake_", 1)
+    console.print(f"[bold]ol-dbt starrocks orphan-grants[/] — {catalog}, {governed} as [cyan]{user}[/]")
+    connection = mysql.connector.connect(host=host, port=port, autocommit=True, user=user, password=password)
+    try:
+        cursor = connection.cursor()
+        list_orphan_grants(cursor, catalog)
+        list_orphan_grants(cursor, governed, tables_from=catalog)
+    finally:
+        connection.close()

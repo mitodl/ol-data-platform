@@ -7,9 +7,13 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from jupyterhub.services.auth import HubOAuth
 from kubernetes import client
 from notebook_publisher import render, validation
 from notebook_publisher.cluster import Cluster
+from notebook_publisher.main import create_app
 from notebook_publisher.service import Publisher
 from notebook_publisher.settings import Settings
 
@@ -47,6 +51,20 @@ OIDC_PLUGIN = {
     },
 }
 
+
+SCOPE = "access:services!service=notebook-publisher"
+SERVICE_PREFIX = "/services/notebook-publisher"
+TOKENS: dict[str, dict[str, Any]] = {
+    "alice-token": {"kind": "user", "name": "alice@mit.edu", "scopes": [SCOPE]},
+    "bob-token": {"kind": "user", "name": "bob@mit.edu", "scopes": [SCOPE]},
+    # A server token from a hub that didn't grant the publisher's scope.
+    "unscoped-token": {
+        "kind": "user",
+        "name": "alice@mit.edu",
+        "scopes": ["access:servers!server=alice@mit.edu/"],
+    },
+    "service-token": {"kind": "service", "name": "other", "scopes": [SCOPE]},
+}
 
 FE_HOST = "starrocks-ci.ol.mit.edu"
 APP_ENV = {"STARROCKS_HOST": FE_HOST, "STARROCKS_CATALOG": "ol_data_lake_ci"}
@@ -216,6 +234,41 @@ class FakeCluster:
         return self.healthy
 
 
+class StubHubAuth(HubOAuth):
+    """HubOAuth that answers for TOKENS instead of asking a hub.
+
+    An OAuth code is exchanged for the token of the same name, and each
+    exchange's PKCE verifier is recorded.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            api_token="publisher-api-token",
+            oauth_client_id="service-notebook-publisher",
+            base_url=SERVICE_PREFIX,
+            access_scopes={SCOPE},
+        )
+        self.code_verifiers: list[str | None] = []
+
+    async def user_for_token(
+        self,
+        token: str,
+        use_cache: bool = True,  # noqa: ARG002, FBT001, FBT002
+        session_id: str = "",  # noqa: ARG002
+        *,
+        sync: bool = True,
+    ) -> dict[str, Any] | None:
+        assert sync is False
+        return TOKENS.get(token)
+
+    async def token_for_code(
+        self, code: str, *, code_verifier: str | None = None, sync: bool = True
+    ) -> str:
+        assert sync is False
+        self.code_verifiers.append(code_verifier)
+        return code
+
+
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
     oidc_file = tmp_path / "oidc.json"
@@ -244,3 +297,14 @@ def publisher(
     # test_validation runs the real `marimo check`; it takes seconds a call.
     monkeypatch.setattr(validation, "run_marimo_check", lambda *_: None)
     return Publisher(cast("Cluster", cluster), settings)
+
+
+@pytest.fixture
+def app(settings: Settings, publisher: Publisher) -> FastAPI:
+    return create_app(settings, publisher, StubHubAuth())
+
+
+@pytest.fixture
+def api(app: FastAPI) -> TestClient:
+    # The session cookies are Secure.
+    return TestClient(app, base_url="https://testserver")

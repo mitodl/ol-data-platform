@@ -593,10 +593,16 @@ retired:
   - raw__thirdparty__mailgun__domains
   - raw__thirdparty__mailgun__events
   retired_on: '2026-08-25'
-  reason: Superseded by the destination_v2 connection. The legacy 'mailgun' connection
+  reason: >-
+    Superseded by the destination_v2 connection. The legacy 'mailgun' connection
     writes to an S3-Glue destination we no longer read, is paused in Airbyte, and
     no dbt model declares any of these tables — confirmed against the sources YAML
-    on 2026-08-25.
+    on 2026-08-25. Kept as raw history by the owner's decision of 2026-12-07.
+    Measured in production raw that day: domains holds 24 rows, its current
+    Iceberg snapshot committed 2025-09-11T20:27Z; events is a JSON table of 695
+    files (5.5 GB), the newest written 2025-03-03.
+  frozen: true
+  modeled: false
 - deployment: bootcamps
   layer: app_postgres
   raw_tables:
@@ -1292,3 +1298,497 @@ retired:
     source loads. A manual production run that selected the staging model
     failed on the missing table on 2026-12-03, so the resource, the staging
     model and its source are removed.
+- deployment: open_discussions
+  layer: app_postgres
+  raw_tables:
+  - raw__open_discussions__app__postgres__auth_group
+  - raw__open_discussions__app__postgres__auth_group_permissions
+  - raw__open_discussions__app__postgres__auth_permission
+  - raw__open_discussions__app__postgres__auth_user
+  - raw__open_discussions__app__postgres__auth_user_groups
+  - raw__open_discussions__app__postgres__auth_user_user_permissions
+  - raw__open_discussions__app__postgres__authentication_blockedemailregex
+  - raw__open_discussions__app__postgres__authentication_blockediprange
+  - raw__open_discussions__app__postgres__authentication_emailvalidation
+  - raw__open_discussions__app__postgres__authtoken_token
+  - raw__open_discussions__app__postgres__channels_article
+  - raw__open_discussions__app__postgres__channels_channel
+  - raw__open_discussions__app__postgres__channels_channelgrouprole
+  - raw__open_discussions__app__postgres__channels_channelinvitation
+  - raw__open_discussions__app__postgres__channels_channelmembershipconfig
+  - raw__open_discussions__app__postgres__channels_channelmembershipconfig_channels
+  - raw__open_discussions__app__postgres__channels_channelsubscription
+  - raw__open_discussions__app__postgres__channels_comment
+  - raw__open_discussions__app__postgres__channels_fields_fieldchannel
+  - raw__open_discussions__app__postgres__channels_fields_fieldchannelgrouprole
+  - raw__open_discussions__app__postgres__channels_fields_fieldlist
+  - raw__open_discussions__app__postgres__channels_fields_subfield
+  - raw__open_discussions__app__postgres__channels_linkmeta
+  - raw__open_discussions__app__postgres__channels_post
+  - raw__open_discussions__app__postgres__channels_spamcheckresult
+  - raw__open_discussions__app__postgres__channels_subscription
+  - raw__open_discussions__app__postgres__course_catalog_contentfile
+  - raw__open_discussions__app__postgres__course_catalog_course
+  - raw__open_discussions__app__postgres__course_catalog_course_offered_by
+  - raw__open_discussions__app__postgres__course_catalog_course_topics
+  - raw__open_discussions__app__postgres__course_catalog_courseinstructor
+  - raw__open_discussions__app__postgres__course_catalog_courseprice
+  - raw__open_discussions__app__postgres__course_catalog_coursetopic
+  - raw__open_discussions__app__postgres__course_catalog_favoriteitem
+  - raw__open_discussions__app__postgres__course_catalog_learningresourceofferor
+  - raw__open_discussions__app__postgres__course_catalog_learningresourcerun
+  - raw__open_discussions__app__postgres__course_catalog_learningresourcerun_instructors
+  - raw__open_discussions__app__postgres__course_catalog_learningresourcerun_offered_by
+  - raw__open_discussions__app__postgres__course_catalog_learningresourcerun_prices
+  - raw__open_discussions__app__postgres__course_catalog_learningresourcerun_topics
+  - raw__open_discussions__app__postgres__course_catalog_playlist
+  - raw__open_discussions__app__postgres__course_catalog_playlist_offered_by
+  - raw__open_discussions__app__postgres__course_catalog_playlist_topics
+  - raw__open_discussions__app__postgres__course_catalog_playlistvideo
+  - raw__open_discussions__app__postgres__course_catalog_podcast
+  - raw__open_discussions__app__postgres__course_catalog_podcast_offered_by
+  - raw__open_discussions__app__postgres__course_catalog_podcast_topics
+  - raw__open_discussions__app__postgres__course_catalog_podcastepisode
+  - raw__open_discussions__app__postgres__course_catalog_podcastepisode_offered_by
+  - raw__open_discussions__app__postgres__course_catalog_podcastepisode_topics
+  - raw__open_discussions__app__postgres__course_catalog_program
+  - raw__open_discussions__app__postgres__course_catalog_program_offered_by
+  - raw__open_discussions__app__postgres__course_catalog_program_topics
+  - raw__open_discussions__app__postgres__course_catalog_programitem
+  - raw__open_discussions__app__postgres__course_catalog_stafflist
+  - raw__open_discussions__app__postgres__course_catalog_stafflist_offered_by
+  - raw__open_discussions__app__postgres__course_catalog_stafflist_topics
+  - raw__open_discussions__app__postgres__course_catalog_stafflistitem
+  - raw__open_discussions__app__postgres__course_catalog_userlist
+  - raw__open_discussions__app__postgres__course_catalog_userlist_offered_by
+  - raw__open_discussions__app__postgres__course_catalog_userlist_topics
+  - raw__open_discussions__app__postgres__course_catalog_userlistitem
+  - raw__open_discussions__app__postgres__course_catalog_video
+  - raw__open_discussions__app__postgres__course_catalog_video_offered_by
+  - raw__open_discussions__app__postgres__course_catalog_video_topics
+  - raw__open_discussions__app__postgres__course_catalog_videochannel
+  - raw__open_discussions__app__postgres__course_catalog_videochannel_offered_by
+  - raw__open_discussions__app__postgres__course_catalog_videochannel_topics
+  - raw__open_discussions__app__postgres__discussions_channel
+  - raw__open_discussions__app__postgres__django_admin_log
+  - raw__open_discussions__app__postgres__django_content_type
+  - raw__open_discussions__app__postgres__django_migrations
+  - raw__open_discussions__app__postgres__django_session
+  - raw__open_discussions__app__postgres__django_site
+  - raw__open_discussions__app__postgres__external_asset_cache
+  - raw__open_discussions__app__postgres__guardian_groupobjectpermission
+  - raw__open_discussions__app__postgres__guardian_userobjectpermission
+  - raw__open_discussions__app__postgres__interactions_contenttypeinteraction
+  - raw__open_discussions__app__postgres__keycloak_user_export_userexporttokeycloak
+  - raw__open_discussions__app__postgres__moira_lists_moiralist
+  - raw__open_discussions__app__postgres__moira_lists_moiralist_users
+  - raw__open_discussions__app__postgres__notifications_commentevent
+  - raw__open_discussions__app__postgres__notifications_emailnotification
+  - raw__open_discussions__app__postgres__notifications_notificationsettings
+  - raw__open_discussions__app__postgres__notifications_postevent
+  - raw__open_discussions__app__postgres__profiles_profile
+  - raw__open_discussions__app__postgres__profiles_userwebsite
+  - raw__open_discussions__app__postgres__sites_authenticatedsite
+  - raw__open_discussions__app__postgres__social_auth_association
+  - raw__open_discussions__app__postgres__social_auth_partial
+  - raw__open_discussions__app__postgres__social_auth_usersocialauth
+  - raw__open_discussions__app__postgres__widgets_widgetinstance
+  - raw__open_discussions__app__postgres__widgets_widgetlist
+  retired_on: '2026-02-02'
+  reason: >-
+    Left out of the dlt migration by the owner's decision of 2026-12-04
+    (tk-retire-the-inactive-open-discussions-airbyte-con-c5e3d2). The Airbyte
+    connection "Open Discussions App Postgres Production → S3 Data Lake" was
+    already inactive, and dbt never modeled any of these tables. The date is
+    when the last data landed: course_catalog_contentfile's newest Iceberg
+    commit, 2026-02-02T16:01Z, is the newest across the 93. 27 last changed
+    that day, 3 on 2026-01-27, 4 on 2026-01-20 and 59 on 2026-01-07. 74 hold
+    rows, 182,472,395 in all. Measured in production raw on 2026-12-04. Kept
+    as raw history by the owner's decision of 2026-12-07.
+  frozen: true
+  modeled: false
+- deployment: open_discussions
+  layer: reddit_postgres
+  raw_tables:
+  - raw__open_discussions__reddit__postgres__authorize_account_id
+  - raw__open_discussions__reddit__postgres__authorize_pay_id
+  - raw__open_discussions__reddit__postgres__bids
+  - raw__open_discussions__reddit__postgres__promotion_weight
+  - raw__open_discussions__reddit__postgres__reddit_data_account
+  - raw__open_discussions__reddit__postgres__reddit_data_award
+  - raw__open_discussions__reddit__postgres__reddit_data_comment
+  - raw__open_discussions__reddit__postgres__reddit_data_link
+  - raw__open_discussions__reddit__postgres__reddit_data_message
+  - raw__open_discussions__reddit__postgres__reddit_data_promocampaign
+  - raw__open_discussions__reddit__postgres__reddit_data_rel_flair
+  - raw__open_discussions__reddit__postgres__reddit_data_rel_friend
+  - raw__open_discussions__reddit__postgres__reddit_data_rel_inbox_account_comment
+  - raw__open_discussions__reddit__postgres__reddit_data_rel_inbox_account_message
+  - raw__open_discussions__reddit__postgres__reddit_data_rel_moderatorinbox
+  - raw__open_discussions__reddit__postgres__reddit_data_rel_report_account_comment
+  - raw__open_discussions__reddit__postgres__reddit_data_rel_report_account_link
+  - raw__open_discussions__reddit__postgres__reddit_data_rel_report_account_message
+  - raw__open_discussions__reddit__postgres__reddit_data_rel_report_account_subreddit
+  - raw__open_discussions__reddit__postgres__reddit_data_rel_srmember
+  - raw__open_discussions__reddit__postgres__reddit_data_rel_trophy
+  - raw__open_discussions__reddit__postgres__reddit_data_subreddit
+  - raw__open_discussions__reddit__postgres__reddit_gold
+  - raw__open_discussions__reddit__postgres__reddit_hardcache
+  - raw__open_discussions__reddit__postgres__reddit_mail_queue
+  - raw__open_discussions__reddit__postgres__reddit_opt_out
+  - raw__open_discussions__reddit__postgres__reddit_reject_mail
+  - raw__open_discussions__reddit__postgres__reddit_rel_flair
+  - raw__open_discussions__reddit__postgres__reddit_rel_friend
+  - raw__open_discussions__reddit__postgres__reddit_rel_inbox_account_comment
+  - raw__open_discussions__reddit__postgres__reddit_rel_inbox_account_message
+  - raw__open_discussions__reddit__postgres__reddit_rel_moderatorinbox
+  - raw__open_discussions__reddit__postgres__reddit_rel_report_account_comment
+  - raw__open_discussions__reddit__postgres__reddit_rel_report_account_link
+  - raw__open_discussions__reddit__postgres__reddit_rel_report_account_message
+  - raw__open_discussions__reddit__postgres__reddit_rel_report_account_subreddit
+  - raw__open_discussions__reddit__postgres__reddit_rel_srmember
+  - raw__open_discussions__reddit__postgres__reddit_rel_trophy
+  - raw__open_discussions__reddit__postgres__reddit_sent_mail
+  - raw__open_discussions__reddit__postgres__reddit_thing_account
+  - raw__open_discussions__reddit__postgres__reddit_thing_award
+  - raw__open_discussions__reddit__postgres__reddit_thing_comment
+  - raw__open_discussions__reddit__postgres__reddit_thing_link
+  - raw__open_discussions__reddit__postgres__reddit_thing_message
+  - raw__open_discussions__reddit__postgres__reddit_thing_promocampaign
+  - raw__open_discussions__reddit__postgres__reddit_thing_subreddit
+  - raw__open_discussions__reddit__postgres__reddit_type
+  - raw__open_discussions__reddit__postgres__reddit_type_rel
+  - raw__open_discussions__reddit__postgres__traffic_aggregate
+  - raw__open_discussions__reddit__postgres__traffic_click
+  - raw__open_discussions__reddit__postgres__traffic_clicktarget
+  - raw__open_discussions__reddit__postgres__traffic_lang
+  - raw__open_discussions__reddit__postgres__traffic_srpaths
+  - raw__open_discussions__reddit__postgres__traffic_subreddits
+  - raw__open_discussions__reddit__postgres__traffic_subscriptions
+  - raw__open_discussions__reddit__postgres__traffic_thing
+  - raw__open_discussions__reddit__postgres__traffic_thingtarget
+  retired_on: '2026-02-02'
+  reason: >-
+    The Open Discussions Reddit Postgres source had no Airbyte connection in
+    the 2026-08-14 workspace audit, and nothing has written these tables
+    since 2026-02-02. No inventory unit, dbt source or Dagster
+    code declares them. Open Discussions is out of the dlt migration by the
+    owner's decision of 2026-12-04 (see the open_discussions/app_postgres
+    entry above). The date is when the last data landed: reddit_data_link's
+    newest Iceberg commit, 2026-02-02T16:03Z, is the newest across the 57.
+    The 20 that hold rows last changed that day, and the 37 empty ones on
+    2025-12-10. 8,037,744 rows in all, read from each table's current Iceberg
+    snapshot in production raw on 2026-12-07. Kept as raw history by the
+    owner's decision of 2026-12-07.
+  frozen: true
+  modeled: false
+- deployment: salesforce
+  layer: api
+  raw_tables:
+  - raw__thirdparty__salesforce___destination_v2__Opportunity
+  - raw__thirdparty__salesforce___destination_v2__OpportunityLineItem
+  retired_on: '2026-06-16'
+  reason: >-
+    The "OL Salesforce → S3 Data Lake" connection is inactive, and the owner
+    decided on 2026-12-04 to retire it rather than build a dlt source. The
+    date is the last load: each table's current and only retained Iceberg
+    snapshot was committed 2026-06-16T00:14Z (read from production raw on
+    2026-12-08). stg__salesforce__opportunity and
+    stg__salesforce__opportunitylineitem still model them, so
+    int__salesforce__opportunity and int__salesforce__opportunitylineitem stay
+    frozen as of that day. The tables stay in place, read-only.
+  frozen: true
+- deployment: salesforce
+  layer: api
+  raw_tables:
+  - raw__thirdparty__salesforce___destination_v2__Account
+  retired_on: '2026-06-16'
+  reason: >-
+    Retired with the rest of the Salesforce connection (see the entry above).
+    No dbt model reads it. Kept for now; dropping it needs its own sign-off.
+    Its only retained Iceberg snapshot was committed 2026-06-16T00:14Z.
+  frozen: true
+  modeled: false
+- deployment: salesforce
+  layer: api
+  raw_tables:
+  - raw__thirdparty__salesforce___destination_v2__contract
+  - raw__thirdparty__salesforce___destination_v2__lead
+  retired_on: '2025-03-22'
+  reason: >-
+    Two streams of the Salesforce destination_v2 connection that the unit
+    never declared (it declared only Account, Opportunity and
+    OpportunityLineItem). Their only retained Iceberg snapshots were committed
+    2025-03-22T06:07Z, the last load of either: contract
+    holds 34,758 rows and lead 7,691 (read from production raw on
+    2026-12-08). No dbt model reads them. Kept as raw history until the owner
+    decides whether to drop them. Glue lowercases their names, so they are
+    listed as the warehouse holds them.
+  frozen: true
+  modeled: false
+- deployment: salesforce
+  layer: api
+  raw_tables:
+  - raw__thirdparty__salesforce___destination_v2__accountfeed
+  - raw__thirdparty__salesforce___destination_v2__accounthistory
+  - raw__thirdparty__salesforce___destination_v2__accountpartner
+  - raw__thirdparty__salesforce___destination_v2__accountshare
+  - raw__thirdparty__salesforce___destination_v2__activefeaturelicensemetric
+  - raw__thirdparty__salesforce___destination_v2__activepermsetlicensemetric
+  - raw__thirdparty__salesforce___destination_v2__activeprofilemetric
+  - raw__thirdparty__salesforce___destination_v2__apexclass
+  - raw__thirdparty__salesforce___destination_v2__apexcomponent
+  - raw__thirdparty__salesforce___destination_v2__apexpage
+  - raw__thirdparty__salesforce___destination_v2__apexpageinfo
+  - raw__thirdparty__salesforce___destination_v2__apextrigger
+  - raw__thirdparty__salesforce___destination_v2__appdefinition
+  - raw__thirdparty__salesforce___destination_v2__appmenuitem
+  - raw__thirdparty__salesforce___destination_v2__assignmentrule
+  - raw__thirdparty__salesforce___destination_v2__asyncapexjob
+  - raw__thirdparty__salesforce___destination_v2__atnfocus__issue__c
+  - raw__thirdparty__salesforce___destination_v2__atnfocus__issue__feed
+  - raw__thirdparty__salesforce___destination_v2__atnfocus__issue__history
+  - raw__thirdparty__salesforce___destination_v2__atnfocus__project__c
+  - raw__thirdparty__salesforce___destination_v2__atnfocus__project__history
+  - raw__thirdparty__salesforce___destination_v2__atnfocus__requirement__c
+  - raw__thirdparty__salesforce___destination_v2__atnfocus__requirement__feed
+  - raw__thirdparty__salesforce___destination_v2__atnfocus__requirement__history
+  - raw__thirdparty__salesforce___destination_v2__atnfocus__test_case__c
+  - raw__thirdparty__salesforce___destination_v2__atnfocus__test_case__feed
+  - raw__thirdparty__salesforce___destination_v2__atnfocus__test_case__history
+  - raw__thirdparty__salesforce___destination_v2__atnfocus__test_result__c
+  - raw__thirdparty__salesforce___destination_v2__atnfocus__test_result__feed
+  - raw__thirdparty__salesforce___destination_v2__atnfocus__test_result__history
+  - raw__thirdparty__salesforce___destination_v2__atnfocus__test_script__c
+  - raw__thirdparty__salesforce___destination_v2__atnfocus__test_script__feed
+  - raw__thirdparty__salesforce___destination_v2__atnfocus__test_script__history
+  - raw__thirdparty__salesforce___destination_v2__atnfocus__theme__c
+  - raw__thirdparty__salesforce___destination_v2__atnfocus__theme__history
+  - raw__thirdparty__salesforce___destination_v2__attachment
+  - raw__thirdparty__salesforce___destination_v2__auradefinition
+  - raw__thirdparty__salesforce___destination_v2__auradefinitionbundle
+  - raw__thirdparty__salesforce___destination_v2__auradefinitionbundleinfo
+  - raw__thirdparty__salesforce___destination_v2__auradefinitioninfo
+  - raw__thirdparty__salesforce___destination_v2__authsession
+  - raw__thirdparty__salesforce___destination_v2__brandingset
+  - raw__thirdparty__salesforce___destination_v2__brandingsetproperty
+  - raw__thirdparty__salesforce___destination_v2__calendar
+  - raw__thirdparty__salesforce___destination_v2__case
+  - raw__thirdparty__salesforce___destination_v2__casefeed
+  - raw__thirdparty__salesforce___destination_v2__casehistory
+  - raw__thirdparty__salesforce___destination_v2__caseshare
+  - raw__thirdparty__salesforce___destination_v2__chatteractivity
+  - raw__thirdparty__salesforce___destination_v2__contact
+  - raw__thirdparty__salesforce___destination_v2__contactfeed
+  - raw__thirdparty__salesforce___destination_v2__contacthistory
+  - raw__thirdparty__salesforce___destination_v2__contentasset
+  - raw__thirdparty__salesforce___destination_v2__contentdocument
+  - raw__thirdparty__salesforce___destination_v2__contentdocumentfeed
+  - raw__thirdparty__salesforce___destination_v2__contentdocumenthistory
+  - raw__thirdparty__salesforce___destination_v2__contentdocumentlink
+  - raw__thirdparty__salesforce___destination_v2__contentfolder
+  - raw__thirdparty__salesforce___destination_v2__contentversion
+  - raw__thirdparty__salesforce___destination_v2__contentversionhistory
+  - raw__thirdparty__salesforce___destination_v2__contractfeed
+  - raw__thirdparty__salesforce___destination_v2__contracthistory
+  - raw__thirdparty__salesforce___destination_v2__cronjobdetail
+  - raw__thirdparty__salesforce___destination_v2__crontrigger
+  - raw__thirdparty__salesforce___destination_v2__customnotificationtype
+  - raw__thirdparty__salesforce___destination_v2__custompermission
+  - raw__thirdparty__salesforce___destination_v2__dashboard
+  - raw__thirdparty__salesforce___destination_v2__dashboardcomponent
+  - raw__thirdparty__salesforce___destination_v2__default_terms__c
+  - raw__thirdparty__salesforce___destination_v2__deliverable__c
+  - raw__thirdparty__salesforce___destination_v2__deliverable__feed
+  - raw__thirdparty__salesforce___destination_v2__deliverable__history
+  - raw__thirdparty__salesforce___destination_v2__describe
+  - raw__thirdparty__salesforce___destination_v2__dlrs__lookuprollupcalculatejob__c
+  - raw__thirdparty__salesforce___destination_v2__dlrs__lookuprollupsummarylog__c
+  - raw__thirdparty__salesforce___destination_v2__dlrs__lookuprollupsummaryscheduleitems__c
+  - raw__thirdparty__salesforce___destination_v2__document
+  - raw__thirdparty__salesforce___destination_v2__dsfs__docusign_envelope__c
+  - raw__thirdparty__salesforce___destination_v2__dsfs__docusign_envelope_document__c
+  - raw__thirdparty__salesforce___destination_v2__dsfs__docusign_envelope_recipient__c
+  - raw__thirdparty__salesforce___destination_v2__duplicaterecorditem
+  - raw__thirdparty__salesforce___destination_v2__duplicaterecordset
+  - raw__thirdparty__salesforce___destination_v2__emailmessage
+  - raw__thirdparty__salesforce___destination_v2__emailmessagerelation
+  - raw__thirdparty__salesforce___destination_v2__emailservicesaddress
+  - raw__thirdparty__salesforce___destination_v2__emailtemplate
+  - raw__thirdparty__salesforce___destination_v2__enrollment__c
+  - raw__thirdparty__salesforce___destination_v2__enrollment__history
+  - raw__thirdparty__salesforce___destination_v2__enrollment_code__c
+  - raw__thirdparty__salesforce___destination_v2__enrollment_code__history
+  - raw__thirdparty__salesforce___destination_v2__entitydefinition
+  - raw__thirdparty__salesforce___destination_v2__entitysubscription
+  - raw__thirdparty__salesforce___destination_v2__event
+  - raw__thirdparty__salesforce___destination_v2__eventbussubscriber
+  - raw__thirdparty__salesforce___destination_v2__eventfeed
+  - raw__thirdparty__salesforce___destination_v2__eventrelation
+  - raw__thirdparty__salesforce___destination_v2__eventwhorelation
+  - raw__thirdparty__salesforce___destination_v2__feedattachment
+  - raw__thirdparty__salesforce___destination_v2__feedcomment
+  - raw__thirdparty__salesforce___destination_v2__feeditem
+  - raw__thirdparty__salesforce___destination_v2__feedrevision
+  - raw__thirdparty__salesforce___destination_v2__fieldpermissions
+  - raw__thirdparty__salesforce___destination_v2__filesearchactivity
+  - raw__thirdparty__salesforce___destination_v2__fiscalyearsettings
+  - raw__thirdparty__salesforce___destination_v2__flowdefinitionview
+  - raw__thirdparty__salesforce___destination_v2__flowinterviewlog
+  - raw__thirdparty__salesforce___destination_v2__flowinterviewlogentry
+  - raw__thirdparty__salesforce___destination_v2__flowinterviewlogshare
+  - raw__thirdparty__salesforce___destination_v2__folder
+  - raw__thirdparty__salesforce___destination_v2__formulafunction
+  - raw__thirdparty__salesforce___destination_v2__formulafunctionallowedtype
+  - raw__thirdparty__salesforce___destination_v2__formulafunctioncategory
+  - raw__thirdparty__salesforce___destination_v2__group
+  - raw__thirdparty__salesforce___destination_v2__groupmember
+  - raw__thirdparty__salesforce___destination_v2__invoice__c
+  - raw__thirdparty__salesforce___destination_v2__leadfeed
+  - raw__thirdparty__salesforce___destination_v2__leadshare
+  - raw__thirdparty__salesforce___destination_v2__lightningexitbypagemetrics
+  - raw__thirdparty__salesforce___destination_v2__lightningtogglemetrics
+  - raw__thirdparty__salesforce___destination_v2__lightningusagebyapptypemetrics
+  - raw__thirdparty__salesforce___destination_v2__lightningusagebybrowsermetrics
+  - raw__thirdparty__salesforce___destination_v2__lightningusagebyflexipagemetrics
+  - raw__thirdparty__salesforce___destination_v2__lightningusagebypagemetrics
+  - raw__thirdparty__salesforce___destination_v2__listview
+  - raw__thirdparty__salesforce___destination_v2__listviewchart
+  - raw__thirdparty__salesforce___destination_v2__loginhistory
+  - raw__thirdparty__salesforce___destination_v2__loginip
+  - raw__thirdparty__salesforce___destination_v2__matchingrule
+  - raw__thirdparty__salesforce___destination_v2__namedcredential
+  - raw__thirdparty__salesforce___destination_v2__note
+  - raw__thirdparty__salesforce___destination_v2__objectpermissions
+  - raw__thirdparty__salesforce___destination_v2__opportunitycontactrole
+  - raw__thirdparty__salesforce___destination_v2__opportunityfeed
+  - raw__thirdparty__salesforce___destination_v2__opportunityfieldhistory
+  - raw__thirdparty__salesforce___destination_v2__opportunityhistory
+  - raw__thirdparty__salesforce___destination_v2__opportunityrelateddeletelog
+  - raw__thirdparty__salesforce___destination_v2__opportunityshare
+  - raw__thirdparty__salesforce___destination_v2__opportunitysplit
+  - raw__thirdparty__salesforce___destination_v2__opportunitysplithistory
+  - raw__thirdparty__salesforce___destination_v2__opportunityteammember
+  - raw__thirdparty__salesforce___destination_v2__opportunityteammemberhistory
+  - raw__thirdparty__salesforce___destination_v2__organization
+  - raw__thirdparty__salesforce___destination_v2__orgwideemailaddress
+  - raw__thirdparty__salesforce___destination_v2__payment__c
+  - raw__thirdparty__salesforce___destination_v2__payment__feed
+  - raw__thirdparty__salesforce___destination_v2__payment__history
+  - raw__thirdparty__salesforce___destination_v2__period
+  - raw__thirdparty__salesforce___destination_v2__permissionset
+  - raw__thirdparty__salesforce___destination_v2__permissionsetassignment
+  - raw__thirdparty__salesforce___destination_v2__permissionsetgroup
+  - raw__thirdparty__salesforce___destination_v2__permissionsetlicense
+  - raw__thirdparty__salesforce___destination_v2__permissionsettabsetting
+  - raw__thirdparty__salesforce___destination_v2__pipelineinspectionlistview
+  - raw__thirdparty__salesforce___destination_v2__platformeventusagemetric
+  - raw__thirdparty__salesforce___destination_v2__pricebook2
+  - raw__thirdparty__salesforce___destination_v2__pricebookentry
+  - raw__thirdparty__salesforce___destination_v2__pricebookentryhistory
+  - raw__thirdparty__salesforce___destination_v2__processdefinition
+  - raw__thirdparty__salesforce___destination_v2__processinstance
+  - raw__thirdparty__salesforce___destination_v2__processinstancenode
+  - raw__thirdparty__salesforce___destination_v2__processinstancestep
+  - raw__thirdparty__salesforce___destination_v2__processinstanceworkitem
+  - raw__thirdparty__salesforce___destination_v2__processnode
+  - raw__thirdparty__salesforce___destination_v2__product2
+  - raw__thirdparty__salesforce___destination_v2__product2history
+  - raw__thirdparty__salesforce___destination_v2__profile
+  - raw__thirdparty__salesforce___destination_v2__prompt
+  - raw__thirdparty__salesforce___destination_v2__promptversion
+  - raw__thirdparty__salesforce___destination_v2__publisher
+  - raw__thirdparty__salesforce___destination_v2__quote
+  - raw__thirdparty__salesforce___destination_v2__quotefeed
+  - raw__thirdparty__salesforce___destination_v2__quotehistory
+  - raw__thirdparty__salesforce___destination_v2__quotelineitem
+  - raw__thirdparty__salesforce___destination_v2__quotelineitemhistory
+  - raw__thirdparty__salesforce___destination_v2__recordtype
+  - raw__thirdparty__salesforce___destination_v2__report
+  - raw__thirdparty__salesforce___destination_v2__revenue_recognition_schedule__c
+  - raw__thirdparty__salesforce___destination_v2__revenue_recognition_schedule__history
+  - raw__thirdparty__salesforce___destination_v2__samlssoconfig
+  - raw__thirdparty__salesforce___destination_v2__setupaudittrail
+  - raw__thirdparty__salesforce___destination_v2__setupentityaccess
+  - raw__thirdparty__salesforce___destination_v2__sortablegrid__sdg__c
+  - raw__thirdparty__salesforce___destination_v2__sortablegrid__sdg__share
+  - raw__thirdparty__salesforce___destination_v2__sortablegrid__sdg_action__c
+  - raw__thirdparty__salesforce___destination_v2__sortablegrid__sdg_field__c
+  - raw__thirdparty__salesforce___destination_v2__sortablegrid__sdg_preferences__c
+  - raw__thirdparty__salesforce___destination_v2__staticresource
+  - raw__thirdparty__salesforce___destination_v2__tabdefinition
+  - raw__thirdparty__salesforce___destination_v2__task
+  - raw__thirdparty__salesforce___destination_v2__taskfeed
+  - raw__thirdparty__salesforce___destination_v2__taskrelation
+  - raw__thirdparty__salesforce___destination_v2__taskwhorelation
+  - raw__thirdparty__salesforce___destination_v2__tenantusageentitlement
+  - raw__thirdparty__salesforce___destination_v2__terms_and_condition__c
+  - raw__thirdparty__salesforce___destination_v2__translation
+  - raw__thirdparty__salesforce___destination_v2__uiformulacriterion
+  - raw__thirdparty__salesforce___destination_v2__uiformularule
+  - raw__thirdparty__salesforce___destination_v2__user
+  - raw__thirdparty__salesforce___destination_v2__userappinfo
+  - raw__thirdparty__salesforce___destination_v2__userappmenucustomization
+  - raw__thirdparty__salesforce___destination_v2__userappmenucustomizationshare
+  - raw__thirdparty__salesforce___destination_v2__userappmenuitem
+  - raw__thirdparty__salesforce___destination_v2__userlicense
+  - raw__thirdparty__salesforce___destination_v2__userlogin
+  - raw__thirdparty__salesforce___destination_v2__userpermissionaccess
+  - raw__thirdparty__salesforce___destination_v2__userpreference
+  - raw__thirdparty__salesforce___destination_v2__userrole
+  - raw__thirdparty__salesforce___destination_v2__usersetupentityaccess
+  - raw__thirdparty__salesforce___destination_v2__verificationhistory
+  retired_on: '2026-12-08'
+  reason: >-
+    209 more tables the Salesforce destination_v2 connection created and never
+    loaded a row into: 208 have no Iceberg snapshot at all and accountpartner's
+    only snapshot (2025-03-05) holds 0 rows (read from production raw on
+    2026-12-08). The salesforce/api unit's table_prefix covered them until the
+    unit was retired, and no unit, dbt source or Dagster code declares them.
+    When each stream was deselected is not recorded, so the date is when they
+    were retired. Not frozen: an empty table is no history, so they can be
+    dropped. Glue lowercases their names, so they are listed as the warehouse
+    holds them.
+- deployment: global_alumni
+  layer: bigquery
+  raw_tables:
+  - raw__global_alumni__bigquery__api_enrollments
+  retired_on: '2026-05-04'
+  reason: >-
+    The Global Alumni feed ended: the vendor's BigQuery table has returned 0
+    rows since 2026-05-04 and no further data is expected (confirmed
+    2026-11-05). The owner decided on 2026-12-04 to retire the connection
+    rather than build a dlt source. This table is the only copy of what the
+    vendor sent: 71,870 rows appended by full_refresh_append syncs, extracted
+    from 2025-03-26 to 2026-05-04 (read from production raw on 2026-12-08).
+    stg__global_alumni__api__bigquery__user_enrollments still dedups over it,
+    so the Global Alumni branches of dim_user, dim_course, dim_course_run and
+    tfact_enrollment stay as of 2026-05-04. The table stays
+    in place, read-only, and is never dropped while staging reads it.
+  frozen: true
+- deployment: zendesk
+  layer: api
+  raw_tables:
+  - raw__thirdparty__zendesk_support__article_votes
+  - raw__thirdparty__zendesk_support__attribute_definitions
+  - raw__thirdparty__zendesk_support__audit_logs
+  - raw__thirdparty__zendesk_support__automations
+  - raw__thirdparty__zendesk_support__custom_roles
+  - raw__thirdparty__zendesk_support__organization_memberships
+  - raw__thirdparty__zendesk_support__post_comments
+  - raw__thirdparty__zendesk_support__post_votes
+  - raw__thirdparty__zendesk_support__posts
+  retired_on: '2026-12-08'
+  reason: >-
+    Streams the Zendesk Support connection once selected and that never loaded
+    a row: each Iceberg table has no snapshot at all (read from production raw
+    on 2026-12-08). Glue created posts on 2026-03-25 and the other eight on
+    2025-07-22. None is selected now: the production airbyte_inventory_drift
+    run of 2026-12-08 names ticket_audits_per_ticket as the connection's only
+    undeclared stream. Their later metadata commits are the daily rewrite
+    every raw table got through 2026-10-14, not loads, so when the streams
+    were deselected is not recorded; the date is when they were retired. No
+    unit, dbt source or Dagster code declares them. Not frozen: an empty table
+    is no history, so the drop waits only on the owner's sign-off. If the Help
+    Center community comes into use, posts, post_comments and post_votes
+    belong in the dlt Zendesk source (#3686).

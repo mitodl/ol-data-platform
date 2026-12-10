@@ -16,8 +16,12 @@ table_prefix: raw__thirdparty__zendesk_support__
 # raw; a deleted user shows in its own `active` and `permanently_deleted`.
 # macros also syncs incrementally, so a macro deleted in Zendesk stays in raw as
 # its last version and its history snapshot records no delete.
+# Live in production on the Airbyte tables ahead of the dlt cutover, which needs
+# at least one load cycle of history first (INGESTION_INVENTORY_SPEC.md, "10.4
+# Keeping history across a production cutover").
 history:
   absence: deleted
+  live: true
 airbyte:
   source_kind: source-zendesk-support
   replication_method: n/a
@@ -42,6 +46,7 @@ airbyte:
     - tags
     - ticket_activities
     - ticket_audits
+    - ticket_audits_per_ticket
     - ticket_comments
     - ticket_events
     - ticket_fields
@@ -230,6 +235,18 @@ tables:
   sync_mode: incremental_append
   cursor_field:
   - created_at
+  primary_key:
+  - - id
+  modeled: false
+# Opt-in connector stream (in production since 2026-11-05): reads
+# /tickets/{id}/audits.json for each changed ticket, so unlike ticket_audits it
+# includes archived tickets. Its cursor is the parent ticket's
+# generated_timestamp, stored as _ab_updated_at.
+- name: ticket_audits_per_ticket
+  raw_table: raw__thirdparty__zendesk_support__ticket_audits_per_ticket
+  sync_mode: incremental_deduped_history
+  cursor_field:
+  - _ab_updated_at
   primary_key:
   - - id
   modeled: false

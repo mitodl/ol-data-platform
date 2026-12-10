@@ -2,7 +2,7 @@
 name = "ol-notebook"
 # Bump on every change: uv treats a rebuilt wheel with an unchanged version as
 # already installed in an existing notebook environment.
-version = "0.3.0"
+version = "0.4.0"
 description = "Helpers for MIT Open Learning marimo notebooks, in JupyterHub and as published apps"
 authors = [{ name = "MIT Open Learning Engineering", email = "ol-data@mit.edu" }]
 readme = "README.md"
@@ -26,7 +26,8 @@ dependencies = [
 repository = "https://github.com/mitodl/ol-data-platform"
 
 [project.optional-dependencies]
-# The `ol-notebook` command, installed as a uv tool in images/marimo-jupyterlab.
+# The `ol-notebook` command, installed in the JupyterLab server's environment in
+# images/marimo-jupyterlab.
 # An extra so notebooks that name ol-notebook in their header don't get it.
 cli = ["cyclopts>=5.5", "rich>=14"]
 

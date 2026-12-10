@@ -40,6 +40,7 @@ from ol_dlt.sources import (
     google_ads,
     keycloak,
     learn_ai_app,
+    mailgun,
     medium,
     micromasters_app,
     mit_climate,
@@ -51,6 +52,7 @@ from ol_dlt.sources import (
     ocw_studio_app,
     oll,
     openlearning,
+    ovs_app,
     podcast_rss,
     posthog_events,
     search_console,
@@ -377,6 +379,7 @@ QA_FIRST_APP_DATABASES: dict[str, tuple[Callable[[], Any], Any]] = {
         micromasters_app.build_source,
         micromasters_app.micromasters_app_pipeline,
     ),
+    "ovs_app": (ovs_app.build_source, ovs_app.ovs_app_pipeline),
     **{
         spec.name: (
             edxapp.source_builder(deployment),
@@ -395,6 +398,27 @@ qa_first_app_database_assets: dict[str, AssetsDefinition] = (
     }
     if DAGSTER_ENV in QA_FIRST_APP_DATABASE_ENVIRONMENTS
     else {}
+)
+# Environments where dlt loads the Mailgun account (inventory unit mailgun/api).
+# Production is absent for the reason MITXONLINE_APP_DLT_ENVIRONMENTS gives: the
+# Airbyte connection "Mailgun → S3 Data Lake" still loads the unit there, and
+# the dlt tables keep its names (see ol_dlt.sources.mailgun), so the two would
+# claim the same asset keys. QA is absent because the unit is `qa: omit`, and
+# `dev` because it is `strategies.local: fixture`.
+#
+# Add "production" in the change that deletes the Airbyte connection and flips
+# the unit to `loader: dlt` (INGESTION_INVENTORY_SPEC.md "10.5 The per-unit
+# cutover recipe").
+MAILGUN_DLT_ENVIRONMENTS = frozenset({"ci"})
+
+mailgun_assets = (
+    build_ingest_assets(
+        name="mailgun_ingest",
+        source=mailgun.build_source(),
+        pipeline=mailgun.mailgun_pipeline,
+    )
+    if DAGSTER_ENV in MAILGUN_DLT_ENVIRONMENTS
+    else None
 )
 see_assets = build_ingest_assets(
     name="see_ingest", source=see.build_source(), pipeline=see.see_pipeline
@@ -1015,6 +1039,7 @@ defs = Definitions(
             *([mitxonline_app_assets] if mitxonline_app_assets else []),
             *([xpro_app_assets] if xpro_app_assets else []),
             *qa_first_app_database_assets.values(),
+            *([mailgun_assets] if mailgun_assets else []),
             youtube_assets,
             see_assets,
             openlearning_assets,

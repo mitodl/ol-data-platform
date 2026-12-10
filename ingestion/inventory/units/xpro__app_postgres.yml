@@ -366,7 +366,7 @@ tables:
   namespace: public
   primary_key:
   - - page_ptr_id
-  modeled: false
+  modeled: true
 - name: cms_coursepage
   raw_table: raw__xpro__app__postgres__cms_coursepage
   sync_mode: full_refresh_overwrite
@@ -478,7 +478,7 @@ tables:
   namespace: public
   primary_key:
   - - page_ptr_id
-  modeled: false
+  modeled: true
 - name: cms_learningstrategyformsection
   raw_table: raw__xpro__app__postgres__cms_learningstrategyformsection
   sync_mode: incremental_deduped_history
@@ -499,7 +499,7 @@ tables:
   namespace: public
   primary_key:
   - - page_ptr_id
-  modeled: false
+  modeled: true
 - name: cms_newsandeventspage
   raw_table: raw__xpro__app__postgres__cms_newsandeventspage
   sync_mode: incremental_deduped_history
@@ -583,7 +583,7 @@ tables:
   namespace: public
   primary_key:
   - - page_ptr_id
-  modeled: false
+  modeled: true
 - name: cms_webinarindexpage
   raw_table: raw__xpro__app__postgres__cms_webinarindexpage
   sync_mode: incremental_deduped_history
@@ -604,7 +604,7 @@ tables:
   namespace: public
   primary_key:
   - - page_ptr_id
-  modeled: false
+  modeled: true
 - name: compliance_exportsinquirylog
   raw_table: raw__xpro__app__postgres__compliance_exportsinquirylog
   sync_mode: incremental_deduped_history
@@ -1360,7 +1360,7 @@ tables:
   namespace: public
   primary_key:
   - - id
-  modeled: false
+  modeled: true
 - name: wagtailcore_site
   raw_table: raw__xpro__app__postgres__wagtailcore_site
   sync_mode: incremental_deduped_history

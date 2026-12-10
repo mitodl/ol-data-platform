@@ -2,7 +2,7 @@
 version: 2
 
 models:
-- name: int__google_ads__keyword_daily
+- name: int__google_ads__keyword_clicks_daily
   description: Each course's keyword clicks, cost and conversions per day, as ad_opt_v2's
     keyword-day panel after clean_kw_day_panel (the KwDayPanel schema in ads-optimizer).
     Keeps Search campaigns not named EXCLUDE or Experiment, the three keyword match
@@ -55,6 +55,64 @@ models:
   - name: keyword_first_page_cpc
     description: decimal, Google's first-page bid estimate; the highest when ad groups
       combine
+  tests:
+  - dbt_utils.unique_combination_of_columns:
+      arguments:
+        combination_of_columns:
+        - account_id
+        - report_date
+        - campaign_name
+        - keyword_text
+        - keyword_match_type
+
+- name: int__google_ads__keyword_impressions_daily
+  description: Each course's keyword impressions per day and campaign, as ad_opt_v2's
+    kw-day-impressions.csv before it drops excluded campaigns and sums campaigns.
+    It is the input for ads-optimizer's LiveKeywords, which counts a configured keyword
+    as live with impressions in its region and match type in the 90 days before a
+    day. Keeps the same campaigns, match types and networks as int__google_ads__keyword_clicks_daily,
+    on every day, and ad group keywords with or without clicks. The caller drops the
+    course's excluded_campaign_patterns, then sums impressions by report_date, campaign_region,
+    keyword_text and keyword_match_type.
+  config:
+    meta:
+      # Both Google Ads units are omitted from QA.
+      qa_buildable: false
+  columns:
+  - name: account_id
+    description: str, Google Ads client account id
+    tests:
+    - not_null
+  - name: course
+    description: str, ad_opt_v2's course name, e.g. sys_think, from int__google_ads__campaign_courses;
+      null for a campaign no google_ads_campaign_courses row maps
+  - name: report_date
+    description: date, the report day in the account's time zone
+    tests:
+    - not_null
+  - name: campaign_name
+    description: str, the campaign's latest name, from int__google_ads__campaign_names
+    tests:
+    - not_null
+  - name: campaign_region
+    description: str, USA, A, B or C, from the campaign name; null when the name has
+      none
+  - name: keyword_text
+    description: str, keyword without quotes, brackets or +, single-spaced, lowercase,
+      as in int__google_ads__campaign_keyword_sets
+    tests:
+    - not_null
+  - name: keyword_match_type
+    description: str, Broad, Phrase or Exact
+    tests:
+    - accepted_values:
+        arguments:
+          values: [Broad, Phrase, Exact]
+  - name: impressions
+    description: bigint, impressions, summed over ad groups and networks; the pull
+      keeps only rows with impressions
+    tests:
+    - not_null
   tests:
   - dbt_utils.unique_combination_of_columns:
       arguments:
@@ -168,6 +226,9 @@ models:
     - not_null:
         config:
           where: "change_type in ('keyword', 'negative_keyword')"
+    - accepted_values:
+        arguments:
+          values: [Broad, Phrase, Exact]
   - name: previous_value
     description: str, the value before the change, for budget, status, start and end
       changes; a budget as a number, a status in lowercase, a date as YYYY-MM-DD;
@@ -237,7 +298,7 @@ models:
     description: bigint, enabled phrase keywords in enabled ad groups
   - name: exact_keyword_count
     description: bigint, enabled exact keywords in enabled ad groups
-  - name: unique_keyword_count
+  - name: positive_keyword_count
     description: bigint, distinct enabled keyword texts in enabled ad groups
   - name: ad_group_negative_keyword_count
     description: bigint, enabled negative keywords in enabled ad groups
@@ -260,9 +321,10 @@ models:
 
 - name: int__google_ads__campaign_names
   description: Each Google Ads campaign's latest name, from the newest campaign snapshot
-    or daily report fetch, plus each earlier name it had in an API rename event. ad_opt_v2
-    pulls its panels with current names and maps older names to them (current_names
-    in parse_change_history); the other models here do the same with this table.
+    or daily report fetch, plus each earlier name it had in an API rename event or
+    in google_ads_campaign_renames. ad_opt_v2 pulls its panels with current names
+    and maps older names to them (current_names in parse_change_history); the other
+    models here do the same with this table.
   columns:
   - name: account_id
     description: str, Google Ads client account id
@@ -291,9 +353,9 @@ models:
 
 - name: int__google_ads__campaign_courses
   description: Each Google Ads campaign's course, the key the other models group by.
-    google_ads_campaign_courses maps a campaign by its campaign_id, or else by a pattern
-    its latest name matches (Program - UAI - %). A campaign that matches no row is
-    not here, and the other models keep its rows with no course.
+    google_ads_campaign_courses maps a campaign by a pattern its latest name matches
+    (Program - UAI - %). A campaign that matches no row is not here, and the other
+    models keep its rows with no course.
   config:
     meta:
       # Both Google Ads units are omitted from QA.
@@ -337,8 +399,9 @@ models:
     every day from its first keyword row, and consecutive days with the same budget,
     serving status, keywords and negative keywords form one version. Non-serving versions
     without keyword rows, and versions with no known budget, are left out. Keyword
-    lists are the configured keywords for campaigns created inside the history, and
-    otherwise the keywords with rows in the keyword-day panel.
+    lists are the configured keywords for campaigns created inside the history with
+    keywords added that day, and otherwise the keywords with rows in the keyword-day
+    panel.
   config:
     meta:
       # Both Google Ads units are omitted from QA.
@@ -385,13 +448,13 @@ models:
   - name: match_types
     description: str, the match types with keywords, in the order Broad; Phrase; Exact
   - name: keyword_source
-    description: str, configured (from the change history) or clicked (from the keyword-day
-      panel)
+    description: str, configured (from the change history, for a campaign created
+      there with keywords added that day) or clicked (from the keyword-day panel)
     tests:
     - accepted_values:
         arguments:
           values: [configured, clicked]
-  - name: unique_keyword_count
+  - name: positive_keyword_count
     description: bigint, distinct positive keywords across match types
   - name: broad_keyword_count
     description: bigint, broad match keywords
@@ -413,7 +476,7 @@ models:
     description: str, phrase match negative keywords, sorted and joined with "; "
   - name: negative_exact_keywords
     description: str, exact match negative keywords, sorted and joined with "; "
-  - name: unique_keywords
+  - name: positive_keywords
     description: str, every positive keyword, sorted and joined with "; "
   - name: negative_keywords
     description: str, every negative keyword, sorted and joined with "; "
@@ -454,7 +517,7 @@ models:
     description: str, phrase match keywords, sorted and joined with "; "
   - name: exact_keywords
     description: str, exact match keywords, sorted and joined with "; "
-  - name: unique_keywords
+  - name: positive_keywords
     description: str, every positive keyword, sorted and joined with "; "
   - name: negative_broad_keywords
     description: str, broad match negative keywords

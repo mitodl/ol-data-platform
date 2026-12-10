@@ -2,7 +2,7 @@
     Table grants on StarRocks, for the per-model read access decided
     2026-11-24 (grants in dbt config, not per layer).
 
-    dbt-starrocks 1.12.2 has none of these, so dbt-core's defaults run and all
+    dbt-starrocks 1.12.3 has none of these, so dbt-core's defaults run and all
     fail: `show grants on <relation>` is not StarRocks SQL, and a GRANT naming
     a table in an external catalog takes only a two-part name after
     SET CATALOG (a three-part name is a syntax error). Its table
@@ -53,12 +53,29 @@
 
 {#-- should_revoke is ignored: grants outlive re-creation, so they are always
      diffed (see above). A relation without a database is in the session's
-     catalog, the profile's (as in starrocks_snapshot.sql). --#}
+     catalog, the profile's (as in starrocks_snapshot.sql).
+
+     The grants go on the build catalog's Gravitino twin
+     (var('governed_catalogs')), the catalog the managed roles are to read the
+     lake through once ol-infrastructure takes them off the Glue catalog
+     (decided 2026-12-07; until then their Glue access comes from
+     ol-infrastructure's layer grants). Gravitino and the Glue catalog serve the same Iceberg
+     tables, and a table grant on an external catalog is stored by name, so it
+     applies there without the table being loaded through Gravitino (the
+     building identity carries no Keycloak token to load it with). --#}
 {% macro starrocks__apply_grants(relation, grant_config, should_revoke=True) %}
     {% if not grant_config %}
         {{ return(none) }}
     {% endif %}
-    {% set catalog = relation.database or target.catalog %}
+    {% set build_catalog = relation.database or target.catalog %}
+    {% set governed_catalogs = var("governed_catalogs") %}
+    {% if build_catalog not in governed_catalogs %}
+        {{ exceptions.raise_compiler_error(
+            "No Gravitino catalog in var('governed_catalogs') for " ~ build_catalog
+            ~ ", where " ~ relation.render() ~ " is built"
+        ) }}
+    {% endif %}
+    {% set catalog = governed_catalogs[build_catalog] %}
     {% set current_grants = starrocks_table_grants_held(relation, catalog) %}
     {% set statements = get_dcl_statement_list(
         relation, diff_of_two_dicts(current_grants, grant_config), get_revoke_sql
@@ -70,22 +87,19 @@
         {{ return(none) }}
     {% endif %}
     {#-- One statement per call: the connection runs a single statement at a
-         time. A relation in another catalog switches the session there and
-         back to the profile's afterwards. --#}
-    {% set switch_catalog = catalog != target.catalog %}
-    {% if switch_catalog %}
-        {% do run_query("set catalog " ~ catalog) %}
-    {% endif %}
+         time. The session goes to the Gravitino catalog and back to the
+         profile's afterwards. A failed statement fails the node, and dbt
+         closes its connection, so a session left on the Gravitino catalog
+         is not reused. --#}
+    {% do run_query("set catalog " ~ catalog) %}
     {% for statement in statements %}
         {% do run_query(statement) %}
     {% endfor %}
-    {% if switch_catalog %}
-        {% do run_query("set catalog " ~ target.catalog) %}
-    {% endif %}
+    {% do run_query("set catalog " ~ target.catalog) %}
 {% endmacro %}
 
 {#-- Project post-hook: grants for the table materialization, which in
-     dbt-starrocks 1.12.2 never applies them. The incremental override
+     dbt-starrocks 1.12.3 never applies them. The incremental override
      (starrocks_incremental_materialization.sql) and dbt-core's snapshot
      materialization apply them themselves. --#}
 {% macro starrocks_table_grants() %}

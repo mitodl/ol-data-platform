@@ -17,6 +17,7 @@ from data_loading.defs.ingestion.assets import (
     TRACKING_LOGS_DEPLOYMENTS,
     ga4_events_assets,
     google_ads_assets,
+    mailgun_assets,
     mitxonline_app_assets,
     qa_first_app_database_assets,
     search_console_assets,
@@ -229,6 +230,21 @@ xpro_app_ingest_schedule = (
     if xpro_app_assets
     else None
 )
+# Defined only where the assets are (see MAILGUN_DLT_ENVIRONMENTS). Daily, the
+# cadence of the Airbyte connection "Mailgun → S3 Data Lake" (inventory unit
+# mailgun/api, sync_interval_hours: 24). No default_status: it deploys stopped,
+# and the production cutover starts it after the first hand-run load is
+# compared with the Airbyte archive.
+mailgun_ingest_schedule = (
+    dg.ScheduleDefinition(
+        name="mailgun_ingest_schedule",
+        target=dg.AssetSelection.assets(mailgun_assets),
+        cron_schedule="40 5 * * *",
+        execution_timezone="Etc/UTC",
+    )
+    if mailgun_assets
+    else None
+)
 # The cadence of each unit's production Airbyte connection (inventory
 # sync_interval_hours), offset from the MITx Online (:20) and xPro (:40) loads.
 QA_FIRST_APP_DATABASE_CRONS = {
@@ -236,6 +252,7 @@ QA_FIRST_APP_DATABASE_CRONS = {
     "learn_ai_app": "30 */6 * * *",  # learn_ai/app_postgres, 6h
     "ocw_studio_app": "50 */6 * * *",  # ocw/app_postgres, 6h
     "micromasters_app": "25 5 * * *",  # micromasters/app_postgres, 24h
+    "ovs_app": "10 */6 * * *",  # ovs/app_postgres, 6h
     "mitx_edxapp": "15 */12 * * *",  # mitx/mysql, 12h
     "xpro_edxapp": "35 */12 * * *",  # xpro/mysql, 12h (history: 24h)
     "mitxonline_edxapp": "55 */12 * * *",  # mitxonline/mysql, 12h
@@ -596,6 +613,7 @@ defs = dg.Definitions(
         *([superset_app_ingest_schedule] if superset_app_ingest_schedule else []),
         *([mitxonline_app_ingest_schedule] if mitxonline_app_ingest_schedule else []),
         *([xpro_app_ingest_schedule] if xpro_app_ingest_schedule else []),
+        *([mailgun_ingest_schedule] if mailgun_ingest_schedule else []),
         *qa_first_app_database_schedules,
         # posthog/s3 and canvas/s3 are `qa: omit` and edxorg/program_reports
         # is `qa: mirror`, and all three read production's landing zone, which

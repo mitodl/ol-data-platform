@@ -1143,3 +1143,17 @@ class TestChangedOnlyWithNoChangedModel:
         out = capsys.readouterr().out
         assert "No changed models" in out
         assert "Summary" not in out
+
+
+def test_a_schema_file_that_does_not_parse_is_named(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The YAML registry used to skip it, dropping what it declares without naming the file."""
+    dbt_dir = tmp_path / "src" / "ol_dbt"
+    (dbt_dir / "models" / "staging").mkdir(parents=True)
+    (dbt_dir / "dbt_project.yml").write_text("name: test\n")
+    (dbt_dir / "models" / "staging" / "stg_users.sql").write_text("select user_id from raw_users\n")
+    bad = dbt_dir / "models" / "staging" / "_sources.yml"
+    bad.write_text("sources:\n  - name: ol_warehouse_raw_data\n    tables: [\n")
+    with pytest.raises(SystemExit) as exc:
+        validate_module.validate(dbt_dir_path=str(dbt_dir))
+    assert exc.value.code == 1
+    assert str(bad) in capsys.readouterr().err.replace("\n", "")

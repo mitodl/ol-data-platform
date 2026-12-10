@@ -388,6 +388,48 @@ snapshots:
     description: >-
       'True' on the row written when the record left the source, 'False' otherwise.
       The deleted row also has a null dbt_valid_to.
+- name: snapshot_raw__xpro__app__postgres__cms_courseoverviewpage
+  description: >-
+    History of raw__xpro__app__postgres__cms_courseoverviewpage (xpro/app_postgres,
+    table cms_courseoverviewpage): one row per version of each record, with every
+    source column except the loader's, secret-pattern columns and any the inventory
+    excludes. Resolution is one snapshot run, and history starts at the first run.
+    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
+    the unit's keyset (raw__xpro__app__postgres__cms_courseoverviewpage__keyset) has
+    been read; until then, and while it is stale, deletes wait.
+  config:
+    meta:
+      raw_history:
+        unit: xpro/app_postgres
+        absence: deleted
+        delete_capture: keyset
+        keyset_table: raw__xpro__app__postgres__cms_courseoverviewpage__keyset
+        keyset_lakes: []
+  columns:
+  - name: page_ptr_id
+    description: >-
+      primary key of the xpro/app_postgres cms_courseoverviewpage record.
+  - name: heading
+    description: str, heading of the section
+  - name: overview
+    description: >-
+      str, rich text HTML of the overview. Blank means the page shows its parent product
+      page's description instead.
+  - name: dbt_scd_id
+    description: >-
+      key of this version (hash of the primary key and dbt_updated_at).
+  - name: dbt_updated_at
+    description: time of the snapshot run that recorded this version.
+  - name: dbt_valid_from
+    description: time of the snapshot run that first saw this version.
+  - name: dbt_valid_to
+    description: >-
+      time of the snapshot run that saw it replaced or deleted; null for the current
+      version.
+  - name: dbt_is_deleted
+    description: >-
+      'True' on the row written when the record left the source, 'False' otherwise.
+      The deleted row also has a null dbt_valid_to.
 - name: snapshot_raw__xpro__app__postgres__cms_coursepage
   description: >-
     History of raw__xpro__app__postgres__cms_coursepage (xpro/app_postgres, table
@@ -761,6 +803,90 @@ snapshots:
     description: >-
       'True' on the row written when the record left the source, 'False' otherwise.
       The deleted row also has a null dbt_valid_to.
+- name: snapshot_raw__xpro__app__postgres__cms_learningoutcomespage
+  description: >-
+    History of raw__xpro__app__postgres__cms_learningoutcomespage (xpro/app_postgres,
+    table cms_learningoutcomespage): one row per version of each record, with every
+    source column except the loader's, secret-pattern columns and any the inventory
+    excludes. Resolution is one snapshot run, and history starts at the first run.
+    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
+    the unit's keyset (raw__xpro__app__postgres__cms_learningoutcomespage__keyset)
+    has been read; until then, and while it is stale, deletes wait.
+  config:
+    meta:
+      raw_history:
+        unit: xpro/app_postgres
+        absence: deleted
+        delete_capture: keyset
+        keyset_table: raw__xpro__app__postgres__cms_learningoutcomespage__keyset
+        keyset_lakes: []
+  columns:
+  - name: page_ptr_id
+    description: >-
+      primary key of the xpro/app_postgres cms_learningoutcomespage record.
+  - name: heading
+    description: str, heading of the section
+  - name: sub_heading
+    description: str, rich text HTML shown above the outcomes
+  - name: outcome_items
+    description: >-
+      json, Wagtail StreamField of outcome blocks, each with the outcome's text as
+      value
+  - name: dbt_scd_id
+    description: >-
+      key of this version (hash of the primary key and dbt_updated_at).
+  - name: dbt_updated_at
+    description: time of the snapshot run that recorded this version.
+  - name: dbt_valid_from
+    description: time of the snapshot run that first saw this version.
+  - name: dbt_valid_to
+    description: >-
+      time of the snapshot run that saw it replaced or deleted; null for the current
+      version.
+  - name: dbt_is_deleted
+    description: >-
+      'True' on the row written when the record left the source, 'False' otherwise.
+      The deleted row also has a null dbt_valid_to.
+- name: snapshot_raw__xpro__app__postgres__cms_learningtechniquespage
+  description: >-
+    History of raw__xpro__app__postgres__cms_learningtechniquespage (xpro/app_postgres,
+    table cms_learningtechniquespage): one row per version of each record, with every
+    source column except the loader's, secret-pattern columns and any the inventory
+    excludes. Resolution is one snapshot run, and history starts at the first run.
+    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
+    the unit's keyset (raw__xpro__app__postgres__cms_learningtechniquespage__keyset)
+    has been read; until then, and while it is stale, deletes wait.
+  config:
+    meta:
+      raw_history:
+        unit: xpro/app_postgres
+        absence: deleted
+        delete_capture: keyset
+        keyset_table: raw__xpro__app__postgres__cms_learningtechniquespage__keyset
+        keyset_lakes: []
+  columns:
+  - name: page_ptr_id
+    description: >-
+      primary key of the xpro/app_postgres cms_learningtechniquespage record.
+  - name: technique_items
+    description: >-
+      json, Wagtail StreamField of technique blocks, each with a heading, a sub_heading
+      and an image id in its value
+  - name: dbt_scd_id
+    description: >-
+      key of this version (hash of the primary key and dbt_updated_at).
+  - name: dbt_updated_at
+    description: time of the snapshot run that recorded this version.
+  - name: dbt_valid_from
+    description: time of the snapshot run that first saw this version.
+  - name: dbt_valid_to
+    description: >-
+      time of the snapshot run that saw it replaced or deleted; null for the current
+      version.
+  - name: dbt_is_deleted
+    description: >-
+      'True' on the row written when the record left the source, 'False' otherwise.
+      The deleted row also has a null dbt_valid_to.
 - name: snapshot_raw__xpro__app__postgres__cms_programpage
   description: >-
     History of raw__xpro__app__postgres__cms_programpage (xpro/app_postgres, table
@@ -863,6 +989,95 @@ snapshots:
     description: str, organization text
   - name: signature_image_id
     description: int, primary key of signature image in wagtailimages_image
+  - name: dbt_scd_id
+    description: >-
+      key of this version (hash of the primary key and dbt_updated_at).
+  - name: dbt_updated_at
+    description: time of the snapshot run that recorded this version.
+  - name: dbt_valid_from
+    description: time of the snapshot run that first saw this version.
+  - name: dbt_valid_to
+    description: >-
+      time of the snapshot run that saw it replaced or deleted; null for the current
+      version.
+  - name: dbt_is_deleted
+    description: >-
+      'True' on the row written when the record left the source, 'False' otherwise.
+      The deleted row also has a null dbt_valid_to.
+- name: snapshot_raw__xpro__app__postgres__cms_usertestimonialspage
+  description: >-
+    History of raw__xpro__app__postgres__cms_usertestimonialspage (xpro/app_postgres,
+    table cms_usertestimonialspage): one row per version of each record, with every
+    source column except the loader's, secret-pattern columns and any the inventory
+    excludes. Resolution is one snapshot run, and history starts at the first run.
+    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
+    the unit's keyset (raw__xpro__app__postgres__cms_usertestimonialspage__keyset)
+    has been read; until then, and while it is stale, deletes wait.
+  config:
+    meta:
+      raw_history:
+        unit: xpro/app_postgres
+        absence: deleted
+        delete_capture: keyset
+        keyset_table: raw__xpro__app__postgres__cms_usertestimonialspage__keyset
+        keyset_lakes: []
+  columns:
+  - name: page_ptr_id
+    description: >-
+      primary key of the xpro/app_postgres cms_usertestimonialspage record.
+  - name: heading
+    description: str, heading of the section
+  - name: subhead
+    description: str, subheading of the section
+  - name: items
+    description: >-
+      json, Wagtail StreamField of testimonial blocks, each with the learner's name
+      and title, a quote and an image id in its value
+  - name: dbt_scd_id
+    description: >-
+      key of this version (hash of the primary key and dbt_updated_at).
+  - name: dbt_updated_at
+    description: time of the snapshot run that recorded this version.
+  - name: dbt_valid_from
+    description: time of the snapshot run that first saw this version.
+  - name: dbt_valid_to
+    description: >-
+      time of the snapshot run that saw it replaced or deleted; null for the current
+      version.
+  - name: dbt_is_deleted
+    description: >-
+      'True' on the row written when the record left the source, 'False' otherwise.
+      The deleted row also has a null dbt_valid_to.
+- name: snapshot_raw__xpro__app__postgres__cms_whoshouldenrollpage
+  description: >-
+    History of raw__xpro__app__postgres__cms_whoshouldenrollpage (xpro/app_postgres,
+    table cms_whoshouldenrollpage): one row per version of each record, with every
+    source column except the loader's, secret-pattern columns and any the inventory
+    excludes. Resolution is one snapshot run, and history starts at the first run.
+    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
+    the unit's keyset (raw__xpro__app__postgres__cms_whoshouldenrollpage__keyset)
+    has been read; until then, and while it is stale, deletes wait.
+  config:
+    meta:
+      raw_history:
+        unit: xpro/app_postgres
+        absence: deleted
+        delete_capture: keyset
+        keyset_table: raw__xpro__app__postgres__cms_whoshouldenrollpage__keyset
+        keyset_lakes: []
+  columns:
+  - name: page_ptr_id
+    description: >-
+      primary key of the xpro/app_postgres cms_whoshouldenrollpage record.
+  - name: heading
+    description: str, heading of the section
+  - name: content
+    description: >-
+      json, Wagtail StreamField of item blocks, each with rich text HTML as value
+  - name: image_id
+    description: int, primary key of the section's image in wagtailimages_image
+  - name: switch_layout
+    description: boolean, whether the image is shown on the left
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -2887,6 +3102,62 @@ snapshots:
       always en (english) for xpro
   - name: alias_of_id
     description: int, always blank in xpro
+  - name: dbt_scd_id
+    description: >-
+      key of this version (hash of the primary key and dbt_updated_at).
+  - name: dbt_updated_at
+    description: time of the snapshot run that recorded this version.
+  - name: dbt_valid_from
+    description: time of the snapshot run that first saw this version.
+  - name: dbt_valid_to
+    description: >-
+      time of the snapshot run that saw it replaced or deleted; null for the current
+      version.
+  - name: dbt_is_deleted
+    description: >-
+      'True' on the row written when the record left the source, 'False' otherwise.
+      The deleted row also has a null dbt_valid_to.
+- name: snapshot_raw__xpro__app__postgres__wagtailcore_revision
+  description: >-
+    History of raw__xpro__app__postgres__wagtailcore_revision (xpro/app_postgres,
+    table wagtailcore_revision): one row per version of each record, with every source
+    column except the loader's, secret-pattern columns and any the inventory excludes.
+    Resolution is one snapshot run, and history starts at the first run. A record
+    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
+    keyset (raw__xpro__app__postgres__wagtailcore_revision__keyset) has been read;
+    until then, and while it is stale, deletes wait.
+  config:
+    meta:
+      raw_history:
+        unit: xpro/app_postgres
+        absence: deleted
+        delete_capture: keyset
+        keyset_table: raw__xpro__app__postgres__wagtailcore_revision__keyset
+        keyset_lakes: []
+  columns:
+  - name: id
+    description: >-
+      primary key of the xpro/app_postgres wagtailcore_revision record.
+  - name: content
+    description: content of the revision stored as a JSON string
+  - name: user_id
+    description: >-
+      foreign key to users_user representing the user who made the revision
+  - name: object_id
+    description: >-
+      foreign key to wagtailcore_page representing the page being revised
+  - name: object_str
+    description: title of the page being revised
+  - name: content_type_id
+    description: >-
+      foreign key to django_contenttype representing the type of page being revised
+  - name: base_content_type_id
+    description: >-
+      foreign key to django_contenttype representing the base type of page being revised
+  - name: approved_go_live_at
+    description: timestamp for when the revision was approved to go live
+  - name: created_at
+    description: timestamp for when the revision was created
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).

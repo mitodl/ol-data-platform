@@ -317,6 +317,22 @@ bin/starrocks-auth --env production --output exec -- ol-dbt starrocks cleanup --
 
 Each table is dropped with `FORCE`, which deletes its data files as well as its Glue entry, then the emptied schema is dropped. The Trino targets wrote to the same Glue databases, so this also clears what `dev_qa` / `dev_production` built, and keeps working after Galaxy access is revoked. StarRocks lists only the Iceberg tables of a Glue database, so the table counts leave out Trino-made views, and a schema still holding one fails to drop. It is reported and left in place (drop it with `ol-dbt local cleanup` while Galaxy is still reachable). A suffix that is or starts with a layer name (`staging`, `raw`, `b2b_analytics`, ...) is refused.
 
+Grants outlive the tables they name. StarRocks keeps a table's grants on an Iceberg catalog after `DROP TABLE`, still naming the table. Your own login can't read or revoke grants (that takes GRANT on SYSTEM), so `--vault-admin` fetches an admin credential from Vault (the `admin` Vault OIDC role) and revokes every grant naming one of the copy's schemas. It finds them through `SHOW GRANTS`, not the copy's tables, so it also clears the grants of a copy dropped earlier. Without `--vault-admin`, cleanup prints the command an admin runs to finish:
+
+```bash
+# Drop the copy and revoke its grants
+bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa --execute --vault-admin
+
+# An admin revoking the grants of alice's copy after she dropped it
+bin/starrocks-auth --env qa --output exec -- ol-dbt starrocks cleanup --env qa --suffix alice --vault-admin --execute
+```
+
+A model deleted from the dbt project leaves its grants on the canonical `ol_warehouse_<env>_<layer>` table, where cleanup never looks. `ol-dbt starrocks orphan-grants` lists every role's grant on `ol_data_lake_<env>` naming a table or database the catalog lacks, with the same admin login. It only reports, because not every grant it lists is stale: ol-infrastructure grants each layer database and the tables in its `GOVERNANCE_TABLE_ACCESS` before they exist, and a table the environment hasn't built yet is absent too. Retire an ol-infrastructure grant through `RETIRED_TABLE_ACCESS` there; REVOKE the rest by hand.
+
+```bash
+ol-dbt starrocks orphan-grants --env production
+```
+
 ### Cleaning Up Trino Development Schemas
 
 If you've been using the legacy `--target dev_qa` or `--target dev_production` workflow with suffixed schemas, you can clean up old data. Everything in this section runs through Galaxy, so it stops working once Galaxy access is revoked (M4 in [ADR 0012](https://github.com/mitodl/ol-infrastructure/blob/main/docs/adr/0012-trino-to-starrocks-cutover.md)). Clean up before then.
