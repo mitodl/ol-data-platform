@@ -57,11 +57,13 @@
             ) }}
         {%- endif -%}
     {%- endfor -%}
-    {%- if execute and after is not none and not is_incremental() -%}
-        {#- A first build or --full-refresh from `after` would leave every earlier
-            load out, and later builds start after it, so nothing would read them. -#}
+    {%- if execute and after is not none and stored_load_id is none -%}
+        {#- With no stored load id (a first build, a --full-refresh, an empty table
+            or one built before the column existed), a build from `after` leaves
+            every earlier load out and skips the merge with stored rows, and later
+            builds start after it, so nothing would read those loads again. -#}
         {{ exceptions.raise_compiler_error(
-            "raw_load_id_from only applies to a build that adds to an existing table. "
+            "raw_load_id_from requires an existing table with a stored load id. "
             ~ "Build the first chunk with raw_load_id_before alone."
         ) }}
     {%- endif -%}
