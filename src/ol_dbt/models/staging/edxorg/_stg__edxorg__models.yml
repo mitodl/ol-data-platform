@@ -1490,8 +1490,9 @@ unit_tests:
 - name: test_stg__edxorg__s3__courseware_studentmodule_incremental_keeps_the_newer_stored_row
   description: >
     The batch reads loads from the stored load id less 3 hours, so d is
-    skipped. a comes from an export older than the stored row and is left
-    out. b is new and c's export is newer, so both are written.
+    skipped. a comes from an export older than the stored row, so the stored
+    row is written back with the batch's load id. b is new and c's export is
+    newer, so both take the batch row.
   model: stg__edxorg__s3__courseware_studentmodule
   overrides:
     macros:
@@ -1514,12 +1515,15 @@ unit_tests:
       _file_modified_at: '2026-09-30 00:00:00', _dlt_load_id: '1791200000.000000'}
   - input: this
     rows:
-    - {courserun_readable_id: MITx/6.002x/1T2026, user_id: 10, coursestructure_block_id: a,
+    - {studentmodule_id: 91, courserun_readable_id: MITx/6.002x/1T2026, user_id: 10,
+      coursestructure_block_id: a, studentmodule_problem_grade: 1.0, studentmodule_problem_max_grade: 1.0,
       studentmodule_source_file_modified_at: '2026-09-20 00:00:00'}
-    - {courserun_readable_id: MITx/6.002x/1T2026, user_id: 10, coursestructure_block_id: c,
+    - {studentmodule_id: 93, courserun_readable_id: MITx/6.002x/1T2026, user_id: 10,
+      coursestructure_block_id: c, studentmodule_problem_grade: 1.0, studentmodule_problem_max_grade: 1.0,
       studentmodule_source_file_modified_at: '2026-09-20 00:00:00'}
   expect:
     rows:
+    - {studentmodule_id: 91, coursestructure_block_id: a, studentmodule_load_id: '1791305000.000000'}
     - {studentmodule_id: 2, coursestructure_block_id: b, studentmodule_load_id: '1791305000.000000'}
     - {studentmodule_id: 3, coursestructure_block_id: c, studentmodule_load_id: '1791305000.000000'}
 - name: test_stg__edxorg__s3__program_learner_report_incremental_merges_with_stored_rows
