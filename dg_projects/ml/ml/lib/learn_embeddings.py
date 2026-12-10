@@ -113,10 +113,16 @@ CONTENT_FILE_COLUMNS = (
 # The etl_sources the content-file models carry. Learn's platform code is the
 # PlatformType name its ETL sets (learning_resources/constants.py): one per source,
 # except xPRO, whose ETL maps each course's platform (XPRO_PLATFORM_TRANSFORM).
-# An Open edX file's source path is its path in the course export. An OCW file's
-# key is already its source's: the S3 prefix of its data.json in the live bucket,
-# and the OCW model has no source_path.
+# An Open edX or Canvas file's source path is its path in the course export. An
+# OCW file's key is already its source's: the S3 prefix of its data.json in the
+# live bucket, and the OCW model has no source_path.
 CONTENT_FILE_SOURCES = {
+    "canvas": ContentFileSource(
+        platform_code="canvas",
+        files_relation="integrations__learn__canvas_content_files",
+        runs_relation="integrations__learn__canvas_courses",
+        source_path_column="source_path",
+    ),
     "mitxonline": ContentFileSource(
         platform_code="mitxonline",
         files_relation="integrations__learn__content_files",

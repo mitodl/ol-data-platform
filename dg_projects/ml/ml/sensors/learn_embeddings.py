@@ -16,6 +16,7 @@ from ml.assets.learn_embeddings import (
     CONTENT_FILE_RUNS,
     CONTENT_FILE_TEXT_KEY,
     content_file_text_versions,
+    unbuilt_relations,
 )
 from ml.lib.learn_embeddings import CONTENT_FILE_SOURCES
 from ol_orchestrate.lib.dagster_helpers import contains_invalid_partition_strings
@@ -47,11 +48,19 @@ def learn_content_file_text_sensor(context: SensorEvaluationContext):
     registered = set(
         CONTENT_FILE_RUNS.get_partition_keys(dynamic_partitions_store=context.instance)
     )
+    built = []
+    for source in sorted(CONTENT_FILE_SOURCES):
+        unbuilt = unbuilt_relations(source)
+        if unbuilt:
+            context.log.warning(
+                "Skipping %s: %s not built yet", source, ", ".join(unbuilt)
+            )
+        else:
+            built.append(source)
+    if not built:
+        return SensorResult()
     versions = pl.concat(
-        [
-            content_file_text_versions(source, registered=registered)
-            for source in sorted(CONTENT_FILE_SOURCES)
-        ]
+        [content_file_text_versions(source, registered=registered) for source in built]
     )
     digest = md5_hex("\n".join("|".join(row) for row in versions.iter_rows()))
     valid = versions.filter(

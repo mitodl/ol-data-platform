@@ -166,6 +166,27 @@ def partition_run(key: MultiPartitionKey) -> tuple[str, str]:
     return dimensions["etl_source"], dimensions["run"]
 
 
+def unbuilt_relations(etl_source: str) -> list[str]:
+    """Return the source's integrations models that have no table yet.
+
+    An environment can lack a source's raw data, e.g. QA has no Canvas archives,
+    so its models are never built there.
+
+    :param etl_source: the source
+    :rtype: list[str]
+    """
+    source = CONTENT_FILE_SOURCES[etl_source]
+    return [
+        relation
+        for relation in (
+            source.files_relation,
+            source.runs_relation,
+            source.waiting_runs_relation,
+        )
+        if relation is not None and read_table(LAYER, relation) is None
+    ]
+
+
 def waiting_runs(etl_source: str) -> pl.LazyFrame:
     """Return the runs of the source whose files its files model holds back.
 
