@@ -1792,3 +1792,68 @@ retired:
     is no history, so the drop waits only on the owner's sign-off. If the Help
     Center community comes into use, posts, post_comments and post_votes
     belong in the dlt Zendesk source (#3686).
+- deployment: mitxonline
+  layer: hubspot
+  raw_tables:
+  - raw__mitxonline__hubspot__campaigns
+  - raw__mitxonline__hubspot__companies
+  - raw__mitxonline__hubspot__companies_property_history
+  - raw__mitxonline__hubspot__contact_lists
+  - raw__mitxonline__hubspot__contacts
+  - raw__mitxonline__hubspot__deal_splits
+  - raw__mitxonline__hubspot__deals
+  - raw__mitxonline__hubspot__deals_archived
+  - raw__mitxonline__hubspot__deals_property_history
+  - raw__mitxonline__hubspot__email_subscriptions
+  - raw__mitxonline__hubspot__engagements_calls
+  - raw__mitxonline__hubspot__engagements_emails
+  - raw__mitxonline__hubspot__engagements_meetings
+  - raw__mitxonline__hubspot__engagements_notes
+  - raw__mitxonline__hubspot__engagements_tasks
+  - raw__mitxonline__hubspot__line_items
+  - raw__mitxonline__hubspot__marketing_emails
+  - raw__mitxonline__hubspot__products
+  - raw__mitxonline__hubspot__workflows
+  retired_on: '2025-04-10'
+  reason: >-
+    Replaced by the HubSpot dlt source (ol_dlt.sources.hubspot), which loads
+    the MITx Online portal into raw__mitxonline__hubspot__api__* in production.
+    The "HubSpot MITx Online → S3 Data Lake" Airbyte connection was paused; the
+    newest row in these tables was extracted 2025-04-10T09:22Z, and products is
+    the only one with rows (315), read from the Iceberg data files on
+    2026-12-10. No dbt model reads them. The tables stay in place, read-only,
+    as the archive of what Airbyte loaded.
+- deployment: xpro
+  layer: hubspot
+  raw_tables:
+  - raw__xpro__hubspot__campaigns
+  - raw__xpro__hubspot__companies
+  - raw__xpro__hubspot__companies_property_history
+  - raw__xpro__hubspot__contact_lists
+  - raw__xpro__hubspot__contacts
+  - raw__xpro__hubspot__deal_pipelines
+  - raw__xpro__hubspot__deal_splits
+  - raw__xpro__hubspot__deals
+  - raw__xpro__hubspot__deals_archived
+  - raw__xpro__hubspot__deals_property_history
+  - raw__xpro__hubspot__email_subscriptions
+  - raw__xpro__hubspot__engagements_calls
+  - raw__xpro__hubspot__engagements_emails
+  - raw__xpro__hubspot__engagements_meetings
+  - raw__xpro__hubspot__engagements_notes
+  - raw__xpro__hubspot__engagements_tasks
+  - raw__xpro__hubspot__leads
+  - raw__xpro__hubspot__line_items
+  - raw__xpro__hubspot__marketing_emails
+  - raw__xpro__hubspot__products
+  - raw__xpro__hubspot__workflows
+  retired_on: '2025-04-15'
+  reason: >-
+    Replaced by the HubSpot dlt source (ol_dlt.sources.hubspot), which loads
+    the xPRO portal into raw__xpro__hubspot__api__* in production. The "HubSpot
+    xPro → S3 Data Lake" Airbyte connection was paused; the newest row in these
+    tables was extracted 2025-04-15T08:12Z, read from the Iceberg data files on
+    2026-12-10. They include history the dlt source does not load (the
+    companies and deals property history tables, archived deals). No dbt model
+    reads them. The tables stay in place, read-only, as the archive of what
+    Airbyte loaded.

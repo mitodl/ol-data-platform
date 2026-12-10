@@ -416,13 +416,14 @@ mailgun_assets = (
     else None
 )
 # Environments where dlt loads the HubSpot portals (inventory units
-# mitxonline/hubspot and xpro/hubspot). Production is absent until each portal's
-# private app token is in Vault (secret-data/pipelines/hubspot, see
-# ol_dlt.sources.hubspot). The dlt tables have names of their own, so unlike
-# Mailgun nothing here collides with the paused Airbyte connections' assets. QA
-# is absent because both units are `qa: omit`, and `dev` because they are
-# `strategies.local: fixture`.
-HUBSPOT_DLT_ENVIRONMENTS = frozenset({"ci"})
+# mitxonline/hubspot and xpro/hubspot). Production reads each portal's private
+# app token from Vault (secret-data/pipelines/hubspot, written by
+# ol-infrastructure's dagster stack). The dlt tables have names of their own, so
+# unlike Mailgun nothing here collides with the Airbyte connections' assets, and
+# the Airbyte tables stay as the archive (retired.yml). QA is absent because
+# both units are `qa: omit`, and `dev` because they are `strategies.local:
+# fixture`.
+HUBSPOT_DLT_ENVIRONMENTS = frozenset({"ci", "production"})
 
 hubspot_assets = (
     {
