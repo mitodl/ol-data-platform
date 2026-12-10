@@ -368,16 +368,15 @@ seeds:
 
 - name: google_ads_campaign_courses
   description: The ad_opt_v2 course each Google Ads campaign belongs to. A row maps
-    one campaign by campaign_id, or every campaign whose name matches campaign_name_pattern.
-    Marketing names campaigns "<Program | Course> - <code> - ...", in every account,
-    so one row per course maps new campaigns without a change here; older names that
-    break the convention get their own rows. A campaign that matches no row keeps
-    its rows with no course; add a row when a course launches.
+    every campaign whose name matches campaign_name_pattern. Marketing names campaigns
+    "<Program | Course> - <code> - ...", in every account, so one row per course maps
+    new campaigns without a change here; older names that break the convention get
+    their own rows. A campaign that matches no row keeps its rows with no course;
+    add a row when a course launches.
   config:
     column_types:
       course: varchar
       campaign_name_pattern: varchar
-      campaign_id: bigint
       product_readable_id: varchar
   columns:
   - name: course
@@ -387,13 +386,43 @@ seeds:
     - not_null
   - name: campaign_name_pattern
     description: str, a SQL like pattern for the campaign names, e.g. "Program - UAI
-      - %"; null on a campaign_id row
-  - name: campaign_id
-    description: bigint, one campaign this row maps, for a name that does not follow
-      the convention; it wins over every pattern
+      - %"
+    tests:
+    - not_null
   - name: product_readable_id
     description: str, optional, the course_readable_id (dim_course) or program_readable_id
       (dim_program) the campaigns advertise; the course, not a course run
+
+- name: google_ads_campaign_renames
+  description: Campaign renames from before the API change events begin, so change
+    history rows under an old name map to the campaign. From ad_opt_v2's campaign-renames-api.json
+    files; only the old names that change history rows still use are listed.
+  config:
+    column_types:
+      account_id: varchar
+      campaign_id: bigint
+      name: varchar
+  columns:
+  - name: account_id
+    description: str, Google Ads client account id
+    tests:
+    - not_null
+  - name: campaign_id
+    description: bigint, the renamed campaign's id
+    tests:
+    - not_null
+  - name: name
+    description: str, the campaign's old name, as change history rows write it. Matched
+      exactly, so keep stray spaces such as the double space in "Prospecting  - SU
+      Interim".
+    tests:
+    - not_null
+  tests:
+  - dbt_utils.unique_combination_of_columns:
+      arguments:
+        combination_of_columns:
+        - account_id
+        - name
 
 - name: google_ads_history_accounts
   description: The Google Ads account of each ad_opt_v2 course folder its change history

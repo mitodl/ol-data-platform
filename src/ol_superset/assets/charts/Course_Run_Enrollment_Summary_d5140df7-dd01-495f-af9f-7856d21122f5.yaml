@@ -1,0 +1,50 @@
+cache_timeout: null
+certification_details: null
+certified_by: null
+dataset_uuid: ac5fd987-80e7-46bc-85cd-56bdef2711d2  # courserun_enrollment_activity_report
+description: null
+params:
+  adhoc_filters:
+  - clause: WHERE
+    comparator: No filter
+    expressionType: SIMPLE
+    operator: TEMPORAL_RANGE
+    subject: activity_date
+  all_columns: []
+  allow_render_html: true
+  color_pn: true
+  comparison_color_scheme: Green
+  comparison_type: values
+  conditional_formatting: []
+  extra_form_data: {}
+  groupby:
+  - platform
+  - course_title
+  - courserun_readable_id
+  - courserun_start_on
+  - courserun_end_on
+  include_search: true
+  metrics:
+  - enrollments
+  - active_enrollments
+  - verified_enrollments
+  - audit_enrollments
+  - upgrades
+  - certificates
+  - unenrollments
+  order_by_cols: []
+  order_desc: true
+  percent_metrics: []
+  query_mode: aggregate
+  row_limit: 10000
+  server_page_length: 50
+  server_pagination: false
+  show_cell_bars: false
+  show_totals: true
+  table_timestamp_format: smart_date
+  timeseries_limit_metric: enrollments
+  viz_type: table
+slice_name: Course Run Enrollment Summary
+uuid: d5140df7-dd01-495f-af9f-7856d21122f5
+version: 1.0.0
+viz_type: table

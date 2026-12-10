@@ -62,7 +62,6 @@ models:
       qa_branches:
       - edxorg/api
       - emeritus/bigquery
-      - global_alumni/bigquery
       - irx/bigquery
       - micromasters/app_postgres
       - mitx/mysql

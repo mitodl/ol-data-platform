@@ -1345,3 +1345,149 @@ def revoke_grants(cursor: Any, revokes: list[str]) -> bool:  # noqa: ANN401
     else:
         console.print(f"  revoked {len(revokes)} grant(s)")
     return not failed
+
+
+# A grant on an object inside a database: ON TABLE db.t, ON DATABASE db,
+# ON ALL TABLES IN DATABASE db. SHOW GRANTS reports every other object type
+# under default_catalog, so these are the only forms a lake catalog's rows take.
+_DATABASE_GRANT = re.compile(
+    r"GRANT .+? ON (?P<kind>TABLE|DATABASE|ALL TABLES IN DATABASE) (?P<name>\S+) TO ROLE '[^']+'"
+    r"(?: WITH GRANT OPTION)?"
+)
+# A grant that names no database, so no DROP can leave it behind.
+_DATABASE_FREE_GRANT = re.compile(
+    r"GRANT .+ ON (?:CATALOG \S+|SYSTEM|ALL DATABASES|ALL [A-Z ]+ IN ALL DATABASES) TO ROLE '[^']+'"
+    r"(?: WITH GRANT OPTION)?"
+)
+
+
+def list_orphan_grants(cursor: Any, catalog: str, tables_from: str | None = None) -> list[str]:  # noqa: ANN401
+    """Print and return each role's grant on *catalog* that names a table or database it lacks.
+
+    A row on *catalog* that is neither a grant inside a database nor one that
+    names no database exits the command, since its object can't be checked.
+
+    :param cursor: a cursor of a login with GRANT on SYSTEM
+    :param catalog: the Iceberg catalog whose grants to check
+    :param tables_from: a catalog over the same lake to list databases and
+        tables from, when the login can't list *catalog* itself (defaults to
+        *catalog*)
+    :returns: the GRANT statements, as SHOW GRANTS prints them
+    :rtype: list[str]
+    :raises SystemExit: when a row doesn't parse
+    """
+    listed = tables_from or catalog
+    cursor.execute(f"SET CATALOG `{listed}`")
+    cursor.execute("SHOW ROLES")
+    roles = [str(row[0]) for row in cursor.fetchall()]
+    rows: list[str] = []
+    for role in roles:
+        cursor.execute(f"SHOW GRANTS FOR ROLE `{role}`")
+        rows += [str(statement) for _, grant_catalog, statement in cursor.fetchall() if grant_catalog == catalog]
+    # External catalog names match case-insensitively in grants.
+    cursor.execute(f"SHOW DATABASES FROM `{listed}`")
+    databases = {str(name).lower() for (name,) in cursor.fetchall()}
+    tables: dict[str, set[str]] = {}
+
+    def exists(database: str, table: str | None) -> bool:
+        if database not in databases:
+            return False
+        if table is None:
+            return True
+        if database not in tables:
+            cursor.execute(f"SHOW TABLES FROM {qualified_name(listed, database)}")
+            tables[database] = {str(name).lower() for (name,) in cursor.fetchall()}
+        return table in tables[database]
+
+    orphans: list[str] = []
+    unparsed: list[str] = []
+    for statement in rows:
+        if _DATABASE_FREE_GRANT.fullmatch(statement):
+            continue
+        match = _DATABASE_GRANT.fullmatch(statement)
+        parts = match["name"].replace("`", "").lower().split(".") if match else []
+        in_database = match is not None and "DATABASE" in match["kind"]
+        if not (match and len(parts) == (1 if in_database else 2) and all(map(_IDENTIFIER.fullmatch, parts))):
+            unparsed.append(statement)
+        elif not exists(parts[0], None if in_database else parts[1]):
+            orphans.append(statement)
+    if unparsed:
+        err_console.print(f"[red]{len(unparsed)} grant(s) in a form orphan-grants can't check:[/]")
+        for line in unparsed:
+            err_console.print(f"  {line}", markup=False, highlight=False)
+        sys.exit(1)
+    console.print(f"{len(orphans)} of the {len(rows)} grant(s) on {catalog} name a table or database it lacks.")
+    for statement in orphans:
+        console.print(f"  {statement}", markup=False, highlight=False)
+    return orphans
+
+
+@starrocks_app.command(name="orphan-grants")
+def orphan_grants(
+    *,
+    env: Annotated[
+        Literal["qa", "production", "ci"],
+        Parameter(name=["--env", "-e"], help="Environment whose cluster to check."),
+    ] = "qa",
+    port_forward: Annotated[
+        bool | None,
+        Parameter(
+            name="--port-forward",
+            help="Tunnel the FE's MySQL port with kubectl port-forward (default: true; false for ci).",
+        ),
+    ] = None,
+    local_port: Annotated[
+        int | None,
+        Parameter(
+            name="--local-port",
+            help="Local end of the port-forward (see `ol-dbt starrocks --help`).",
+            show_default=False,
+        ),
+    ] = None,
+) -> None:
+    """List the grants on the lake catalogs that name a table or database the lake lacks.
+
+    StarRocks keeps a table's grants on an Iceberg catalog after DROP TABLE.
+    ``cleanup --vault-admin`` revokes a developer copy's; this finds the rest,
+    e.g. the grants of a model deleted from the dbt project, left on its
+    canonical ``ol_warehouse_<env>_<layer>`` table. Reading grants takes GRANT
+    on SYSTEM, so it logs in with an admin credential from Vault (Vault OIDC
+    role ``admin``, or ``VAULT_AWS_AUTH_ROLE`` in a job with no browser).
+
+    It only reports. Not every grant it lists is stale: ol-infrastructure grants
+    each layer database and the tables in ``GOVERNANCE_TABLE_ACCESS`` before
+    they exist, and a table this environment hasn't built yet, or that a build
+    is replacing, is absent too. A grant ol-infrastructure made is revoked by
+    moving its table to ``RETIRED_TABLE_ACCESS`` there; a REVOKE by hand lasts
+    only until that grant SQL next changes.
+
+    Both catalogs over the lake are checked: the Glue one dbt builds in
+    (``ol_data_lake_<env>``) and the Gravitino one (``ol_governed_lake_<env>``),
+    where dbt applies the per-model grants. The Gravitino catalog lists
+    databases with the caller's own Gravitino token, which the Vault login has
+    none of, so its grants are checked against the Glue catalog's tables, which
+    are the same Iceberg tables.
+
+    ::
+
+        ol-dbt starrocks orphan-grants --env qa
+    """
+    import mysql.connector  # noqa: PLC0415
+
+    env_cfg = _ENVS[env]
+    if port_forward is None:
+        port_forward = env_cfg.get("port_forward", True)
+    catalog = next(lake.catalog for lake in _LAKE_TARGETS.values() if lake.env == env)
+    user, password = fetch_vault_db_credentials(env_cfg["vault_addr"], env_cfg["vault_mount"], env, "admin", "admin")
+    host = "127.0.0.1" if port_forward else env_cfg["host"]
+    port = _start_port_forward(env_cfg, local_port) if port_forward else _STARROCKS_PORT
+    # ol-infrastructure substructure/starrocks gravitino_catalog.catalog_name.
+    governed = catalog.replace("ol_data_lake_", "ol_governed_lake_", 1)
+    console.print(f"[bold]ol-dbt starrocks orphan-grants[/] — {catalog}, {governed} as [cyan]{user}[/]")
+    connection = mysql.connector.connect(host=host, port=port, autocommit=True, user=user, password=password)
+    try:
+        cursor = connection.cursor()
+        list_orphan_grants(cursor, catalog)
+        list_orphan_grants(cursor, governed, tables_from=catalog)
+    finally:
+        connection.close()

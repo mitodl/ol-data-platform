@@ -354,7 +354,6 @@ models:
         tier: Tier.Tier1
       qa_branches:
       - emeritus/bigquery
-      - global_alumni/bigquery
       - irx/bigquery
       - keycloak/app_postgres
       - micromasters/app_postgres
@@ -1845,7 +1844,6 @@ models:
       qa_branches:
       - edxorg/api
       - emeritus/bigquery
-      - global_alumni/bigquery
       - irx/bigquery
       - keycloak/app_postgres
       - learn_ai/app_postgres
@@ -2012,7 +2010,6 @@ models:
       - edxorg/course_xml
       - edxorg/program_reports
       - emeritus/bigquery
-      - global_alumni/bigquery
       - irx/bigquery
       - keycloak/app_postgres
       - learn_ai/app_postgres

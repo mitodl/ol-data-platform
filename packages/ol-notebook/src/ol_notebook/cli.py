@@ -61,8 +61,9 @@ def publish(
 ) -> None:
     """Publish a notebook, or a new version of one you already published.
 
-    The app is served at https://<apps host>/<name>/ to anyone who can log in
-    with MIT Open Learning Keycloak. Its queries run as the person viewing it.
+    The app is served at `https://<apps host>/<name>/` to anyone who can log
+    in with MIT Open Learning Keycloak. Its queries run as the person viewing
+    it.
 
     :param notebook: The marimo notebook (.py) to publish.
     :param name: The app's path on the apps host: lowercase letters, digits and

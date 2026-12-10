@@ -811,9 +811,51 @@ sources:
         source database clock read before the load's first keyset select, one value
         per load. A raw row the loader wrote after this existed when the keyset was
         read.
+  - name: raw__xpro__app__postgres__cms_courseoverviewpage__keyset
+    description: >-
+      Primary key of every current record of raw__xpro__app__postgres__cms_courseoverviewpage,
+      read from the xpro/app_postgres source database by ol_dlt.keyset after each
+      load and replaced each time. A key in raw that is missing here was deleted at
+      the source.
+    columns:
+    - name: page_ptr_id
+      description: primary key of a current source record.
+    - name: _keyset_read_started_at
+      description: >-
+        source database clock read before the load's first keyset select, one value
+        per load. A raw row the loader wrote after this existed when the keyset was
+        read.
   - name: raw__xpro__app__postgres__cms_externalprogrampage__keyset
     description: >-
       Primary key of every current record of raw__xpro__app__postgres__cms_externalprogrampage,
+      read from the xpro/app_postgres source database by ol_dlt.keyset after each
+      load and replaced each time. A key in raw that is missing here was deleted at
+      the source.
+    columns:
+    - name: page_ptr_id
+      description: primary key of a current source record.
+    - name: _keyset_read_started_at
+      description: >-
+        source database clock read before the load's first keyset select, one value
+        per load. A raw row the loader wrote after this existed when the keyset was
+        read.
+  - name: raw__xpro__app__postgres__cms_learningoutcomespage__keyset
+    description: >-
+      Primary key of every current record of raw__xpro__app__postgres__cms_learningoutcomespage,
+      read from the xpro/app_postgres source database by ol_dlt.keyset after each
+      load and replaced each time. A key in raw that is missing here was deleted at
+      the source.
+    columns:
+    - name: page_ptr_id
+      description: primary key of a current source record.
+    - name: _keyset_read_started_at
+      description: >-
+        source database clock read before the load's first keyset select, one value
+        per load. A raw row the loader wrote after this existed when the keyset was
+        read.
+  - name: raw__xpro__app__postgres__cms_learningtechniquespage__keyset
+    description: >-
+      Primary key of every current record of raw__xpro__app__postgres__cms_learningtechniquespage,
       read from the xpro/app_postgres source database by ol_dlt.keyset after each
       load and replaced each time. A key in raw that is missing here was deleted at
       the source.
@@ -842,6 +884,34 @@ sources:
   - name: raw__xpro__app__postgres__cms_signatorypage__keyset
     description: >-
       Primary key of every current record of raw__xpro__app__postgres__cms_signatorypage,
+      read from the xpro/app_postgres source database by ol_dlt.keyset after each
+      load and replaced each time. A key in raw that is missing here was deleted at
+      the source.
+    columns:
+    - name: page_ptr_id
+      description: primary key of a current source record.
+    - name: _keyset_read_started_at
+      description: >-
+        source database clock read before the load's first keyset select, one value
+        per load. A raw row the loader wrote after this existed when the keyset was
+        read.
+  - name: raw__xpro__app__postgres__cms_usertestimonialspage__keyset
+    description: >-
+      Primary key of every current record of raw__xpro__app__postgres__cms_usertestimonialspage,
+      read from the xpro/app_postgres source database by ol_dlt.keyset after each
+      load and replaced each time. A key in raw that is missing here was deleted at
+      the source.
+    columns:
+    - name: page_ptr_id
+      description: primary key of a current source record.
+    - name: _keyset_read_started_at
+      description: >-
+        source database clock read before the load's first keyset select, one value
+        per load. A raw row the loader wrote after this existed when the keyset was
+        read.
+  - name: raw__xpro__app__postgres__cms_whoshouldenrollpage__keyset
+    description: >-
+      Primary key of every current record of raw__xpro__app__postgres__cms_whoshouldenrollpage,
       read from the xpro/app_postgres source database by ol_dlt.keyset after each
       load and replaced each time. A key in raw that is missing here was deleted at
       the source.
