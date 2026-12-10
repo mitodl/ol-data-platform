@@ -25,6 +25,7 @@ from data_loading.defs.ingestion.assets import (
     superset_app_assets,
     tracking_logs_table,
     xpro_app_assets,
+    zendesk_assets,
 )
 from data_loading.defs.ingestion.sensor import IN_FLIGHT_RUN_STATUSES
 
@@ -260,6 +261,21 @@ hubspot_ingest_schedules = [
     )
     for deployment, assets in hubspot_assets.items()
 ]
+# Defined only where the assets are (see ZENDESK_DLT_ENVIRONMENTS). Daily, the
+# cadence of the Airbyte connection "Zendesk Support → S3 Data Lake" (inventory
+# unit zendesk/api, sync_interval_hours: 24), offset from the Mailgun load. It
+# deploys stopped, and the production cutover starts it after the first
+# hand-run load is compared with the Airbyte archive.
+zendesk_ingest_schedule = (
+    dg.ScheduleDefinition(
+        name="zendesk_ingest_schedule",
+        target=dg.AssetSelection.assets(zendesk_assets),
+        cron_schedule="50 5 * * *",
+        execution_timezone="Etc/UTC",
+    )
+    if zendesk_assets
+    else None
+)
 # The cadence of each unit's production Airbyte connection (inventory
 # sync_interval_hours), offset from the MITx Online (:20) and xPro (:40) loads.
 QA_FIRST_APP_DATABASE_CRONS = {
@@ -630,6 +646,7 @@ defs = dg.Definitions(
         *([xpro_app_ingest_schedule] if xpro_app_ingest_schedule else []),
         *([mailgun_ingest_schedule] if mailgun_ingest_schedule else []),
         *hubspot_ingest_schedules,
+        *([zendesk_ingest_schedule] if zendesk_ingest_schedule else []),
         *qa_first_app_database_schedules,
         # posthog/s3 and canvas/s3 are `qa: omit` and edxorg/program_reports
         # is `qa: mirror`, and all three read production's landing zone, which

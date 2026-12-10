@@ -1,0 +1,690 @@
+"""Unit + materialization tests for the Zendesk source, against a fake API."""
+
+import json
+import runpy
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlencode, urlparse
+
+import dlt
+import pyarrow as pa
+import pytest
+import requests
+from pyiceberg.catalog import load_catalog
+
+from ol_dlt import config
+from ol_dlt.sources import zendesk
+from tests.conftest import use_vault_oauth_client
+
+API_URL = "https://example.zendesk.com"
+TOKEN_URL = f"{API_URL}/oauth/tokens"
+CLIENT_SECRET = "client-secret"  # pragma: allowlist secret
+T0 = int(datetime(2026, 11, 2, tzinfo=UTC).timestamp())
+COMMENTS_START = datetime(2026, 11, 1, tzinfo=UTC)
+
+
+def _ticket(ticket_id: int, generated: int) -> dict[str, Any]:
+    return {
+        "id": ticket_id,
+        "url": f"{API_URL}/api/v2/tickets/{ticket_id}.json",
+        "via": {"channel": "email", "source": {"from": {"address": "a@example.edu"}}},
+        "tags": ["billing", "refund"],
+        "status": "open",
+        "subject": f"Ticket {ticket_id}",
+        "created_at": "2026-11-01T12:00:00Z",
+        "updated_at": "2026-11-02T08:30:00Z",
+        "due_at": None,
+        "email_cc_ids": [11, 12],
+        "follower_ids": [],
+        "custom_fields": [{"id": 360001, "value": "course_access"}],
+        "fields": [{"id": 360001, "value": "course_access"}],
+        "satisfaction_rating": {"score": "good", "reason": None},
+        "generated_timestamp": generated,
+        "not_in_airbyte_schema": "dropped",
+    }
+
+
+def _event(event_id: int, ticket_id: int, timestamp: int) -> dict[str, Any]:
+    """A ticket event carrying one comment and one field change."""
+    return {
+        "id": event_id,
+        "ticket_id": ticket_id,
+        "timestamp": timestamp,
+        "via_reference_id": None,
+        "child_events": [
+            {
+                "id": event_id * 10,
+                "event_type": "Comment",
+                "type": "Comment",
+                "body": f"Comment {event_id}",
+                "html_body": f"<p>Comment {event_id}</p>",
+                "plain_body": f"Comment {event_id}",
+                "public": True,
+                "author_id": 7,
+                "audit_id": event_id,
+                "attachments": [{"id": 1, "file_name": "a.png"}],
+                "via": {"channel": "web"},
+                "created_at": "2026-11-02T00:00:00Z",
+            },
+            {"id": event_id * 10 + 1, "event_type": "Change", "field_name": "status"},
+        ],
+    }
+
+
+def _organization(org_id: int, updated: int, *, deleted: bool) -> dict[str, Any]:
+    stamp = datetime.fromtimestamp(updated, tz=UTC).isoformat().replace("+00:00", "Z")
+    return {
+        "id": org_id,
+        "name": f"Org {org_id}",
+        "domain_names": ["mit.edu"],
+        "tags": [],
+        "updated_at": stamp,
+        "deleted_at": stamp if deleted else None,
+    }
+
+
+def _updated_at(record: dict[str, Any]) -> int:
+    return int(datetime.fromisoformat(record["updated_at"]).timestamp())
+
+
+class FakeZendesk:
+    """Serves the token endpoint and the source's endpoints as Zendesk pages them.
+
+    List endpoints page by ``page[size]``/``page[after]`` and return
+    ``links.next`` with ``meta.has_more``. Help Center endpoints answer only on
+    a brand's subdomain, with that brand's content. The cursor exports return
+    ``after_url`` on every page and ``end_of_stream`` on the last. The ticket
+    event export starts each page at the timestamp of the previous page's last
+    event, so that second's events come twice.
+    """
+
+    def __init__(self) -> None:
+        self.lists: dict[str, list[dict[str, Any]]] = {
+            "brands": [
+                {
+                    "id": 0,
+                    "name": "MITx Support",
+                    "subdomain": "support",
+                    "has_help_center": True,
+                    "help_center_state": "enabled",
+                },
+                {
+                    "id": 1,
+                    "name": "MIT xPRO",
+                    "subdomain": "xpro",
+                    "has_help_center": True,
+                    "help_center_state": "enabled",
+                },
+                {
+                    "id": 2,
+                    "name": "UAI Pilot",
+                    "subdomain": "pilot",
+                    "has_help_center": False,
+                    "help_center_state": "disabled",
+                },
+            ],
+            "groups": [{"id": n, "name": f"Group {n}"} for n in range(2)],
+            "macros": [
+                {
+                    "id": 1,
+                    "title": "Close",
+                    "actions": [{"field": "status", "value": "solved"}],
+                    "restriction": {"type": "Group", "ids": [4]},
+                }
+            ],
+            "ticket_fields": [
+                {
+                    "id": 360001,
+                    "title": "Reason",
+                    "custom_field_options": [{"name": "Access", "value": "access"}],
+                }
+            ],
+        }
+        self.organizations = [
+            _organization(5, T0, deleted=False),
+            _organization(6, T0 + 1, deleted=True),
+            _organization(7, T0 + 2, deleted=False),
+        ]
+        self.users = [
+            {"id": n, "email": f"u{n}@example.edu", "photo": {"url": "x"}}
+            for n in range(5)
+        ]
+        self.tickets = [_ticket(n, T0 + n) for n in range(5)]
+        self.events = [_event(n, 100 + n, T0 + n) for n in range(6)]
+        # Each brand's Help Center, by subdomain.
+        self.help_center: dict[str, dict[str, list[dict[str, Any]]]] = {
+            "support": {
+                "categories": [{"id": 10, "name": "Knowledge Base"}],
+                "sections": [{"id": 20, "category_id": 10, "name": "Accounts"}],
+                "articles": [
+                    {
+                        "id": 30 + n,
+                        "section_id": 20,
+                        "title": f"Article {n}",
+                        "body": "<p>Help</p>",
+                        "label_names": ["canvas"],
+                        "outdated": False,
+                    }
+                    for n in range(3)
+                ],
+            },
+            "xpro": {
+                "categories": [{"id": 11, "name": "Courses"}],
+                "sections": [{"id": 21, "category_id": 11, "name": "Payments"}],
+                "articles": [{"id": 40, "section_id": 21, "title": "Refunds"}],
+            },
+        }
+        self.requests: list[requests.PreparedRequest] = []
+
+    def send(self, request: requests.PreparedRequest) -> requests.Response:
+        self.requests.append(request)
+        url = urlparse(str(request.url))
+        params = {key: values[0] for key, values in parse_qs(url.query).items()}
+        path = url.path.removeprefix("/api/v2/")
+        if url.path == "/oauth/tokens":
+            body: dict[str, Any] = {
+                "access_token": "token-1",
+                "token_type": "bearer",
+                "scope": "read",
+                "expires_in": 7200,
+            }
+        elif path.startswith("help_center/"):
+            subdomain = url.netloc.split(".")[0]
+            name = path.removeprefix("help_center/")
+            items = self.help_center[subdomain][name]
+            base = f"{url.scheme}://{url.netloc}/api/v2/{path}"
+            body = self._list_page(name, items, base, params)
+        elif path in self.lists:
+            base = f"{API_URL}/api/v2/{path}"
+            body = self._list_page(path, self.lists[path], base, params)
+        elif path == "incremental/users/cursor":
+            body = self._cursor_page("users", self.users, params, key=None)
+        elif path == "incremental/tickets/cursor":
+            body = self._cursor_page(
+                "tickets", self.tickets, params, key="generated_timestamp"
+            )
+        elif path == "incremental/organizations":
+            body = self._time_page(
+                "organizations", self.organizations, params, key=_updated_at
+            )
+        elif path == "incremental/ticket_events":
+            assert params["include"] == "comment_events"
+            body = self._time_page(
+                "ticket_events", self.events, params, key=lambda e: e["timestamp"]
+            )
+        else:
+            msg = f"unexpected request {request.url}"
+            raise AssertionError(msg)
+        response = requests.Response()
+        response.status_code = 200
+        response._content = json.dumps(body).encode()  # noqa: SLF001
+        response.headers["Content-Type"] = "application/json"
+        response.url = str(request.url)
+        response.request = request
+        return response
+
+    def _list_page(
+        self,
+        name: str,
+        items: list[dict[str, Any]],
+        base: str,
+        params: dict[str, str],
+    ) -> dict[str, Any]:
+        size = int(params["page[size]"])
+        after = int(params.get("page[after]", 0))
+        more = after + size < len(items)
+        query = urlencode({"page[size]": size, "page[after]": after + size})
+        return {
+            name: items[after : after + size],
+            "meta": {"has_more": more},
+            # Zendesk still returns a link on the last page.
+            "links": {"next": f"{base}?{query}"},
+        }
+
+    def _cursor_page(
+        self,
+        name: str,
+        records: list[dict[str, Any]],
+        params: dict[str, str],
+        *,
+        key: str | None,
+    ) -> dict[str, Any]:
+        size = int(params["per_page"])
+        if "cursor" in params:
+            start, offset = (int(part) for part in params["cursor"].split(":"))
+        else:
+            start, offset = int(params["start_time"]), 0
+        in_range = [r for r in records if key is None or r[key] >= start]
+        # The URL carries the cursor only, so per_page has to be sent again.
+        query = urlencode({"cursor": f"{start}:{offset + size}"})
+        return {
+            name: in_range[offset : offset + size],
+            "after_url": f"{API_URL}/api/v2/incremental/{name}/cursor?{query}",
+            "end_of_stream": offset + size >= len(in_range),
+        }
+
+    def _time_page(
+        self,
+        name: str,
+        records: list[dict[str, Any]],
+        params: dict[str, str],
+        *,
+        key: Any,  # noqa: ANN401
+    ) -> dict[str, Any]:
+        size, start = int(params["per_page"]), int(params["start_time"])
+        page = [r for r in records if key(r) >= start][:size]
+        last = key(page[-1]) if page else start
+        # As Zendesk's example shows it, the next page carries start_time only.
+        return {
+            name: page,
+            "count": len(page),
+            "next_page": f"{API_URL}/api/v2/incremental/{name}?start_time={last}",
+            "end_of_stream": len(page) < size,
+        }
+
+    def requests_to(self, path: str) -> list[requests.PreparedRequest]:
+        return [r for r in self.requests if urlparse(str(r.url)).path == path]
+
+    def hosts_of(self, path: str) -> list[str]:
+        return [urlparse(str(r.url)).netloc for r in self.requests_to(path)]
+
+
+@pytest.fixture
+def fake_zendesk(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeZendesk]:
+    api = FakeZendesk()
+    monkeypatch.setenv("ZENDESK_CLIENT_ID", "client-id")
+    monkeypatch.setenv("ZENDESK_CLIENT_SECRET", CLIENT_SECRET)
+    monkeypatch.setenv("ZENDESK_ACCESS_TOKEN_URL", TOKEN_URL)
+    monkeypatch.setattr(
+        requests.Session, "send", lambda _self, request, **_kw: api.send(request)
+    )
+    # Small pages, so a handful of fixture rows spans several of them.
+    monkeypatch.setattr(zendesk, "LIST_PAGE_SIZE", 2)
+    monkeypatch.setattr(zendesk, "EXPORT_PAGE_SIZE", 2)
+    yield api
+
+
+def _source(**kwargs: Any) -> Any:  # noqa: ANN401
+    return zendesk.zendesk_source(
+        api_url=API_URL, comments_start=COMMENTS_START, **kwargs
+    )
+
+
+def _rows(table: str, **kwargs: Any) -> pa.Table:  # noqa: ANN401
+    return pa.concat_tables(list(_source(**kwargs).resources[table]))
+
+
+def _query(request: requests.PreparedRequest) -> dict[str, str]:
+    return {k: v[0] for k, v in parse_qs(urlparse(str(request.url)).query).items()}
+
+
+def test_list_endpoints_follow_links_while_there_is_more(
+    fake_zendesk: FakeZendesk,
+) -> None:
+    rows = _rows(zendesk.BRANDS_TABLE)
+    assert rows.column("id").to_pylist() == [0, 1, 2]
+    pages = fake_zendesk.requests_to("/api/v2/brands")
+    assert [_query(r) for r in pages] == [
+        {"page[size]": "2"},
+        {"page[size]": "2", "page[after]": "2"},
+    ]
+
+
+def test_users_read_the_whole_account_every_run(fake_zendesk: FakeZendesk) -> None:
+    rows = _rows(zendesk.USERS_TABLE)
+    assert rows.column("id").to_pylist() == list(range(5))
+    first, *rest = fake_zendesk.requests_to("/api/v2/incremental/users/cursor")
+    assert _query(first) == {"start_time": "0", "per_page": "2"}
+    assert len(rest) == 2  # noqa: PLR2004
+    assert all("start_time" not in _query(r) for r in rest)
+
+
+def test_tickets_start_from_the_configured_time(fake_zendesk: FakeZendesk) -> None:
+    start = datetime.fromtimestamp(T0 + 2, tz=UTC)
+    rows = _rows(zendesk.TICKETS_TABLE, tickets_start=start)
+    assert rows.column("id").to_pylist() == [2, 3, 4]
+    first = fake_zendesk.requests_to("/api/v2/incremental/tickets/cursor")[0]
+    assert _query(first) == {"start_time": str(T0 + 2), "per_page": "2"}
+
+
+def test_comments_are_the_comment_child_events_once_each(
+    fake_zendesk: FakeZendesk,
+) -> None:
+    rows = _rows(zendesk.TICKET_COMMENTS_TABLE).to_pylist()
+    # Each page starts at the previous page's last event, so it comes twice.
+    assert [row["id"] for row in rows] == [n * 10 for n in range(6)]
+    first = rows[0]
+    assert first["ticket_id"] == 100  # noqa: PLR2004
+    assert first["timestamp"] == T0
+    assert first["event_type"] == "Comment"
+    assert json.loads(first["via"]) == {"channel": "web"}
+    assert [json.loads(a) for a in first["attachments"]] == [
+        {"id": 1, "file_name": "a.png"}
+    ]
+    request = fake_zendesk.requests_to("/api/v2/incremental/ticket_events")[0]
+    assert _query(request) == {
+        "start_time": str(int(COMMENTS_START.timestamp())),
+        "include": "comment_events",
+        "per_page": "2",
+    }
+
+
+def test_a_comment_via_that_is_not_an_object_is_null() -> None:
+    event = _event(1, 100, T0)
+    event["child_events"][0]["via"] = "web"
+    (comment,) = zendesk.comments_from_events([event])
+    assert comment["via"] is None
+
+
+def test_columns_keep_the_airbyte_tables_types(fake_zendesk: FakeZendesk) -> None:
+    """Objects are JSON text, id lists native, lists of objects JSON texts."""
+    rows = _rows(zendesk.TICKETS_TABLE)
+    assert rows.schema == zendesk.SCHEMAS[zendesk.TICKETS_TABLE]
+    first = rows.to_pylist()[0]
+    assert json.loads(first["via"])["channel"] == "email"
+    assert first["tags"] == ["billing", "refund"]
+    assert first["email_cc_ids"] == [11, 12]
+    assert [json.loads(f) for f in first["custom_fields"]] == [
+        {"id": 360001, "value": "course_access"}
+    ]
+    assert json.loads(first["satisfaction_rating"]) == {
+        "score": "good",
+        "reason": None,
+    }
+    assert first["created_at"] == datetime(2026, 11, 1, 12, tzinfo=UTC)
+    assert first["due_at"] is None
+    assert "not_in_airbyte_schema" not in rows.column_names
+    macro = _rows(zendesk.MACROS_TABLE).to_pylist()[0]
+    assert json.loads(macro["restriction"]) == {"type": "Group", "ids": [4]}
+    assert [json.loads(a) for a in macro["actions"]] == [
+        {"field": "status", "value": "solved"}
+    ]
+
+
+def test_every_schema_names_its_key() -> None:
+    assert all("id" in schema.names for schema in zendesk.SCHEMAS.values())
+
+
+def test_requests_carry_the_client_credentials_token(
+    fake_zendesk: FakeZendesk,
+) -> None:
+    list(_source().resources[zendesk.GROUPS_TABLE])
+    (token_request,) = fake_zendesk.requests_to("/oauth/tokens")
+    assert parse_qs(str(token_request.body)) == {
+        "grant_type": ["client_credentials"],
+        "client_id": ["client-id"],
+        "client_secret": [CLIENT_SECRET],
+        "scope": ["read"],
+        "expires_in": ["7200"],
+    }
+    api = fake_zendesk.requests_to("/api/v2/groups")
+    assert {r.headers["Authorization"] for r in api} == {"Bearer token-1"}
+
+
+@pytest.mark.parametrize("profile", ["qa", "production"])
+def test_deployed_profiles_read_the_client_from_vault(
+    fake_zendesk: FakeZendesk, monkeypatch: pytest.MonkeyPatch, profile: str
+) -> None:
+    reads = use_vault_oauth_client(
+        monkeypatch,
+        profile=profile,
+        env_prefix="ZENDESK",
+        secret={
+            "id": "vault-id",
+            "secret": "vault-secret",  # pragma: allowlist secret
+            "token_url": TOKEN_URL,
+        },
+    )
+    list(_source().resources[zendesk.GROUPS_TABLE])
+    assert reads == [("secret-data", "pipelines/zendesk")]
+    (token_request,) = fake_zendesk.requests_to("/oauth/tokens")
+    assert parse_qs(str(token_request.body))["client_id"] == ["vault-id"]
+
+
+def test_missing_credentials_fail_before_any_request(
+    fake_zendesk: FakeZendesk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("ZENDESK_CLIENT_SECRET")
+    with pytest.raises(Exception, match="client_secret"):
+        list(_source().resources[zendesk.BRANDS_TABLE])
+    assert not fake_zendesk.requests
+
+
+def test_build_source_reads_the_start_points_from_the_env(
+    fake_zendesk: FakeZendesk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ZENDESK_API_URL", API_URL)
+    monkeypatch.setenv("ZENDESK_TICKETS_START", "2026-11-02T00:00:03+00:00")
+    monkeypatch.setenv("ZENDESK_COMMENTS_START", "2026-11-02T00:00:01+00:00")
+    source = zendesk.build_source()
+    list(source.resources[zendesk.TICKETS_TABLE])
+    list(source.resources[zendesk.TICKET_COMMENTS_TABLE])
+    tickets = fake_zendesk.requests_to("/api/v2/incremental/tickets/cursor")[0]
+    events = fake_zendesk.requests_to("/api/v2/incremental/ticket_events")[0]
+    assert _query(tickets)["start_time"] == str(T0 + 3)
+    assert _query(events)["start_time"] == str(T0 + 1)
+
+
+@pytest.mark.parametrize("name", ["ZENDESK_TICKETS_START", "ZENDESK_COMMENTS_START"])
+def test_a_start_without_an_offset_is_refused(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    monkeypatch.setenv(name, "2026-11-01T12:00:00")
+    with pytest.raises(ValueError, match="UTC offset"):
+        zendesk.build_source()
+
+
+def test_python_dash_m_runs_one_load(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[Any] = []
+    monkeypatch.setattr(
+        zendesk.zendesk_pipeline, "run", lambda source: calls.append(source)
+    )
+    runpy.run_module("ol_dlt.sources.zendesk", run_name="__main__")
+    assert len(calls) == 1
+
+
+@pytest.mark.integration
+def test_a_second_load_resumes_and_replaces(
+    fake_zendesk: FakeZendesk, test_profile: Path
+) -> None:
+    """Tickets and comments resume at the newest row; the rest are replaced.
+
+    The exports serve the newest row again, and dlt drops it by its id rather
+    than appending it twice.
+    """
+    pipeline = config.pipeline_for("zendesk")
+    assert not pipeline.run(_source()).has_failed_jobs
+
+    fake_zendesk.tickets.append(_ticket(9, T0 + 10))
+    fake_zendesk.events.append(_event(9, 109, T0 + 10))
+    fake_zendesk.users.pop()
+    fake_zendesk.requests.clear()
+    assert not pipeline.run(_source()).has_failed_jobs
+
+    tickets = fake_zendesk.requests_to("/api/v2/incremental/tickets/cursor")[0]
+    assert _query(tickets)["start_time"] == str(T0 + 4)
+    events = fake_zendesk.requests_to("/api/v2/incremental/ticket_events")[0]
+    assert _query(events)["start_time"] == str(T0 + 5)
+
+    dataset = pipeline.dataset()
+    ticket_ids = dataset[zendesk.TICKETS_TABLE].arrow().column("id").to_pylist()
+    assert sorted(ticket_ids) == [0, 1, 2, 3, 4, 9]
+    comment_ids = (
+        dataset[zendesk.TICKET_COMMENTS_TABLE].arrow().column("id").to_pylist()
+    )
+    assert sorted(comment_ids) == [*(n * 10 for n in range(6)), 90]
+    users = dataset[zendesk.USERS_TABLE].arrow()
+    # Within the replace guard's floor, so the shorter read replaces the table.
+    assert sorted(users.column("id").to_pylist()) == [0, 1, 2, 3]
+    # Nested values stay in their columns, with no child tables.
+    assert set(pipeline.default_schema.data_table_names()) == set(zendesk.SCHEMAS)
+    # One token for the run's resources, on every brand's subdomain.
+    assert len(fake_zendesk.requests_to("/oauth/tokens")) == 1
+
+
+@pytest.mark.integration
+def test_a_truncated_read_does_not_replace_the_table(
+    fake_zendesk: FakeZendesk, test_profile: Path
+) -> None:
+    pipeline = config.pipeline_for("zendesk")
+    assert not pipeline.run(_source()).has_failed_jobs
+    fake_zendesk.users = fake_zendesk.users[:1]
+    with pytest.raises(Exception, match="refusing to replace"):
+        pipeline.run(_source())
+    users = pipeline.dataset()[zendesk.USERS_TABLE].arrow()
+    assert users.num_rows == len(range(5))
+    # The refused extract left nothing behind for a later run to load.
+    assert not pipeline.has_pending_data
+
+
+@pytest.mark.integration
+def test_iceberg_keeps_the_airbyte_column_types(
+    fake_zendesk: FakeZendesk, sqlite_iceberg_lake: Path, tmp_path: Path
+) -> None:
+    """The lists land as Iceberg lists and the objects as strings."""
+    pipeline = dlt.pipeline(
+        pipeline_name="zendesk_iceberg_test",
+        destination=dlt.destinations.filesystem(
+            bucket_url=sqlite_iceberg_lake.as_uri()
+        ),
+        dataset_name="raw",
+        pipelines_dir=str(tmp_path / "pipelines"),
+    )
+    source = _source().with_resources(zendesk.TICKETS_TABLE)
+    source.resources[zendesk.TICKETS_TABLE].apply_hints(table_format="iceberg")
+    assert not pipeline.run(source, loader_file_format="parquet").has_failed_jobs
+
+    catalog = load_catalog(
+        "evolution_test",
+        type="sql",
+        uri=f"sqlite:///{tmp_path}/catalog.db",
+        warehouse=sqlite_iceberg_lake.as_uri(),
+    )
+    schema = catalog.load_table(("raw", zendesk.TICKETS_TABLE)).schema()
+    types = {field.name: str(field.field_type) for field in schema.fields}
+    assert types["email_cc_ids"] == "list<long>"
+    assert types["tags"] == "list<string>"
+    assert types["custom_fields"] == "list<string>"
+    assert types["via"] == "string"
+    assert types["created_at"] == "timestamptz"
+    assert types["generated_timestamp"] == "long"
+
+
+def test_organizations_read_the_export_once_per_id(
+    fake_zendesk: FakeZendesk,
+) -> None:
+    rows = _rows(zendesk.ORGANIZATIONS_TABLE).to_pylist()
+    # The export repeats each page's last second, and each id loads once.
+    assert sorted(row["id"] for row in rows) == [5, 6, 7]
+    deleted = {row["id"]: row["deleted_at"] for row in rows}
+    assert deleted[6] == datetime.fromtimestamp(T0 + 1, tz=UTC)
+    assert deleted[5] is None
+    pages = fake_zendesk.requests_to("/api/v2/incremental/organizations")
+    assert _query(pages[0]) == {"start_time": "0", "per_page": "2"}
+    assert all(_query(r)["per_page"] == "2" for r in pages)
+
+
+def test_later_export_pages_resend_the_dropped_parameters(
+    fake_zendesk: FakeZendesk,
+) -> None:
+    """Zendesk's next_page carries start_time only; include goes on every page."""
+    list(_source().resources[zendesk.TICKET_COMMENTS_TABLE])
+    pages = fake_zendesk.requests_to("/api/v2/incremental/ticket_events")
+    assert len(pages) > 1
+    for request in pages[1:]:
+        query = _query(request)
+        assert query["include"] == "comment_events"
+        assert query["per_page"] == "2"
+        assert "start_time" in query
+
+
+def test_a_list_response_without_cursor_paging_fails(
+    fake_zendesk: FakeZendesk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An endpoint falling back to offset pages would stop after the first."""
+    page = {"groups": [{"id": 1}], "next_page": f"{API_URL}/api/v2/groups?page=2"}
+    monkeypatch.setattr(fake_zendesk, "_list_page", lambda *_args: page)
+    with pytest.raises(Exception, match="did not page by cursor"):
+        list(_source().resources[zendesk.GROUPS_TABLE])
+
+
+def test_a_value_of_the_wrong_type_fails_naming_the_column() -> None:
+    with pytest.raises(ValueError, match=r"__groups\.deleted: expected a boolean"):
+        zendesk.to_arrow(zendesk.GROUPS_TABLE, [{"id": 1, "deleted": "false"}])
+    with pytest.raises(ValueError, match=r"__groups\.id: expected an integer"):
+        zendesk.to_arrow(zendesk.GROUPS_TABLE, [{"id": 1.5}])
+    with pytest.raises(ValueError, match=r"__tickets\.tags: expected a list"):
+        zendesk.to_arrow(zendesk.TICKETS_TABLE, [{"id": 1, "tags": "billing"}])
+
+
+@pytest.mark.parametrize(
+    ("response", "seconds"),
+    [({"expires_in": 7200}, 6900), ({"expires_in": None}, 1500), ({}, 1500)],
+)
+def test_tokens_are_renewed_before_they_expire(
+    response: dict[str, Any], seconds: int
+) -> None:
+    auth = zendesk.ZendeskClientCredentials(
+        access_token_url=TOKEN_URL,
+        client_id="client-id",
+        client_secret=CLIENT_SECRET,
+        default_token_expiration=1800,
+    )
+    assert auth.parse_expiration_in_seconds(response) == seconds
+
+
+def test_help_center_rows_carry_their_brand(fake_zendesk: FakeZendesk) -> None:
+    """Each brand's Help Center is read on its subdomain and stamped with its id."""
+    source = _source()
+    articles = pa.concat_tables(list(source.resources[zendesk.ARTICLES_TABLE]))
+    sections = pa.concat_tables(list(source.resources[zendesk.SECTIONS_TABLE]))
+    categories = pa.concat_tables(list(source.resources[zendesk.CATEGORIES_TABLE]))
+    assert articles.schema == zendesk.SCHEMAS[zendesk.ARTICLES_TABLE]
+    brand_of = {
+        row["id"]: row["brand_id"]
+        for table in (articles, sections, categories)
+        for row in table.to_pylist()
+    }
+    assert brand_of == {30: 0, 31: 0, 32: 0, 40: 1, 20: 0, 21: 1, 10: 0, 11: 1}
+    # The brand without a Help Center is never asked for one, and articles
+    # page on the brand's own subdomain.
+    assert fake_zendesk.hosts_of("/api/v2/help_center/articles") == [
+        "support.zendesk.com",
+        "support.zendesk.com",
+        "xpro.zendesk.com",
+    ]
+    # The brands are listed once (two pages) for the three tables.
+    assert len(fake_zendesk.requests_to("/api/v2/brands")) == 2  # noqa: PLR2004
+    first = articles.to_pylist()[0]
+    assert first["body"] == "<p>Help</p>"
+    # Airbyte holds label_names as JSON text.
+    assert json.loads(first["label_names"]) == ["canvas"]
+    assert first["outdated"] is False
+
+
+def test_brand_subdomains_share_one_token(fake_zendesk: FakeZendesk) -> None:
+    list(_source().resources[zendesk.CATEGORIES_TABLE])
+    assert len(fake_zendesk.requests_to("/oauth/tokens")) == 1
+    requests_ = fake_zendesk.requests_to("/api/v2/help_center/categories")
+    assert {r.headers["Authorization"] for r in requests_} == {"Bearer token-1"}
+
+
+def test_brand_url_moves_the_api_url_to_the_brands_subdomain() -> None:
+    assert (
+        zendesk.brand_url("https://odl.zendesk.com", "mitlearn")
+        == "https://mitlearn.zendesk.com"
+    )
+
+
+def test_small_tables_replace_after_an_ordinary_delete(
+    fake_zendesk: FakeZendesk, test_profile: Path
+) -> None:
+    pipeline = config.pipeline_for("zendesk")
+    source = _source().with_resources(zendesk.BRANDS_TABLE)
+    assert not pipeline.run(source).has_failed_jobs
+    fake_zendesk.lists["brands"] = fake_zendesk.lists["brands"][:1]
+    source = _source().with_resources(zendesk.BRANDS_TABLE)
+    assert not pipeline.run(source).has_failed_jobs
+    assert pipeline.dataset()[zendesk.BRANDS_TABLE].arrow().num_rows == 1

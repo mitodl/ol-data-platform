@@ -23,6 +23,7 @@ Profiles:
 
 import os
 import tempfile
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -209,6 +210,26 @@ def pipeline_for(
         dataset_name=dataset_name(profile),
         progress="log",
     )
+
+
+def start_from_env(env_var: str) -> datetime | None:
+    """Return the ISO 8601 time in ``env_var``, or None when it is unset.
+
+    A source's configurable first-load start point. The time must carry a UTC
+    offset, because a naive one would be read in the container's local zone.
+
+    :param env_var: The environment variable to read.
+    :returns: The time, or None when the variable is unset or empty.
+    :rtype: datetime | None
+    """
+    raw = os.getenv(env_var)
+    if not raw:
+        return None
+    start = datetime.fromisoformat(raw)
+    if start.tzinfo is None:
+        msg = f"{env_var} needs a UTC offset, got {raw!r}"
+        raise ValueError(msg)
+    return start
 
 
 def resolve_secret(explicit: str | None, env_var: str) -> str | None:

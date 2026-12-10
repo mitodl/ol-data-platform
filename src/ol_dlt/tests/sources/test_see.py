@@ -7,9 +7,9 @@ import pyarrow as pa
 import pytest
 from dlt.pipeline.exceptions import PipelineStepFailed
 
-from ol_dlt import config, oauth, vault
+from ol_dlt import config, oauth
 from ol_dlt.sources import see
-from tests.conftest import FakeResponse
+from tests.conftest import FakeResponse, use_vault_oauth_client
 
 COURSES = [
     {
@@ -68,23 +68,17 @@ def test_records_are_loaded_whole() -> None:
 def test_deployed_profiles_read_the_oauth_client_from_vault(
     monkeypatch: pytest.MonkeyPatch, profile: str
 ) -> None:
-    for var in (
-        "SEE_API_CLIENT_ID",
-        "SEE_API_CLIENT_SECRET",
-        "SEE_API_ACCESS_TOKEN_URL",
-    ):
-        monkeypatch.delenv(var, raising=False)
-    monkeypatch.setenv("DLT_PROFILE", profile)
-    reads: list[tuple[str, str]] = []
-
-    def _read_kv_secret(mount: str, path: str) -> dict[str, str]:
-        reads.append((mount, path))
-        return {
+    reads = use_vault_oauth_client(
+        monkeypatch,
+        profile=profile,
+        env_prefix="SEE_API",
+        secret={
             "id": "vault-cid",
             "secret": "vault-secret",  # pragma: allowlist secret
             "token_url": "https://see/oauth/token",
             "url": "https://see",
-        }
+        },
+    )
 
     posted: dict[str, Any] = {}
 
@@ -92,7 +86,6 @@ def test_deployed_profiles_read_the_oauth_client_from_vault(
         posted.update(url=url, data=kwargs["data"])
         return FakeResponse(json_data={"access_token": "tok"})
 
-    monkeypatch.setattr(vault, "read_kv_secret", _read_kv_secret)
     monkeypatch.setattr(see.requests, "post", _post)
     monkeypatch.setattr(see.requests, "get", _fake_get)
 
