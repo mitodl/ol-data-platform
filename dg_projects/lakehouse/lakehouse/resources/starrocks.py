@@ -141,21 +141,36 @@ class StarRocksResource(ConfigurableResource["StarRocksResource"]):
         """Revoke the lease of every login this resource had Vault create.
 
         Revoking runs the role's revocation statement (DROP USER) now, rather
-        than when the 3-month lease ends. A revocation that Vault refuses or
-        that can't reach Vault is logged to the run and skipped, and the rest
-        are still revoked: the step's work is done, and the login still ends
-        with its lease, as every login did before this resource revoked them.
-        A step pod that is killed never gets here, so its logins also wait
-        out their leases.
+        than when the 3-month lease ends. A revocation that Vault refuses is
+        logged to the run and skipped, and the rest are still revoked: the
+        step's work is done, and the login still ends with its lease, as every
+        login did before this resource revoked them. Vault not answering, or
+        refusing the step's own Vault login, stops the revoking, because each
+        further request would wait out the same client timeout (or fail the
+        same way) while the step's worker sits idle; the logins left are
+        logged and end with their leases. A step pod that is killed
+        never gets here, so its logins also wait out their leases.
         """
-        while self._lease_ids:
-            lease_id = self._lease_ids.pop()
-            try:
-                self.vault.client.sys.revoke_lease(lease_id)
-            except (VaultError, RequestException) as exc:
-                context.log.warning(
-                    "Could not revoke StarRocks lease %s: %s", lease_id, exc
-                )
+        if not self._lease_ids:
+            return
+        try:
+            client = self.vault.client
+            while self._lease_ids:
+                lease_id = self._lease_ids[-1]
+                try:
+                    client.sys.revoke_lease(lease_id)
+                except VaultError as exc:
+                    context.log.warning(
+                        "Could not revoke StarRocks lease %s: %s", lease_id, exc
+                    )
+                self._lease_ids.pop()
+        except (VaultError, RequestException) as exc:
+            context.log.warning(
+                "Stopped revoking; leaving %d StarRocks leases to expire: %s",
+                len(self._lease_ids),
+                exc,
+            )
+            self._lease_ids.clear()
 
     def connect(self) -> Connection[DictCursor]:
         """Open a connection with fresh credentials and no retry.
