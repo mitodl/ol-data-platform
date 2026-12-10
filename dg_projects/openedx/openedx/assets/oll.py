@@ -45,6 +45,7 @@ OLL_ARCHIVE_PREFIX = "open-learning-library/courses/"
 # extraction assets and the content-file models starts with.
 STUDIO_EXPORT_ROOT = "course"
 ARCHIVE_SUFFIX = ".tar.gz"
+REPACK_VERSION = "2"
 
 
 class S3Client(Protocol):
@@ -101,7 +102,8 @@ def read_course_id(archive: BinaryIO) -> str:
 
     Reads the archive as a stream and stops at course.xml. A GitHub tarball
     lists its tree in git's order, so in OLL's archives course.xml comes after
-    the about/, assets/ and chapter/ XML, within the first ~10 KB.
+    the about/, assets/ and chapter/ XML, within the first ~40 KB of the tar
+    stream.
 
     :param archive: the gzipped tarball, readable from its start
     :raises ValueError: when the archive has no root course.xml
@@ -148,6 +150,11 @@ def repack_as_studio_export(source: Path, destination: Path) -> None:
                 msg = f"{member.name} is outside the archive's root {root}/"
                 raise ValueError(msg)
             member.name = str(PurePosixPath(STUDIO_EXPORT_ROOT, *rest))
+            # A path past 100 characters is held in a pax header, which tarfile
+            # writes in place of name, so the old root would survive in it.
+            member.pax_headers = {
+                key: value for key, value in member.pax_headers.items() if key != "path"
+            }
             if member.issym() or member.islnk():
                 msg = f"{member.name} is a link, which no course export holds"
                 raise ValueError(msg)
@@ -167,9 +174,10 @@ class OllCourseArchives(ConfigurableResource):
     def course_archives(self, client: S3Client | None = None) -> list[CourseArchive]:
         """List the newest archive of each course run.
 
-        Reads each archive's course.xml for its run's course id, which is the
-        id Learn gives the run in its OLL sheet. File names don't settle it:
-        ``0503x_T2020_OLL.tar.gz`` is course-v1:MITx+0.503x+T2020.
+        Reads each archive's course.xml for its run's course id, in the
+        course-v1: form the Open edX deployments' runs have. Less that prefix
+        it is the run id Learn gives the run in its OLL sheet. File names don't
+        settle it: ``0503x_T2020_OLL.tar.gz`` is course-v1:MITx+0.503x+T2020.
 
         :param client: S3 client; defaults to :meth:`client`
         :raises ValueError: when two archives hold the same course run
@@ -236,6 +244,9 @@ def oll_course_archive(context: OpExecutionContext) -> DataVersionsByPartition:
 
 @asset(
     key=OLL_COURSE_XML_KEY,
+    # An archive's ETag only changes with the archive, so a change to how it is
+    # repacked has to come through here to reach the runs already copied.
+    code_version=REPACK_VERSION,
     deps=[OLL_COURSE_ARCHIVE_KEY],
     partitions_def=OLL_COURSE_RUN_PARTITIONS,
     automation_condition=upstream_or_code_changes(),

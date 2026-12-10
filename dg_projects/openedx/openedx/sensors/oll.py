@@ -1,5 +1,6 @@
 from dagster import AssetObservation, SensorEvaluationContext, SensorResult
 from dagster._core.definitions.data_version import DATA_VERSION_TAG
+from ol_orchestrate.lib.dagster_helpers import contains_invalid_partition_strings
 
 from openedx.assets.oll import (
     OLL_COURSE_ARCHIVE_KEY,
@@ -19,7 +20,18 @@ def oll_course_archive_sensor(
     removed keeps its partition and its last extraction, as Learn keeps its last
     content files.
     """
-    archives = oll_archives.course_archives()
+    archives = []
+    for archive in oll_archives.course_archives():
+        # As course_run_sensor does for the deployments' runs: Dagster refuses
+        # a partition key with these characters.
+        if contains_invalid_partition_strings(archive.course_id):
+            context.log.warning(
+                "Skipping %s: %s is not a valid partition key",
+                archive.key,
+                archive.course_id,
+            )
+            continue
+        archives.append(archive)
     existing = set(
         OLL_COURSE_RUN_PARTITIONS.get_partition_keys(
             dynamic_partitions_store=context.instance

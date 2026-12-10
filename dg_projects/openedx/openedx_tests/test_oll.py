@@ -162,6 +162,20 @@ def test_repack_roots_the_archive_where_a_studio_export_is(tmp_path: Path) -> No
     assert set(names[1:]) == {f"course/{name}" for name in OLX}
 
 
+def test_repack_moves_a_path_held_in_a_pax_header(tmp_path: Path) -> None:
+    """A name past 100 characters is written in a pax header, which wins over name."""
+    long_name = "static/" + "Lecture 3 - a long transcript title " * 4 + ".srt.sjson"
+    source = tmp_path / "source.tar.gz"
+    source.write_bytes(tarball({**OLX, long_name: "{}"}))
+    repacked = tmp_path / "repacked.tar.gz"
+
+    repack_as_studio_export(source, repacked)
+
+    with tarfile.open(repacked) as tar:
+        roots = {name.split("/")[0] for name in tar.getnames()}
+    assert roots == {"course"}
+
+
 def test_repack_refuses_a_second_root(tmp_path: Path) -> None:
     with tarfile.open(tmp_path / "two.tar.gz", "w:gz") as tar:
         for root in ("one-master", "two-master"):

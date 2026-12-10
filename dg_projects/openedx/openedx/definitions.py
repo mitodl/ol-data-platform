@@ -292,7 +292,6 @@ mitxonline_openedx = _create_deployment_repository("mitxonline")
 xpro_openedx = _create_deployment_repository("xpro")
 
 
-# Create a repository for shared jobs
 def _create_oll_repository():
     """Create the repository for OLL's course archives.
 
@@ -315,6 +314,7 @@ def _create_oll_repository():
 
 oll_openedx = _create_oll_repository()
 
+# Create a repository for shared jobs
 openedx_shared_jobs = create_repository_using_definitions_args(
     name="openedx_shared_jobs",
     jobs=normalize_jobs + jsonify_jobs,
