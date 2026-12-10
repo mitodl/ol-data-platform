@@ -14,6 +14,7 @@ import pytest
 import requests
 import yaml
 from pyiceberg.catalog import load_catalog
+from requests.hooks import dispatch_hook
 
 from ol_dlt import config
 from ol_dlt.sources import zendesk
@@ -250,6 +251,8 @@ class FakeZendesk:
                 "articles": [{"id": 40, "section_id": 21, "title": "Refunds"}],
             },
         }
+        # (ticket id, endpoint) -> the status Zendesk refuses its records with.
+        self.refused: dict[tuple[int, str], int] = {}
         self.requests: list[requests.PreparedRequest] = []
 
     def send(self, request: requests.PreparedRequest) -> requests.Response:
@@ -282,6 +285,9 @@ class FakeZendesk:
             if self._ticket(int(ticket_id))["status"] == "deleted":
                 # As Zendesk answers for a deleted ticket's audits.
                 return self._response(request, 404, {"error": "RecordNotFound"})
+            if (int(ticket_id), name) in self.refused:
+                status = self.refused[int(ticket_id), name]
+                return self._response(request, status, {"error": "Refused"})
             records = self.side_conversations if name != "audits" else self.audits
             mine = [r for r in records if r["ticket_id"] == int(ticket_id)]
             body = self._offset_page(path, mine, params, key=name)
@@ -475,8 +481,14 @@ def fake_zendesk(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeZendesk]:
     monkeypatch.setenv("ZENDESK_CLIENT_ID", "client-id")
     monkeypatch.setenv("ZENDESK_CLIENT_SECRET", CLIENT_SECRET)
     monkeypatch.setenv("ZENDESK_ACCESS_TOKEN_URL", TOKEN_URL)
+    # Session.send runs the request's response hooks, where dlt raises for an
+    # error status, so the fake runs them too.
     monkeypatch.setattr(
-        requests.Session, "send", lambda _self, request, **_kw: api.send(request)
+        requests.Session,
+        "send",
+        lambda _self, request, **kw: dispatch_hook(
+            "response", request.hooks, api.send(request), **kw
+        ),
     )
     # Small pages, so a handful of fixture rows spans several of them.
     monkeypatch.setattr(zendesk, "LIST_PAGE_SIZE", 2)
@@ -718,8 +730,14 @@ def test_a_second_load_resumes_and_replaces(
         "/api/v2/incremental/ticket_metric_events"
     )[0]
     assert _query(metric_events)["start_time"] == str(T0 + 4)
+    # The export serves ticket 4 again, but the per-ticket tables read it last
+    # time and do not append its records twice.
+    assert not fake_zendesk.requests_to("/api/v2/tickets/4/audits")
+    assert fake_zendesk.requests_to("/api/v2/tickets/9/audits")
 
     dataset = pipeline.dataset()
+    for table in zendesk.PER_TICKET_TABLES:
+        assert dataset[table].arrow().num_rows == 5, table  # noqa: PLR2004
     ticket_ids = dataset[zendesk.TICKETS_TABLE].arrow().column("id").to_pylist()
     assert sorted(ticket_ids) == [0, 1, 2, 3, 4, 9]
     comment_ids = (
@@ -1043,6 +1061,42 @@ def test_per_ticket_tables_read_each_changed_ticket_but_the_deleted(
     assert json.loads(sides[0]["participants"][0]) == {"email": "a@example.edu"}
     audit_pages = fake_zendesk.requests_to("/api/v2/tickets/0/audits")
     assert _query(audit_pages[0]) == {"per_page": "2"}
+
+
+@pytest.mark.parametrize(
+    ("table", "name", "status"),
+    [
+        (zendesk.TICKET_AUDITS_PER_TICKET_TABLE, "audits", 404),
+        (zendesk.TICKET_AUDITS_PER_TICKET_TABLE, "audits", 403),
+        (zendesk.SIDE_CONVERSATIONS_TABLE, "side_conversations", 422),
+    ],
+)
+def test_a_ticket_refused_its_records_is_skipped(
+    fake_zendesk: FakeZendesk, table: str, name: str, status: int
+) -> None:
+    """E.g. deleted after the export listed it, or gated by plan or brand."""
+    fake_zendesk.refused[2, name] = status
+    rows = _rows(table)
+    assert sorted(rows.column("ticket_id").to_pylist()) == [0, 1, 3, 4]
+
+
+def test_any_other_refusal_fails_the_load(fake_zendesk: FakeZendesk) -> None:
+    fake_zendesk.refused[2, "audits"] = 410
+    with pytest.raises(Exception, match="410"):
+        _rows(zendesk.TICKET_AUDITS_PER_TICKET_TABLE)
+
+
+def test_an_export_repeating_its_next_url_fails() -> None:
+    """A page that is all one second would otherwise be read forever."""
+    paginator = zendesk.ExportPaginator("next_page", {})
+    page = requests.Response()
+    page.url = f"{API_URL}/api/v2/incremental/ticket_metric_events"
+    page._content = json.dumps(  # noqa: SLF001
+        {"next_page": f"{page.url}?start_time={T0}", "end_of_stream": False}
+    ).encode()
+    paginator.update_state(page, [{"id": 1}])
+    with pytest.raises(ValueError, match="same next URL"):
+        paginator.update_state(page, [{"id": 1}])
 
 
 def test_per_ticket_tables_start_30_days_back_by_default(

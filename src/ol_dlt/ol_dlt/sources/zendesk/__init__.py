@@ -63,8 +63,10 @@ hours. The two per-ticket tables are the exception. They ask one ticket at a
 time, which for the whole account is a request for each of about 212,000
 tickets, and every audit they hold is also an event in ``ticket_events`` (each
 of the 1,309,250 ids in Airbyte's per-ticket table, 2026-12-10), so their first
-load starts ``PER_TICKET_DEFAULT_LOOKBACK`` back. A deleted ticket is skipped:
-Zendesk answers 404 for its audits and 403 for its side conversations.
+load starts ``PER_TICKET_DEFAULT_LOOKBACK`` back. A ticket the export lists as
+deleted is not asked for. One Zendesk refuses anyway (deleted since, or gated
+by plan, brand or group) is skipped with a warning, with the statuses Airbyte
+skips (``PER_TICKET_SKIPPED_STATUSES``).
 
 The tables keep the names Airbyte gave them, and each column keeps the type
 Airbyte's table has: an object is its JSON text, a list of ids or strings is a
@@ -111,7 +113,7 @@ from dlt.sources.helpers.rest_client import RESTClient
 from dlt.sources.helpers.rest_client.auth import OAuth2ClientCredentials
 from dlt.sources.helpers.rest_client.client import PageData
 from dlt.sources.helpers.rest_client.paginators import JSONLinkPaginator
-from requests import Request, Response
+from requests import HTTPError, Request, Response
 
 from ol_dlt import config, oauth
 from ol_dlt.json_text import as_text
@@ -759,6 +761,14 @@ PER_TICKET_TABLES: dict[str, str] = {
     TICKET_AUDITS_PER_TICKET_TABLE: "audits",
     SIDE_CONVERSATIONS_TABLE: "side_conversations",
 }
+# The statuses with which Zendesk refuses one ticket's records, Airbyte's
+# (manifest 5.8.2): 404 for a deleted ticket's audits, 403 for a deleted
+# ticket's side conversations or a ticket this client may not see, and 422 for
+# a ticket type without side conversations.
+PER_TICKET_SKIPPED_STATUSES: dict[str, frozenset[int]] = {
+    TICKET_AUDITS_PER_TICKET_TABLE: frozenset({403, 404}),
+    SIDE_CONVERSATIONS_TABLE: frozenset({403, 404, 422}),
+}
 
 # The Help Center tables, each with the list endpoint it is read from on every
 # brand's subdomain (and the key the endpoint returns its records under).
@@ -907,14 +917,27 @@ class ExportPaginator(NextUrlPaginator):
     """Follow an incremental export's next URL until ``end_of_stream``.
 
     The cursor exports name it ``after_url`` and the time-based exports
-    ``next_page``. Both still return a next URL on the last page.
+    ``next_page``. Both still return a next URL on the last page. A next URL
+    that repeats the one before would read the same page forever (a time-based
+    export whose page is all one second), so it fails the load.
     """
+
+    def __init__(self, next_url_path: str, params: dict[str, Any]) -> None:
+        super().__init__(next_url_path, params)
+        self.next_key = next_url_path
+        self.previous_next: str | None = None
 
     def update_state(self, response: Response, data: list[Any] | None = None) -> None:
         """Take the next URL, or stop at the end of the stream."""
         super().update_state(response, data)
-        if response.json().get("end_of_stream"):
+        body = response.json()
+        if body.get("end_of_stream"):
             self._next_reference = None
+            return
+        if body[self.next_key] == self.previous_next:
+            msg = f"{response.url} gave the same next URL as the page before"
+            raise ValueError(msg)
+        self.previous_next = body[self.next_key]
 
 
 class UntilEmptyPaginator(NextUrlPaginator):
@@ -1108,12 +1131,14 @@ def zendesk_source(  # noqa: C901, PLR0913, PLR0915
     ) -> Iterator[list[dict[str, Any]]]:
         # A time-based export starts each page at the last time of the one
         # before, so the records of that second come twice; each is kept once.
-        seen: set[int] = set()
+        # Only the page before can hold them (ExportPaginator fails a page that
+        # is all one second), so only its ids are kept.
+        previous: set[int] = set()
         for page in _export(
             path, data_selector, "next_page", start_time=start, **params
         ):
-            records = [record for record in page if record["id"] not in seen]
-            seen.update(record["id"] for record in records)
+            records = [record for record in page if record["id"] not in previous]
+            previous = {record["id"] for record in page}
             if records:
                 yield records
 
@@ -1353,39 +1378,75 @@ def zendesk_source(  # noqa: C901, PLR0913, PLR0915
             if page:
                 yield to_arrow(TICKETS_SEARCH_TABLE, page)
 
+    def _ticket_records(
+        ticket_id: int, name: str, skipped_statuses: frozenset[int]
+    ) -> list[dict[str, Any]]:
+        # Zendesk refuses some tickets' records while the rest read fine: a
+        # ticket deleted since the export listed it, or side conversations
+        # gated by plan, brand or group. Airbyte skips those tickets too.
+        try:
+            return [
+                record
+                for page in _pages(f"tickets/{ticket_id}/{name}", name, offset=True)
+                for record in page
+            ]
+        except HTTPError as error:
+            if error.response is None or (
+                error.response.status_code not in skipped_statuses
+            ):
+                raise
+            logger.warning(
+                "Skipping the %s of Zendesk ticket %s: %s",
+                name,
+                ticket_id,
+                error.response.status_code,
+            )
+            return []
+
     def _per_ticket_resource(table_name: str, name: str) -> Any:  # noqa: ANN401
         # The endpoints take no start time, so the cursor is the
         # generated_timestamp of the newest ticket the last load read, kept in
         # the resource's state; a side conversation has no column to carry it.
         # A ticket changed again is read again, so its records are appended
-        # again, as each read is a ticket's records as they are now.
+        # again, as each read is a ticket's records as they are now. The export
+        # serves the tickets of the start second again, so the ids of the
+        # tickets read at the newest second are kept too, and skipped.
+        skipped_statuses = PER_TICKET_SKIPPED_STATUSES[table_name]
+
         @_resource_for(table_name, "append")
         def resource() -> Iterator[pa.Table]:
             state = dlt.current.resource_state()
             start = state.get("generated_timestamp", per_ticket_initial)
-            newest = start
+            already_read = set(state.get("ticket_ids", []))
+            newest, newest_ids = start, set(already_read)
             for tickets_page in _export(
                 "incremental/tickets/cursor", "tickets", "after_url", start_time=start
             ):
                 rows: list[dict[str, Any]] = []
                 for ticket in tickets_page:
-                    newest = max(newest, ticket["generated_timestamp"])
+                    stamp = ticket["generated_timestamp"]
+                    if stamp == start and ticket["id"] in already_read:
+                        continue
+                    if stamp > newest:
+                        newest, newest_ids = stamp, set()
+                    if stamp == newest:
+                        newest_ids.add(ticket["id"])
                     if ticket["status"] == "deleted":
                         continue
-                    for page in _pages(
-                        f"tickets/{ticket['id']}/{name}", name, offset=True
-                    ):
-                        rows.extend(
-                            {
-                                **record,
-                                "ticket_id": ticket["id"],
-                                "_ab_updated_at": ticket["generated_timestamp"],
-                            }
-                            for record in page
+                    rows.extend(
+                        {
+                            **record,
+                            "ticket_id": ticket["id"],
+                            "_ab_updated_at": stamp,
+                        }
+                        for record in _ticket_records(
+                            ticket["id"], name, skipped_statuses
                         )
+                    )
                 if rows:
                     yield to_arrow(table_name, rows)
             state["generated_timestamp"] = newest
+            state["ticket_ids"] = sorted(newest_ids)
 
         return resource
 
