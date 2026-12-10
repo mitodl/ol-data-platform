@@ -275,8 +275,12 @@ def oll_course_xml(context: AssetExecutionContext):
     archive = by_course[course_id]
     source = Path(NamedTemporaryFile(delete=False, suffix=ARCHIVE_SUFFIX).name)
     repacked = Path(NamedTemporaryFile(delete=False, suffix=".xml.tar.gz").name)
+    # The repack version is part of the data version, as well as the code
+    # version: the extraction downstream reruns only when the data version moves,
+    # and an archive's ETag doesn't change with how it is repacked.
+    output_version = f"{archive.etag}-repack{REPACK_VERSION}"
     object_key = (
-        f"{'/'.join(context.asset_key.path)}/{course_id}/{archive.etag}.xml.tar.gz"
+        f"{'/'.join(context.asset_key.path)}/{course_id}/{output_version}.xml.tar.gz"
     )
     try:
         context.log.info("Downloading %s", archive.key)
@@ -285,7 +289,7 @@ def oll_course_xml(context: AssetExecutionContext):
         source.unlink()
         yield Output(
             (repacked, object_key),
-            data_version=DataVersion(archive.etag),
+            data_version=DataVersion(output_version),
             metadata={
                 "course_id": course_id,
                 "object_key": object_key,

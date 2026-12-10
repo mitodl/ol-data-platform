@@ -8,8 +8,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import openedx.assets.oll as oll_module
 import pytest
 from dagster import AssetKey, DagsterInstance, build_sensor_context, materialize
+from dagster._core.definitions.data_version import DATA_VERSION_TAG
 from ol_orchestrate.io_managers.filepath import LocalFileObjectIOManager
 from openedx.assets.oll import (
     OLL_COURSE_ARCHIVE_KEY,
@@ -291,3 +293,30 @@ def test_archive_extracts_like_a_studio_export(
     assert {block["course_id"] for block in blocks} == {COURSE_ID}
     assert {block["source_system"] for block in blocks} == {"oll"}
     assert all(block["xml_path"].startswith("course/") for block in blocks)
+
+
+def test_a_new_repack_version_is_a_new_course_xml_version(
+    instance: DagsterInstance, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Downstream extraction reruns on a new version; an ETag alone won't give one."""
+    instance.add_dynamic_partitions(OLL_COURSE_RUN_PARTITIONS.name, [COURSE_ID])
+    archives = fake_archives(
+        {f"{PREFIX}20240517/24_02x_2T2020_OLL.tar.gz": (tarball(OLX), MAY)}
+    )
+    versions = []
+    for repack_version in ("1", "2"):
+        monkeypatch.setattr(oll_module, "REPACK_VERSION", repack_version)
+        result = materialize(
+            [oll_course_xml],
+            partition_key=COURSE_ID,
+            instance=instance,
+            resources={
+                "oll_archives": archives,
+                "s3file_io_manager": LocalFileObjectIOManager(bucket=str(tmp_path)),
+            },
+        )
+        (event,) = result.get_asset_materialization_events()
+        versions.append(event.materialization.tags[DATA_VERSION_TAG])
+
+    assert versions[0] != versions[1]
+    assert len(list(tmp_path.rglob("course_xml/*/*.xml.tar.gz"))) == 2
