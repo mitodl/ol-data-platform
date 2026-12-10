@@ -17,6 +17,7 @@ from data_loading.defs.ingestion.assets import (
     TRACKING_LOGS_DEPLOYMENTS,
     ga4_events_assets,
     google_ads_assets,
+    hubspot_assets,
     mailgun_assets,
     mitxonline_app_assets,
     qa_first_app_database_assets,
@@ -245,6 +246,20 @@ mailgun_ingest_schedule = (
     if mailgun_assets
     else None
 )
+# Defined only where the assets are (see HUBSPOT_DLT_ENVIRONMENTS). Daily, the
+# cadence of both paused Airbyte HubSpot connections (sync_interval_hours: 24).
+# No default_status: each deploys stopped, and is started once its portal's
+# first hand-run load has succeeded.
+HUBSPOT_CRONS = {"mitxonline": "10 6 * * *", "xpro": "40 6 * * *"}
+hubspot_ingest_schedules = [
+    dg.ScheduleDefinition(
+        name=f"hubspot_{deployment}_ingest_schedule",
+        target=dg.AssetSelection.assets(assets),
+        cron_schedule=HUBSPOT_CRONS[deployment],
+        execution_timezone="Etc/UTC",
+    )
+    for deployment, assets in hubspot_assets.items()
+]
 # The cadence of each unit's production Airbyte connection (inventory
 # sync_interval_hours), offset from the MITx Online (:20) and xPro (:40) loads.
 QA_FIRST_APP_DATABASE_CRONS = {
@@ -614,6 +629,7 @@ defs = dg.Definitions(
         *([mitxonline_app_ingest_schedule] if mitxonline_app_ingest_schedule else []),
         *([xpro_app_ingest_schedule] if xpro_app_ingest_schedule else []),
         *([mailgun_ingest_schedule] if mailgun_ingest_schedule else []),
+        *hubspot_ingest_schedules,
         *qa_first_app_database_schedules,
         # posthog/s3 and canvas/s3 are `qa: omit` and edxorg/program_reports
         # is `qa: mirror`, and all three read production's landing zone, which

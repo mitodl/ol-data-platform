@@ -38,6 +38,7 @@ from ol_dlt.sources import (
     edxorg_s3,
     ga4_events,
     google_ads,
+    hubspot,
     keycloak,
     learn_ai_app,
     mailgun,
@@ -411,6 +412,27 @@ mailgun_assets = (
     )
     if DAGSTER_ENV in MAILGUN_DLT_ENVIRONMENTS
     else None
+)
+# Environments where dlt loads the HubSpot portals (inventory units
+# mitxonline/hubspot and xpro/hubspot). Production is absent until each portal's
+# private app token is in Vault (secret-data/pipelines/hubspot, see
+# ol_dlt.sources.hubspot). The dlt tables have names of their own, so unlike
+# Mailgun nothing here collides with the paused Airbyte connections' assets. QA
+# is absent because both units are `qa: omit`, and `dev` because they are
+# `strategies.local: fixture`.
+HUBSPOT_DLT_ENVIRONMENTS = frozenset({"ci"})
+
+hubspot_assets = (
+    {
+        deployment: build_ingest_assets(
+            name=f"hubspot_{deployment}_ingest",
+            source=hubspot.build_source(deployment),
+            pipeline=pipeline,
+        )
+        for deployment, pipeline in hubspot.HUBSPOT_PIPELINES.items()
+    }
+    if DAGSTER_ENV in HUBSPOT_DLT_ENVIRONMENTS
+    else {}
 )
 see_assets = build_ingest_assets(
     name="see_ingest", source=see.build_source(), pipeline=see.see_pipeline
@@ -1032,6 +1054,7 @@ defs = Definitions(
             *([xpro_app_assets] if xpro_app_assets else []),
             *qa_first_app_database_assets.values(),
             *([mailgun_assets] if mailgun_assets else []),
+            *hubspot_assets.values(),
             youtube_assets,
             see_assets,
             openlearning_assets,

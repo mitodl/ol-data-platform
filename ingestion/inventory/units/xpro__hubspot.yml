@@ -10,6 +10,15 @@ strategies:
   local: fixture
 loader: airbyte
 table_prefix: raw__xpro__hubspot__
+# Loads nowhere yet: data_loading builds its assets in CI only, until the
+# portal's private app token is in Vault. The Airbyte connection below has been
+# paused since 2025-04 and no dbt model reads its tables. The dlt tables are
+# named raw__xpro__hubspot__api__*, so the change that turns on the production
+# load replaces the tables below with them, retires these in retired.yml as the
+# archive, and drops the airbyte block once the connection is deleted.
+dlt:
+  source_module: ol_dlt.sources.hubspot
+  write_disposition: append
 airbyte:
   source_kind: source-hubspot
   replication_method: n/a
