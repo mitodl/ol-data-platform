@@ -5,6 +5,11 @@
         not an incremental run, a table built before the column existed, or an
         empty table.
 
+        A model whose batch rows can lose to stored ones should store the newest
+        load id its build read on every row it writes, not each row's own: a load
+        whose rows all lose would otherwise never move the watermark, and every
+        later build would read it again.
+
         A model built as a plain table before it turned incremental lacks the
         column, so its first incremental run reads everything and delete+insert
         replaces every key, which is what a --full-refresh would build.
@@ -38,7 +43,9 @@
 
         `raw_load_id_from` replaces the stored-load-id bound. A backfill loads a
         file every minute or so, so the 3-hour lookback would re-read hundreds of
-        millions of rows on every chunk.
+        millions of rows on every chunk. It has no lookback, so chunk only over
+        loads that have finished: one still committing below a chunk's start is
+        never read.
     -#}
     {%- set conditions = [] -%}
     {%- set after = var('raw_load_id_from', none) -%}
@@ -50,6 +57,19 @@
             ) }}
         {%- endif -%}
     {%- endfor -%}
+    {%- if execute and after is not none and not is_incremental() -%}
+        {#- A first build or --full-refresh from `after` would leave every earlier
+            load out, and later builds start after it, so nothing would read them. -#}
+        {{ exceptions.raise_compiler_error(
+            "raw_load_id_from only applies to a build that adds to an existing table. "
+            ~ "Build the first chunk with raw_load_id_before alone."
+        ) }}
+    {%- endif -%}
+    {%- if after is not none and before is not none and (after | float) >= (before | float) -%}
+        {{ exceptions.raise_compiler_error(
+            "raw_load_id_from (" ~ after ~ ") must be below raw_load_id_before (" ~ before ~ ")."
+        ) }}
+    {%- endif -%}
     {%- if after is not none -%}
         {%- do conditions.append(load_column ~ " >= '" ~ after ~ "'") -%}
     {%- elif stored_load_id is not none -%}

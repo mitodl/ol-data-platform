@@ -26,7 +26,7 @@
     , 'user_roles', 'courserungrade_letter_grade', 'courserungrade_grade', 'courserun_start_on'
     , 'courserunenrollment_created_on', 'completed_course_on', 'courseactivity_last_activity_date'
     , 'courserunenrollment_unenrolled_on', 'courserunenrollment_upgraded_on'
-    , 'learnerreport_report_date', 'learnerreport_source_file_modified_at', 'learnerreport_load_id'
+    , 'learnerreport_report_date', 'learnerreport_source_file_modified_at'
 ] %}
 
 with source as (
@@ -58,6 +58,12 @@ with source as (
     , partition_columns='user_id, course_run_key, program_uuid'
     , first_by='report_date'
 ) }}
+
+-- The newest load this build read, stored on every row it writes as the next build's
+-- watermark. A row's own load id would not move it for a load whose rows all lose.
+, batch_load as (
+    select max(_dlt_load_id) as batch_load_id from source
+)
 
 , batch_program_certificate as (
     select
@@ -124,7 +130,6 @@ with source as (
         end as courserunenrollment_upgraded_on
         , report_date as learnerreport_report_date
         , _file_modified_at as learnerreport_source_file_modified_at
-        , _dlt_load_id as learnerreport_load_id
     from most_recent_source
 
 )
@@ -207,8 +212,9 @@ select
     , {{ regexp_extract_or_null('most_recent_candidates.program_title', "'\((.*?)\)'", 1) }} as program_track
     , most_recent_candidates.learnerreport_report_date
     , most_recent_candidates.learnerreport_source_file_modified_at
-    , most_recent_candidates.learnerreport_load_id
+    , batch_load.batch_load_id as learnerreport_load_id
 from most_recent_candidates
+cross join batch_load
 left join program_certificate
     on
         most_recent_candidates.user_id = program_certificate.user_id

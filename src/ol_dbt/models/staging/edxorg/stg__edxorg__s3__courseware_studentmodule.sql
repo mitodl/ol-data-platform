@@ -24,6 +24,12 @@ with source as (
 )
 
 {{ deduplicate_raw_table(raw_table='raw__edxorg__s3__tables__courseware_studentmodule', partition_columns = 'course_id, student_id, module_id') }}
+-- The newest load this build read, stored on every row it writes as the next build's
+-- watermark. A row's own load id would not move it for a load whose rows all lose.
+, batch_load as (
+    select max(_dlt_load_id) as batch_load_id from source
+)
+
 , cleaned as (
 
     select
@@ -43,22 +49,29 @@ with source as (
         , {{ cast_timestamp_to_iso8601(date_parse("created", "'%Y-%m-%d %H:%i:%s'")) }} as studentmodule_created_on
         , {{ cast_timestamp_to_iso8601(date_parse("modified", "'%Y-%m-%d %H:%i:%s'")) }} as studentmodule_updated_on
         , _file_modified_at as studentmodule_source_file_modified_at
-        , _dlt_load_id as studentmodule_load_id
     from most_recent_source
 )
 
+, cleaned_with_load as (
+    select
+        cleaned.*
+        , batch_load.batch_load_id as studentmodule_load_id
+    from cleaned
+    cross join batch_load
+)
+
 {% if stored_load_id is not none %}
-select cleaned.*
-from cleaned
+select cleaned_with_load.*
+from cleaned_with_load
 left join {{ this }} as stored
     on
-        cleaned.courserun_readable_id = stored.courserun_readable_id
-        and cleaned.user_id = stored.user_id
-        and cleaned.coursestructure_block_id = stored.coursestructure_block_id
+        cleaned_with_load.courserun_readable_id = stored.courserun_readable_id
+        and cleaned_with_load.user_id = stored.user_id
+        and cleaned_with_load.coursestructure_block_id = stored.coursestructure_block_id
 -- The same order the dedup uses, newest file first and nulls last.
 where
     stored.studentmodule_source_file_modified_at is null
-    or cleaned.studentmodule_source_file_modified_at >= stored.studentmodule_source_file_modified_at
+    or cleaned_with_load.studentmodule_source_file_modified_at >= stored.studentmodule_source_file_modified_at
 {% else %}
-select * from cleaned
+select * from cleaned_with_load
 {% endif %}

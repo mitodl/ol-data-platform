@@ -359,8 +359,8 @@ models:
     description: timestamp, last-modified time of the report file the row came from.
       Breaks ties between reports of the same date
   - name: learnerreport_load_id
-    description: str, dlt load id (_dlt_load_id) of the raw row, the load's unix timestamp
-      as text. The incremental watermark
+    description: str, newest dlt load id (_dlt_load_id) the build that wrote the row
+      had read, the load's unix timestamp as text. The incremental watermark
   - name: user_id
     description: int, the edX learner ID in the LMS in a user's course run enrollment
       record.
@@ -1090,8 +1090,8 @@ models:
     description: timestamp, last-modified time of the export file the row came from.
       A key keeps its row from the newest file
   - name: studentmodule_load_id
-    description: str, dlt load id (_dlt_load_id) of the raw row, the load's unix timestamp
-      as text. The incremental watermark
+    description: str, newest dlt load id (_dlt_load_id) the build that wrote the row
+      had read, the load's unix timestamp as text. The incremental watermark
   tests:
   - dbt_expectations.expect_compound_columns_to_be_unique:
       arguments:

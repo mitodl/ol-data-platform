@@ -41,12 +41,7 @@
         {%- endif -%}
         substr({{ adapter.quote('time') }}, 1, 10) >= '{{ reprocess_from }}'
     {%- else -%}
-        {%- set stored_load_id = none -%}
-        {%- if stored_column in (adapter.get_columns_in_relation(this) | map(attribute='name') | map('lower') | list) -%}
-            {%- set stored_load_id = run_query(
-                'select max(' ~ stored_column ~ ') from ' ~ this
-            ).columns[0].values()[0] -%}
-        {%- endif -%}
+        {%- set stored_load_id = stored_dlt_load_id(stored_column) -%}
         {%- if stored_load_id is none -%}
             {{ adapter.quote('time') }} > (select max(this.useractivity_timestamp) from {{ this }} as this)
         {%- else -%}
