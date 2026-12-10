@@ -398,16 +398,10 @@ qa_first_app_database_assets: dict[str, AssetsDefinition] = (
     else {}
 )
 # Environments where dlt loads the Mailgun account (inventory unit mailgun/api).
-# Production is absent for the reason MITXONLINE_APP_DLT_ENVIRONMENTS gives: the
-# Airbyte connection "Mailgun → S3 Data Lake" still loads the unit there, and
-# the dlt tables keep its names (see ol_dlt.sources.mailgun), so the two would
-# claim the same asset keys. QA is absent because the unit is `qa: omit`, and
-# `dev` because it is `strategies.local: fixture`.
-#
-# Add "production" in the change that deletes the Airbyte connection and flips
-# the unit to `loader: dlt` (INGESTION_INVENTORY_SPEC.md "10.5 The per-unit
-# cutover recipe").
-MAILGUN_DLT_ENVIRONMENTS = frozenset({"ci"})
+# Production joined at the cutover, after the Airbyte connection "Mailgun → S3
+# Data Lake" was archived and deleted. QA is absent because the unit is
+# `qa: omit`, and `dev` because it is `strategies.local: fixture`.
+MAILGUN_DLT_ENVIRONMENTS = frozenset({"ci", "production"})
 
 mailgun_assets = (
     build_ingest_assets(

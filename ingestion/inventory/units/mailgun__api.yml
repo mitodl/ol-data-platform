@@ -8,27 +8,28 @@ scope: scoped
 strategies:
   qa: omit
   local: fixture
-loader: airbyte
+loader: dlt
 table_prefix: raw__thirdparty__mailgun__destination_v2__
-# Loads nowhere yet: data_loading builds its assets in CI only. Production is
-# still the Airbyte connection below. Events append (domains are replaced), so
-# the dlt tables keep these names and the cutover archives, unregisters and
-# compares them (INGESTION_INVENTORY_SPEC.md "An appending dlt source gets
-# tables of its own too").
+# Production loads with dlt (MAILGUN_DLT_ENVIRONMENTS) since the cutover. The
+# Airbyte connection that loaded it before was deleted after its tables were
+# archived into ol_warehouse_production_history (`airbyte_archive` marker
+# below). Mailgun serves only recent events, so the archive is the only copy of
+# the events Airbyte appended before the cutover; the dlt tables keep Airbyte's
+# names (INGESTION_INVENTORY_SPEC.md "An appending dlt source gets tables of its
+# own too").
+history:
+  markers:
+  - at: 2026-12-10T18:41Z
+    kind: airbyte_archive
+    note: 2 Airbyte raw tables copied to airbyte_archive__* before the dlt cutover.
+  # The archive's time: the Airbyte connection was paused before it and the first
+  # dlt load runs after it, so every row from here on is dlt's.
+  - at: 2026-12-10T18:41Z
+    kind: loader_cutover
+    note: Production loads move from the Airbyte connection to the dlt source.
 dlt:
   source_module: ol_dlt.sources.mailgun
   write_disposition: append
-airbyte:
-  source_kind: source-mailgun
-  replication_method: n/a
-  connections:
-  - environment: production
-    name: Mailgun → S3 Data Lake
-    status: active
-    sync_interval_hours: 24
-    streams:
-    - domains
-    - events
 tables:
 - name: domains
   raw_table: raw__thirdparty__mailgun__destination_v2__domains
