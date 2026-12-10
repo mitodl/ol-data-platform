@@ -61,6 +61,7 @@ XPRO_APP_SPEC = DatabaseSourceSpec(
         DatabaseTable(name="b2b_ecommerce_b2breceipt", primary_key="id"),
         # --- CMS: Wagtail page subclasses --------------------------------------
         DatabaseTable(name="cms_certificatepage", primary_key="page_ptr_id"),
+        DatabaseTable(name="cms_courseoverviewpage", primary_key="page_ptr_id"),
         DatabaseTable(name="cms_coursepage", primary_key="page_ptr_id"),
         DatabaseTable(name="cms_coursepage_topics", primary_key="id"),
         DatabaseTable(name="cms_coursesinprogrampage", primary_key="page_ptr_id"),
@@ -68,8 +69,12 @@ XPRO_APP_SPEC = DatabaseSourceSpec(
         DatabaseTable(name="cms_externalcoursepage_topics", primary_key="id"),
         DatabaseTable(name="cms_externalprogrampage", primary_key="page_ptr_id"),
         DatabaseTable(name="cms_facultymemberspage", primary_key="page_ptr_id"),
+        DatabaseTable(name="cms_learningoutcomespage", primary_key="page_ptr_id"),
+        DatabaseTable(name="cms_learningtechniquespage", primary_key="page_ptr_id"),
         DatabaseTable(name="cms_programpage", primary_key="page_ptr_id"),
         DatabaseTable(name="cms_signatorypage", primary_key="page_ptr_id"),
+        DatabaseTable(name="cms_usertestimonialspage", primary_key="page_ptr_id"),
+        DatabaseTable(name="cms_whoshouldenrollpage", primary_key="page_ptr_id"),
         # --- courses: catalog, runs, enrollments, grades, certificates ---------
         DatabaseTable(name="courses_course", primary_key="id"),
         DatabaseTable(name="courses_courserun", primary_key="id"),

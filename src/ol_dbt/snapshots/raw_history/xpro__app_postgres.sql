@@ -61,6 +61,14 @@
 ) }}
 {% endsnapshot %}
 
+{% snapshot snapshot_raw__xpro__app__postgres__cms_courseoverviewpage %}
+{{ raw_history_snapshot(
+    'raw__xpro__app__postgres__cms_courseoverviewpage',
+    unique_key='page_ptr_id',
+    live=true
+) }}
+{% endsnapshot %}
+
 {% snapshot snapshot_raw__xpro__app__postgres__cms_coursepage %}
 {{ raw_history_snapshot(
     'raw__xpro__app__postgres__cms_coursepage',
@@ -117,6 +125,22 @@
 ) }}
 {% endsnapshot %}
 
+{% snapshot snapshot_raw__xpro__app__postgres__cms_learningoutcomespage %}
+{{ raw_history_snapshot(
+    'raw__xpro__app__postgres__cms_learningoutcomespage',
+    unique_key='page_ptr_id',
+    live=true
+) }}
+{% endsnapshot %}
+
+{% snapshot snapshot_raw__xpro__app__postgres__cms_learningtechniquespage %}
+{{ raw_history_snapshot(
+    'raw__xpro__app__postgres__cms_learningtechniquespage',
+    unique_key='page_ptr_id',
+    live=true
+) }}
+{% endsnapshot %}
+
 {% snapshot snapshot_raw__xpro__app__postgres__cms_programpage %}
 {{ raw_history_snapshot(
     'raw__xpro__app__postgres__cms_programpage',
@@ -128,6 +152,22 @@
 {% snapshot snapshot_raw__xpro__app__postgres__cms_signatorypage %}
 {{ raw_history_snapshot(
     'raw__xpro__app__postgres__cms_signatorypage',
+    unique_key='page_ptr_id',
+    live=true
+) }}
+{% endsnapshot %}
+
+{% snapshot snapshot_raw__xpro__app__postgres__cms_usertestimonialspage %}
+{{ raw_history_snapshot(
+    'raw__xpro__app__postgres__cms_usertestimonialspage',
+    unique_key='page_ptr_id',
+    live=true
+) }}
+{% endsnapshot %}
+
+{% snapshot snapshot_raw__xpro__app__postgres__cms_whoshouldenrollpage %}
+{{ raw_history_snapshot(
+    'raw__xpro__app__postgres__cms_whoshouldenrollpage',
     unique_key='page_ptr_id',
     live=true
 ) }}

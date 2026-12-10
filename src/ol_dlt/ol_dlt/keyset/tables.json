@@ -249,7 +249,19 @@
         "key": "id"
       },
       {
+        "table": "cms_courseoverviewpage",
+        "key": "page_ptr_id"
+      },
+      {
         "table": "cms_externalprogrampage",
+        "key": "page_ptr_id"
+      },
+      {
+        "table": "cms_learningoutcomespage",
+        "key": "page_ptr_id"
+      },
+      {
+        "table": "cms_learningtechniquespage",
         "key": "page_ptr_id"
       },
       {
@@ -258,6 +270,14 @@
       },
       {
         "table": "cms_signatorypage",
+        "key": "page_ptr_id"
+      },
+      {
+        "table": "cms_usertestimonialspage",
+        "key": "page_ptr_id"
+      },
+      {
+        "table": "cms_whoshouldenrollpage",
         "key": "page_ptr_id"
       },
       {
