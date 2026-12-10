@@ -9,6 +9,14 @@
   program completion combine the stored values with the batch's. The dlt
   backfill loads reports in no particular order, so a batch can carry a report
   older than the stored one.
+
+  delete+insert commits the DELETE and the INSERT separately, so a failed
+  INSERT leaves the batch's keys deleted, and the stored rows this merge reads
+  are gone with them. A daily report covers nearly every key, so a retry would
+  rebuild them from the recent reports alone and lose award dates and
+  completions seen only in older ones. After a failed build, rebuild from raw
+  with --full-refresh (chunked with the raw_load_id_* vars, see
+  dlt_load_id_window) rather than retrying.
 -#}
 {{ config(
     materialized="incremental",

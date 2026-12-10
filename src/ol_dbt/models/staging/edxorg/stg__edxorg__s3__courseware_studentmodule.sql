@@ -10,6 +10,13 @@
   export. Writing the stored row back, not leaving the key out, stores the
   batch's load id even when every batch row loses, so the next build does not
   read that load again.
+
+  delete+insert commits the DELETE and the INSERT separately, so a failed
+  INSERT leaves the batch's keys deleted, and the stored rows this merge reads
+  are gone with them. A retry rewrites the batch rows, which loses any stored
+  row that came from a newer export. After a failed build, rebuild from raw with
+  --full-refresh (chunked with the raw_load_id_* vars where one query is too
+  large, see dlt_load_id_window) rather than retrying.
 -#}
 {{ config(
     materialized="incremental",
