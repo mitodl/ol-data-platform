@@ -23,7 +23,10 @@ Data flow, for each deployment:
 CRM objects append the records modified in a window, read through the search
 API and keyed on ``hs_object_id`` so a window of any size is read exactly (the
 search API stops at 10,000 results per query, so the source never pages past
-the first page; it re-queries above the last id instead). A window ends
+the first page; it re-queries above the last id instead). The search reads ids
+only, because HubSpot refuses a search body over 3,000 characters and a
+portal's property names alone pass that; each page's records are then read by
+id through the batch read API, with their properties. A window ends
 ``SEARCH_SETTLE`` before the load starts, because the search index trails
 writes. HubSpot gives no bound on that lag, so the next window starts
 ``REREAD_OVERLAP`` before the last one ended, and a record indexed late is read
@@ -97,6 +100,7 @@ PIPELINE_OBJECTS = ("deals", "tickets")
 
 # The largest page each endpoint serves.
 SEARCH_PAGE_SIZE = 200
+BATCH_READ_SIZE = 100
 LIST_PAGE_SIZE = 100
 FORM_SUBMISSIONS_PAGE_SIZE = 50
 
@@ -171,7 +175,8 @@ def _search_modified(  # noqa: PLR0913
 ) -> Iterator[list[dict[str, Any]]]:
     """Yield pages of the records modified in ``[start_ms, end_ms)``, by id.
 
-    With no ``start_ms`` (a first load), yield every record.
+    With no ``start_ms`` (a first load), yield every record. A record deleted
+    between the search and its batch read is left out.
     """
     window = (
         []
@@ -203,16 +208,39 @@ def _search_modified(  # noqa: PLR0913
                     }
                 ],
                 "sorts": [{"propertyName": "hs_object_id", "direction": "ASCENDING"}],
-                "properties": properties,
+                "properties": ["hs_object_id"],
                 "limit": SEARCH_PAGE_SIZE,
             },
         )
         response.raise_for_status()
-        results = response.json()["results"]
-        if not results:
+        ids = [result["id"] for result in response.json()["results"]]
+        if not ids:
             return
-        yield results
-        last_id = int(results[-1]["id"])
+        yield sorted(
+            (
+                record
+                for start in range(0, len(ids), BATCH_READ_SIZE)
+                for record in _batch_read(
+                    client,
+                    object_type,
+                    ids[start : start + BATCH_READ_SIZE],
+                    properties,
+                )
+            ),
+            key=lambda record: int(record["id"]),
+        )
+        last_id = int(ids[-1])
+
+
+def _batch_read(
+    client: RESTClient, object_type: str, ids: list[str], properties: list[str]
+) -> list[dict[str, Any]]:
+    response = client.post(
+        f"crm/v3/objects/{object_type}/batch/read",
+        json={"properties": properties, "inputs": [{"id": i} for i in ids]},
+    )
+    response.raise_for_status()
+    return response.json()["results"]
 
 
 def _deal_associations(client: RESTClient) -> list[dict[str, Any]]:
@@ -268,11 +296,14 @@ def hubspot_source(deployment: str, token: str | None = None) -> Generator[Any]:
     def _client() -> RESTClient:
         nonlocal client
         if client is None:
-            client = RESTClient(
+            # Kept only once checked, so a resource read after a refusal checks
+            # again rather than loading the wrong portal.
+            candidate = RESTClient(
                 base_url=HUBSPOT_API_URL,
                 auth=BearerTokenAuth(_token(deployment, token)),
             )
-            _check_portal(client, deployment)
+            _check_portal(candidate, deployment)
+            client = candidate
         return client
 
     def _crm_object(object_type: str, modified_property: str) -> Any:  # noqa: ANN401

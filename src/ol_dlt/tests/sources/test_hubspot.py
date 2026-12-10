@@ -19,6 +19,7 @@ TOKEN = "pat-test"  # pragma: allowlist secret
 DEPLOYMENT = "mitxonline"
 NOW_MS = int(datetime.now(tz=UTC).timestamp() * 1000)
 HOUR_MS = 3_600_000
+SEARCH_BODY_LIMIT = 3000
 
 
 def _ms_ago(hours: float) -> int:
@@ -57,6 +58,11 @@ class FakeHubSpot:
             {"id": "901"},
         ]
         self.more_deal_contacts = [{"id": "2", "type": "deal_to_contact"}]
+        self.property_definitions: list[dict[str, Any]] = [
+            {"name": "email", "dataSensitivity": "non_sensitive"},
+            {"name": "lastmodifieddate"},
+            {"name": "hs_ssn", "dataSensitivity": "highly_sensitive"},
+        ]
         self.forms = [{"id": "form-a", "name": "Contact us"}]
         self.submissions: dict[str, list[dict[str, Any]]] = {
             "form-a": [
@@ -86,16 +92,14 @@ class FakeHubSpot:
         if path == "account-info/v3/details":
             return {"portalId": self.portal_id}
         if path.startswith("crm/v3/properties/"):
-            return {
-                "results": [
-                    {"name": "email", "dataSensitivity": "non_sensitive"},
-                    {"name": "lastmodifieddate"},
-                    {"name": "hs_ssn", "dataSensitivity": "highly_sensitive"},
-                ]
-            }
+            return {"results": self.property_definitions}
         if path.endswith("/search"):
+            # HubSpot answers a longer search body with a 400.
+            assert len(request.body or b"") <= SEARCH_BODY_LIMIT
             object_type = path.split("/")[3]
             return self._search(object_type, json.loads(request.body or b"{}"))
+        if path.endswith("/batch/read"):
+            return self._batch_read(json.loads(request.body or b"{}"))
         if path == "crm/v3/objects/deals":
             return self._page(self.deals, params)
         if path == "crm/v3/objects/deals/900/associations/contacts":
@@ -155,14 +159,27 @@ class FakeHubSpot:
         return {
             "total": len(found),
             "results": [
+                {"id": r["id"], "properties": {"hs_object_id": r["id"]}} for r in found
+            ],
+        }
+
+    def _batch_read(self, body: dict[str, Any]) -> dict[str, Any]:
+        assert len(body["inputs"]) <= 100  # noqa: PLR2004
+        # Newest first, to show the source does not rely on HubSpot's order.
+        ids = sorted((i["id"] for i in body["inputs"]), key=lambda i: -int(i))
+        return {
+            "status": "COMPLETE",
+            "results": [
                 {
-                    "id": r["id"],
-                    "properties": {"email": f"{r['id']}@example.edu"},
+                    "id": record_id,
+                    "properties": {
+                        name: f"{record_id}-{name}" for name in body["properties"]
+                    },
                     "createdAt": "2026-01-01T00:00:00Z",
                     "updatedAt": "2026-01-02T00:00:00Z",
                     "archived": False,
                 }
-                for r in found
+                for record_id in ids
             ],
         }
 
@@ -205,8 +222,25 @@ def test_a_first_load_reads_every_record_by_id_without_paging(
         [{"propertyName": "hs_object_id", "operator": "GT", "value": last}]
         for last in ("0", "3", "6", "50")
     ]
-    # Sensitive properties are left out of raw.
-    assert searches[0]["properties"] == ["email", "lastmodifieddate"]
+    # The search reads ids only. Each page's properties come from batch reads,
+    # which leave the sensitive ones out of raw.
+    assert searches[0]["properties"] == ["hs_object_id"]
+    assert contacts[0]["properties"] == {
+        "email": "1-email",
+        "lastmodifieddate": "1-lastmodifieddate",
+    }
+
+
+def test_a_wide_schema_keeps_each_search_within_hubspot_s_size_limit(
+    fake_hubspot: FakeHubSpot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_hubspot.property_definitions = [
+        {"name": f"custom_property_number_{n}"} for n in range(500)
+    ]
+    monkeypatch.setattr(hubspot, "SEARCH_PAGE_SIZE", 250)
+    contacts = _rows(hubspot.hubspot_source(DEPLOYMENT), "contacts")
+    assert [c["id"] for c in contacts] == [str(n) for n in range(1, 8)]
+    assert len(contacts[0]["properties"]) == 500  # noqa: PLR2004
 
 
 def _client() -> Any:  # noqa: ANN401
@@ -241,8 +275,12 @@ def test_a_later_load_reads_the_records_modified_in_its_window(
 
 def test_a_token_for_another_portal_is_refused(fake_hubspot: FakeHubSpot) -> None:
     fake_hubspot.portal_id = hubspot.PORTAL_IDS["xpro"]
+    source = hubspot.hubspot_source(DEPLOYMENT)
     with pytest.raises(Exception, match="belongs to portal 4994459"):
-        _rows(hubspot.hubspot_source(DEPLOYMENT), "owners")
+        _rows(source, "owners")
+    # Every resource of the source checks again, not only the first.
+    with pytest.raises(Exception, match="belongs to portal 4994459"):
+        _rows(source, "forms")
 
 
 def test_an_unknown_deployment_is_refused() -> None:
