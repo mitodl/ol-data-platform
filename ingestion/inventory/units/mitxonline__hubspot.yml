@@ -13,8 +13,8 @@ table_prefix: raw__mitxonline__hubspot__
 # Production loads with dlt (HUBSPOT_DLT_ENVIRONMENTS in data_loading) since
 # the cutover. The dlt tables have names of their own, so the tables the
 # Airbyte connection loaded stay registered and read-only as the archive; they
-# are listed in retired.yml. CRM objects and form submissions append, so
-# staging takes the latest row per id.
+# are listed in retired.yml. CRM objects append, so staging takes the latest
+# row per id; form submissions append too, and repeat across loads' overlap.
 dlt:
   source_module: ol_dlt.sources.hubspot
   write_disposition: append
