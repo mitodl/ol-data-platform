@@ -167,6 +167,10 @@ target = "sqlfluff"
 
 [tool.ty.environment]
 python-version = "3.12"
+# CI and the deployed images run on Linux. Without this, ty checks against the
+# host platform and reports Linux-only names (e.g. socket.TCP_KEEPIDLE) as
+# missing on macOS.
+python-platform = "linux"
 # ty adds src/ by default, but src/ holds project directories (src/ol_dlt), not
 # packages, so `import ol_dlt` would resolve to the project directory as a
 # namespace package and report its modules as missing.
