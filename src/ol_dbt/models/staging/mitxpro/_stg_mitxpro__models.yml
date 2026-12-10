@@ -1992,6 +1992,94 @@ models:
     - not_null
     - json_array
 
+- name: stg__mitxpro__app__postgres__cms_courseoverviewpage
+  description: The overview section of a course or program page
+  columns:
+  - name: wagtail_page_id
+    description: int, wagtailcore_page record corresponding to the course overview
+      page
+    tests:
+    - not_null
+    - unique
+  - name: cms_courseoverviewpage_heading
+    description: str, heading of the section
+  - name: cms_courseoverviewpage_overview
+    description: str, rich text HTML of the overview. Blank means the page shows its
+      parent product page's description instead.
+
+- name: stg__mitxpro__app__postgres__cms_learningoutcomespage
+  description: The "what you will learn" section of a course or program page
+  columns:
+  - name: wagtail_page_id
+    description: int, wagtailcore_page record corresponding to the learning outcomes
+      page
+    tests:
+    - not_null
+    - unique
+  - name: cms_learningoutcomespage_heading
+    description: str, heading of the section
+  - name: cms_learningoutcomespage_subheading
+    description: str, rich text HTML shown above the outcomes
+  - name: cms_learningoutcomespage_outcomes
+    description: json, Wagtail StreamField of outcome blocks, each with the outcome's
+      text as value
+    tests:
+    - not_null
+    - json_array
+
+- name: stg__mitxpro__app__postgres__cms_whoshouldenrollpage
+  description: The "who should enroll" section of a course or program page
+  columns:
+  - name: wagtail_page_id
+    description: int, wagtailcore_page record corresponding to the who should enroll
+      page
+    tests:
+    - not_null
+    - unique
+  - name: cms_whoshouldenrollpage_heading
+    description: str, heading of the section
+  - name: cms_whoshouldenrollpage_items
+    description: json, Wagtail StreamField of item blocks, each with rich text HTML
+      as value
+    tests:
+    - not_null
+    - json_array
+
+- name: stg__mitxpro__app__postgres__cms_learningtechniquespage
+  description: The "how you will learn" section of a course or program page
+  columns:
+  - name: wagtail_page_id
+    description: int, wagtailcore_page record corresponding to the learning techniques
+      page
+    tests:
+    - not_null
+    - unique
+  - name: cms_learningtechniquespage_techniques
+    description: json, Wagtail StreamField of technique blocks, each with a heading,
+      a sub_heading and an image id in its value
+    tests:
+    - not_null
+    - json_array
+
+- name: stg__mitxpro__app__postgres__cms_usertestimonialspage
+  description: The learner testimonials section of a course or program page
+  columns:
+  - name: wagtail_page_id
+    description: int, wagtailcore_page record corresponding to the testimonials page
+    tests:
+    - not_null
+    - unique
+  - name: cms_usertestimonialspage_heading
+    description: str, heading of the section
+  - name: cms_usertestimonialspage_subhead
+    description: str, subheading of the section
+  - name: cms_usertestimonialspage_testimonials
+    description: json, Wagtail StreamField of testimonial blocks, each with the learner's
+      name and title, a quote and an image id in its value
+    tests:
+    - not_null
+    - json_array
+
 - name: stg__mitxpro__openedx__mysql__auth_user
   description: xPro open edX users
   columns:
