@@ -77,6 +77,20 @@ def test_chart_data_by_id_keeps_its_url_format() -> None:
     }
 
 
+def test_url_format_and_type_are_dropped_outside_chart_data() -> None:
+    document = {
+        "object_ref": "DashboardRestApi.get",
+        "event_name": "mount_dashboard",
+        "format": "learner@example.com",
+        "type": "learner@example.com",
+    }
+    kept = json.loads(superset_app.sanitize_log_json(json.dumps(document)) or "")
+    assert kept == {
+        "object_ref": "DashboardRestApi.get",
+        "event_name": "mount_dashboard",
+    }
+
+
 def test_frontend_event_keeps_its_name_and_drops_payloads() -> None:
     event = {
         "event_name": "change_dashboard_filter",

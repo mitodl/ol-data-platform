@@ -110,10 +110,6 @@ LOG_JSON_KEYS = frozenset(
         "pk",
         "result_format",
         "result_type",
-        # GET /api/v1/chart/<pk>/data/ takes its result format and type as URL
-        # arguments, so a scripted CSV or Excel export is logged with these.
-        "format",
-        "type",
         "force",
         "datasource_id",
         "datasource_type",
@@ -125,6 +121,11 @@ LOG_JSON_KEYS = frozenset(
         "dashboard_page_id",
     }
 )
+# GET /api/v1/chart/<pk>/data/ takes its result format and type as URL arguments,
+# so a scripted CSV or Excel export of a saved chart is logged with these. Any
+# request can carry them as URL arguments, so they are kept only on chart-data rows.
+CHART_DATA_OBJECT_REF = "ChartDataRestApi.data"
+CHART_DATA_LOG_JSON_KEYS = frozenset({"format", "type"})
 _SCALAR = (str, int, float, bool)
 # The longest allow-listed value in normal use is a url_rule or an opaque key.
 LOG_JSON_MAX_STRING_LENGTH = 100
@@ -189,10 +190,11 @@ def sanitize_log_json(value: str | None) -> str | None:
         return None
     if not isinstance(document, dict):
         return None
+    allowed = LOG_JSON_KEYS
+    if document.get("object_ref") == CHART_DATA_OBJECT_REF:
+        allowed = LOG_JSON_KEYS | CHART_DATA_LOG_JSON_KEYS
     kept: dict[str, Any] = {
-        key: item
-        for key, item in document.items()
-        if key in LOG_JSON_KEYS and _keep(item)
+        key: item for key, item in document.items() if key in allowed and _keep(item)
     }
     form_data = document.get("form_data")
     if isinstance(form_data, dict) and _keep(form_data.get("slice_id")):
