@@ -308,8 +308,8 @@ superset_app_assets = (
 # Environments where dlt owns the MITx Online app-database load: all of them
 # since the production cutover (INGESTION_INVENTORY_SPEC.md "10.5 The per-unit
 # cutover recipe"). Production joined only after the Airbyte connection "MITx
-# Online Production App DB → S3 Data Lake" was paused and the lakehouse code
-# location reloaded. Lakehouse builds an asset for every active connection whose
+# Online Production App DB → S3 Data Lake" was paused and the lakehouse pods
+# restarted. Lakehouse builds an asset for every active connection whose
 # name ends in "S3 Data Lake", keyed exactly as these dlt assets are, so while
 # the connection was active the two would have claimed one asset key and written
 # one Iceberg table.
@@ -329,8 +329,8 @@ mitxonline_app_assets = (
 )
 # Environments where dlt owns the xPro app-database load: all of them since the
 # production cutover, which joined only after the Airbyte connection "xPro
-# Production App DB → S3 Data Lake" was paused and the lakehouse code location
-# reloaded, for the reason MITXONLINE_APP_DLT_ENVIRONMENTS gives.
+# Production App DB → S3 Data Lake" was paused and the lakehouse pods restarted,
+# for the reason MITXONLINE_APP_DLT_ENVIRONMENTS gives.
 #
 # Production reads the xPro RDS read replica: ol-infrastructure's Dagster stack
 # sets XPRO_APP_DB_HOST to the app stack's rds_replica_host there.
