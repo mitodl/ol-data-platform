@@ -11,17 +11,21 @@ snapshots:
     table b2b_ecommerce_b2bcoupon): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__xpro__app__postgres__b2b_ecommerce_b2bcoupon__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__b2b_ecommerce_b2bcoupon__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -74,17 +78,21 @@ snapshots:
     table b2b_ecommerce_b2bcouponaudit): one row per version of each record, with
     every source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__xpro__app__postgres__b2b_ecommerce_b2bcouponaudit__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__b2b_ecommerce_b2bcouponaudit__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -124,17 +132,21 @@ snapshots:
     table b2b_ecommerce_b2bcouponredemption): one row per version of each record,
     with every source column except the loader's, secret-pattern columns and any the
     inventory excludes. Resolution is one snapshot run, and history starts at the
-    first run. A record deleted at the source gets a final row with dbt_is_deleted
-    'True' once the unit's keyset (raw__xpro__app__postgres__b2b_ecommerce_b2bcouponredemption__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    first run. A record that leaves the source gets a final row with dbt_is_deleted
+    'True', since every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__b2b_ecommerce_b2bcouponredemption__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -172,17 +184,21 @@ snapshots:
     table b2b_ecommerce_b2border): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__xpro__app__postgres__b2b_ecommerce_b2border__keyset) has
-    been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__b2b_ecommerce_b2border__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -245,17 +261,21 @@ snapshots:
     table b2b_ecommerce_b2borderaudit): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__xpro__app__postgres__b2b_ecommerce_b2borderaudit__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__b2b_ecommerce_b2borderaudit__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -295,17 +315,21 @@ snapshots:
     table b2b_ecommerce_b2breceipt): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__xpro__app__postgres__b2b_ecommerce_b2breceipt__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__b2b_ecommerce_b2breceipt__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -347,6 +371,13 @@ snapshots:
         unit: xpro/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: primary key of the xpro/app_postgres cms_certificatepage record.
@@ -394,17 +425,21 @@ snapshots:
     table cms_courseoverviewpage): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__xpro__app__postgres__cms_courseoverviewpage__keyset) has
-    been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__cms_courseoverviewpage__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: >-
@@ -444,6 +479,13 @@ snapshots:
         unit: xpro/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: primary key of the xpro/app_postgres cms_coursepage record.
@@ -515,6 +557,13 @@ snapshots:
         unit: xpro/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -552,6 +601,13 @@ snapshots:
         unit: xpro/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: >-
@@ -595,6 +651,13 @@ snapshots:
         unit: xpro/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: >-
@@ -667,6 +730,13 @@ snapshots:
         unit: xpro/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -696,17 +766,21 @@ snapshots:
     table cms_externalprogrampage): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__xpro__app__postgres__cms_externalprogrampage__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__cms_externalprogrampage__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: >-
@@ -777,6 +851,13 @@ snapshots:
         unit: xpro/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: >-
@@ -809,17 +890,21 @@ snapshots:
     table cms_learningoutcomespage): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__xpro__app__postgres__cms_learningoutcomespage__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__cms_learningoutcomespage__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: >-
@@ -853,17 +938,21 @@ snapshots:
     table cms_learningtechniquespage): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__xpro__app__postgres__cms_learningtechniquespage__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__cms_learningtechniquespage__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: >-
@@ -892,18 +981,22 @@ snapshots:
     History of raw__xpro__app__postgres__cms_programpage (xpro/app_postgres, table
     cms_programpage): one row per version of each record, with every source column
     except the loader's, secret-pattern columns and any the inventory excludes. Resolution
-    is one snapshot run, and history starts at the first run. A record deleted at
-    the source gets a final row with dbt_is_deleted 'True' once the unit's keyset
-    (raw__xpro__app__postgres__cms_programpage__keyset) has been read; until then,
-    and while it is stale, deletes wait.
+    is one snapshot run, and history starts at the first run. A record that leaves
+    the source gets a final row with dbt_is_deleted 'True', since every load reads
+    the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__cms_programpage__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: primary key of the xpro/app_postgres cms_programpage record.
@@ -964,18 +1057,22 @@ snapshots:
     History of raw__xpro__app__postgres__cms_signatorypage (xpro/app_postgres, table
     cms_signatorypage): one row per version of each record, with every source column
     except the loader's, secret-pattern columns and any the inventory excludes. Resolution
-    is one snapshot run, and history starts at the first run. A record deleted at
-    the source gets a final row with dbt_is_deleted 'True' once the unit's keyset
-    (raw__xpro__app__postgres__cms_signatorypage__keyset) has been read; until then,
-    and while it is stale, deletes wait.
+    is one snapshot run, and history starts at the first run. A record that leaves
+    the source gets a final row with dbt_is_deleted 'True', since every load reads
+    the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__cms_signatorypage__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: primary key of the xpro/app_postgres cms_signatorypage record.
@@ -1010,17 +1107,21 @@ snapshots:
     table cms_usertestimonialspage): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__xpro__app__postgres__cms_usertestimonialspage__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__cms_usertestimonialspage__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: >-
@@ -1054,17 +1155,21 @@ snapshots:
     table cms_whoshouldenrollpage): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__xpro__app__postgres__cms_whoshouldenrollpage__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__cms_whoshouldenrollpage__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: >-
@@ -1098,18 +1203,22 @@ snapshots:
     History of raw__xpro__app__postgres__courses_course (xpro/app_postgres, table
     courses_course): one row per version of each record, with every source column
     except the loader's, secret-pattern columns and any the inventory excludes. Resolution
-    is one snapshot run, and history starts at the first run. A record deleted at
-    the source gets a final row with dbt_is_deleted 'True' once the unit's keyset
-    (raw__xpro__app__postgres__courses_course__keyset) has been read; until then,
-    and while it is stale, deletes wait.
+    is one snapshot run, and history starts at the first run. A record that leaves
+    the source gets a final row with dbt_is_deleted 'True', since every load reads
+    the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__courses_course__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: primary key of the xpro/app_postgres courses_course record.
@@ -1164,6 +1273,13 @@ snapshots:
         unit: xpro/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: primary key of the xpro/app_postgres courses_courserun record.
@@ -1222,17 +1338,21 @@ snapshots:
     table courses_courseruncertificate): one row per version of each record, with
     every source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__xpro__app__postgres__courses_courseruncertificate__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__courses_courseruncertificate__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1275,17 +1395,21 @@ snapshots:
     table courses_courserunenrollment): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__xpro__app__postgres__courses_courserunenrollment__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__courses_courserunenrollment__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1335,17 +1459,21 @@ snapshots:
     table courses_courserungrade): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__xpro__app__postgres__courses_courserungrade__keyset) has
-    been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__courses_courserungrade__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1400,6 +1528,13 @@ snapshots:
         unit: xpro/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: primary key of the xpro/app_postgres courses_coursetopic record.
@@ -1434,18 +1569,22 @@ snapshots:
     History of raw__xpro__app__postgres__courses_platform (xpro/app_postgres, table
     courses_platform): one row per version of each record, with every source column
     except the loader's, secret-pattern columns and any the inventory excludes. Resolution
-    is one snapshot run, and history starts at the first run. A record deleted at
-    the source gets a final row with dbt_is_deleted 'True' once the unit's keyset
-    (raw__xpro__app__postgres__courses_platform__keyset) has been read; until then,
-    and while it is stale, deletes wait.
+    is one snapshot run, and history starts at the first run. A record that leaves
+    the source gets a final row with dbt_is_deleted 'True', since every load reads
+    the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__courses_platform__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: primary key of the xpro/app_postgres courses_platform record.
@@ -1471,18 +1610,22 @@ snapshots:
     History of raw__xpro__app__postgres__courses_program (xpro/app_postgres, table
     courses_program): one row per version of each record, with every source column
     except the loader's, secret-pattern columns and any the inventory excludes. Resolution
-    is one snapshot run, and history starts at the first run. A record deleted at
-    the source gets a final row with dbt_is_deleted 'True' once the unit's keyset
-    (raw__xpro__app__postgres__courses_program__keyset) has been read; until then,
-    and while it is stale, deletes wait.
+    is one snapshot run, and history starts at the first run. A record that leaves
+    the source gets a final row with dbt_is_deleted 'True', since every load reads
+    the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__courses_program__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: primary key of the xpro/app_postgres courses_program record.
@@ -1523,17 +1666,21 @@ snapshots:
     table courses_programcertificate): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__xpro__app__postgres__courses_programcertificate__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__courses_programcertificate__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1576,17 +1723,21 @@ snapshots:
     table courses_programenrollment): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__xpro__app__postgres__courses_programenrollment__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__courses_programenrollment__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1633,18 +1784,22 @@ snapshots:
     History of raw__xpro__app__postgres__courses_programrun (xpro/app_postgres, table
     courses_programrun): one row per version of each record, with every source column
     except the loader's, secret-pattern columns and any the inventory excludes. Resolution
-    is one snapshot run, and history starts at the first run. A record deleted at
-    the source gets a final row with dbt_is_deleted 'True' once the unit's keyset
-    (raw__xpro__app__postgres__courses_programrun__keyset) has been read; until then,
-    and while it is stale, deletes wait.
+    is one snapshot run, and history starts at the first run. A record that leaves
+    the source gets a final row with dbt_is_deleted 'True', since every load reads
+    the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__courses_programrun__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: primary key of the xpro/app_postgres courses_programrun record.
@@ -1682,18 +1837,22 @@ snapshots:
     History of raw__xpro__app__postgres__django_content_type (xpro/app_postgres, table
     django_content_type): one row per version of each record, with every source column
     except the loader's, secret-pattern columns and any the inventory excludes. Resolution
-    is one snapshot run, and history starts at the first run. A record deleted at
-    the source gets a final row with dbt_is_deleted 'True' once the unit's keyset
-    (raw__xpro__app__postgres__django_content_type__keyset) has been read; until then,
-    and while it is stale, deletes wait.
+    is one snapshot run, and history starts at the first run. A record that leaves
+    the source gets a final row with dbt_is_deleted 'True', since every load reads
+    the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__django_content_type__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: primary key of the xpro/app_postgres django_content_type record.
@@ -1721,18 +1880,22 @@ snapshots:
     History of raw__xpro__app__postgres__ecommerce_basket (xpro/app_postgres, table
     ecommerce_basket): one row per version of each record, with every source column
     except the loader's, secret-pattern columns and any the inventory excludes. Resolution
-    is one snapshot run, and history starts at the first run. A record deleted at
-    the source gets a final row with dbt_is_deleted 'True' once the unit's keyset
-    (raw__xpro__app__postgres__ecommerce_basket__keyset) has been read; until then,
-    and while it is stale, deletes wait.
+    is one snapshot run, and history starts at the first run. A record that leaves
+    the source gets a final row with dbt_is_deleted 'True', since every load reads
+    the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__ecommerce_basket__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: primary key of the xpro/app_postgres ecommerce_basket record.
@@ -1763,17 +1926,21 @@ snapshots:
     table ecommerce_basketitem): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__xpro__app__postgres__ecommerce_basketitem__keyset) has been read;
-    until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__ecommerce_basketitem__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1814,17 +1981,21 @@ snapshots:
     table ecommerce_bulkcouponassignment): one row per version of each record, with
     every source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__xpro__app__postgres__ecommerce_bulkcouponassignment__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__ecommerce_bulkcouponassignment__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1873,18 +2044,22 @@ snapshots:
     History of raw__xpro__app__postgres__ecommerce_company (xpro/app_postgres, table
     ecommerce_company): one row per version of each record, with every source column
     except the loader's, secret-pattern columns and any the inventory excludes. Resolution
-    is one snapshot run, and history starts at the first run. A record deleted at
-    the source gets a final row with dbt_is_deleted 'True' once the unit's keyset
-    (raw__xpro__app__postgres__ecommerce_company__keyset) has been read; until then,
-    and while it is stale, deletes wait.
+    is one snapshot run, and history starts at the first run. A record that leaves
+    the source gets a final row with dbt_is_deleted 'True', since every load reads
+    the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__ecommerce_company__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: primary key of the xpro/app_postgres ecommerce_company record.
@@ -1916,18 +2091,22 @@ snapshots:
     History of raw__xpro__app__postgres__ecommerce_coupon (xpro/app_postgres, table
     ecommerce_coupon): one row per version of each record, with every source column
     except the loader's, secret-pattern columns and any the inventory excludes. Resolution
-    is one snapshot run, and history starts at the first run. A record deleted at
-    the source gets a final row with dbt_is_deleted 'True' once the unit's keyset
-    (raw__xpro__app__postgres__ecommerce_coupon__keyset) has been read; until then,
-    and while it is stale, deletes wait.
+    is one snapshot run, and history starts at the first run. A record that leaves
+    the source gets a final row with dbt_is_deleted 'True', since every load reads
+    the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__ecommerce_coupon__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: primary key of the xpro/app_postgres ecommerce_coupon record.
@@ -1968,17 +2147,21 @@ snapshots:
     table ecommerce_couponeligibility): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__xpro__app__postgres__ecommerce_couponeligibility__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__ecommerce_couponeligibility__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -2019,17 +2202,21 @@ snapshots:
     table ecommerce_couponpayment): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__xpro__app__postgres__ecommerce_couponpayment__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__ecommerce_couponpayment__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -2063,17 +2250,21 @@ snapshots:
     table ecommerce_couponpaymentversion): one row per version of each record, with
     every source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__xpro__app__postgres__ecommerce_couponpaymentversion__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__ecommerce_couponpaymentversion__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -2146,17 +2337,21 @@ snapshots:
     table ecommerce_couponredemption): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__xpro__app__postgres__ecommerce_couponredemption__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__ecommerce_couponredemption__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -2191,17 +2386,21 @@ snapshots:
     table ecommerce_couponselection): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__xpro__app__postgres__ecommerce_couponselection__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__ecommerce_couponselection__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -2236,17 +2435,21 @@ snapshots:
     table ecommerce_couponversion): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__xpro__app__postgres__ecommerce_couponversion__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__ecommerce_couponversion__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -2290,6 +2493,13 @@ snapshots:
         unit: xpro/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -2325,18 +2535,22 @@ snapshots:
     History of raw__xpro__app__postgres__ecommerce_line (xpro/app_postgres, table
     ecommerce_line): one row per version of each record, with every source column
     except the loader's, secret-pattern columns and any the inventory excludes. Resolution
-    is one snapshot run, and history starts at the first run. A record deleted at
-    the source gets a final row with dbt_is_deleted 'True' once the unit's keyset
-    (raw__xpro__app__postgres__ecommerce_line__keyset) has been read; until then,
-    and while it is stale, deletes wait.
+    is one snapshot run, and history starts at the first run. A record that leaves
+    the source gets a final row with dbt_is_deleted 'True', since every load reads
+    the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__ecommerce_line__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: primary key of the xpro/app_postgres ecommerce_line record.
@@ -2374,17 +2588,21 @@ snapshots:
     table ecommerce_linerunselection): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__xpro__app__postgres__ecommerce_linerunselection__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__ecommerce_linerunselection__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -2419,18 +2637,22 @@ snapshots:
     History of raw__xpro__app__postgres__ecommerce_order (xpro/app_postgres, table
     ecommerce_order): one row per version of each record, with every source column
     except the loader's, secret-pattern columns and any the inventory excludes. Resolution
-    is one snapshot run, and history starts at the first run. A record deleted at
-    the source gets a final row with dbt_is_deleted 'True' once the unit's keyset
-    (raw__xpro__app__postgres__ecommerce_order__keyset) has been read; until then,
-    and while it is stale, deletes wait.
+    is one snapshot run, and history starts at the first run. A record that leaves
+    the source gets a final row with dbt_is_deleted 'True', since every load reads
+    the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__ecommerce_order__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: primary key of the xpro/app_postgres ecommerce_order record.
@@ -2472,17 +2694,21 @@ snapshots:
     table ecommerce_orderaudit): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__xpro__app__postgres__ecommerce_orderaudit__keyset) has been read;
-    until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__ecommerce_orderaudit__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -2529,6 +2755,13 @@ snapshots:
         unit: xpro/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: primary key of the xpro/app_postgres ecommerce_product record.
@@ -2571,17 +2804,21 @@ snapshots:
     table ecommerce_productcouponassignment): one row per version of each record,
     with every source column except the loader's, secret-pattern columns and any the
     inventory excludes. Resolution is one snapshot run, and history starts at the
-    first run. A record deleted at the source gets a final row with dbt_is_deleted
-    'True' once the unit's keyset (raw__xpro__app__postgres__ecommerce_productcouponassignment__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    first run. A record that leaves the source gets a final row with dbt_is_deleted
+    'True', since every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__ecommerce_productcouponassignment__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -2640,6 +2877,13 @@ snapshots:
         unit: xpro/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -2683,17 +2927,21 @@ snapshots:
     table ecommerce_programrunline): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__xpro__app__postgres__ecommerce_programrunline__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__ecommerce_programrunline__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -2729,18 +2977,22 @@ snapshots:
     History of raw__xpro__app__postgres__ecommerce_receipt (xpro/app_postgres, table
     ecommerce_receipt): one row per version of each record, with every source column
     except the loader's, secret-pattern columns and any the inventory excludes. Resolution
-    is one snapshot run, and history starts at the first run. A record deleted at
-    the source gets a final row with dbt_is_deleted 'True' once the unit's keyset
-    (raw__xpro__app__postgres__ecommerce_receipt__keyset) has been read; until then,
-    and while it is stale, deletes wait.
+    is one snapshot run, and history starts at the first run. A record that leaves
+    the source gets a final row with dbt_is_deleted 'True', since every load reads
+    the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__ecommerce_receipt__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: primary key of the xpro/app_postgres ecommerce_receipt record.
@@ -2772,18 +3024,22 @@ snapshots:
     History of raw__xpro__app__postgres__ecommerce_taxrate (xpro/app_postgres, table
     ecommerce_taxrate): one row per version of each record, with every source column
     except the loader's, secret-pattern columns and any the inventory excludes. Resolution
-    is one snapshot run, and history starts at the first run. A record deleted at
-    the source gets a final row with dbt_is_deleted 'True' once the unit's keyset
-    (raw__xpro__app__postgres__ecommerce_taxrate__keyset) has been read; until then,
-    and while it is stale, deletes wait.
+    is one snapshot run, and history starts at the first run. A record that leaves
+    the source gets a final row with dbt_is_deleted 'True', since every load reads
+    the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__ecommerce_taxrate__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: primary key of the xpro/app_postgres ecommerce_taxrate record.
@@ -2834,6 +3090,13 @@ snapshots:
         unit: xpro/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: primary key of the xpro/app_postgres users_legaladdress record.
@@ -2895,6 +3158,13 @@ snapshots:
         unit: xpro/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: primary key of the xpro/app_postgres users_profile record.
@@ -2966,6 +3236,13 @@ snapshots:
         unit: xpro/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: primary key of the xpro/app_postgres users_user record.
@@ -3017,6 +3294,13 @@ snapshots:
         unit: xpro/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: primary key of the xpro/app_postgres wagtailcore_page record.
@@ -3123,17 +3407,21 @@ snapshots:
     table wagtailcore_revision): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__xpro__app__postgres__wagtailcore_revision__keyset) has been read;
-    until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__wagtailcore_revision__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -3178,18 +3466,22 @@ snapshots:
     History of raw__xpro__app__postgres__wagtailimages_image (xpro/app_postgres, table
     wagtailimages_image): one row per version of each record, with every source column
     except the loader's, secret-pattern columns and any the inventory excludes. Resolution
-    is one snapshot run, and history starts at the first run. A record deleted at
-    the source gets a final row with dbt_is_deleted 'True' once the unit's keyset
-    (raw__xpro__app__postgres__wagtailimages_image__keyset) has been read; until then,
-    and while it is stale, deletes wait.
+    is one snapshot run, and history starts at the first run. A record that leaves
+    the source gets a final row with dbt_is_deleted 'True', since every load reads
+    the whole table.
   config:
     meta:
       raw_history:
         unit: xpro/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__xpro__app__postgres__wagtailimages_image__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T23:59Z
+          kind: airbyte_archive
+          note: PROVISIONAL
+        - at: 2026-12-11T23:59Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: primary key of the xpro/app_postgres wagtailimages_image record.

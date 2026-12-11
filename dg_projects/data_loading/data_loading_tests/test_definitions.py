@@ -367,15 +367,6 @@ def test_xpro_app_assets_load_where_dlt_owns_the_unit(environment: str) -> None:
         }
 
 
-def test_xpro_app_dlt_does_not_run_in_production() -> None:
-    """Production still loads this unit through Airbyte under the same keys."""
-    with _repository_for("production") as repo:
-        asset_keys = {key.to_user_string() for key in repo.assets_defs_by_key}
-        assert asset_keys, "code location exposed no assets under production"
-        assert not [key for key in asset_keys if "raw__xpro__app__postgres__" in key]
-        assert "xpro_app_ingest_schedule" not in {s.name for s in repo.schedule_defs}
-
-
 _MAILGUN_ASSET_KEYS = {
     f"ol_warehouse_raw_data/{table}"
     for table in (mailgun.DOMAINS_TABLE, mailgun.EVENTS_TABLE)

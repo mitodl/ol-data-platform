@@ -326,20 +326,14 @@ mitxonline_app_assets = (
     if DAGSTER_ENV in MITXONLINE_APP_DLT_ENVIRONMENTS
     else None
 )
-# Environments where dlt owns the xPro app-database load. Production is absent
-# for the reason MITXONLINE_APP_DLT_ENVIRONMENTS gives: the Airbyte connection
-# "xPro Production App DB → S3 Data Lake" still loads the unit there under the
-# same asset keys.
+# Environments where dlt owns the xPro app-database load: all of them since the
+# production cutover, which joined only after the Airbyte connection "xPro
+# Production App DB → S3 Data Lake" was deleted, for the reason
+# MITXONLINE_APP_DLT_ENVIRONMENTS gives.
 #
-# QA is different from MITx Online in one respect. QA_DATA_TOPOLOGY_SPEC.md §7
-# measured the QA xPro connection on 2026-09-17 as active on the Iceberg
-# destination with no jobs, so the lakehouse selector (endswith "s3 data lake")
-# may match it. That connection has to be deleted in QA Airbyte before this
-# deploys there, or the lakehouse code location claims the same keys.
-#
-# Add "production" in the SAME change that disables the Airbyte connection and
-# flips the inventory unit to `loader: dlt`.
-XPRO_APP_DLT_ENVIRONMENTS = frozenset({"dev", "ci", "qa"})
+# Production reads the xPro RDS read replica: ol-infrastructure's Dagster stack
+# sets XPRO_APP_DB_HOST to the app stack's rds_replica_host there.
+XPRO_APP_DLT_ENVIRONMENTS = frozenset({"dev", "ci", "qa", "production"})
 
 xpro_app_assets = (
     build_ingest_assets(
