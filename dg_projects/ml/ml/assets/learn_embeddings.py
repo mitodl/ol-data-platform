@@ -167,10 +167,9 @@ def unbuilt_models(etl_source: str) -> list[str]:
     """Return the source's integrations models that have no table.
 
     An environment can lack a source's raw data, e.g. QA has no Canvas archives,
-    so none of its models is built there. It can also lack only some of it: QA
-    builds the MITx Online runs model from the app database, but not the files
-    model, which needs the Open edX extraction QA has never run. Reading a source
-    with any model missing fails.
+    so none of its models is built there. It can also lack only some of it, e.g.
+    a source whose runs model is built from the app database before its files
+    model has had a build. Reading a source with any model missing fails.
 
     :param etl_source: the source
     :rtype: list[str]

@@ -814,6 +814,9 @@ non_airbyte_staging_schedules = (
 # which ocw_content_ingest_daily_schedule sweeps in QA from 04:35 (started in
 # QA's UI, since it defaults to STOPPED outside production), joined to QA
 # ocw-studio's published sites, so they hold only the courses both publish.
+# The Open edX content-file views (MITx Online, xPRO, OLL) read the openedx/s3
+# tables QA's openedx location extracts and loads, the largest part of the
+# build.
 learn_integrations_qa_schedule = ScheduleDefinition(
     name="learn_integrations_qa_daily",
     job=define_asset_job(
