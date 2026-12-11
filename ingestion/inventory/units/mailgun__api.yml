@@ -14,7 +14,8 @@ table_prefix: raw__thirdparty__mailgun__destination_v2__
 # Airbyte connection that loaded it before was deleted after its tables were
 # archived into ol_warehouse_production_history (`airbyte_archive` marker
 # below). Mailgun serves only recent events, so the archive is the only copy of
-# the events Airbyte appended before the cutover; the dlt tables keep Airbyte's
+# the events Airbyte appended before the cutover (a small fraction of what
+# Mailgun sent; see the `airbyte_archive` marker note); the dlt tables keep Airbyte's
 # names (INGESTION_INVENTORY_SPEC.md "An appending dlt source gets tables of its
 # own too").
 history:
@@ -23,11 +24,11 @@ history:
     kind: airbyte_archive
     note: >-
       2 Airbyte raw tables copied to airbyte_archive__* before the dlt cutover.
-      The events archive is a truncated sample, not full history. It holds
-      142,500 rows but 72,408 distinct ids, a median of 100 events a day over
-      564 days (2025-03-04 to 2026-12-10), where dlt loaded 17,043 events for
-      2026-12-09 and 80,542 for 2026-12-10. Don't read it as a count of past
-      events.
+      The events archive holds a small fraction of the events, not full
+      history: 142,500 rows but 72,408 distinct ids, a median of 100 distinct
+      events a day on the 564 days between 2025-03-04 and 2026-12-10 that have
+      any, where dlt loaded 17,043 events for 2026-12-09 and 80,542 for
+      2026-12-10. Don't read it as a count of past events.
   # The archive's time: the Airbyte connection was paused before it and the first
   # dlt load runs after it, so every row from here on is dlt's.
   - at: 2026-12-10T18:41Z
