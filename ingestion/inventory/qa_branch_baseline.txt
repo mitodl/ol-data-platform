@@ -13,9 +13,3 @@
 # Regenerate with: ol-dbt validate --update-qa-baseline
 
 mitx/mysql raw__mitx__openedx__mysql__courseware_studentmodulehistory: empty
-ovs/app_postgres raw__ovs__postgres__dj_elastictranscoder_encodejob: empty
-ovs/app_postgres raw__ovs__postgres__ui_collection: empty
-ovs/app_postgres raw__ovs__postgres__ui_collectionedxendpoint: empty
-ovs/app_postgres raw__ovs__postgres__ui_edxendpoint: empty
-ovs/app_postgres raw__ovs__postgres__ui_encodejob: empty
-ovs/app_postgres raw__ovs__postgres__ui_video: empty
