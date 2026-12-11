@@ -1,0 +1,40 @@
+cache_timeout: null
+certification_details: null
+certified_by: null
+dataset_uuid: ca54a210-c438-4e12-bf66-541b6c94091b  # course_feedback_report
+description: The 20 feedback categories with the most conversations. Conversations
+  with no category are left out.
+params:
+  adhoc_filters:
+  - clause: WHERE
+    comparator: No filter
+    expressionType: SIMPLE
+    operator: TEMPORAL_RANGE
+    subject: conversation_date
+  - clause: WHERE
+    comparator: null
+    expressionType: SIMPLE
+    operator: IS NOT NULL
+    subject: category_label
+  allow_render_html: false
+  annotation_layers: []
+  color_pn: false
+  extra_form_data: {}
+  groupby:
+  - category_label
+  metrics:
+  - conversations
+  order_desc: true
+  percent_metrics: []
+  query_mode: aggregate
+  row_limit: 20
+  server_pagination: false
+  show_cell_bars: true
+  table_timestamp_format: smart_date
+  temporal_columns_lookup: {}
+  timeseries_limit_metric: conversations
+  viz_type: table
+slice_name: Top Learner Feedback Categories
+uuid: a81e5c3d-7b2f-4d96-8e04-3c5a9f2b6d18
+version: 1.0.0
+viz_type: table

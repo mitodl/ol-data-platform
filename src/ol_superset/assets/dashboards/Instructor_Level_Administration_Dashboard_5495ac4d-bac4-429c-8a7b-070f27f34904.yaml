@@ -246,6 +246,104 @@ metadata:
         name: organization_name
       datasetUuid: 8c2b6f11-28f8-4353-8e43-6c53ea6b1d91
     type: NATIVE_FILTER
+  - cascadeParentIds: []
+    controlValues:
+      enableEmptyFilter: false
+    defaultDataMask:
+      extraFormData: {}
+      filterState: {}
+      ownState: {}
+    description: Limits the Learner Feedback tab to conversations that started in
+      this range.
+    filterType: filter_time
+    id: NATIVE_FILTER-feedbackdate
+    name: Conversation Date
+    scope:
+      excluded: []
+      rootPath:
+      - TAB-learnerfeedback
+    targets:
+    - {}
+    type: NATIVE_FILTER
+  - cascadeParentIds: []
+    controlValues:
+      creatable: false
+      defaultToFirstItem: false
+      enableEmptyFilter: false
+      inverseSelection: false
+      multiSelect: true
+      searchAllOptions: false
+    defaultDataMask:
+      extraFormData: {}
+      filterState: {}
+      ownState: {}
+    description: AskTIM, Content Feedback (the feedback button on course pages) or
+      Course Discussion Forum.
+    filterType: filter_select
+    id: NATIVE_FILTER-feedbacksource
+    name: Feedback Source
+    scope:
+      excluded: []
+      rootPath:
+      - TAB-learnerfeedback
+    sortMetric: null
+    targets:
+    - column:
+        name: source
+      datasetUuid: ca54a210-c438-4e12-bf66-541b6c94091b
+    type: NATIVE_FILTER
+  - cascadeParentIds: []
+    controlValues:
+      creatable: false
+      defaultToFirstItem: false
+      enableEmptyFilter: false
+      inverseSelection: false
+      multiSelect: true
+      searchAllOptions: false
+    defaultDataMask:
+      extraFormData: {}
+      filterState: {}
+      ownState: {}
+    description: The rating the learner gave, when they gave one.
+    filterType: filter_select
+    id: NATIVE_FILTER-feedbackrating
+    name: Feedback Rating
+    scope:
+      excluded: []
+      rootPath:
+      - TAB-learnerfeedback
+    sortMetric: null
+    targets:
+    - column:
+        name: explicit_rating
+      datasetUuid: ca54a210-c438-4e12-bf66-541b6c94091b
+    type: NATIVE_FILTER
+  - cascadeParentIds: []
+    controlValues:
+      creatable: false
+      defaultToFirstItem: false
+      enableEmptyFilter: false
+      inverseSelection: false
+      multiSelect: true
+      searchAllOptions: false
+    defaultDataMask:
+      extraFormData: {}
+      filterState: {}
+      ownState: {}
+    description: ''
+    filterType: filter_select
+    id: NATIVE_FILTER-feedbackcategory
+    name: Feedback Category
+    scope:
+      excluded: []
+      rootPath:
+      - TAB-learnerfeedback
+    sortMetric: null
+    targets:
+    - column:
+        name: category_label
+      datasetUuid: ca54a210-c438-4e12-bf66-541b6c94091b
+    type: NATIVE_FILTER
   refresh_frequency: 0
   shared_label_colors: []
   timed_refresh_immune_slices: []
@@ -344,6 +442,54 @@ position:
     - GRID_ID
     - ROW-nzMyXnjgvYdgXdHxmARTG
     type: CHART
+  CHART-feedbackcategories:
+    children: []
+    id: CHART-feedbackcategories
+    meta:
+      chartId: 900302
+      height: 60
+      sliceName: Top Learner Feedback Categories
+      uuid: a81e5c3d-7b2f-4d96-8e04-3c5a9f2b6d18
+      width: 6
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - TABS-3yXje19hoz6HeW7hLHcl1
+    - TAB-learnerfeedback
+    - ROW-feedbacktrend
+    type: CHART
+  CHART-feedbackconversations:
+    children: []
+    id: CHART-feedbackconversations
+    meta:
+      chartId: 900303
+      height: 100
+      sliceName: Learner Feedback Conversations
+      uuid: e2d7a9c4-5f1b-4c83-b6e9-1a4d8f0c7e65
+      width: 12
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - TABS-3yXje19hoz6HeW7hLHcl1
+    - TAB-learnerfeedback
+    - ROW-feedbacktable
+    type: CHART
+  CHART-feedbackmonthly:
+    children: []
+    id: CHART-feedbackmonthly
+    meta:
+      chartId: 900301
+      height: 60
+      sliceName: Learner Feedback by Month
+      uuid: 4f6b2d8e-1c3a-4e7b-9a52-0d8c6e1f3b27
+      width: 6
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - TABS-3yXje19hoz6HeW7hLHcl1
+    - TAB-learnerfeedback
+    - ROW-feedbacktrend
+    type: CHART
   DASHBOARD_VERSION_KEY: v2
   GRID_ID:
     children:
@@ -377,6 +523,8 @@ position:
     meta:
       code: |-
         ### Change Log
+        **12/11/26**: Added the Learner Feedback tab ([column definitions](https://mitodl.github.io/ol-data-platform/#!/model/model.open_learning.course_feedback_report)).
+
         **2/2/26**: Enabled search functionality on Course Run Readable ID and User Email filters
       height: 50
       width: 6
@@ -386,6 +534,25 @@ position:
     - TABS-3yXje19hoz6HeW7hLHcl1
     - TAB-E5ei_3gF6mtvYR5I3Rr5Y
     - ROW-ylTSK6PZWbZ2gMcD8Mywo
+    type: MARKDOWN
+  MARKDOWN-feedbackintro:
+    children: []
+    id: MARKDOWN-feedbackintro
+    meta:
+      code: |-
+        Learner feedback about the course runs you teach: **AskTIM** chats, **Content Feedback** left with the feedback button on course pages, and **Course Discussion Forum** threads. The **Course Run Readable ID** filter applies here too; the section, subsection, user and organization filters do not.
+
+        - No learner is named, and the conversation text is redacted.
+        - **Feedback Rating** is the like, dislike or idea the learner chose. Most conversations have none.
+        - **Category** and **Summary** are assigned by a model; about half of the conversations have a category.
+      height: 40
+      width: 12
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - TABS-3yXje19hoz6HeW7hLHcl1
+    - TAB-learnerfeedback
+    - ROW-feedbackintro
     type: MARKDOWN
   ROOT_ID:
     children:
@@ -416,6 +583,43 @@ position:
     - GRID_ID
     - TABS-3yXje19hoz6HeW7hLHcl1
     - TAB-8p1CGidw8lv4ZPPkTXA9q
+    type: ROW
+  ROW-feedbackintro:
+    children:
+    - MARKDOWN-feedbackintro
+    id: ROW-feedbackintro
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - TABS-3yXje19hoz6HeW7hLHcl1
+    - TAB-learnerfeedback
+    type: ROW
+  ROW-feedbacktable:
+    children:
+    - CHART-feedbackconversations
+    id: ROW-feedbacktable
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - TABS-3yXje19hoz6HeW7hLHcl1
+    - TAB-learnerfeedback
+    type: ROW
+  ROW-feedbacktrend:
+    children:
+    - CHART-feedbackmonthly
+    - CHART-feedbackcategories
+    id: ROW-feedbacktrend
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - TABS-3yXje19hoz6HeW7hLHcl1
+    - TAB-learnerfeedback
     type: ROW
   ROW-jb0fsy5bssV0ZdsoKKxQ1:
     children:
@@ -484,9 +688,25 @@ position:
     - GRID_ID
     - TABS-3yXje19hoz6HeW7hLHcl1
     type: TAB
+  TAB-learnerfeedback:
+    children:
+    - ROW-feedbackintro
+    - ROW-feedbacktrend
+    - ROW-feedbacktable
+    id: TAB-learnerfeedback
+    meta:
+      defaultText: Tab title
+      placeholder: Tab title
+      text: Learner Feedback
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - TABS-3yXje19hoz6HeW7hLHcl1
+    type: TAB
   TABS-3yXje19hoz6HeW7hLHcl1:
     children:
     - TAB-8p1CGidw8lv4ZPPkTXA9q
+    - TAB-learnerfeedback
     - TAB-E5ei_3gF6mtvYR5I3Rr5Y
     id: TABS-3yXje19hoz6HeW7hLHcl1
     meta: {}
