@@ -14,13 +14,25 @@
         column, so its first incremental run reads everything and delete+insert
         replaces every key, which is what a --full-refresh would build.
     -#}
-    {%- if not is_incremental() -%}
-        {%- do return(none) -%}
-    {%- endif -%}
-    {%- if stored_column not in (adapter.get_columns_in_relation(this) | map(attribute='name') | map('lower') | list) -%}
+    {%- if not stored_column_exists(stored_column) -%}
         {%- do return(none) -%}
     {%- endif -%}
     {%- do return(run_query('select max(' ~ stored_column ~ ') from ' ~ this).columns[0].values()[0]) -%}
+{% endmacro %}
+
+
+{% macro stored_column_exists(stored_column) %}
+    {#-
+        Whether an incremental run's stored table already has `stored_column`.
+        The temp table is built from the model SQL before on_schema_change adds a
+        new column, so a model that reads a column it just added from {{ this }}
+        checks here first. Unit tests override this macro, because `this` is
+        not a relation there.
+    -#}
+    {%- do return(
+        is_incremental()
+        and stored_column in (adapter.get_columns_in_relation(this) | map(attribute='name') | map('lower') | list)
+    ) -%}
 {% endmacro %}
 
 

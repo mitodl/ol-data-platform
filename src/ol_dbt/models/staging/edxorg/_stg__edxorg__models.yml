@@ -1500,12 +1500,14 @@ unit_tests:
     The batch reads loads from the stored load id less 3 hours, so d is
     skipped. a comes from an export older than the stored row, so the stored
     row is written back with the batch's load id. b is new and c's export is
-    newer, so both take the batch row.
+    newer, so both take the batch row. The stored table predates the build
+    version column, the first build after insert_then_delete ships.
   model: stg__edxorg__s3__courseware_studentmodule
   overrides:
     macros:
       is_incremental: true
       stored_dlt_load_id: "1791300000.000000"
+      stored_column_exists: false
   given:
   - input: source('ol_warehouse_raw_data', 'raw__edxorg__s3__tables__courseware_studentmodule')
     rows:
@@ -1621,6 +1623,7 @@ unit_tests:
     macros:
       is_incremental: true
       stored_dlt_load_id: "1791300000.000000"
+      stored_column_exists: true
   given:
   - input: source('ol_warehouse_raw_data', 'raw__edxorg__s3__tables__courseware_studentmodule')
     rows:

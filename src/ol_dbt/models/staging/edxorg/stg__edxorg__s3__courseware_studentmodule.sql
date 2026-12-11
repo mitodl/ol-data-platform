@@ -71,6 +71,7 @@ with source as (
 )
 
 {% if stored_load_id is not none %}
+{%- set stored_has_build_version = stored_column_exists('studentmodule_build_version') %}
 {%- set row_columns = [
     'studentmodule_id', 'courserun_readable_id', 'coursestructure_block_id', 'coursestructure_block_category'
     , 'user_id', 'studentmodule_state_data', 'studentmodule_problem_grade', 'studentmodule_problem_max_grade'
@@ -89,6 +90,10 @@ with source as (
         {%- for column in row_columns %}
         , stored.{{ column }} as stored_{{ column }}
         {%- endfor %}
+        {%- if not stored_has_build_version %}
+        -- A table from before insert_then_delete has one row per key.
+        , 1 as stored_rank
+        {%- else %}
         -- A build that failed after its INSERT leaves a key two stored rows; the newer
         -- build's row already merged the older one.
         , row_number() over (
@@ -98,6 +103,7 @@ with source as (
                 , cleaned_with_load.coursestructure_block_id
             order by stored.studentmodule_build_version desc nulls last
         ) as stored_rank
+        {%- endif %}
     from cleaned_with_load
     left join {{ this }} as stored
         on

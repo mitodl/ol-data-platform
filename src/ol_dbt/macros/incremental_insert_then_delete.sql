@@ -22,9 +22,12 @@
     build that failed before its DELETE lose their older rows even when the next
     batch does not read them again. Until then the model's merge has to tolerate
     two stored rows per key and prefer the one with the higher build version.
-    Two consecutive builds that both fail between INSERT and DELETE leave the
-    first one's keys duplicated; the model's uniqueness test reports them, and a
-    --full-refresh clears them.
+    Only the previous build's keys are cleaned, so when several builds in a row
+    fail between INSERT and DELETE (the DELETE is the longest statement, so a
+    timeout there repeats), every one but the last leaves its keys that later
+    batches don't read again duplicated. The merge still reads the right row;
+    the model's uniqueness test reports the duplicates, and a --full-refresh
+    clears them.
 
     Readers between the two statements see the batch keys twice, where
     delete+insert showed them missing. dbt builds a model's children after both
@@ -38,8 +41,12 @@
     Set the var `insert_then_delete_fail_after_insert` to a model name to stop
     that model's build after its INSERT, to test the recovery.
 #}
+{%- macro dbt_build_version_text() -%}
+    {%- do return(run_started_at.strftime("%Y-%m-%dT%H:%M:%S.%fZ")) -%}
+{%- endmacro -%}
+
 {%- macro dbt_build_version() -%}
-    '{{ run_started_at.strftime("%Y-%m-%dT%H:%M:%S.%fZ") }}'
+    '{{ dbt_build_version_text() }}'
 {%- endmacro -%}
 
 {%- macro get_incremental_insert_then_delete_sql(arg_dict) -%}
@@ -69,6 +76,15 @@
         {%- set previous_version = run_query(
             "select max(" ~ version_column ~ ") from " ~ target
         ).columns[0].values()[0] -%}
+        {#-- An invocation that started before the one that last wrote this model
+             would delete its own new rows for that build's keys. --#}
+        {%- if previous_version is not none
+            and dbt_build_version_text() <= previous_version -%}
+            {{ exceptions.raise_compiler_error(
+                this ~ " was last built by an invocation that started at " ~ previous_version
+                ~ ", after this one; rerun it."
+            ) }}
+        {%- endif -%}
         {%- set supersede = target.incorporate(path={"identifier": target.identifier ~ "__dbt_supersede"}) -%}
         {%- set key_csv = unique_keys | join(', ') -%}
         {%- set supersede_sql -%}
