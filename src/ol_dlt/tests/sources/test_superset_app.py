@@ -61,7 +61,7 @@ def test_chart_data_by_id_keeps_its_url_format() -> None:
     document = {
         "path": "/api/v1/chart/12/data/",
         "url_rule": "/api/v1/chart/<int:pk>/data/",
-        "object_ref": "ChartDataRestApi.data",
+        "object_ref": "ChartDataRestApi.get_data",
         "pk": 12,
         "format": "csv",
         "type": "full",
@@ -70,7 +70,7 @@ def test_chart_data_by_id_keeps_its_url_format() -> None:
     kept = json.loads(superset_app.sanitize_log_json(json.dumps(document)) or "")
     assert kept == {
         "url_rule": "/api/v1/chart/<int:pk>/data/",
-        "object_ref": "ChartDataRestApi.data",
+        "object_ref": "ChartDataRestApi.get_data",
         "pk": 12,
         "format": "csv",
         "type": "full",
@@ -89,6 +89,12 @@ def test_url_format_and_type_are_dropped_outside_chart_data() -> None:
         "object_ref": "DashboardRestApi.get",
         "event_name": "mount_dashboard",
     }
+
+
+def test_url_format_is_dropped_on_the_post_chart_data_route() -> None:
+    document = {**CHART_DATA, "format": "learner@example.com"}
+    kept = json.loads(superset_app.sanitize_log_json(json.dumps(document)) or "")
+    assert "format" not in kept
 
 
 def test_frontend_event_keeps_its_name_and_drops_payloads() -> None:

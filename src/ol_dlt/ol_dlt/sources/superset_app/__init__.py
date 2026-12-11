@@ -123,9 +123,11 @@ LOG_JSON_KEYS = frozenset(
 )
 # GET /api/v1/chart/<pk>/data/ takes its result format and type as URL arguments,
 # so a scripted CSV or Excel export of a saved chart is logged with these. Any
-# request can carry them as URL arguments, so they are kept only on chart-data rows.
-CHART_DATA_OBJECT_REF = "ChartDataRestApi.data"
-CHART_DATA_LOG_JSON_KEYS = frozenset({"format", "type"})
+# request can carry them as URL arguments, so they are kept only on that route's
+# rows. Its object_ref is the handler's qualified name; the logs.action column
+# reads ChartDataRestApi.data for it and for the POST route alike.
+CHART_DATA_BY_ID_OBJECT_REF = "ChartDataRestApi.get_data"
+CHART_DATA_BY_ID_LOG_JSON_KEYS = frozenset({"format", "type"})
 _SCALAR = (str, int, float, bool)
 # The longest allow-listed value in normal use is a url_rule or an opaque key.
 LOG_JSON_MAX_STRING_LENGTH = 100
@@ -191,8 +193,8 @@ def sanitize_log_json(value: str | None) -> str | None:
     if not isinstance(document, dict):
         return None
     allowed = LOG_JSON_KEYS
-    if document.get("object_ref") == CHART_DATA_OBJECT_REF:
-        allowed = LOG_JSON_KEYS | CHART_DATA_LOG_JSON_KEYS
+    if document.get("object_ref") == CHART_DATA_BY_ID_OBJECT_REF:
+        allowed = LOG_JSON_KEYS | CHART_DATA_BY_ID_LOG_JSON_KEYS
     kept: dict[str, Any] = {
         key: item for key, item in document.items() if key in allowed and _keep(item)
     }
