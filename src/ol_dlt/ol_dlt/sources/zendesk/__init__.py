@@ -173,6 +173,11 @@ ZENDESK_TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 # The largest page each kind of endpoint serves.
 LIST_PAGE_SIZE = 100
 EXPORT_PAGE_SIZE = 1000
+# How long a ticket's update can take to reach Zendesk's search index. The
+# tickets_search cursor is the newest updated_at loaded, so a ticket indexed
+# after a newer one would fall behind it and never load; rows newer than this
+# are left for the next load.
+SEARCH_INDEX_SETTLING_TIME = timedelta(minutes=15)
 
 # Where the first load of an appended table starts when no start is given: the
 # beginning of the account.
@@ -1374,9 +1379,15 @@ def zendesk_source(  # noqa: C901, PLR0913, PLR0915
             "query": f"updated_at>={since.strftime(ZENDESK_TIME_FORMAT)}",
             "filter[type]": "ticket",
         }
+        settled_before = datetime.now(UTC) - SEARCH_INDEX_SETTLING_TIME
         for page in _pages("search/export", "results", **params):
-            if page:
-                yield to_arrow(TICKETS_SEARCH_TABLE, page)
+            settled = [
+                ticket
+                for ticket in page
+                if _time(ticket["updated_at"]) < settled_before
+            ]
+            if settled:
+                yield to_arrow(TICKETS_SEARCH_TABLE, settled)
 
     def _ticket_records(
         ticket_id: int, name: str, skipped_statuses: frozenset[int]

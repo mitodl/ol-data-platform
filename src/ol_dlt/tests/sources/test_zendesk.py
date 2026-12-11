@@ -1047,6 +1047,16 @@ def test_tickets_search_queries_from_the_cursor(fake_zendesk: FakeZendesk) -> No
     assert all(_query(r)["query"] == _query(pages[0])["query"] for r in pages)
 
 
+def test_tickets_search_leaves_the_unsettled_tickets_for_the_next_load(
+    fake_zendesk: FakeZendesk,
+) -> None:
+    just_updated = _ticket(9, T0)
+    just_updated["updated_at"] = datetime.now(UTC).strftime(zendesk.ZENDESK_TIME_FORMAT)
+    fake_zendesk.tickets.append(just_updated)
+    rows = _rows(zendesk.TICKETS_SEARCH_TABLE)
+    assert rows.column("id").to_pylist() == list(range(5))
+
+
 def test_per_ticket_tables_read_each_changed_ticket_but_the_deleted(
     fake_zendesk: FakeZendesk,
 ) -> None:
