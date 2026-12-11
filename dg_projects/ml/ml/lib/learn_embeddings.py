@@ -136,6 +136,13 @@ CONTENT_FILE_SOURCES = {
         runs_relation="integrations__learn__ocw_courses",
         source_path_column="key",
     ),
+    "oll": ContentFileSource(
+        platform_code="oll",
+        files_relation="integrations__learn__content_files",
+        runs_relation="integrations__learn__oll_courses",
+        source_path_column="source_path",
+        waiting_runs_relation="integrations__learn__content_file_waiting_runs",
+    ),
     "xpro": ContentFileSource(
         platform_code=None,
         files_relation="integrations__learn__content_files",

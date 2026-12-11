@@ -1016,6 +1016,10 @@ def load_empty_xpro_and_ocw(tables: dict[str, pl.DataFrame]) -> None:
     tables["integrations__learn__ocw_courses"] = pl.DataFrame(
         schema={"readable_id": pl.String, "run_id": pl.String}
     )
+    # OLL's files are in the MITx Online and xPRO tables; its runs are its own.
+    tables["integrations__learn__oll_courses"] = pl.DataFrame(
+        schema={"readable_id": pl.String, "run_id": pl.String}
+    )
 
 
 def test_sensor_registers_runs_then_observes_them(tables):
