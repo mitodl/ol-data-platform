@@ -138,7 +138,7 @@ with enrollments as (
         , dim_user.mitxonline_application_user_id as user_mitxonline_id
         -- The xPRO login email, not dim_user's email from the newest platform
         , lower(mitxpro_users.user_email) as user_email
-        , xpro_runs.courserun_readable_id
+        , {{ xpro_to_mitxonline_readable_id('xpro_runs.courserun_readable_id') }} as courserun_readable_id
         , mitxonline_runs.source_id as courserun_id
         , xpro_enrollment.enrollment_mode
         , xpro_enrollment.enrollment_is_active
@@ -191,7 +191,7 @@ with enrollments as (
             and xpro_runs.is_current = true
     left join {{ ref('dim_course_run') }} as mitxonline_runs
         on
-            xpro_runs.courserun_readable_id = mitxonline_runs.courserun_readable_id
+            {{ xpro_to_mitxonline_readable_id('xpro_runs.courserun_readable_id') }} = mitxonline_runs.courserun_readable_id
             and mitxonline_runs.platform = 'mitxonline'
             and mitxonline_runs.is_current = true
     left join enrollments as mitxonline_enrollment
