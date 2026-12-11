@@ -61,13 +61,16 @@ dagster_env: Literal["dev", "ci", "qa", "production"] = cast(
 
 # Tika text extraction. Only the host varies by environment; see
 # ol_orchestrate/resources/tika.py and ol-infrastructure applications/tika/.
-# Only production has its own deployment -- everything else points at QA, which
-# is deliberate: a dev run extracting text is harmless, and standing up a third
-# Tika for it would not change the result.
+# These are the platform's own Tika release, not MIT Learn's. Only production has
+# its own deployment -- everything else points at QA, which is deliberate: a dev
+# run extracting text is harmless, and standing up a third Tika for it would not
+# change the result.
 TIKA_ENVIRONMENTS = {
-    "production": "https://tika-production.ol.mit.edu",
+    "production": "https://tika-platform-production.ol.mit.edu",
 }
-TIKA_BASE_URL = TIKA_ENVIRONMENTS.get(DAGSTER_ENV, "https://tika-qa.ol.mit.edu")
+TIKA_BASE_URL = TIKA_ENVIRONMENTS.get(
+    DAGSTER_ENV, "https://tika-platform-qa.ol.mit.edu"
+)
 
 # Read at definition time, matching how this code location already loads other
 # static secrets. An unauthenticated Vault yields an empty token rather than
