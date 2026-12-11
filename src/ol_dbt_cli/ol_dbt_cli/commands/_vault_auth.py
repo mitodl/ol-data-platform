@@ -9,10 +9,18 @@ A job with no browser (Concourse) sets ``VAULT_AWS_AUTH_ROLE`` instead, and
 logs in with the AWS credentials it already has. That token is kept in this
 process only, and :func:`revoke_aws_tokens` revokes it, and with it every
 database credential issued under it.
+
+Each database credential is a Vault lease, and the database engine drops its
+user only when the lease, or the Vault token that took it, ends: eight hours
+for a developer token, a month for an admin one.
+:func:`fetch_vault_db_credentials` records its lease and
+:func:`revoke_db_leases` revokes it when the process exits, so an admin run
+doesn't leave a StarRocks user behind for a month.
 """
 
 from __future__ import annotations
 
+import atexit
 import http.server
 import json
 import os
@@ -34,6 +42,8 @@ AWS_AUTH_ROLE_ENV_VAR = "VAULT_AWS_AUTH_ROLE"
 _AWS_AUTH_MOUNT = "aws"
 # Vault address to the token AWS auth issued there, for this process's lifetime.
 _aws_tokens: dict[tuple[str, str], str] = {}
+# (Vault address, token, lease id) of each database credential this process took.
+_db_leases: list[tuple[str, str, str]] = []
 
 
 def _vault_client(vault_addr: str, token: str | None = None) -> hvac.Client:
@@ -117,6 +127,29 @@ def revoke_aws_tokens() -> None:
     while _aws_tokens:
         (vault_addr, _), token = _aws_tokens.popitem()
         _vault_client(vault_addr, token).auth.token.revoke_self()
+        # Their leases went with the token.
+        _db_leases[:] = [lease for lease in _db_leases if lease[1] != token]
+
+
+def revoke_db_leases() -> None:
+    """Revoke the database leases this process took, so Vault drops their users now.
+
+    Registered with atexit by :func:`fetch_vault_db_credentials`. A developer
+    token may not revoke leases; its users go with the token in eight hours, so
+    that refusal is silent. Any other failure is reported and leaves the lease
+    to expire; the command's own result stands.
+    """
+    while _db_leases:
+        vault_addr, token, lease_id = _db_leases.pop()
+        try:
+            _vault_client(vault_addr, token).sys.revoke_lease(lease_id)
+        except hvac.exceptions.Forbidden:
+            pass
+        except (hvac.exceptions.VaultError, OSError) as error:
+            print(  # noqa: T201
+                f"Could not revoke Vault lease {lease_id} ({error}); its database user lasts until the lease expires.",
+                file=sys.stderr,
+            )
 
 
 def load_vault_token(vault_addr: str, env_name: str, oidc_role: str = _VAULT_OIDC_ROLE) -> str:
@@ -177,7 +210,11 @@ def fetch_vault_db_credentials(
     role: str,
     oidc_role: str = _VAULT_OIDC_ROLE,
 ) -> tuple[str, str]:
-    """Fetch dynamic database credentials from Vault's database secrets engine."""
+    """Fetch dynamic database credentials from Vault's database secrets engine.
+
+    The lease is revoked when the process exits (:func:`revoke_db_leases`), so
+    use the credentials within this process only.
+    """
     token = load_vault_token(vault_addr, env_name, oidc_role)
     client = _vault_client(vault_addr, token)
     vault_path = f"{vault_mount}/creds/{role}"
@@ -189,5 +226,8 @@ def fetch_vault_db_credentials(
     if response is None:
         msg = f"Vault path not found: {vault_path!r} — check vault_mount and role name"
         raise RuntimeError(msg)
+    if not _db_leases:
+        atexit.register(revoke_db_leases)
+    _db_leases.append((vault_addr, token, response["lease_id"]))
     data: dict[str, str] = response["data"]
     return data["username"], data["password"]
