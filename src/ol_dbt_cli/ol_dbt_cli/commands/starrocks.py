@@ -731,6 +731,10 @@ def run(  # noqa: PLR0913
         str | None,
         Parameter(name=["--select", "-s"], help="Explicit dbt node selection string."),
     ] = None,
+    exclude: Annotated[
+        str | None,
+        Parameter(name="--exclude", help="dbt node selection to leave out (dbt's --exclude)."),
+    ] = None,
     full_refresh: Annotated[
         bool,
         Parameter(name="--full-refresh", help="Force a complete rebuild of all models, ignoring state."),
@@ -943,6 +947,7 @@ def run(  # noqa: PLR0913
             subcommand,
             target=effective_target,
             select=select,
+            exclude=exclude,
             full_refresh=full_refresh,
             defer=defer,
             save_state=save_state,
