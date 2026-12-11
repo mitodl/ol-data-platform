@@ -295,8 +295,10 @@ def run_scope(run: str, platform_codes: list[str]) -> models.Filter:
     """Return the filter of a course run's points, on keys Learn indexes.
 
     :param run: the run's readable id
-    :param platform_codes: the run's platform codes, from the runs model; none
-        when the run is gone from it, and then the run id alone selects
+    :param platform_codes: the run's platform codes, from the runs model or else
+        the source's own; none only for a run gone from the runs model of a
+        source with more than one platform (xPRO), and then the run id alone
+        selects
     :rtype: models.Filter
     """
     conditions = [
@@ -413,7 +415,11 @@ def content_file_qdrant_projection(
         ),
         retain_when_empty=etl_source in QDRANT_RETAINED_SOURCES,
         payload=lambda chunk: mapper.payload(by_key[chunk.doc_key], chunk),
-        scope=run_scope(run, runs["platform_code"].drop_nulls().unique().to_list()),
+        scope=run_scope(
+            run,
+            runs["platform_code"].drop_nulls().unique().to_list()
+            or ([source.platform_code] if source.platform_code else []),
+        ),
     )
     yield Output(
         rows.with_columns(
