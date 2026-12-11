@@ -799,7 +799,8 @@ class TestKeysetTables:
         """The 124 tables the 826b18 decision doc measured, plus courses_paidcourserun.
 
         Less mitxonline/app_postgres's 29 and xpro/app_postgres's, which retired with their
-        dlt cutovers.
+        dlt cutovers. Plus mitlearn/app_postgres's offeror, platform, channel and
+        channel unit tables once they were modeled.
         """
         selected = keyset_tables(load_units(REAL_INVENTORY))
         assert sorted(selected) == [
@@ -812,7 +813,7 @@ class TestKeysetTables:
             "ovs/app_postgres",
             "xpro/mysql",
         ]
-        assert sum(len(rows) for rows in selected.values()) == 58  # noqa: PLR2004
+        assert sum(len(rows) for rows in selected.values()) == 62  # noqa: PLR2004
 
     def test_learner_activity_tables_get_no_keyset(self) -> None:
         units = load_units(REAL_INVENTORY)
