@@ -17,6 +17,7 @@ from data_loading.defs.ingestion.assets import (
     TRACKING_LOGS_DEPLOYMENTS,
     ga4_events_assets,
     google_ads_assets,
+    hubspot_assets,
     mailgun_assets,
     mitxonline_app_assets,
     qa_first_app_database_assets,
@@ -24,6 +25,7 @@ from data_loading.defs.ingestion.assets import (
     superset_app_assets,
     tracking_logs_table,
     xpro_app_assets,
+    zendesk_assets,
 )
 from data_loading.defs.ingestion.sensor import IN_FLIGHT_RUN_STATUSES
 
@@ -221,20 +223,21 @@ xpro_app_ingest_schedule = (
         # Selected by definition, not by the "xpro" group, which the xPro
         # course structure blocks share.
         target=dg.AssetSelection.assets(xpro_app_assets),
-        # Every six hours, matching the Airbyte connection this replaces
-        # (inventory unit xpro/app_postgres, sync_interval_hours: 6). Offset from
-        # the MITx Online load at :20 so the two do not start together.
+        # Every six hours, the cadence of the Airbyte connection this replaced.
+        # Offset from the MITx Online load at :20 so the two do not start
+        # together. No default_status: it deploys stopped, and the production
+        # cutover starts it after the first hand-run load is compared.
         cron_schedule="40 */6 * * *",
         execution_timezone="Etc/UTC",
     )
     if xpro_app_assets
     else None
 )
-# Defined only where the assets are (see MAILGUN_DLT_ENVIRONMENTS). Daily, the
-# cadence of the Airbyte connection "Mailgun → S3 Data Lake" (inventory unit
-# mailgun/api, sync_interval_hours: 24). No default_status: it deploys stopped,
-# and the production cutover starts it after the first hand-run load is
-# compared with the Airbyte archive.
+# Defined only where the assets are (see MAILGUN_DLT_ENVIRONMENTS). Daily (every
+# 24 hours), the cadence of the deleted Airbyte connection that loaded the unit
+# before the dlt cutover.
+# No default_status: it deploys stopped, and the production cutover starts it
+# after the first hand-run load is compared with the Airbyte archive.
 mailgun_ingest_schedule = (
     dg.ScheduleDefinition(
         name="mailgun_ingest_schedule",
@@ -243,6 +246,35 @@ mailgun_ingest_schedule = (
         execution_timezone="Etc/UTC",
     )
     if mailgun_assets
+    else None
+)
+# Defined only where the assets are (see HUBSPOT_DLT_ENVIRONMENTS). Daily, the
+# cadence the retired Airbyte HubSpot connections ran at.
+# No default_status: each deploys stopped, and is started once its portal's
+# first hand-run load has succeeded.
+HUBSPOT_CRONS = {"mitxonline": "10 6 * * *", "xpro": "40 6 * * *"}
+hubspot_ingest_schedules = [
+    dg.ScheduleDefinition(
+        name=f"hubspot_{deployment}_ingest_schedule",
+        target=dg.AssetSelection.assets(assets),
+        cron_schedule=HUBSPOT_CRONS[deployment],
+        execution_timezone="Etc/UTC",
+    )
+    for deployment, assets in hubspot_assets.items()
+]
+# Defined only where the assets are (see ZENDESK_DLT_ENVIRONMENTS). Daily, the
+# cadence of the Airbyte connection "Zendesk Support → S3 Data Lake" (inventory
+# unit zendesk/api, synced every 24 hours), offset from the Mailgun load. It
+# deploys stopped, and the production cutover starts it after the first
+# hand-run load is compared with the Airbyte archive.
+zendesk_ingest_schedule = (
+    dg.ScheduleDefinition(
+        name="zendesk_ingest_schedule",
+        target=dg.AssetSelection.assets(zendesk_assets),
+        cron_schedule="50 5 * * *",
+        execution_timezone="Etc/UTC",
+    )
+    if zendesk_assets
     else None
 )
 # The cadence of each unit's production Airbyte connection (inventory
@@ -614,6 +646,8 @@ defs = dg.Definitions(
         *([mitxonline_app_ingest_schedule] if mitxonline_app_ingest_schedule else []),
         *([xpro_app_ingest_schedule] if xpro_app_ingest_schedule else []),
         *([mailgun_ingest_schedule] if mailgun_ingest_schedule else []),
+        *hubspot_ingest_schedules,
+        *([zendesk_ingest_schedule] if zendesk_ingest_schedule else []),
         *qa_first_app_database_schedules,
         # posthog/s3 and canvas/s3 are `qa: omit` and edxorg/program_reports
         # is `qa: mirror`, and all three read production's landing zone, which

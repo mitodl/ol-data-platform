@@ -20,14 +20,17 @@ import pytest
 import yaml
 from data_loading.definitions import defs
 from data_loading.defs.ingestion.assets import (
+    HUBSPOT_DLT_ENVIRONMENTS,
     MAILGUN_DLT_ENVIRONMENTS,
     MITXONLINE_APP_DLT_ENVIRONMENTS,
     QA_FIRST_APP_DATABASE_ENVIRONMENTS,
     QA_FIRST_APP_DATABASES,
     XPRO_APP_DLT_ENVIRONMENTS,
+    ZENDESK_DLT_ENVIRONMENTS,
 )
 from ol_dlt.sources import (
     edxapp,
+    hubspot,
     learn_ai_app,
     mailgun,
     micromasters_app,
@@ -36,6 +39,7 @@ from ol_dlt.sources import (
     ocw_studio_app,
     ovs_app,
     xpro_app,
+    zendesk,
 )
 from sqlalchemy.engine import URL
 
@@ -361,15 +365,10 @@ def test_xpro_app_assets_load_where_dlt_owns_the_unit(environment: str) -> None:
         assert scheduled == {
             key for key in asset_keys if "raw__xpro__app__postgres__" in key
         }
-
-
-def test_xpro_app_dlt_does_not_run_in_production() -> None:
-    """Production still loads this unit through Airbyte under the same keys."""
-    with _repository_for("production") as repo:
-        asset_keys = {key.to_user_string() for key in repo.assets_defs_by_key}
-        assert asset_keys, "code location exposed no assets under production"
-        assert not [key for key in asset_keys if "raw__xpro__app__postgres__" in key]
-        assert "xpro_app_ingest_schedule" not in {s.name for s in repo.schedule_defs}
+        # The production cutover loads the unit by hand first and compares it
+        # with the Airbyte archive before the schedule starts (cutover recipe,
+        # steps 6 to 10), so the schedule deploys stopped.
+        assert schedule.default_status == dg.DefaultScheduleStatus.STOPPED
 
 
 _MAILGUN_ASSET_KEYS = {
@@ -394,16 +393,77 @@ def test_mailgun_assets_load_where_dlt_owns_the_unit(environment: str) -> None:
         assert schedule.default_status == dg.DefaultScheduleStatus.STOPPED
 
 
-@pytest.mark.parametrize("environment", ["dev", "qa", "production"])
+@pytest.mark.parametrize("environment", ["dev", "qa"])
 def test_mailgun_dlt_does_not_run_outside_its_environments(environment: str) -> None:
-    """Airbyte still loads the unit in production under the same keys, and the
-    unit is `qa: omit` and `local: fixture`.
-    """
+    """The unit is `qa: omit` and `local: fixture`."""
     with _repository_for(environment) as repo:
         asset_keys = {key.to_user_string() for key in repo.assets_defs_by_key}
         assert asset_keys, f"code location exposed no assets under {environment}"
         assert not asset_keys & _MAILGUN_ASSET_KEYS
         assert "mailgun_ingest_schedule" not in {s.name for s in repo.schedule_defs}
+
+
+def _hubspot_asset_keys(deployment: str) -> set[str]:
+    source = hubspot.hubspot_source(deployment)
+    return {f"ol_warehouse_raw_data/{name}" for name in source.resources}
+
+
+@pytest.mark.parametrize("environment", sorted(HUBSPOT_DLT_ENVIRONMENTS))
+@pytest.mark.parametrize("deployment", sorted(hubspot.PORTAL_IDS))
+def test_hubspot_assets_load_and_are_scheduled_per_portal(
+    environment: str, deployment: str
+) -> None:
+    expected = _hubspot_asset_keys(deployment)
+    assert len(expected) == len(hubspot.CRM_OBJECTS) + 6
+    with _repository_for(environment) as repo:
+        asset_keys = {key.to_user_string() for key in repo.assets_defs_by_key}
+        assert asset_keys >= expected
+        schedule = repo.get_schedule_def(f"hubspot_{deployment}_ingest_schedule")
+        scheduled = {
+            key.to_user_string()
+            for key in repo.get_job(schedule.job_name).asset_layer.selected_asset_keys
+        }
+        assert scheduled == expected
+        assert schedule.default_status == dg.DefaultScheduleStatus.STOPPED
+
+
+@pytest.mark.parametrize("environment", ["dev", "qa"])
+def test_hubspot_dlt_does_not_run_outside_its_environments(environment: str) -> None:
+    """Both units are `qa: omit` and `local: fixture`."""
+    with _repository_for(environment) as repo:
+        asset_keys = {key.to_user_string() for key in repo.assets_defs_by_key}
+        assert asset_keys, f"code location exposed no assets under {environment}"
+        assert not [key for key in asset_keys if "__hubspot__api__" in key]
+        assert not [s.name for s in repo.schedule_defs if s.name.startswith("hubspot_")]
+
+
+_ZENDESK_ASSET_KEYS = {f"ol_warehouse_raw_data/{table}" for table in zendesk.SCHEMAS}
+
+
+@pytest.mark.parametrize("environment", sorted(ZENDESK_DLT_ENVIRONMENTS))
+def test_zendesk_assets_load_where_dlt_owns_the_unit(environment: str) -> None:
+    with _repository_for(environment) as repo:
+        asset_keys = {key.to_user_string() for key in repo.assets_defs_by_key}
+        assert asset_keys >= _ZENDESK_ASSET_KEYS
+        schedule = repo.get_schedule_def("zendesk_ingest_schedule")
+        scheduled = {
+            key.to_user_string()
+            for key in repo.get_job(schedule.job_name).asset_layer.selected_asset_keys
+        }
+        assert scheduled == _ZENDESK_ASSET_KEYS
+        # Daily like the Airbyte connection, and stopped until the cutover.
+        assert schedule.cron_schedule == "50 5 * * *"
+        assert schedule.default_status == dg.DefaultScheduleStatus.STOPPED
+
+
+@pytest.mark.parametrize("environment", ["dev", "qa"])
+def test_zendesk_dlt_does_not_run_outside_its_environments(environment: str) -> None:
+    """The unit is `qa: mirror` and `local: fixture`."""
+    with _repository_for(environment) as repo:
+        asset_keys = {key.to_user_string() for key in repo.assets_defs_by_key}
+        assert asset_keys, f"code location exposed no assets under {environment}"
+        assert not asset_keys & _ZENDESK_ASSET_KEYS
+        assert "zendesk_ingest_schedule" not in {s.name for s in repo.schedule_defs}
 
 
 class _FakeInstance:

@@ -36,8 +36,10 @@ from ol_dlt.sources import (
     edxapp,
     edxorg_program_reports,
     edxorg_s3,
+    ga4_api,
     ga4_events,
     google_ads,
+    hubspot,
     keycloak,
     learn_ai_app,
     mailgun,
@@ -62,6 +64,7 @@ from ol_dlt.sources import (
     tracking_logs,
     xpro_app,
     youtube,
+    zendesk,
 )
 from ol_dlt.sources.google_ads import history as google_ads_history
 from ol_orchestrate.lib.constants import DAGSTER_ENV, EDXORG_DB_TABLES
@@ -305,10 +308,11 @@ superset_app_assets = (
 # Environments where dlt owns the MITx Online app-database load: all of them
 # since the production cutover (INGESTION_INVENTORY_SPEC.md "10.5 The per-unit
 # cutover recipe"). Production joined only after the Airbyte connection "MITx
-# Online Production App DB → S3 Data Lake" was deleted. The lakehouse code
-# location builds an asset for every connection whose name ends in "S3 Data
-# Lake", paused or not, keyed exactly as these dlt assets are, so the two would
-# have claimed one asset key and written one Iceberg table.
+# Online Production App DB → S3 Data Lake" was paused and the lakehouse pods
+# restarted. Lakehouse builds an asset for every active connection whose
+# name ends in "S3 Data Lake", keyed exactly as these dlt assets are, so while
+# the connection was active the two would have claimed one asset key and written
+# one Iceberg table.
 #
 # Production reads the MITx Online RDS read replica: ol-infrastructure's Dagster
 # stack sets MITXONLINE_APP_DB_HOST to the app stack's rds_replica_host there.
@@ -323,20 +327,14 @@ mitxonline_app_assets = (
     if DAGSTER_ENV in MITXONLINE_APP_DLT_ENVIRONMENTS
     else None
 )
-# Environments where dlt owns the xPro app-database load. Production is absent
-# for the reason MITXONLINE_APP_DLT_ENVIRONMENTS gives: the Airbyte connection
-# "xPro Production App DB → S3 Data Lake" still loads the unit there under the
-# same asset keys.
+# Environments where dlt owns the xPro app-database load: all of them since the
+# production cutover, which joined only after the Airbyte connection "xPro
+# Production App DB → S3 Data Lake" was paused and the lakehouse pods restarted,
+# for the reason MITXONLINE_APP_DLT_ENVIRONMENTS gives.
 #
-# QA is different from MITx Online in one respect. QA_DATA_TOPOLOGY_SPEC.md §7
-# measured the QA xPro connection on 2026-09-17 as active on the Iceberg
-# destination with no jobs, so the lakehouse selector (endswith "s3 data lake")
-# may match it. That connection has to be deleted in QA Airbyte before this
-# deploys there, or the lakehouse code location claims the same keys.
-#
-# Add "production" in the SAME change that disables the Airbyte connection and
-# flips the inventory unit to `loader: dlt`.
-XPRO_APP_DLT_ENVIRONMENTS = frozenset({"dev", "ci", "qa"})
+# Production reads the xPro RDS read replica: ol-infrastructure's Dagster stack
+# sets XPRO_APP_DB_HOST to the app stack's rds_replica_host there.
+XPRO_APP_DLT_ENVIRONMENTS = frozenset({"dev", "ci", "qa", "production"})
 
 xpro_app_assets = (
     build_ingest_assets(
@@ -398,16 +396,10 @@ qa_first_app_database_assets: dict[str, AssetsDefinition] = (
     else {}
 )
 # Environments where dlt loads the Mailgun account (inventory unit mailgun/api).
-# Production is absent for the reason MITXONLINE_APP_DLT_ENVIRONMENTS gives: the
-# Airbyte connection "Mailgun → S3 Data Lake" still loads the unit there, and
-# the dlt tables keep its names (see ol_dlt.sources.mailgun), so the two would
-# claim the same asset keys. QA is absent because the unit is `qa: omit`, and
-# `dev` because it is `strategies.local: fixture`.
-#
-# Add "production" in the change that deletes the Airbyte connection and flips
-# the unit to `loader: dlt` (INGESTION_INVENTORY_SPEC.md "10.5 The per-unit
-# cutover recipe").
-MAILGUN_DLT_ENVIRONMENTS = frozenset({"ci"})
+# Production joined at the cutover, after the Airbyte connection "Mailgun → S3
+# Data Lake" was archived and deleted. QA is absent because the unit is
+# `qa: omit`, and `dev` because it is `strategies.local: fixture`.
+MAILGUN_DLT_ENVIRONMENTS = frozenset({"ci", "production"})
 
 mailgun_assets = (
     build_ingest_assets(
@@ -416,6 +408,43 @@ mailgun_assets = (
         pipeline=mailgun.mailgun_pipeline,
     )
     if DAGSTER_ENV in MAILGUN_DLT_ENVIRONMENTS
+    else None
+)
+# Environments where dlt loads the HubSpot portals (inventory units
+# mitxonline/hubspot and xpro/hubspot). Production reads each portal's private
+# app token from Vault (secret-data/pipelines/hubspot, written by
+# ol-infrastructure's dagster stack). The dlt tables have names of their own, so
+# unlike Mailgun nothing here collides with the Airbyte connections' assets, and
+# the Airbyte tables that hold rows stay frozen as the archive (retired.yml).
+# QA is absent because both units are `qa: omit`, and `dev` because they are
+# `strategies.local: fixture`.
+HUBSPOT_DLT_ENVIRONMENTS = frozenset({"ci", "production"})
+
+hubspot_assets = (
+    {
+        deployment: build_ingest_assets(
+            name=f"hubspot_{deployment}_ingest",
+            source=hubspot.build_source(deployment),
+            pipeline=pipeline,
+        )
+        for deployment, pipeline in hubspot.HUBSPOT_PIPELINES.items()
+    }
+    if DAGSTER_ENV in HUBSPOT_DLT_ENVIRONMENTS
+    else {}
+)
+# Environments where dlt loads Zendesk Support (inventory unit zendesk/api).
+# Production since its cutover from the Airbyte connection "Zendesk Support → S3
+# Data Lake", which is paused. QA mirrors production (`qa: mirror`), and `dev` is
+# `strategies.local: fixture`.
+ZENDESK_DLT_ENVIRONMENTS = frozenset({"ci", "production"})
+
+zendesk_assets = (
+    build_ingest_assets(
+        name="zendesk_ingest",
+        source=zendesk.build_source(),
+        pipeline=zendesk.zendesk_pipeline,
+    )
+    if DAGSTER_ENV in ZENDESK_DLT_ENVIRONMENTS
     else None
 )
 see_assets = build_ingest_assets(
@@ -903,6 +932,17 @@ search_console_api_assets = build_batched_assets(
     pipeline=search_console_api.search_console_api_pipeline,
     translator=RawDataDltTranslator(),
 )
+# Each GA4 property's days before its BigQuery export, read once from the Data
+# API and launched by hand: they have no schedule.
+ga4_api_assets = [
+    build_batched_assets(
+        name=f"ga4_api_{property_name}_ingest",
+        build_source=partial(ga4_api.build_source, property_name),
+        pipeline=ga4_api.ga4_api_pipeline_for(property_name),
+        translator=RawDataDltTranslator(),
+    )
+    for property_name in ga4_api.PROPERTIES
+]
 
 
 # One load covers at most ocw_content.BUDGET_BYTES of course files, and each
@@ -1038,6 +1078,8 @@ defs = Definitions(
             *([xpro_app_assets] if xpro_app_assets else []),
             *qa_first_app_database_assets.values(),
             *([mailgun_assets] if mailgun_assets else []),
+            *hubspot_assets.values(),
+            *([zendesk_assets] if zendesk_assets else []),
             youtube_assets,
             see_assets,
             openlearning_assets,
@@ -1046,6 +1088,7 @@ defs = Definitions(
             ga4_events_assets,
             *search_console_assets,
             search_console_api_assets,
+            *ga4_api_assets,
             ocw_content_assets,
             canvas_content_assets,
             ocw_course_load_assets,

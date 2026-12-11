@@ -3,7 +3,8 @@
 The platform's point ids are Learn's, so a partition's chunks are read back from
 Learn's ``content_files`` collection by id, and the run's points there are listed
 to find the ones the platform lacks. Text and checksum mismatches are expected for
-mitxonline and xpro OLX files, whose text the platform approximates
+mitxonline and xpro OLX files, whose text the platform approximates, and for
+Canvas PDFs, which Learn's legacy ETL reads with an OCR model
 (docs/learn_embedding_config.md), so they only warn. Both sides embed a chunk
 with Learn's text with text-embedding-3-large, Learn through OpenAI and the
 platform through Azure OpenAI, and the two return slightly different vectors of
@@ -379,8 +380,9 @@ def coverage_check_result(coverage: pl.DataFrame) -> AssetCheckResult:
     """Warn for each category of Learn's points the platform's collection lacks.
 
     A category the platform builds can still have fewer points than Learn's, since
-    the platform approximates the text of mitxonline and xpro OLX files and chunks
-    it differently, so only a category with no points at all is uncovered.
+    the platform approximates the text of mitxonline and xpro OLX files, reads
+    Canvas PDFs with Tika where Learn uses an OCR model, and chunks them
+    differently, so only a category with no points at all is uncovered.
 
     :param coverage: ``collection_coverage`` rows
     :rtype: AssetCheckResult

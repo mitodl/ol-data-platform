@@ -7,12 +7,20 @@ statements are only retried when the connection itself failed.
 
 import ssl
 import sys
+from types import SimpleNamespace
 from typing import Any, Self
 
 import pytest
+from dagster import asset, build_init_resource_context, materialize
+from hvac.exceptions import Forbidden
 from lakehouse.resources import starrocks as starrocks_module
 from lakehouse.resources.starrocks import StarRocksResource
+from lakehouse.resources.starrocks_iceberg_maintenance import (
+    StarRocksIcebergMaintenanceResource,
+)
+from ol_orchestrate.resources.secrets.vault import Vault
 from pymysql.err import OperationalError
+from requests import ConnectionError as RequestsConnectionError
 
 SERVER_LOST = 2013
 
@@ -414,3 +422,215 @@ def test_wait_for_login_does_not_pass_when_no_fe_is_reachable_directly(
         resource.wait_for_login("v-user", "pw")
 
     assert list(raised.value.refusing) == ["starrocks"]
+
+
+class FakeVaultClient:
+    """The parts of hvac.Client the resource calls, with leases numbered in order."""
+
+    def __init__(self, refuse: dict[str, Exception] | None = None) -> None:
+        self.issued = 0
+        self.revoked: list[str] = []
+        self.revoke_attempts = 0
+        self.refuse = refuse or {}
+        self.secrets = SimpleNamespace(
+            database=SimpleNamespace(generate_credentials=self._generate)
+        )
+        self.sys = SimpleNamespace(revoke_lease=self._revoke)
+
+    def _generate(self, mount_point: str, name: str) -> dict[str, Any]:
+        self.issued += 1
+        return {
+            "lease_id": f"{mount_point}/creds/{name}/lease-{self.issued}",
+            "data": {
+                "username": f"v-user-{self.issued}",
+                "password": "pw",  # pragma: allowlist secret
+            },
+        }
+
+    def _revoke(self, lease_id: str) -> None:
+        self.revoke_attempts += 1
+        if lease_id in self.refuse:
+            raise self.refuse[lease_id]
+        self.revoked.append(lease_id)
+
+
+class UnreachableVault:
+    """A Vault resource whose client check (is_authenticated) times out."""
+
+    @property
+    def client(self) -> FakeVaultClient:
+        msg = "connect timeout"
+        raise RequestsConnectionError(msg)
+
+
+class RecordingLog:
+    def __init__(self) -> None:
+        self.warnings: list[str] = []
+
+    def warning(self, msg: str, *args: object) -> None:
+        self.warnings.append(msg % args)
+
+
+def _vault_resource(client: FakeVaultClient) -> StarRocksResource:
+    return StarRocksResource.model_construct(
+        vault=SimpleNamespace(client=client),
+        vault_mount_point="database-starrocks",
+        vault_role="admin",
+        host="starrocks",
+        port=9030,
+        database="b2b_analytics",
+    )
+
+
+def test_teardown_revokes_every_login_the_step_created(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Two statements and a dbt credential handout each make their own login.
+    client = FakeVaultClient()
+    resource = _vault_resource(client)
+    _record_connect_kwargs(monkeypatch)
+
+    resource.execute("SELECT 1")
+    resource.fetch("SELECT 2")
+    resource.generate_credentials()
+    assert client.revoked == []
+
+    resource.teardown_after_execution(build_init_resource_context())
+
+    assert sorted(client.revoked) == [
+        f"database-starrocks/creds/admin/lease-{n}" for n in (1, 2, 3)
+    ]
+    resource.teardown_after_execution(build_init_resource_context())
+    assert len(client.revoked) == 3
+
+
+def test_a_refused_revocation_does_not_stop_the_others() -> None:
+    # Until Vault's policy for Dagster allows sys/leases/revoke on the mount,
+    # the step must still finish, the other leases still go, and the run log
+    # names the one left to expire on TTL.
+    denied = "database-starrocks/creds/admin/lease-2"
+    client = FakeVaultClient(refuse={denied: Forbidden("permission denied")})
+    resource = _vault_resource(client)
+    for _ in range(3):
+        resource.generate_credentials()
+    context = SimpleNamespace(log=RecordingLog())
+
+    resource.teardown_after_execution(context)
+
+    assert sorted(client.revoked) == [
+        "database-starrocks/creds/admin/lease-1",
+        "database-starrocks/creds/admin/lease-3",
+    ]
+    assert [w.split()[5].rstrip(":") for w in context.log.warnings] == [denied]
+
+
+def test_an_unreachable_vault_stops_revoking_at_the_first_timeout() -> None:
+    # Each request to a Vault that does not answer waits out the client
+    # timeout, so one is enough: the rest are logged and left to their leases.
+    client = FakeVaultClient(
+        refuse={
+            "database-starrocks/creds/admin/lease-3": RequestsConnectionError(
+                "connect timeout"
+            )
+        }
+    )
+    resource = _vault_resource(client)
+    for _ in range(4):
+        resource.generate_credentials()
+    context = SimpleNamespace(log=RecordingLog())
+
+    resource.teardown_after_execution(context)
+
+    assert client.revoked == ["database-starrocks/creds/admin/lease-4"]
+    assert client.revoke_attempts == 2
+    assert len(context.log.warnings) == 1
+    assert "leaving 3 StarRocks leases" in context.log.warnings[0]
+    resource.teardown_after_execution(context)
+    assert client.revoke_attempts == 2
+
+
+def test_a_vault_login_failure_leaves_every_lease_to_expire() -> None:
+    # Logins handed out earlier in the step, then Vault went away.
+    resource = StarRocksResource.model_construct(vault=UnreachableVault())
+    resource._lease_ids.extend(
+        [
+            "database-starrocks/creds/admin/lease-1",
+            "database-starrocks/creds/admin/lease-2",
+        ]
+    )
+    context = SimpleNamespace(log=RecordingLog())
+
+    resource.teardown_after_execution(context)
+
+    assert len(context.log.warnings) == 1
+    assert "leaving 2 StarRocks leases" in context.log.warnings[0]
+
+
+def test_a_static_login_has_no_lease_to_revoke() -> None:
+    local = StarRocksResource.model_construct(
+        vault_mount_point="database-starrocks",
+        vault_role="admin",
+        host="127.0.0.1",
+        port=9030,
+        database="b2b_analytics",
+        static_username="root",
+        static_password="",
+    )
+    local.generate_credentials()
+
+    # `vault` is unset, so any revocation attempt would raise.
+    local.teardown_after_execution(build_init_resource_context())
+
+
+def test_dagster_revokes_the_leases_of_a_run_including_a_failed_one() -> None:
+    # Revocation relies on Dagster tearing down each resource after the step,
+    # the StarRocksResource nested in the maintenance resource included, and
+    # on the instance the asset was handed rather than a copy of it.
+    client = FakeVaultClient()
+
+    class FakeVault(Vault):
+        @property
+        def client(self) -> FakeVaultClient:
+            return client
+
+    starrocks = StarRocksResource(
+        vault=FakeVault(vault_addr="https://vault.example"),
+        vault_mount_point="database-starrocks",
+        host="starrocks",
+        database="b2b_analytics",
+    )
+    maintenance = StarRocksIcebergMaintenanceResource(
+        starrocks=starrocks, catalog="ol_data_lake_qa"
+    )
+
+    @asset
+    def uses_both(
+        starrocks: StarRocksResource,
+        iceberg_maintenance_engine: StarRocksIcebergMaintenanceResource,
+    ) -> None:
+        starrocks.generate_credentials()
+        iceberg_maintenance_engine.starrocks.generate_credentials()
+
+    @asset
+    def fails(starrocks: StarRocksResource) -> None:
+        starrocks.generate_credentials()
+        msg = "the step failed"
+        raise RuntimeError(msg)
+
+    materialize(
+        [uses_both],
+        resources={
+            "starrocks": starrocks,
+            "iceberg_maintenance_engine": maintenance,
+        },
+    )
+    assert client.revoked == [
+        "database-starrocks/creds/admin/lease-1",
+        "database-starrocks/creds/admin/lease-2",
+    ]
+
+    result = materialize(
+        [fails], resources={"starrocks": starrocks}, raise_on_error=False
+    )
+    assert not result.success
+    assert client.revoked[-1] == "database-starrocks/creds/admin/lease-3"

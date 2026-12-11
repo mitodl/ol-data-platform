@@ -2122,7 +2122,10 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
-dev = [{ name = "ruff" }]
+dev = [
+    { name = "pyiceberg", extras = ["sql-sqlite"] },
+    { name = "ruff" },
+]
 
 [[package]]
 name = "ol-orchestrate-lib"

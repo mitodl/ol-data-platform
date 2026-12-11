@@ -32,11 +32,11 @@ from typing import Any
 from urllib.parse import quote
 
 import dlt
-import google.auth
 from dateutil.relativedelta import relativedelta
 from google.auth.transport.requests import AuthorizedSession
 
 from ol_dlt import config
+from ol_dlt.google_api import authorized_session
 from ol_dlt.sources.search_console import read_export_log
 
 logger = logging.getLogger(__name__)
@@ -142,12 +142,6 @@ def first_export_date() -> date:
     return min(row["data_date"] for row in export_log)
 
 
-def authorized_session() -> AuthorizedSession:
-    """Return a session authorized as the application default credentials."""
-    credentials, _ = google.auth.default(scopes=list(SCOPES))
-    return AuthorizedSession(credentials)
-
-
 @dlt.source(name="search_console_api_ingest")
 def search_console_api_source(
     site_url: str = SITE_URL,
@@ -189,7 +183,7 @@ def search_console_api_source(
         logger.info(
             "Search Analytics API: %d day(s) left, from %s", len(days), days[:1]
         )
-        session = authorized_session()
+        session = authorized_session(SCOPES)
         # Only days that returned rows count toward the load, so a load that
         # reads nothing has reached the end of the range, which is what the
         # Dagster drain loop takes an empty load to mean. A run of empty days is

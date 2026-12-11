@@ -130,7 +130,7 @@ treatment:
 | Finding | Cause | Severity | Baselineable |
 |---|---|---|---|
 | Model declares a `qa_branch` absent from the inventory, or whose `strategies.qa` is `omit` | Declaration contradicts declaration | `ERROR` | **No** |
-| Model declares a `qa_branch` whose strategy is `ingest`/`mirror`, but the unit is empty or the mirror is past `mirror_max_age_days` | Operational lapse upstream | `ERROR` if new, `INFO` if baselined | **Yes** |
+| Model declares a `qa_branch` whose strategy is `ingest`/`mirror`, but the unit is empty, a table's rows can't be counted (uncounted), or the mirror is past `mirror_max_age_days` | Operational lapse upstream | `ERROR` if new, `INFO` if baselined | **Yes** |
 
 The first is a spec bug. It is always fixable by editing text, needs no ingestion work, and
 cannot be caused by an upstream outage — so there is no legitimate reason to tolerate it and
@@ -196,7 +196,11 @@ The second row needs to know what QA holds, and the CI job has no AWS credential
 `ol-dbt inventory observe` reads the QA Glue database and each table's current Iceberg snapshot
 (the same method as §7) for every table of an `ingest` or `mirror` unit, and writes
 `ingestion/inventory/qa_observation.json`. That file is committed and CI reads it. A table counts
-as empty when it is absent, not Iceberg, has no current snapshot, or has zero rows. A `mirror`
+as empty when it is absent, not Iceberg, has no current snapshot, or has zero rows. Rows are
+counted from the snapshot's `total-records`, or by a scan when it has position deletes. A table
+whose rows can't be counted (equality deletes, a snapshot missing its record totals) is recorded
+with its error and is an `uncounted` gap. A `qa_partial_tables` entry waives it as it waives an
+empty one. A `mirror`
 table is stale when its snapshot is older than `mirror_max_age_days` at observation time. Staleness
 is measured against the observation time, not the CI run time, so an old observation can't
 invent staleness. An observation older than 30 days is a WARNING. An observation of any database
@@ -430,7 +434,9 @@ declarations on 165 models into unbaselineable errors.
   `ol_warehouse_production_raw` (2,087), joined case-insensitively to each unit's
   `tables[].raw_table`. Glue stores names lowercased, and salesforce's inventory names are not.
 - **Non-empty and snapshot date:** the current snapshot in each table's Iceberg
-  `metadata_location` file, using `total-records` and `timestamp-ms`. Glue `UpdateTime` is
+  `metadata_location` file, using `total-records` and `timestamp-ms` (`ol-dbt inventory observe`
+  now scans a table with position deletes instead, since `total-records` counts deleted rows).
+  Glue `UpdateTime` is
   useless here. 2,354 QA tables carry a 2026-09-08 `UpdateTime`, the date of the QA
   JSONL→Iceberg conversion (step 8), and 190 more carry 09-11 or 09-14. The conversion also wrote
   snapshot dates for the tables that held data. So a 2026-09-08 to 09-14 snapshot on

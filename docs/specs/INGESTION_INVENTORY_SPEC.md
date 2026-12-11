@@ -281,7 +281,7 @@ populated:
 
   The two units with a dlt source, `mitxonline/app_postgres` and `xpro/app_postgres`, chose
   no cursor at all. Each replaces every table it loads (MITx Online all 66 the unit declares,
-  xPro only its 55 `modeled: true` ones), because Django's `auto_now` does not fire on
+  xPro only its 61 `modeled: true` ones), because Django's `auto_now` does not fire on
   `queryset.update()`, the Wagtail page subclasses carry no timestamp, and replace is the only
   disposition that carries a source delete. The same choice is affordable for the other five
   active xmin units at xPro's scope. Their modeled tables, counted in production raw through
@@ -1052,9 +1052,8 @@ once that unit has a dlt source. This section merges the two. Of the 29 units th
 
 A unit moves in two steps, and they are separate changes:
 
-1. The dlt source is built and runs in `dev`, `ci` and `qa`. `xpro/app_postgres` is here
-   today (`XPRO_APP_DLT_ENVIRONMENTS` in `dg_projects/data_loading`);
-   `mitxonline/app_postgres` passed through it and has moved on to step 2. `mitlearn/app_postgres`,
+1. The dlt source is built and runs in `dev`, `ci` and `qa`. `mitxonline/app_postgres` and
+   `xpro/app_postgres` passed through it and have moved on to step 2. `mitlearn/app_postgres`,
    `learn_ai/app_postgres`, `ocw/app_postgres` and the three `mysql` units run in `ci` and
    `qa` only (`QA_FIRST_APP_DATABASES`), because their local strategy is `fixture`. While
    Airbyte still loads production, the unit's `dlt:` block makes its QA staging dedup on
@@ -1095,7 +1094,7 @@ Local app is the directory under `ol-infrastructure/local-dev/apps/` that runs t
 | # | Unit | Local app | Models downstream | Learn views | State |
 |---|---|---|---|---|---|
 | 1 | `mitxonline/app_postgres` | `mitxonline` | 220 | 3 | Production on dlt (cutover recipe, §10.5) |
-| 2 | `xpro/app_postgres` | none | 183 | 3 | Source built, production on Airbyte |
+| 2 | `xpro/app_postgres` | none | 183 | 3 | Production on dlt (cutover recipe, §10.5) |
 | 3 | `micromasters/app_postgres` | to be added | 175 | 1 | No local app today |
 | 4 | `mitlearn/app_postgres` | `mit-learn` | 63 | 3 | The 3 Learn views depend on it for build order only (`int__learn__offeror_topic_lookup`) and read none of its rows |
 | 5 | `ocw/app_postgres` | `ocw-studio` | 47 | 0 | |
@@ -1116,13 +1115,15 @@ Local app is the directory under `ol-infrastructure/local-dev/apps/` that runs t
 | 20 | `irx/bigquery` | none | 144 | 1 | |
 | 21 | `emeritus/bigquery` | none | 59 | 0 | |
 | 22 | `global_alumni/bigquery` | none | 59 | 0 | Retired. Frozen as the final copy, since the vendor feed ended on 2026-05-04 (`retired.yml`) |
-| 23 | `zendesk/api` | none | 17 | 0 | |
+| 23 | `zendesk/api` | none | 17 | 0 | Production on dlt (cutover recipe, §10.5), all 29 tables under their Airbyte names; the Glue entries were removed by hand, since `unregister-airbyte` refuses an api unit |
 | 24 | `mailgun/api` | none | 0 | 0 | No modeled table |
 
-Three units have no active connection and are not in the order: `mitxonline/hubspot`,
-`xpro/hubspot` and `mitxonline/openedx_notes`. None gets a dlt source unless its load is wanted
-again. RFC 12319 step 7 names Salesforce and HubSpot as sources to migrate; this departs from it
-because their connections are inactive. Two more inactive units have been retired:
+Three units had no active connection and are not in the order: `mitxonline/hubspot`,
+`xpro/hubspot` and `mitxonline/openedx_notes`. The two HubSpot units load with a dlt source
+in production (`HUBSPOT_DLT_ENVIRONMENTS`), into tables named
+`raw__<deployment>__hubspot__api__*`. The Airbyte HubSpot tables that hold rows stay frozen
+as the archive (`retired.yml`). `mitxonline/openedx_notes` gets a dlt source only if its load
+is wanted again. Two more inactive units have been retired:
 `open_discussions/app_postgres` (#3648) and `salesforce/api`, which the owner decided on
 2026-12-04 to retire (last load 2026-06-16). Salesforce's Opportunity and OpportunityLineItem stay
 as frozen history for the 4 models that read them (`retired.yml`).
@@ -1327,13 +1328,21 @@ The cutover:
    means the snapshots hold the archive's state.
 3. Take the archive: `ol-dbt inventory archive <unit> --target production --execute`, and
    record its `airbyte_archive` marker (§10.4 step 3).
-4. Delete the unit's production Airbyte connections, then reload the lakehouse code location.
-   Pausing is not enough: lakehouse loads every connection whose name ends in
-   `S3 Data Lake`, paused or not (`connection_selector_fn` in `lakehouse/definitions.py`),
-   and its assets carry the same keys as the dlt assets in data_loading. Dagster only warns
-   about a key materialized in two code locations ("Only one MATERIALIZATION node is allowed
-   per asset key") and does not refuse it. The archive is the record of what those
-   connections loaded.
+4. Reload the lakehouse code location, and confirm it no longer has the connections' asset
+   group. Lakehouse builds assets only for `active` connections whose name ends in
+   `S3 Data Lake` (`AirbyteOSSClient.get_connections` in `lakehouse/resources/airbyte.py`),
+   but it reads the list when the location loads, so a connection paused since the last load
+   is still in its graph. The location is a standalone `dagster api grpc` server, which builds
+   its definitions once when its pod starts, so a reload from the UI or GraphQL does not
+   re-read the list (Zendesk's reload on 2026-12-11 left the group in place). Restart the
+   pods (`kubectl rollout restart deploy/dagster-user-code-dagster-user-deployments-lakehouse`
+   in the `dagster` namespace), or stop the connection's `daily_sync_and_stage_*` schedule and
+   let step 5's deploy restart them. The connection's assets carry the same keys as the dlt assets in data_loading,
+   and Dagster only warns about a key materialized in two code locations ("Only one
+   MATERIALIZATION node is allowed per asset key") and does not refuse it. The connections
+   stay paused rather than deleted, as any retired connection does (§4), so the drift check
+   stays silent about them. Resuming one puts its assets back in the graph at the next load.
+   The archive is the record of what those connections loaded.
 
    Then take the unit's tables out of the raw Glue catalog:
    `ol-dbt inventory unregister-airbyte <unit> --environment production --backup <file>`,
@@ -1402,7 +1411,12 @@ The cutover:
    load before step 6. The first `dlt.staging: after_load` unit to flip registers
    `dlt_staging_automation_sensor`, also stopped.
 6. Materialize the unit's dlt assets by hand (the selection of its `<name>_ingest_schedule`)
-   for its first production load.
+   for its first production load. For a `qa: mirror` unit, then materialize its
+   `qa_mirror/<deployment>/<layer>` asset in lakehouse. QA reads the production loader's
+   metadata column (`_raw_metadata_columns.sql` follows the production loader), and the QA
+   copies keep Airbyte's `_airbyte_extracted_at` until the mirror copies the dlt tables, so a
+   QA build of the unit's staging fails until then. The monthly mirror schedule would
+   otherwise leave it failing for up to a month. Zendesk was the first unit this applied to.
 7. Compare: `ol-dbt inventory archive-diff <unit> --target production` (macro
    `diff_airbyte_archive`). It reads only. For each table it reports the row counts, keys
    found in the archive only, keys found in raw only, and columns on one side only. For each

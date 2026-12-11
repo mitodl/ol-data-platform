@@ -11,6 +11,7 @@ EXPECTED_REPOSITORIES = {
     "mitx_openedx",
     "mitxonline_openedx",
     "xpro_openedx",
+    "oll_openedx",
     "openedx_shared_jobs",
 }
 

@@ -196,6 +196,11 @@ models:
     against the source text and its character span there.
   config:
     meta:
+      # Part of the concept resolution proof of concept, which is paused, so nothing
+      # rebuilds it and a time-window freshness policy would only report that
+      # (default_policy_keys in the lakehouse code location). The same holds for
+      # dim_concept and dim_concept_alias. Remove all three when that work resumes.
+      freshness_policy: false
       # Same as dim_courseware_extraction: no QA form until the Dagster assets exist.
       qa_buildable: false
   columns:
@@ -242,6 +247,7 @@ models:
     and adds the registry's split_from_concept_id.
   config:
     meta:
+      freshness_policy: false
       # Same as dim_courseware_extraction: no QA form until the Dagster assets exist.
       qa_buildable: false
   columns:
@@ -324,6 +330,7 @@ models:
     A label can name several concepts, so the label alone does not identify one.
   config:
     meta:
+      freshness_policy: false
       # Same as dim_courseware_extraction: no QA form until the Dagster assets exist.
       qa_buildable: false
   columns:
@@ -502,6 +509,13 @@ models:
 - name: dim_concept_community
   description: Neighbourhoods of related concepts from the newest graph run, with
     ids carried forward across runs by member overlap.
+  config:
+    meta:
+      # Reads only tables the ml courseware graph asset writes, and that asset
+      # writes no new run while its input is unchanged, so a time-window freshness
+      # policy does not fit (default_policy_keys in the lakehouse code location).
+      # The same holds for the other graph models that set it.
+      freshness_policy: false
   columns:
   - name: community_pk
     description: str, UUID minted when the community first appeared
@@ -521,6 +535,9 @@ models:
 - name: afact_concept_graph_position
   description: Each active concept's community, connectivity, foundation rank, sequence
     level, hierarchy depth and cycle membership in the newest graph run.
+  config:
+    meta:
+      freshness_policy: false
   columns:
   - name: concept_fk
     description: str, dim_concept.concept_pk
@@ -565,6 +582,9 @@ models:
 - name: afact_concept_graph_run
   description: One row per concept graph run, for tracking size, sparsity, connectivity,
     community structure and cycles over time.
+  config:
+    meta:
+      freshness_policy: false
   columns:
   - name: concept_graph_run_pk
     description: str, the graph run's UUID
@@ -798,6 +818,9 @@ models:
     from the newest graph run; empty until a review workflow approves edges. It keeps
     the meaning of its input and validates nothing. Capped at the run's max_prerequisite_depth
     (afact_concept_graph_run.parameters_json).
+  config:
+    meta:
+      freshness_policy: false
   columns:
   - name: from_concept_fk
     description: str, dim_concept.concept_pk of the concept that builds on to_concept_fk

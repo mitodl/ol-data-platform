@@ -1,0 +1,35 @@
+---
+# Hand-written: this unit has no Airbyte connection, so bin/airbyte-inventory.py
+# cannot produce it. See docs/specs/INGESTION_INVENTORY_SPEC.md §3.
+# A one-time backfill, per GA4 property, from the GA4 Data API of the days
+# before the property's BigQuery export started (ga4__bigquery). Launched by
+# hand in production; it has no schedule. QA would need its account added to
+# each property too, so it does not run there.
+schema_version: 1
+deployment: ga4
+layer: api
+scope: scoped
+strategies:
+  qa: omit
+  local: fixture
+loader: dlt
+table_prefix: raw__ga4__
+dlt:
+  source_module: ol_dlt.sources.ga4_api
+  write_disposition: append
+tables:
+# Aggregated user counts, no user ids: one row per grain (day, month or
+# calendar year), period and host name. Counts at different grains are not
+# additive; each row says the period it covers.
+- name: raw__ga4__learn__api__user_counts
+  raw_table: raw__ga4__learn__api__user_counts
+  sync_mode: incremental_append
+  cursor_field:
+  - period_start
+  modeled: false
+- name: raw__ga4__ocw__api__user_counts
+  raw_table: raw__ga4__ocw__api__user_counts
+  sync_mode: incremental_append
+  cursor_field:
+  - period_start
+  modeled: false

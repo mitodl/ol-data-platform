@@ -46,8 +46,10 @@ def test_every_source_package_is_covered() -> None:
         "edxapp",
         "edxorg_program_reports",
         "edxorg_s3",
+        "ga4_api",
         "ga4_events",
         "google_ads",
+        "hubspot",
         "keycloak",
         "learn_ai_app",
         "mailgun",
@@ -72,6 +74,7 @@ def test_every_source_package_is_covered() -> None:
         "tracking_logs",
         "xpro_app",
         "youtube",
+        "zendesk",
     }
     assert set(_source_modules()) == known, (
         "A source package was added or removed. Make sure it declares "
