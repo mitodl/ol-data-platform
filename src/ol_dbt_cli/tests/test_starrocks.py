@@ -9,6 +9,7 @@ import json
 import os
 import re
 import socket
+import threading
 import time
 import types
 from pathlib import Path
@@ -908,13 +909,17 @@ def test_port_forward_is_ready_when_kubectl_says_it_bound_the_port() -> None:
     argv, popen = _fake_kubectl(
         "import time; print('Forwarding from 127.0.0.1:19031 -> 9030', flush=True); time.sleep(30)"
     )
+    stops: list[Any] = []
     with (
         patch("ol_dbt_cli.commands.starrocks._local_port", return_value=19031),
         patch("ol_dbt_cli.commands.starrocks.subprocess.Popen", popen),
+        patch("ol_dbt_cli.commands.starrocks.atexit.register", stops.append),
     ):
         try:
             assert _start_port_forward(_KUBECTL_ENV) == 19031
         finally:
+            for stop in stops:
+                stop()
             for child in popen.children:
                 child.kill()
     assert argv[0][argv[0].index("--address") + 1] == "127.0.0.1"
@@ -962,7 +967,10 @@ def _kubectl_runs(*scripts: str) -> tuple[list[list[str]], list[Any], Any]:
     return argv, children, popen
 
 
-_BINDS_THEN_DIES = "import time; print('Forwarding from 127.0.0.1:19031 -> 9030', flush=True); time.sleep(0.3)"
+_BINDS_THEN_DIES = "import time; print('Forwarding from 127.0.0.1:19031 -> 9030', flush=True); time.sleep(1)"
+_PORT_TAKEN = (
+    "import sys; print('Unable to listen on port 19031: bind: address already in use', flush=True); sys.exit(1)"
+)
 _BINDS_AND_STAYS = "import time; print('Forwarding from 127.0.0.1:19031 -> 9030', flush=True); time.sleep(30)"
 
 
@@ -995,6 +1003,30 @@ def test_port_forward_is_replaced_on_the_same_port_when_its_fe_pod_goes() -> Non
                 child.kill()
     assert argv[0] == argv[1]
     assert argv[1][-1] == "19031:9030"
+
+
+def test_run_stops_when_a_replacement_finds_the_port_taken() -> None:
+    """Another run bound the port while ours was down; dbt must not connect through its tunnel."""
+    argv, children, popen = _kubectl_runs(_BINDS_THEN_DIES, _PORT_TAKEN)
+    stops: list[Any] = []
+    abandoned = threading.Event()
+    with (
+        patch("ol_dbt_cli.commands.starrocks._local_port", return_value=19031),
+        patch("ol_dbt_cli.commands.starrocks._PORT_FORWARD_RETRY_SECONDS", 0.05),
+        patch("ol_dbt_cli.commands.starrocks.subprocess.Popen", popen),
+        patch("ol_dbt_cli.commands.starrocks.atexit.register", stops.append),
+        patch("ol_dbt_cli.commands.starrocks._abandon_run", abandoned.set),
+    ):
+        try:
+            _start_port_forward(_KUBECTL_ENV)
+            assert abandoned.wait(10)
+            time.sleep(0.3)
+        finally:
+            for stop in stops:
+                stop()
+            for child in children:
+                child.kill()
+    assert len(argv) == 2, "no further replacement once the port is lost"
 
 
 def test_stopped_port_forward_is_not_replaced() -> None:

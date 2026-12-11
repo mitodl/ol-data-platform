@@ -63,6 +63,7 @@ import base64
 import json
 import os
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -613,6 +614,11 @@ def _await_port_forward(proc: subprocess.Popen[bytes], bound: threading.Event) -
     return "bound"
 
 
+def _abandon_run() -> None:
+    """Interrupt the main thread; subprocess.run kills dbt on the way out."""
+    os.kill(os.getpid(), signal.SIGINT)
+
+
 def _keep_port_forward(
     env_cfg: dict[str, Any], port: int, proc: subprocess.Popen[bytes], output: deque[str]
 ) -> Callable[[], None]:
@@ -623,6 +629,10 @@ def _keep_port_forward(
     replacement every node after that is refused. The replacement binds the same
     local port, the one dbt was given, and kubectl picks a ready FE for it. Queries
     already running on the FE that went still fail: their session lived there.
+
+    While no kubectl holds the port, another run may bind it, and dbt's next
+    connections would then reach that run's tunnel, possibly to another cluster.
+    A replacement that finds the port taken therefore stops the run.
     """
     lock = threading.Lock()
     stopping = threading.Event()
@@ -643,8 +653,21 @@ def _keep_port_forward(
                 if stopping.is_set():
                     return
                 current, bound, output = _spawn_port_forward(env_cfg, port)
-            if _await_port_forward(current, bound) == "bound":
+            outcome = _await_port_forward(current, bound)
+            if outcome == "bound":
                 err_console.print(f"[dim]Port-forward active again: localhost:{port} -> {fe}[/]")
+            elif outcome == "timeout":
+                err_console.print(f"[yellow]Port-forward to {fe} did not bind within {_PORT_FORWARD_TIMEOUT}s.[/]")
+            else:
+                current.wait()
+                if any("address already in use" in line for line in output):
+                    err_console.print(
+                        f"[red]Something else took localhost:{port} while the port-forward was down[/] "
+                        "-- stopping, so dbt doesn't connect through it."
+                    )
+                    stopping.set()
+                    _abandon_run()
+                    return
 
     def stop() -> None:
         stopping.set()
