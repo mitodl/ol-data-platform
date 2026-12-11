@@ -392,6 +392,55 @@ models:
       config:
         error_if: '>0'
 
+- name: int__google_ads__campaign_snapshot_settings
+  description: Budget, start and end settings that the daily campaign snapshots add
+    to the change history, as ad_opt_v2's snapshot_fixes. One row per Search campaign,
+    anchor change and setting. int__google_ads__campaign_versions applies each from
+    its anchor change's day, after that change.
+  config:
+    meta:
+      # Both Google Ads units are omitted from QA.
+      qa_buildable: false
+  columns:
+  - name: course
+    description: str, ad_opt_v2's course name, e.g. sys_think, from int__google_ads__campaign_courses
+    tests:
+    - not_null
+  - name: campaign_name
+    description: str, the campaign's latest name
+    tests:
+    - not_null
+  - name: change_order
+    description: bigint, the anchor change's change_order in int__google_ads__campaign_changes,
+      the campaign's last setting change on or before the snapshot day (its first
+      change when it has none)
+    tests:
+    - not_null
+  - name: change_date
+    description: date, the anchor change's day in the account's zone
+    tests:
+    - not_null
+  - name: setting
+    description: str, budget, start or end
+    tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values: [budget, start, end]
+  - name: setting_value
+    description: str, the latest snapshot's value for the anchor; the budget with
+      two decimals, dates as YYYY-MM-DD
+    tests:
+    - not_null
+  tests:
+  - dbt_utils.unique_combination_of_columns:
+      arguments:
+        combination_of_columns:
+        - course
+        - campaign_name
+        - change_order
+        - setting
+
 - name: int__google_ads__campaign_versions
   description: Each course's Search campaign versions, as ad_opt_v2's parse_change_history
     writes them (campaign-summary.csv; the CampaignSummary schema in ads-optimizer).
@@ -446,7 +495,8 @@ models:
     tests:
     - not_null
   - name: match_types
-    description: str, the match types with keywords, in the order Broad; Phrase; Exact
+    description: str, the match types with keywords, in the order Broad; Phrase; Exact;
+      null when the version has no positive keyword
   - name: keyword_source
     description: str, configured (from the change history, for a campaign created
       there with keywords added that day) or clicked (from the keyword-day panel)

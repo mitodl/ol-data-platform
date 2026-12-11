@@ -54,7 +54,7 @@ with courses as (
 )
 
 -- ad_opt_v2 keys the pull on date, keyword, campaign and match type, and keeps the last
--- ad group's row; this adds the ad groups up, since that order is arbitrary.
+-- ad group's row; this sums the ad groups and keyword case variants, since that order is arbitrary.
 , keyword_totals as (
     select
         account_id

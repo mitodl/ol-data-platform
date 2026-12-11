@@ -94,6 +94,8 @@ with keyword_days as (
     where change_rank = 1 and previous_value is not null
 )
 
+-- A snapshot setting (int__google_ads__campaign_snapshot_settings) shares its anchor's
+-- change_order and comes after it, so it wins that day.
 , daily_settings as (
     select course, campaign_name, setting, change_date as valid_from, new_value as setting_value
     from (
@@ -104,9 +106,16 @@ with keyword_days as (
             , change_date
             , new_value
             , row_number() over (
-                partition by course, campaign_name, setting, change_date order by change_order desc
+                partition by course, campaign_name, setting, change_date
+                order by change_order desc, is_snapshot desc
             ) as change_rank
-        from setting_changes
+        from (
+            select course, campaign_name, change_order, change_date, setting, new_value, false as is_snapshot
+            from setting_changes
+            union all
+            select course, campaign_name, change_order, change_date, setting, setting_value, true as is_snapshot
+            from {{ ref('int__google_ads__campaign_snapshot_settings') }}
+        ) as all_settings
     ) as ranked
     where change_rank = 1
 )
@@ -530,12 +539,12 @@ select
     , versions_with_lists.serving_status as campaign_serving_status
     , versions_with_lists.change_type
     , versions_with_lists.daily_budget
-    , concat_ws(
+    , nullif(concat_ws(
         '; '
         , case when versions_with_lists.broad_keyword_count > 0 then 'Broad' end
         , case when versions_with_lists.phrase_keyword_count > 0 then 'Phrase' end
         , case when versions_with_lists.exact_keyword_count > 0 then 'Exact' end
-    ) as match_types
+    ), '') as match_types
     , versions_with_lists.keyword_source
     , versions_with_lists.positive_keyword_count
     , versions_with_lists.broad_keyword_count
