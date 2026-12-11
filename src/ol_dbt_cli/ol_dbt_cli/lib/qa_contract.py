@@ -284,20 +284,26 @@ class Gap:
         return f"{self.branch} {self.table}: {self.condition}"
 
 
-def _condition(state: TableState, mirror_max_age: timedelta | None, observed_at: datetime) -> tuple[str, str] | None:
+def _conditions(state: TableState, mirror_max_age: timedelta | None, observed_at: datetime) -> list[tuple[str, str]]:
+    """Return the table's gap conditions and their reasons.
+
+    An uncounted table can also be stale, and reports both: a qa_partial_tables
+    entry waives the uncounted gap, which must not hide an expired mirror copy.
+    """
     if not state.present:
-        return "empty", "absent from QA raw"
+        return [("empty", "absent from QA raw")]
     if not state.iceberg:
-        return "empty", "not Iceberg (legacy JSON destination)"
+        return [("empty", "not Iceberg (legacy JSON destination)")]
+    found = []
     if state.error:
-        return "uncounted", state.error
-    if state.rows is None:
-        return "empty", "no current snapshot"
-    if state.rows == 0:
-        return "empty", "no rows"
+        found.append(("uncounted", state.error))
+    elif state.rows is None:
+        return [("empty", "no current snapshot")]
+    elif state.rows == 0:
+        return [("empty", "no rows")]
     if mirror_max_age is not None and state.snapshot_at and observed_at - state.snapshot_at > mirror_max_age:
-        return "stale", f"copied {state.snapshot_at:%Y-%m-%d}, past mirror_max_age_days"
-    return None
+        found.append(("stale", f"copied {state.snapshot_at:%Y-%m-%d}, past mirror_max_age_days"))
+    return found
 
 
 def qa_gaps(manifest: ManifestRegistry, units: list[Unit], observation: Observation) -> list[Gap]:
@@ -333,16 +339,12 @@ def qa_gaps(manifest: ManifestRegistry, units: list[Unit], observation: Observat
     for (branch, table), models in sorted(readers.items()):
         state = observation.tables.get(table)
         if state is None:
-            found: tuple[str, str] | None = (
-                "unobserved",
-                "not in the QA observation; refresh it with `ol-dbt inventory observe`",
-            )
+            found = [("unobserved", "not in the QA observation; refresh it with `ol-dbt inventory observe`")]
         else:
             unit = by_key[branch]
             max_age = timedelta(days=unit.data["mirror_max_age_days"]) if qa_strategy(unit) == "mirror" else None
-            found = _condition(state, max_age, observation.observed_at)
-        if found:
-            gaps.append(Gap(branch, table, *found, models=tuple(sorted(models))))
+            found = _conditions(state, max_age, observation.observed_at)
+        gaps.extend(Gap(branch, table, *condition, models=tuple(sorted(models))) for condition in found)
     return gaps
 
 
@@ -423,15 +425,17 @@ def check_qa_scheduled(
 
         partial = set(contract.partial or [])
         gaps = gaps_by_model[node.name]
+        # Waived per gap, not per table: an uncounted mirror past its age
+        # keeps the stale gap.
         waived = {
-            gap.table
+            gap
             for gap in gaps
             if gap.table in partial
             and gap.condition in {"empty", "uncounted"}
             and (state := observation.tables[gap.table]).present
             and state.iceberg
         }
-        if lapsed := [gap for gap in gaps if gap.table not in waived]:
+        if lapsed := [gap for gap in gaps if gap not in waived]:
             report.add(
                 QA_CONTRACT_CHECK,
                 Severity.ERROR,

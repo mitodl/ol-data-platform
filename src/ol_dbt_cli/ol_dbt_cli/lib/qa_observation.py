@@ -118,6 +118,21 @@ def _read_metadata(s3: Any, location: str) -> dict[str, Any]:
     return json.loads(body)
 
 
+class UncountedTableError(Exception):
+    """A table whose rows the observation can't count, for a reason it recognizes.
+
+    Raised only for equality deletes, a snapshot missing a record total, and a
+    schema with no column to scan. Anything else (corrupt metadata, an
+    unreadable data file) is not one of these and aborts the observation, so it
+    can't be recorded as an uncounted gap and waived.
+    """
+
+    def __init__(self, message: str, taken_at: datetime | None = None) -> None:
+        super().__init__(message)
+        self.taken_at = taken_at
+        """The snapshot's time, when the snapshot was found before the count failed."""
+
+
 @dataclass(frozen=True)
 class _SnapshotSummary:
     records: int
@@ -131,26 +146,28 @@ def _current_snapshot(metadata: dict[str, Any]) -> _SnapshotSummary | None:
 
     The totals are optional summary statistics in the Iceberg spec. Defaulting
     any of them to 0 would miscount silently (a populated table recorded as
-    empty could be baselined as a QA gap), so a snapshot without them fails the
-    observation. So does one with equality deletes: an equality delete row can
-    remove any number of rows, and pyiceberg cannot apply them in a scan.
+    empty could be baselined as a QA gap), so a snapshot without them can't be
+    counted. Nor can one with equality deletes: an equality delete row can
+    remove any number of rows, and pyiceberg cannot apply them in a scan. Both
+    raise :class:`UncountedTableError` carrying the snapshot's time.
     """
     current = metadata.get("current-snapshot-id")
     for snapshot in metadata.get("snapshots") or []:
         if snapshot["snapshot-id"] == current:
             summary = snapshot.get("summary") or {}
             where = f"snapshot {current} of {metadata.get('location')}"
+            taken_at = datetime.fromtimestamp(snapshot["timestamp-ms"] / 1000, tz=UTC)
             for statistic in ("total-records", "total-position-deletes", "total-equality-deletes"):
                 if statistic not in summary:
                     msg = f"{where} has no {statistic} statistic"
-                    raise ValueError(msg)
+                    raise UncountedTableError(msg, taken_at)
             if int(summary["total-equality-deletes"]):
                 msg = f"{where} has equality deletes, so its row count cannot be read"
-                raise ValueError(msg)
+                raise UncountedTableError(msg, taken_at)
             return _SnapshotSummary(
                 records=int(summary["total-records"]),
                 position_deletes=int(summary["total-position-deletes"]),
-                taken_at=datetime.fromtimestamp(snapshot["timestamp-ms"] / 1000, tz=UTC),
+                taken_at=taken_at,
             )
     return None
 
@@ -180,7 +197,7 @@ def _count_column(schema: Schema, location: str) -> str:
     primitives = [field for field in schema.fields if field.field_type.is_primitive]
     if not primitives:
         msg = f"{location} has no top-level primitive column to count its rows by"
-        raise ValueError(msg)
+        raise UncountedTableError(msg)
     return min(primitives, key=lambda field: isinstance(field.field_type, StringType | BinaryType)).name
 
 
@@ -208,8 +225,9 @@ def observe_glue(tables: set[str], database: str = QA_GLUE_DATABASE, region: str
 
     A table whose rows can't be counted (equality deletes, a snapshot without
     its record totals, no primitive column to scan) is recorded with an
-    ``error`` instead of aborting the observation, so one such table doesn't
-    hide every other table's state. AWS errors still abort.
+    ``error`` and its snapshot time instead of aborting the observation, so one
+    such table doesn't hide every other table's state. AWS errors, corrupt
+    metadata and unreadable data files still abort.
     """
     import boto3  # noqa: PLC0415
 
@@ -230,17 +248,18 @@ def observe_glue(tables: set[str], database: str = QA_GLUE_DATABASE, region: str
         if params.get("table_type", "").upper() != "ICEBERG":
             return TableState(present=True)
         location = params["metadata_location"]
+        metadata = _read_metadata(s3, location)
+        # An uncounted table keeps its snapshot time, so a stale mirror copy is
+        # still caught when its rows can't be counted.
         try:
-            snapshot = _current_snapshot(_read_metadata(s3, location))
-        except ValueError as error:
-            return TableState(present=True, iceberg=True, error=str(error))
+            snapshot = _current_snapshot(metadata)
+        except UncountedTableError as error:
+            return TableState(present=True, iceberg=True, snapshot_at=error.taken_at, error=str(error))
         if snapshot is None:
             return TableState(present=True, iceberg=True)
-        # A scan failure still knows the snapshot's time, so a stale mirror
-        # copy is caught even when its rows can't be counted.
         try:
             rows = _live_rows(snapshot, lambda: _scan_row_count(location, region))
-        except ValueError as error:
+        except UncountedTableError as error:
             return TableState(present=True, iceberg=True, snapshot_at=snapshot.taken_at, error=str(error))
         return TableState(present=True, iceberg=True, rows=rows, snapshot_at=snapshot.taken_at)
 

@@ -130,7 +130,7 @@ treatment:
 | Finding | Cause | Severity | Baselineable |
 |---|---|---|---|
 | Model declares a `qa_branch` absent from the inventory, or whose `strategies.qa` is `omit` | Declaration contradicts declaration | `ERROR` | **No** |
-| Model declares a `qa_branch` whose strategy is `ingest`/`mirror`, but the unit is empty or the mirror is past `mirror_max_age_days` | Operational lapse upstream | `ERROR` if new, `INFO` if baselined | **Yes** |
+| Model declares a `qa_branch` whose strategy is `ingest`/`mirror`, but the unit is empty, a table's rows can't be counted (uncounted), or the mirror is past `mirror_max_age_days` | Operational lapse upstream | `ERROR` if new, `INFO` if baselined | **Yes** |
 
 The first is a spec bug. It is always fixable by editing text, needs no ingestion work, and
 cannot be caused by an upstream outage — so there is no legitimate reason to tolerate it and

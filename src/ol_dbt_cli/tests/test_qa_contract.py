@@ -37,6 +37,7 @@ from ol_dbt_cli.lib.qa_observation import (
     OBSERVATION_FILENAME,
     Observation,
     TableState,
+    UncountedTableError,
     _count_column,
     _current_snapshot,
     _live_rows,
@@ -480,6 +481,21 @@ class TestQaScheduled:
             ("dim_user", f"is tagged {QA_SCHEDULED_TAG} but reads 1 table(s) QA does not hold or could not count")
         ]
 
+    def test_partial_uncounted_mirror_past_its_age_is_an_error(self) -> None:
+        # The waiver covers the uncounted gap only; the expired copy still fails.
+        state = TableState(
+            present=True, iceberg=True, snapshot_at=OBSERVED_AT - timedelta(days=91), error="has equality deletes"
+        )
+        meta = DECLARED | {"qa_partial_tables": ["raw__emeritus__bigquery__api_enrollments"]}
+        report = ValidationReport()
+        registry = _dag(meta)
+        registry.nodes["model.pkg.dim_user"].tags = [QA_SCHEDULED_TAG]
+        check_qa_scheduled(registry, UNITS, _observation(raw__emeritus__bigquery__api_enrollments=state), report)
+        assert [(i.model, i.message) for i in report.issues] == [
+            ("dim_user", f"is tagged {QA_SCHEDULED_TAG} but reads 1 table(s) QA does not hold or could not count")
+        ]
+        assert "past mirror_max_age_days" in report.issues[0].detail
+
     def test_partial_table_does_not_excuse_another_of_its_branch(self) -> None:
         # The reason a lapse is harmless is specific to how the model reads that
         # table, so an ancestor newly reading another empty table of the branch fails.
@@ -634,6 +650,16 @@ class TestQaGaps:
             ("xpro/app_postgres raw__xpro__app__postgres__auth_user: uncounted", error)
         ]
 
+    def test_uncounted_mirror_past_its_age_is_also_stale(self) -> None:
+        state = TableState(
+            present=True, iceberg=True, snapshot_at=OBSERVED_AT - timedelta(days=91), error="has equality deletes"
+        )
+        gaps = qa_gaps(_dag(DECLARED), UNITS, _observation(raw__emeritus__bigquery__api_enrollments=state))
+        assert [g.key for g in gaps] == [
+            "emeritus/bigquery raw__emeritus__bigquery__api_enrollments: uncounted",
+            "emeritus/bigquery raw__emeritus__bigquery__api_enrollments: stale",
+        ]
+
     def test_stale_mirror(self) -> None:
         old = TableState(present=True, iceberg=True, rows=5, snapshot_at=OBSERVED_AT - timedelta(days=91))
         gaps = qa_gaps(_dag(DECLARED), UNITS, _observation(raw__emeritus__bigquery__api_enrollments=old))
@@ -770,20 +796,20 @@ class TestObservation:
 
     def test_equality_deletes_fail_instead_of_over_counting(self) -> None:
         metadata = self._one_snapshot(self._totals(10, equality_deletes=3))
-        with pytest.raises(ValueError, match="has equality deletes"):
+        with pytest.raises(UncountedTableError, match="has equality deletes"):
             _current_snapshot(metadata)
 
     @pytest.mark.parametrize("statistic", ["total-records", "total-position-deletes", "total-equality-deletes"])
     def test_missing_total_fails_instead_of_miscounting(self, statistic: str) -> None:
         summary = {key: value for key, value in self._totals(5).items() if key != statistic}
-        with pytest.raises(ValueError, match=f"has no {statistic} statistic"):
+        with pytest.raises(UncountedTableError, match=f"has no {statistic} statistic"):
             _current_snapshot(self._one_snapshot(summary))
 
     def test_a_schema_without_a_primitive_column_names_the_table(self) -> None:
         schema = Schema(
             NestedField(1, "tags", ListType(2, StringType(), element_required=False), required=False),
         )
-        with pytest.raises(ValueError, match="s3://lake/raw/t has no top-level primitive column"):
+        with pytest.raises(UncountedTableError, match="s3://lake/raw/t has no top-level primitive column"):
             _count_column(schema, "s3://lake/raw/t")
 
     @pytest.mark.parametrize(
@@ -950,6 +976,31 @@ class TestObserveGlue:
         assert uncounted_tables(observation) == [
             "equality: snapshot 1 of s3://lake/raw/eq has equality deletes, so its row count cannot be read"
         ]
+        # The snapshot time survives, so the copy is still checked for staleness.
+        assert observation.tables["equality"].snapshot_at == datetime.fromtimestamp(0, tz=UTC)
+
+    @pytest.mark.parametrize("corrupt", ["metadata", "scan"])
+    def test_an_unreadable_table_aborts_the_observation(
+        self, corrupt: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Only the recognized reasons are recorded as uncounted, where
+        # qa_partial_tables could waive them; a table dbt can't read must fail.
+        location = _table_with_position_deletes(tmp_path)
+        key = urlparse(location).path
+        body = b"{not json" if corrupt == "metadata" else Path(key).read_bytes()
+        glue = _FakeGlue([{"Name": "t", "Parameters": {"table_type": "ICEBERG", "metadata_location": location}}])
+        monkeypatch.setattr(
+            boto3, "client", lambda service, **_kwargs: {"glue": glue, "s3": _FakeS3({key: body})}[service]
+        )
+
+        def unreadable_data_file(*_args: Any) -> int:
+            msg = "Parquet magic bytes not found in footer"
+            raise pa.ArrowInvalid(msg)
+
+        monkeypatch.setattr(qa_observation, "_scan_row_count", unreadable_data_file)
+
+        with pytest.raises(ValueError):  # noqa: PT011 (JSONDecodeError and ArrowInvalid are both ValueErrors)
+            observe_glue({"t"})
 
     def test_a_scan_failure_keeps_the_snapshot_time(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         # So a mirror copy that can't be counted is still checked for staleness.
@@ -960,7 +1011,7 @@ class TestObserveGlue:
 
         def no_primitive_column(*_args: Any) -> int:
             msg = "has no top-level primitive column"
-            raise ValueError(msg)
+            raise UncountedTableError(msg)
 
         monkeypatch.setattr(qa_observation, "_scan_row_count", no_primitive_column)
 
