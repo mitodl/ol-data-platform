@@ -57,7 +57,7 @@
 {% endmacro %}
 
 
-{% macro deduplicate_raw_table(raw_table=none, order_by=none, partition_columns='id', first_by=none, then_by=none, source_cte='source', snapshot_by=none) %}
+{% macro deduplicate_raw_table(raw_table=none, order_by=none, partition_columns='id', first_by=none, then_by=none, source_cte='source', snapshot_by=none, method='window', columns=none) %}
     {#
         Collapse duplicate raw rows to the most recent copy per record key, emitting a
         `most_recent_<source_cte>` CTE (`most_recent_source` by default) for the model
@@ -92,6 +92,23 @@
         load, and `replace` leaves one row per key by construction. The dedup step
         exists for Airbyte's "Incremental Sync - Append" mode.
 
+        `method='aggregate'` keeps the same row per key with a GROUP BY instead of
+        the row_number() window, for the raw tables too big to rebuild from with
+        the window on StarRocks. The window sorts every raw row, and StarRocks
+        spills that sort in full; the aggregate holds one row per key. Each row is
+        packed into a ROW and the newest is kept with max_by, so a key's columns
+        always come from one raw row. A key whose ordering values are all null
+        keeps an arbitrary row, as the window does. An ordering of more than one
+        column becomes one aggregation per column, from the last tie-breaker to
+        the leading column, because StarRocks' max_by only orders by a scalar.
+        Ties on the whole ordering pick an arbitrary row, as the window does. The
+        output has the source's columns and no row_num.
+        The aggregate needs the source CTE's column list: `columns`, or by default
+        the columns of `raw_table`'s relation, for a `source_cte` that selects
+        `*` from it. Where those columns can't be read (no relation, as in
+        sqlfluff's in-memory DuckDB target), it falls back to the window, which
+        keeps the same rows. `snapshot_by` is not supported with it.
+
         There is deliberately no default ordering column. The old default was
         `_airbyte_extracted_at`, which is how a model could acquire a dependency on
         Airbyte's metadata without anyone writing it down -- and keep it silently after
@@ -121,6 +138,20 @@
     {%- set tie_breakers = ([] if then_by is none else ([then_by] if then_by is string else then_by)) %}
     {%- set ordering = ([first_by] if first_by is not none else []) + resolved_columns + tie_breakers %}
     {%- set dedup_input = source_cte ~ '_snapshot' if snapshot_by is not none else source_cte %}
+    {%- if method == 'aggregate' and columns is none and raw_table is not none %}
+    {%- set columns = deduplicate_source_columns(raw_table) %}
+    {%- if not columns %}
+    {%- do log("deduplicate_raw_table: no columns found for " ~ raw_table ~ ", deduplicating with the window method.", info=execute) %}
+    {%- set method = 'window' %}
+    {%- endif %}
+    {%- endif %}
+    {%- if method == 'aggregate' and snapshot_by is not none %}
+    {{ exceptions.raise_compiler_error("deduplicate_raw_table: snapshot_by is not supported with method='aggregate'.") }}
+    {%- elif method == 'aggregate' %}
+    {{ deduplicate_by_aggregate(raw_table, partition_columns, ordering, source_cte, columns) }}
+    {%- elif method != 'window' %}
+    {{ exceptions.raise_compiler_error("deduplicate_raw_table: method must be 'window' or 'aggregate', not '" ~ method ~ "'.") }}
+    {%- else %}
     {%- if snapshot_by is not none %}
     , {{ source_cte }}_snapshot_ranked as (
         select
@@ -158,4 +189,87 @@
         where row_num = 1
     )
     {%- endif %}
+    {%- endif %}
 {% endmacro %}
+
+
+{% macro deduplicate_by_aggregate(raw_table, partition_columns, ordering, source_cte, columns) %}
+    {#- The aggregate method of deduplicate_raw_table; see its notes. -#}
+    {%- if columns is none -%}
+        {{ exceptions.raise_compiler_error(
+            "deduplicate_raw_table: method='aggregate' needs `columns` or `raw_table` to list the source's columns."
+        ) }}
+    {%- endif -%}
+    {%- set key_columns = [] -%}
+    {%- for column in partition_columns.split(',') -%}
+        {%- do key_columns.append(column | trim) -%}
+    {%- endfor -%}
+    {%- set key_names = key_columns | map('replace', '"', '') | map('replace', '`', '') | map('lower') | list -%}
+    {#- Key columns come from the GROUP BY, so only the rest are packed. -#}
+    {%- set packed_columns = [] -%}
+    {%- for column in columns if column | lower not in key_names -%}
+        {%- do packed_columns.append(column) -%}
+    {%- endfor -%}
+    {%- set packed_names = packed_columns | map('lower') | list -%}
+    {%- set key_list = key_columns | join(', ') %}
+    , {{ source_cte }}_packed as (
+        select
+            {{ key_list }}
+            {%- for column in ordering %}
+            , {{ column }} as dedup_order_{{ loop.index }}
+            {%- endfor %}
+            , row({% for column in packed_columns %}{{ adapter.quote(column) }}{% if not loop.last %}, {% endif %}{% endfor %}) as dedup_row
+        from {{ source_cte }}
+    )
+    {%- set previous = namespace(cte=source_cte ~ '_packed') %}
+    {%- for level in range(ordering | length, 0, -1) %}
+    {%- set carried = range(1, level) | list %}
+    , {{ source_cte }}_dedup_{{ level }} as (
+        select
+            {{ key_list }}
+            {%- for index in carried %}
+            , dedup_order_{{ index }}
+            {%- endfor %}
+            , coalesce(max_by(dedup_row, dedup_order_{{ level }}), any_value(dedup_row)) as dedup_row
+        from {{ previous.cte }}
+        group by {{ key_list }}{% for index in carried %}, dedup_order_{{ index }}{% endfor %}
+    )
+    {%- set previous.cte = source_cte ~ '_dedup_' ~ level %}
+    {%- endfor %}
+    , most_recent_{{ source_cte }} as (
+        select
+        {%- for column in columns %}
+            {%- if column | lower in key_names %}
+            {{ adapter.quote(column) }}
+            {%- else %}
+            {{ dedup_row_field('dedup_row', packed_names.index(column | lower) + 1) }} as {{ adapter.quote(column) }}
+            {%- endif %}{% if not loop.last %},{% endif %}
+        {%- endfor %}
+        from {{ previous.cte }}
+    )
+{% endmacro %}
+
+
+{% macro deduplicate_source_columns(raw_table) %}
+    {#-
+        The raw table's columns, in order. Its own macro so a unit test can
+        override it: there source() names the fixture CTE, which has no relation
+        to read columns from.
+    -#}
+    {%- do return(adapter.get_columns_in_relation(source('ol_warehouse_raw_data', raw_table)) | map(attribute='name') | list) -%}
+{% endmacro %}
+
+
+{% macro dedup_row_field(row_expression, position) %}
+    {{- return(adapter.dispatch('dedup_row_field')(row_expression, position)) -}}
+{% endmacro %}
+
+{#- Trino and DuckDB read an anonymous ROW's fields by 1-based subscript. -#}
+{% macro default__dedup_row_field(row_expression, position) -%}
+    {{ row_expression }}[{{ position }}]
+{%- endmacro %}
+
+{#- StarRocks names an anonymous ROW's fields col1, col2, ... -#}
+{% macro starrocks__dedup_row_field(row_expression, position) -%}
+    {{ row_expression }}.col{{ position }}
+{%- endmacro %}

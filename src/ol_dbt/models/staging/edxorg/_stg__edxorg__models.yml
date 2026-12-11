@@ -1508,6 +1508,8 @@ unit_tests:
       is_incremental: true
       stored_dlt_load_id: "1791300000.000000"
       stored_column_exists: false
+      deduplicate_source_columns: [id, student_id, course_id, module_id, module_type,
+        state, done, grade, max_grade, created, modified, _file_modified_at, _dlt_load_id]
   given:
   - input: source('ol_warehouse_raw_data', 'raw__edxorg__s3__tables__courseware_studentmodule')
     rows:
@@ -1624,6 +1626,8 @@ unit_tests:
       is_incremental: true
       stored_dlt_load_id: "1791300000.000000"
       stored_column_exists: true
+      deduplicate_source_columns: [id, student_id, course_id, module_id, module_type,
+        state, done, grade, max_grade, created, modified, _file_modified_at, _dlt_load_id]
   given:
   - input: source('ol_warehouse_raw_data', 'raw__edxorg__s3__tables__courseware_studentmodule')
     rows:
@@ -1648,3 +1652,51 @@ unit_tests:
     rows:
     - {studentmodule_id: 91, coursestructure_block_id: a, studentmodule_load_id: '1791305000.000000'}
     - {studentmodule_id: 3, coursestructure_block_id: c, studentmodule_load_id: '1791305000.000000'}
+- name: test_stg__edxorg__s3__tracking_logs__user_activity_keeps_one_whole_row_per_event
+  description: >
+    Rows of one event are deduplicated by the aggregate method. t1's newer
+    extraction wins on the leading column, t2's tie on extraction is broken by
+    the source file's mtime, and t3 has no ordering values but keeps its row.
+    Each row's page, ip and host differ, so a winner assembled from more than
+    one raw row would show.
+  model: stg__edxorg__s3__tracking_logs__user_activity
+  overrides:
+    macros:
+      is_incremental: false
+      deduplicate_source_columns: [username, context, event_source, event_type, name,
+        event, page, session, ip, host, time, agent, accept_language, referer, log_file,
+        _airbyte_extracted_at, _ab_source_file_last_modified]
+  given:
+  - input: source('ol_warehouse_raw_data', 'raw__edxorg__s3__tracking_logs')
+    format: sql
+    rows: |
+      select
+          'learner' as username
+          , '{"user_id": 5, "course_id": "course-v1:MITx+6.002x+1T2026"}' as context
+          , 'browser' as event_source
+          , 'page_view' as event_type
+          , 'page_view' as name
+          , '{}' as event
+          , page
+          , 's' as session
+          , ip
+          , host
+          , "time"
+          , 'agent' as agent
+          , 'en' as accept_language
+          , '' as referer
+          , 'log' as log_file
+          , cast(extracted_at as timestamp) as _airbyte_extracted_at
+          , file_modified as _ab_source_file_last_modified
+      from (values
+          ('t1-old', '1.1.1.1', 'h1', '2026-01-01 10:00:00.000000+00:00', '2026-02-01 00:00:00', '2026-01-05 00:00:00')
+          , ('t1-new', '1.1.1.2', 'h2', '2026-01-01 10:00:00.000000+00:00', '2026-02-02 00:00:00', '2026-01-01 00:00:00')
+          , ('t2-newer-file', '2.2.2.1', 'h3', '2026-01-02 10:00:00.000000+00:00', '2026-02-02 00:00:00', '2026-01-03 00:00:00')
+          , ('t2-older-file', '2.2.2.2', 'h4', '2026-01-02 10:00:00.000000+00:00', '2026-02-02 00:00:00', '2026-01-01 00:00:00')
+          , ('t3-only', '3.3.3.3', 'h5', '2026-01-03 10:00:00.000000+00:00', null, null)
+      ) as raw (page, ip, host, "time", extracted_at, file_modified)
+  expect:
+    rows:
+    - {useractivity_page_url: t1-new, useractivity_ip: 1.1.1.2, useractivity_http_host: h2}
+    - {useractivity_page_url: t2-newer-file, useractivity_ip: 2.2.2.1, useractivity_http_host: h3}
+    - {useractivity_page_url: t3-only, useractivity_ip: 3.3.3.3, useractivity_http_host: h5}

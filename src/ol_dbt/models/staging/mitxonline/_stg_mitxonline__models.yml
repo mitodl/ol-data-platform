@@ -3211,6 +3211,9 @@ unit_tests:
   overrides:
     macros:
       is_incremental: false
+      deduplicate_source_columns: [username, context, event_source, event_type, name,
+        event, page, session, ip, host, time, agent, accept_language, referer, log_file,
+        _source_file, _file_modified_at, _dlt_load_id, environment]
   given:
   - input: source('ol_warehouse_raw_data', 'raw__mitxonline__openedx__tracking_log_events')
     rows:

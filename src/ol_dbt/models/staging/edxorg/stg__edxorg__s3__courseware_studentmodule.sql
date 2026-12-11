@@ -32,7 +32,11 @@ with source as (
     where {{ dlt_load_id_window(stored_load_id) }}
 )
 
-{{ deduplicate_raw_table(raw_table='raw__edxorg__s3__tables__courseware_studentmodule', partition_columns = 'course_id, student_id, module_id') }}
+{{ deduplicate_raw_table(
+    raw_table='raw__edxorg__s3__tables__courseware_studentmodule'
+    , partition_columns='course_id, student_id, module_id'
+    , method='aggregate'
+) }}
 -- The newest load this build read, stored on every row it writes as the next build's
 -- watermark. A row's own load id would not move it for a load whose rows all lose.
 , batch_load as (

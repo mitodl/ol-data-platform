@@ -69,7 +69,7 @@ with source as (
 )
 
 --- this is needed for the initial dbt run to deduplicate the data from raw table
-{{ deduplicate_raw_table(raw_table=raw_table, partition_columns = 'id') }}
+{{ deduplicate_raw_table(raw_table=raw_table, partition_columns='id', method='aggregate') }}
 , cleaned as (
 
     select
@@ -353,6 +353,7 @@ with source as (
 {{ deduplicate_raw_table(
     raw_table=raw_table
     , partition_columns = 'username, context, event_source, event_type, event, ' ~ adapter.quote('time')
+    , method='aggregate'
 ) }}
 , cleaned as (
     select
