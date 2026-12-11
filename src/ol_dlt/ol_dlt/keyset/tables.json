@@ -103,8 +103,24 @@
     ],
     "mitlearn/app_postgres": [
       {
+        "table": "channels_channel",
+        "key": "id"
+      },
+      {
+        "table": "channels_channelunitdetail",
+        "key": "channel_id"
+      },
+      {
         "table": "content_feedback_contentfeedback",
         "key": "id"
+      },
+      {
+        "table": "learning_resources_learningresourceofferor",
+        "key": "code"
+      },
+      {
+        "table": "learning_resources_learningresourceplatform",
+        "key": "code"
       },
       {
         "table": "learning_resources_learningresourcetopic",
