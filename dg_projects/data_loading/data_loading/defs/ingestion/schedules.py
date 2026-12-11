@@ -264,7 +264,7 @@ hubspot_ingest_schedules = [
 ]
 # Defined only where the assets are (see ZENDESK_DLT_ENVIRONMENTS). Daily, the
 # cadence of the Airbyte connection "Zendesk Support → S3 Data Lake" (inventory
-# unit zendesk/api, sync_interval_hours: 24), offset from the Mailgun load. It
+# unit zendesk/api, synced every 24 hours), offset from the Mailgun load. It
 # deploys stopped, and the production cutover starts it after the first
 # hand-run load is compared with the Airbyte archive.
 zendesk_ingest_schedule = (

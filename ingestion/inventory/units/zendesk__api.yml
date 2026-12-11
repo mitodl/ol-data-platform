@@ -9,103 +9,69 @@ strategies:
   qa: mirror
   local: fixture
 mirror_max_age_days: 90
-loader: airbyte
+loader: dlt
 table_prefix: raw__thirdparty__zendesk_support__
-# brands and organizations are read whole on each sync, so a record missing
-# from one was deleted. users syncs incrementally and never drops a row from
-# raw; a deleted user shows in its own `active` and `permanently_deleted`.
-# macros also syncs incrementally, so a macro deleted in Zendesk stays in raw as
-# its last version and its history snapshot records no delete.
-# Live in production on the Airbyte tables ahead of the dlt cutover, which needs
-# at least one load cycle of history first (INGESTION_INVENTORY_SPEC.md, "10.4
-# Keeping history across a production cutover").
+# The modeled tables dlt replaces (brands, groups, macros, organizations,
+# ticket_fields and users) are read whole on each load, so a record missing from
+# one was deleted. Under Airbyte, groups, macros and ticket_fields synced
+# incrementally and kept every record they had seen, so the first dlt load drops
+# those Zendesk had deleted, and the macros snapshot records each one as a delete
+# at the cutover. groups and ticket_fields were append tables, so their history
+# starts with the first dlt load and their earlier versions are in the archive.
+# users reads the same export Airbyte did, which returns a deleted user with
+# `active` false and `permanently_deleted` set, so most deleted users stay in raw
+# and their snapshot rows record the change, not a delete.
 history:
   absence: deleted
   live: true
-# Loads nowhere yet: data_loading builds its assets in CI only. Production is
-# still the Airbyte connection below. The dlt source loads every table listed
-# here, so deleting the connection stops none of them; articles, sections and
-# categories come from every brand's Help Center, each row with its brand_id
-# (Airbyte reads the default brand's alone). The configuration and list tables
-# are replaced on each load; the ticket, event, audit, identity, activity and
-# search tables append (ol_dlt.sources.zendesk says which and why). Their first
-# load reads the whole account, which for the ticket event and metric event
-# exports (10 requests a minute) takes hours, except ticket_audits_per_ticket and
-# side_conversations, which start ZENDESK_PER_TICKET_START (default 30 days)
-# back. The dlt tables keep these names, so the cutover archives and compares
-# them (INGESTION_INVENTORY_SPEC.md "An appending dlt source gets tables of its
-# own too"), and every Airbyte table's Glue entry has to go, modeled or not.
-# unregister-airbyte refuses an api unit, so the entries are removed by hand,
-# after saving each one's location and metadata location to a backup file.
+  markers:
+  - at: 2026-12-11T19:18Z
+    kind: airbyte_archive
+    note: 29 Airbyte raw tables copied to airbyte_archive__* before the dlt cutover.
+  # The archive's time: the Airbyte connection was paused before it and the first
+  # dlt load runs after it, so every version from here on is dlt's.
+  - at: 2026-12-11T19:18Z
+    kind: loader_cutover
+    note: Production loads move from the Airbyte connection to the dlt source.
+# Every environment that loads this unit does so with dlt (ZENDESK_DLT_ENVIRONMENTS)
+# since the production cutover. The Airbyte connection "Zendesk Support → S3 Data
+# Lake" that loaded production before it is paused, and its tables were archived
+# into ol_warehouse_production_history (`airbyte_archive` marker above). The
+# tables keep the Airbyte names. articles, sections and categories come from
+# every brand's Help Center, each row with its brand_id (Airbyte read the default
+# brand's alone). The configuration and list tables are replaced on each load;
+# the ticket, event, audit, identity, activity and search tables append
+# (ol_dlt.sources.zendesk says which and why), and staging keeps each id's row
+# from the newest `_dlt_load_id`. Staging builds after each load
+# (`staging: after_load`): the load starts at 05:50 UTC and reads the whole users
+# export at 10 requests a minute, so it can finish after non_airbyte_staging_daily
+# (06:00 UTC), which would leave staging a day behind.
 dlt:
   source_module: ol_dlt.sources.zendesk
   write_disposition: append
-airbyte:
-  source_kind: source-zendesk-support
-  replication_method: n/a
-  connections:
-  - environment: production
-    name: Zendesk Support → S3 Data Lake
-    status: active
-    sync_interval_hours: 24
-    streams:
-    - account_attributes
-    - articles
-    - brands
-    - categories
-    - group_memberships
-    - groups
-    - macros
-    - organizations
-    - satisfaction_ratings
-    - sections
-    - side_conversations
-    - sla_policies
-    - tags
-    - ticket_activities
-    - ticket_audits
-    - ticket_audits_per_ticket
-    - ticket_comments
-    - ticket_events
-    - ticket_fields
-    - ticket_forms
-    - ticket_metric_events
-    - ticket_metrics
-    - ticket_skips
-    - tickets
-    - tickets_search
-    - topics
-    - user_fields
-    - user_identities
-    - users
+  staging: after_load
 tables:
 - name: account_attributes
   raw_table: raw__thirdparty__zendesk_support__account_attributes
   sync_mode: full_refresh_overwrite
-  cursor_field:
-  - ''
   primary_key:
   - - id
   modeled: false
 - name: articles
   raw_table: raw__thirdparty__zendesk_support__articles
   sync_mode: full_refresh_overwrite
-  cursor_field:
-  - updated_at
   primary_key:
   - - id
   modeled: false
 - name: brands
   raw_table: raw__thirdparty__zendesk_support__brands
   sync_mode: full_refresh_overwrite
-  cursor_field:
-  - ''
   primary_key:
   - - id
   modeled: true
   mirror:
     columns:
-      _airbyte_extracted_at: copy
+      _dlt_load_id: copy
       id: copy
       url: copy
       name: copy
@@ -121,30 +87,24 @@ tables:
 - name: categories
   raw_table: raw__thirdparty__zendesk_support__categories
   sync_mode: full_refresh_overwrite
-  cursor_field:
-  - ''
   primary_key:
   - - id
   modeled: false
 - name: group_memberships
   raw_table: raw__thirdparty__zendesk_support__group_memberships
-  sync_mode: incremental_append
-  cursor_field:
-  - updated_at
+  sync_mode: full_refresh_overwrite
   primary_key:
   - - id
   modeled: false
 - name: groups
   raw_table: raw__thirdparty__zendesk_support__groups
-  sync_mode: incremental_append
-  cursor_field:
-  - updated_at
+  sync_mode: full_refresh_overwrite
   primary_key:
   - - id
   modeled: true
   mirror:
     columns:
-      _airbyte_extracted_at: copy
+      _dlt_load_id: copy
       id: copy
       url: copy
       name: copy
@@ -156,15 +116,13 @@ tables:
       description: copy
 - name: macros
   raw_table: raw__thirdparty__zendesk_support__macros
-  sync_mode: incremental_deduped_history
-  cursor_field:
-  - updated_at
+  sync_mode: full_refresh_overwrite
   primary_key:
   - - id
   modeled: true
   mirror:
     columns:
-      _airbyte_extracted_at: copy
+      _dlt_load_id: copy
       id: copy
       url: copy
       title: copy
@@ -180,14 +138,12 @@ tables:
 - name: organizations
   raw_table: raw__thirdparty__zendesk_support__organizations
   sync_mode: full_refresh_overwrite
-  cursor_field:
-  - updated_at
   primary_key:
   - - id
   modeled: true
   mirror:
     columns:
-      _airbyte_extracted_at: copy
+      _dlt_load_id: copy
       id: copy
       url: copy
       name: copy
@@ -202,23 +158,19 @@ tables:
       shared_comments: copy
 - name: satisfaction_ratings
   raw_table: raw__thirdparty__zendesk_support__satisfaction_ratings
-  sync_mode: incremental_deduped_history
-  cursor_field:
-  - updated_at
+  sync_mode: full_refresh_overwrite
   primary_key:
   - - id
   modeled: false
 - name: sections
   raw_table: raw__thirdparty__zendesk_support__sections
   sync_mode: full_refresh_overwrite
-  cursor_field:
-  - ''
   primary_key:
   - - id
   modeled: false
 - name: side_conversations
   raw_table: raw__thirdparty__zendesk_support__side_conversations
-  sync_mode: incremental_deduped_history
+  sync_mode: incremental_append
   cursor_field:
   - updated_at
   primary_key:
@@ -226,17 +178,13 @@ tables:
   modeled: false
 - name: sla_policies
   raw_table: raw__thirdparty__zendesk_support__sla_policies
-  sync_mode: incremental_append
-  cursor_field:
-  - updated_at
+  sync_mode: full_refresh_overwrite
   primary_key:
   - - id
   modeled: false
 - name: tags
   raw_table: raw__thirdparty__zendesk_support__tags
   sync_mode: full_refresh_overwrite
-  cursor_field:
-  - ''
   primary_key:
   - - name
   modeled: false
@@ -262,7 +210,7 @@ tables:
 # generated_timestamp, stored as _ab_updated_at.
 - name: ticket_audits_per_ticket
   raw_table: raw__thirdparty__zendesk_support__ticket_audits_per_ticket
-  sync_mode: incremental_deduped_history
+  sync_mode: incremental_append
   cursor_field:
   - _ab_updated_at
   primary_key:
@@ -272,13 +220,13 @@ tables:
   raw_table: raw__thirdparty__zendesk_support__ticket_comments
   sync_mode: incremental_append
   cursor_field:
-  - created_at
+  - timestamp
   primary_key:
   - - id
   modeled: true
   mirror:
     columns:
-      _airbyte_extracted_at: copy
+      _dlt_load_id: copy
       id: copy
       via:
         json_keys:
@@ -297,7 +245,7 @@ tables:
       attachments: nullify
 - name: ticket_events
   raw_table: raw__thirdparty__zendesk_support__ticket_events
-  sync_mode: incremental_deduped_history
+  sync_mode: incremental_append
   cursor_field:
   - timestamp
   primary_key:
@@ -305,15 +253,13 @@ tables:
   modeled: false
 - name: ticket_fields
   raw_table: raw__thirdparty__zendesk_support__ticket_fields
-  sync_mode: incremental_append
-  cursor_field:
-  - updated_at
+  sync_mode: full_refresh_overwrite
   primary_key:
   - - id
   modeled: true
   mirror:
     columns:
-      _airbyte_extracted_at: copy
+      _dlt_load_id: copy
       id: copy
       url: copy
       title: copy
@@ -323,9 +269,7 @@ tables:
       description: copy
 - name: ticket_forms
   raw_table: raw__thirdparty__zendesk_support__ticket_forms
-  sync_mode: incremental_append
-  cursor_field:
-  - updated_at
+  sync_mode: full_refresh_overwrite
   primary_key:
   - - id
   modeled: false
@@ -347,9 +291,7 @@ tables:
   modeled: false
 - name: ticket_skips
   raw_table: raw__thirdparty__zendesk_support__ticket_skips
-  sync_mode: incremental_append
-  cursor_field:
-  - updated_at
+  sync_mode: full_refresh_overwrite
   primary_key:
   - - id
   modeled: false
@@ -363,7 +305,7 @@ tables:
   modeled: true
   mirror:
     columns:
-      _airbyte_extracted_at: copy
+      _dlt_load_id: copy
       id: copy
       url: copy
       via:
@@ -409,7 +351,7 @@ tables:
 # return stale indexed values, so `tickets` stays the modeled one.
 - name: tickets_search
   raw_table: raw__thirdparty__zendesk_support__tickets_search
-  sync_mode: incremental_deduped_history
+  sync_mode: incremental_append
   cursor_field:
   - updated_at
   primary_key:
@@ -418,22 +360,18 @@ tables:
 - name: topics
   raw_table: raw__thirdparty__zendesk_support__topics
   sync_mode: full_refresh_overwrite
-  cursor_field:
-  - updated_at
   primary_key:
   - - id
   modeled: false
 - name: user_fields
   raw_table: raw__thirdparty__zendesk_support__user_fields
   sync_mode: full_refresh_overwrite
-  cursor_field:
-  - ''
   primary_key:
   - - id
   modeled: false
 - name: user_identities
   raw_table: raw__thirdparty__zendesk_support__user_identities
-  sync_mode: incremental_deduped_history
+  sync_mode: incremental_append
   cursor_field:
   - updated_at
   primary_key:
@@ -441,15 +379,13 @@ tables:
   modeled: false
 - name: users
   raw_table: raw__thirdparty__zendesk_support__users
-  sync_mode: incremental_deduped_history
-  cursor_field:
-  - updated_at
+  sync_mode: full_refresh_overwrite
   primary_key:
   - - id
   modeled: true
   mirror:
     columns:
-      _airbyte_extracted_at: copy
+      _dlt_load_id: copy
       id: copy
       url: copy
       name: redact

@@ -1025,6 +1025,41 @@ def test_ticket_audits_stop_at_the_first_page_older_than_the_cursor(
     }
 
 
+@pytest.mark.integration
+def test_a_second_ticket_audits_load_appends_only_the_new_audits(
+    fake_zendesk: FakeZendesk, test_profile: Path
+) -> None:
+    """The resource yields a whole page before checking it against the cursor.
+
+    The second load reads the cursor's own audit again, then a page of older
+    ones before it stops, and dlt's incremental drops both.
+    """
+    pipeline = config.pipeline_for("zendesk")
+
+    def load() -> None:
+        source = _source().with_resources(zendesk.TICKET_AUDITS_TABLE)
+        assert not pipeline.run(source).has_failed_jobs
+
+    load()
+    fake_zendesk.audits.append(
+        {
+            "id": 405,
+            "ticket_id": 5,
+            "created_at": "2026-11-06T00:00:00Z",
+            "events": [{"type": "Change", "field_name": "status"}],
+        }
+    )
+    fake_zendesk.requests.clear()
+    load()
+
+    # 405 and 404 (the cursor), then 403 and 402, older than it.
+    assert len(fake_zendesk.requests_to("/api/v2/ticket_audits")) == 2  # noqa: PLR2004
+    row_counts = pipeline.last_trace.last_normalize_info.row_counts
+    assert row_counts[zendesk.TICKET_AUDITS_TABLE] == 1
+    ids = pipeline.dataset()[zendesk.TICKET_AUDITS_TABLE].arrow().column("id")
+    assert sorted(ids.to_pylist()) == list(range(400, 406))
+
+
 def test_activities_append_the_ones_newer_than_the_cursor(
     fake_zendesk: FakeZendesk, monkeypatch: pytest.MonkeyPatch
 ) -> None:

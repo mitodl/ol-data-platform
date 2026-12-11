@@ -80,6 +80,22 @@ class ContentFileSource:
     waiting_runs_relation: str | None = None
 
     @property
+    def relations(self) -> tuple[str, ...]:
+        """Every integrations model the source is read from.
+
+        :rtype: tuple[str, ...]
+        """
+        return tuple(
+            relation
+            for relation in (
+                self.files_relation,
+                self.runs_relation,
+                self.waiting_runs_relation,
+            )
+            if relation is not None
+        )
+
+    @property
     def file_columns(self) -> tuple[str, ...]:
         """The files model's columns a document is built from.
 

@@ -24,7 +24,6 @@ from dagster import (
     AssetSelection,
     DagsterInstance,
     Definitions,
-    Failure,
     IOManager,
     MultiPartitionKey,
     build_sensor_context,
@@ -1059,15 +1058,28 @@ def test_sensor_skips_a_source_whose_models_are_not_built(tables):
     assert result.dynamic_partitions_requests[0].partition_keys == [RUN]
 
 
-def test_sensor_fails_on_a_source_with_only_some_models_built(tables):
-    load_sources(tables, **{"block-v1:a": "Text."})
+def test_sensor_skips_a_source_with_only_some_models_built(tables):
+    """QA builds the MITx Online runs model but not its files model."""
     load_empty_xpro_and_ocw(tables)
-    del tables["integrations__learn__content_file_waiting_runs"]
+    load_source(tables, "ocw", content_files(**{"block-v1:a": "Text."}))
+    tables["integrations__learn__mitxonline_runs"] = pl.DataFrame(
+        [{"readable_id": RESOURCE, "run_id": RUN}]
+    )
+    assert "integrations__learn__content_files" not in tables
+    ocw_run = SOURCE_RUNS["ocw"][0]
+    dagster_instance = DagsterInstance.ephemeral()
+    dagster_instance.add_dynamic_partitions("learn_content_file_run", [RUN, ocw_run])
 
-    with pytest.raises(Failure, match="content_file_waiting_runs"):
-        learn_content_file_text_sensor(
-            build_sensor_context(instance=DagsterInstance.ephemeral())
-        )
+    result: Any = learn_content_file_text_sensor(
+        build_sensor_context(instance=dagster_instance)
+    )
+
+    # Only OCW is observed: the registered MITx Online run gets no observation,
+    # so its last version stands and it isn't emptied.
+    (observation,) = result.asset_events
+    assert observation.partition == MultiPartitionKey(
+        {"etl_source": "ocw", "run": ocw_run}
+    )
 
 
 def test_sensor_skips_a_run_id_with_the_partition_separator(tables):
