@@ -1326,13 +1326,16 @@ The cutover:
    means the snapshots hold the archive's state.
 3. Take the archive: `ol-dbt inventory archive <unit> --target production --execute`, and
    record its `airbyte_archive` marker (§10.4 step 3).
-4. Delete the unit's production Airbyte connections, then reload the lakehouse code location.
-   Pausing is not enough: lakehouse loads every connection whose name ends in
-   `S3 Data Lake`, paused or not (`connection_selector_fn` in `lakehouse/definitions.py`),
-   and its assets carry the same keys as the dlt assets in data_loading. Dagster only warns
-   about a key materialized in two code locations ("Only one MATERIALIZATION node is allowed
-   per asset key") and does not refuse it. The archive is the record of what those
-   connections loaded.
+4. Reload the lakehouse code location, and confirm it no longer has the connections' asset
+   group. Lakehouse builds assets only for `active` connections whose name ends in
+   `S3 Data Lake` (`AirbyteOSSClient.get_connections` in `lakehouse/resources/airbyte.py`),
+   but it reads the list when the location loads, so a connection paused since the last load
+   is still in its graph. Its assets carry the same keys as the dlt assets in data_loading,
+   and Dagster only warns about a key materialized in two code locations ("Only one
+   MATERIALIZATION node is allowed per asset key") and does not refuse it. The connections
+   stay paused rather than deleted, as any retired connection does (§4), so the drift check
+   stays silent about them. Resuming one puts its assets back in the graph at the next load.
+   The archive is the record of what those connections loaded.
 
    Then take the unit's tables out of the raw Glue catalog:
    `ol-dbt inventory unregister-airbyte <unit> --environment production --backup <file>`,
