@@ -27,14 +27,14 @@ metadata:
       enableEmptyFilter: false
       inverseSelection: false
       multiSelect: true
-      searchAllOptions: true
+      searchAllOptions: false
     defaultDataMask:
       extraFormData: {}
       filterState: {}
       ownState: {}
-    description: Type or paste email addresses. Paste a list with one address per
-      line (e.g. a spreadsheet column), or separated by commas with no spaces. Addresses
-      match exactly as stored.
+    description: Type or paste full email addresses, in lowercase. Paste a list with
+      one address per line (e.g. a spreadsheet column), or separated by commas with
+      no spaces. Only exact addresses match.
     filterType: filter_select
     id: NATIVE_FILTER-lookupemail
     name: User Email
@@ -50,7 +50,7 @@ metadata:
     type: NATIVE_FILTER
   - cascadeParentIds: []
     controlValues:
-      creatable: true
+      creatable: false
       defaultToFirstItem: false
       enableEmptyFilter: false
       inverseSelection: false
@@ -60,7 +60,7 @@ metadata:
       extraFormData: {}
       filterState: {}
       ownState: {}
-    description: Type part of a name to search, or paste exact names.
+    description: Type part of a name to search, then pick the matching names.
     filterType: filter_select
     id: NATIVE_FILTER-lookupname
     name: User Full Name
@@ -128,7 +128,7 @@ metadata:
     type: NATIVE_FILTER
   - cascadeParentIds: []
     controlValues:
-      creatable: true
+      creatable: false
       defaultToFirstItem: false
       enableEmptyFilter: false
       inverseSelection: false
@@ -247,11 +247,11 @@ position:
     id: MARKDOWN-lookupintro
     meta:
       code: |-
-        Look up one learner, or a list of learners, by email or name. Paste a list of addresses into **User Email**, one per line (e.g. copied from a spreadsheet column); **Learners Found** shows how many of them matched.
+        Look up one learner, or a list of learners, by email or name. Paste a list of addresses into **User Email**, one per line (e.g. copied from a spreadsheet column); **Learners Found** shows how many of them matched. Emails are stored in lowercase and only exact addresses match, so lowercase a list before pasting it.
 
         - **Learner Accounts** has one row per learner, with their username and user ID on each platform and their MIT Learn and global IDs.
         - **Learner Enrollments** has one row per course run or program enrollment: the run or program, enrollment status and mode, the run a deferred enrollment was bought for (MITx Online only), the order reference number for finding the order on the Orders dashboard, and the certificate.
-        - With no filter set, the tables show the first rows of every learner. Set **User Email** or **User Full Name** first.
+        - Set **User Email** or **User Full Name** first. With no filter, the tables fill up with unrelated learners. **Learner Accounts** shows at most 1,000 learners and **Learner Enrollments** at most 5,000 enrollments, so split a very long list.
         - There is no download. Payment details, income and demographics are not here.
       height: 40
       width: 9
