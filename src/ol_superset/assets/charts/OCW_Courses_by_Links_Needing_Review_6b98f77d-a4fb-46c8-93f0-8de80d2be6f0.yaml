@@ -1,0 +1,41 @@
+cache_timeout: null
+certification_details: null
+certified_by: null
+dataset_uuid: d988d658-7a73-40e7-ba31-883e810a4224  # ocw_external_resource_link_report
+description: null
+params:
+  adhoc_filters: []
+  all_columns: []
+  allow_render_html: false
+  color_pn: false
+  comparison_type: values
+  conditional_formatting: []
+  extra_form_data: {}
+  groupby:
+  - course_name
+  - course_number
+  - course_title
+  - course_term
+  - course_year
+  include_search: true
+  metrics:
+  - links_needing_review
+  - broken_links
+  - license_warnings
+  - external_links
+  order_by_cols: []
+  order_desc: true
+  percent_metrics: []
+  query_mode: aggregate
+  row_limit: 10000
+  server_page_length: 50
+  server_pagination: false
+  show_cell_bars: true
+  show_totals: true
+  table_timestamp_format: smart_date
+  timeseries_limit_metric: links_needing_review
+  viz_type: table
+slice_name: OCW Courses by Links Needing Review
+uuid: 6b98f77d-a4fb-46c8-93f0-8de80d2be6f0
+version: 1.0.0
+viz_type: table
