@@ -2,13 +2,22 @@
 
 from __future__ import annotations
 
+import io
+import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
+import boto3
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 import yaml
+from pyiceberg.catalog.sql import SqlCatalog
+from pyiceberg.manifest import DataFile, DataFileContent, FileFormat
 from pyiceberg.schema import Schema
+from pyiceberg.typedef import Record
 from pyiceberg.types import BinaryType, ListType, LongType, NestedField, StringType
 
 from ol_dbt_cli.commands.validate import _check_qa_branch_contract, _update_qa_baseline
@@ -31,11 +40,14 @@ from ol_dbt_cli.lib.qa_observation import (
     _count_column,
     _current_snapshot,
     _live_rows,
+    _scan_row_count,
     _SnapshotSummary,
     load_observation,
     observation_drift,
+    observe_glue,
     observed_tables,
     render_observation,
+    uncounted_tables,
 )
 from ol_dbt_cli.lib.validation import Severity, ValidationReport
 
@@ -613,6 +625,14 @@ class TestQaGaps:
         gaps = qa_gaps(_dag(DECLARED), UNITS, _observation(raw__xpro__app__postgres__auth_user=state))
         assert [(g.key, g.reason, g.models) for g in gaps] == [(XPRO_GAP, reason, ("dim_user",))]
 
+    def test_uncounted_table_is_its_own_gap(self) -> None:
+        error = "snapshot 1 of s3://lake/raw/t has equality deletes, so its row count cannot be read"
+        state = TableState(present=True, iceberg=True, error=error)
+        gaps = qa_gaps(_dag(DECLARED), UNITS, _observation(raw__xpro__app__postgres__auth_user=state))
+        assert [(g.key, g.reason) for g in gaps] == [
+            ("xpro/app_postgres raw__xpro__app__postgres__auth_user: uncounted", error)
+        ]
+
     def test_stale_mirror(self) -> None:
         old = TableState(present=True, iceberg=True, rows=5, snapshot_at=OBSERVED_AT - timedelta(days=91))
         gaps = qa_gaps(_dag(DECLARED), UNITS, _observation(raw__emeritus__bigquery__api_enrollments=old))
@@ -690,6 +710,15 @@ class TestObservation:
         path = tmp_path / "qa_observation.json"
         path.write_text(render_observation(observation))
         assert load_observation(path) == observation
+
+    def test_an_error_round_trips_and_is_written_only_when_set(self, tmp_path: Path) -> None:
+        uncounted = TableState(present=True, iceberg=True, error="has equality deletes")
+        observation = _observation(raw__xpro__app__postgres__auth_user=uncounted)
+        path = tmp_path / "qa_observation.json"
+        path.write_text(render_observation(observation))
+        assert load_observation(path) == observation
+        # Tables that were counted keep the committed file's existing line shape.
+        assert path.read_text().count('"error"') == 1
 
     def test_observed_tables_skip_omitted_units(self) -> None:
         units = [*UNITS, _unit("mailgun", "api", "scoped", "raw__mailgun__api__events", qa="omit")]
@@ -797,6 +826,117 @@ class TestObservation:
         assert observation_drift(committed, live) == [
             "raw__new: not in the committed observation; QA holds no rows",
             "raw__retired: in the committed observation, no longer an inventory table QA ingests or mirrors",
+        ]
+
+    def test_a_table_becoming_uncountable_is_drift_and_staying_so_is_not(self) -> None:
+        uncounted = TableState(present=True, iceberg=True, error="has equality deletes")
+        live = _observation(raw__xpro__app__postgres__auth_user=uncounted)
+        assert observation_drift(_observation(), live) == [
+            "raw__xpro__app__postgres__auth_user: committed observation holds 10 rows, "
+            "QA now could not be counted (has equality deletes)"
+        ]
+        assert observation_drift(live, live) == []
+        assert uncounted_tables(live) == ["raw__xpro__app__postgres__auth_user: has equality deletes"]
+
+
+def _table_with_position_deletes(tmp_path: Path) -> str:
+    """Create a 10-row Iceberg table with rows 0, 4 and 9 position-deleted; return its metadata location.
+
+    pyiceberg only deletes copy-on-write, so the delete file is written and
+    committed by hand, as a Trino merge-on-read update would leave it.
+    """
+    catalog = SqlCatalog("test", uri=f"sqlite:///{tmp_path}/catalog.db", warehouse=tmp_path.as_uri())
+    catalog.create_namespace("raw")
+    rows = pa.table({"id": pa.array(range(10), pa.int64()), "doc": [f"row {i}" for i in range(10)]})
+    table = catalog.create_table("raw.t", schema=rows.schema)
+    table.append(rows)
+    (task,) = table.scan().plan_files()
+    delete_path = tmp_path / "position-deletes.parquet"
+    pq.write_table(
+        pa.table({"file_path": [task.file.file_path] * 3, "pos": pa.array([0, 4, 9], pa.int64())}), delete_path
+    )
+    delete_file = DataFile.from_args(
+        content=DataFileContent.POSITION_DELETES,
+        file_path=delete_path.as_uri(),
+        file_format=FileFormat.PARQUET,
+        partition=Record(),
+        record_count=3,
+        file_size_in_bytes=delete_path.stat().st_size,
+    )
+    with table.transaction() as transaction, transaction.update_snapshot().fast_append() as append:
+        append.append_data_file(delete_file)
+    return catalog.load_table("raw.t").metadata_location
+
+
+class _FakeGlue:
+    def __init__(self, tables: list[dict[str, Any]]) -> None:
+        self.tables = tables
+
+    def get_paginator(self, _operation: str) -> _FakeGlue:
+        return self
+
+    def paginate(self, **_kwargs: Any) -> list[dict[str, Any]]:
+        return [{"TableList": self.tables}]
+
+
+class _FakeS3:
+    """Serve object bodies by ``<bucket>/<key>``; a ``file://`` URL parses to an empty bucket."""
+
+    def __init__(self, objects: dict[str, bytes]) -> None:
+        self.objects = objects
+
+    def get_object(self, Bucket: str, Key: str) -> dict[str, Any]:  # noqa: N803
+        return {"Body": io.BytesIO(self.objects[f"{Bucket}/{Key}"])}
+
+
+class TestObserveGlue:
+    def test_position_deletes_are_not_counted(self, tmp_path: Path) -> None:
+        location = _table_with_position_deletes(tmp_path)
+        metadata = json.loads(Path(urlparse(location).path).read_text())
+        snapshot = _current_snapshot(metadata)
+        assert snapshot is not None
+        assert (snapshot.records, snapshot.position_deletes) == (10, 3)
+        assert _live_rows(snapshot, lambda: _scan_row_count(location, "us-east-1")) == 7
+
+    def test_an_uncountable_table_is_recorded_and_the_rest_observed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        counted = _table_with_position_deletes(tmp_path)
+        equality = {
+            "location": "s3://lake/raw/eq",
+            "current-snapshot-id": 1,
+            "snapshots": [
+                {
+                    "snapshot-id": 1,
+                    "timestamp-ms": 0,
+                    "summary": {
+                        "total-records": "5",
+                        "total-position-deletes": "0",
+                        "total-equality-deletes": "2",
+                    },
+                }
+            ],
+        }
+        glue = _FakeGlue(
+            [
+                {"Name": name, "Parameters": {"table_type": "ICEBERG", "metadata_location": location}}
+                for name, location in [("counted", counted), ("equality", "s3://lake/raw/eq/metadata/1.json")]
+            ]
+        )
+        s3 = _FakeS3(
+            {
+                urlparse(counted).path: Path(urlparse(counted).path).read_bytes(),
+                "lake/raw/eq/metadata/1.json": json.dumps(equality).encode(),
+            }
+        )
+        monkeypatch.setattr(boto3, "client", lambda service, **_kwargs: {"glue": glue, "s3": s3}[service])
+
+        observation = observe_glue({"counted", "equality", "absent"})
+
+        assert observation.tables["counted"].rows == 7
+        assert observation.tables["absent"] == TableState(present=False)
+        assert uncounted_tables(observation) == [
+            "equality: snapshot 1 of s3://lake/raw/eq has equality deletes, so its row count cannot be read"
         ]
 
 

@@ -289,6 +289,8 @@ def _condition(state: TableState, mirror_max_age: timedelta | None, observed_at:
         return "empty", "absent from QA raw"
     if not state.iceberg:
         return "empty", "not Iceberg (legacy JSON destination)"
+    if state.error:
+        return "uncounted", state.error
     if state.rows is None:
         return "empty", "no current snapshot"
     if state.rows == 0:

@@ -51,10 +51,14 @@ class TableState:
     iceberg: bool = False
     rows: int | None = None
     snapshot_at: datetime | None = None
+    error: str | None = None
+    """Why an Iceberg table's rows could not be counted, e.g. equality deletes."""
 
     def to_json(self) -> dict[str, Any]:
         data = asdict(self)
         data["snapshot_at"] = self.snapshot_at.isoformat() if self.snapshot_at else None
+        if self.error is None:
+            del data["error"]
         return data
 
     @classmethod
@@ -65,6 +69,7 @@ class TableState:
             iceberg=data.get("iceberg", False),
             rows=data.get("rows"),
             snapshot_at=datetime.fromisoformat(snapshot_at) if snapshot_at else None,
+            error=data.get("error"),
         )
 
 
@@ -200,6 +205,11 @@ def observe_glue(tables: set[str], database: str = QA_GLUE_DATABASE, region: str
     Glue stores table names lowercased, while some inventory names (salesforce)
     are mixed case, so the lookup is case-insensitive and the result is keyed by
     the inventory's spelling.
+
+    A table whose rows can't be counted (equality deletes, a snapshot without
+    its record totals, no primitive column to scan) is recorded with an
+    ``error`` instead of aborting the observation, so one such table doesn't
+    hide every other table's state. AWS errors still abort.
     """
     import boto3  # noqa: PLC0415
 
@@ -220,10 +230,13 @@ def observe_glue(tables: set[str], database: str = QA_GLUE_DATABASE, region: str
         if params.get("table_type", "").upper() != "ICEBERG":
             return TableState(present=True)
         location = params["metadata_location"]
-        snapshot = _current_snapshot(_read_metadata(s3, location))
-        if snapshot is None:
-            return TableState(present=True, iceberg=True)
-        rows = _live_rows(snapshot, lambda: _scan_row_count(location, region))
+        try:
+            snapshot = _current_snapshot(_read_metadata(s3, location))
+            if snapshot is None:
+                return TableState(present=True, iceberg=True)
+            rows = _live_rows(snapshot, lambda: _scan_row_count(location, region))
+        except ValueError as error:
+            return TableState(present=True, iceberg=True, error=str(error))
         return TableState(present=True, iceberg=True, rows=rows, snapshot_at=snapshot.taken_at)
 
     names = sorted(tables)
@@ -237,24 +250,35 @@ def holds_rows(state: TableState) -> bool:
     return state.present and state.iceberg and bool(state.rows)
 
 
+def uncounted_tables(observation: Observation) -> list[str]:
+    """Return ``"<table>: <error>"`` for every table whose rows could not be counted."""
+    return [f"{name}: {state.error}" for name, state in sorted(observation.tables.items()) if state.error]
+
+
 def observation_drift(committed: Observation, live: Observation) -> list[str]:
     """Return how *live* differs from *committed* in ways the QA branch contract reads.
 
-    The contract reads whether a table holds rows, and whether it is observed at
-    all. Row counts and snapshot times move on every load, so a difference in
-    those alone is not drift: a check on them would fail after every QA load and
-    say nothing about whether the committed file is still right.
+    The contract reads whether a table holds rows, whether its rows could be
+    counted, and whether it is observed at all. Row counts and snapshot times
+    move on every load, so a difference in those alone is not drift: a check on
+    them would fail after every QA load and say nothing about whether the
+    committed file is still right.
     """
 
     def describe(state: TableState) -> str:
+        if state.error:
+            return f"could not be counted ({state.error})"
         return f"holds {state.rows} rows" if holds_rows(state) else "holds no rows"
+
+    def reading(state: TableState) -> bool | None:
+        return None if state.error else holds_rows(state)
 
     findings: dict[str, str] = {}
     for name, after in live.tables.items():
         before = committed.tables.get(name)
         if before is None:
             findings[name] = f"not in the committed observation; QA {describe(after)}"
-        elif holds_rows(before) != holds_rows(after):
+        elif reading(before) != reading(after):
             findings[name] = f"committed observation {describe(before)}, QA now {describe(after)}"
     for name in committed.tables.keys() - live.tables.keys():
         findings[name] = "in the committed observation, no longer an inventory table QA ingests or mirrors"
