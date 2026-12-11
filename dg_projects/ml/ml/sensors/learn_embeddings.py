@@ -51,10 +51,15 @@ def learn_content_file_text_sensor(context: SensorEvaluationContext):
     built = []
     for source in sorted(CONTENT_FILE_SOURCES):
         unbuilt = unbuilt_models(source)
+        runs_relation = CONTENT_FILE_SOURCES[source].runs_relation
         if not unbuilt:
             built.append(source)
-        elif len(unbuilt) == len(CONTENT_FILE_SOURCES[source].relations):
-            context.log.warning("Skipping %s: none of its models is built", source)
+        elif runs_relation in unbuilt:
+            # Sources share the files model, so only the runs model, which is
+            # each source's own, says whether the environment has the source.
+            context.log.warning(
+                "Skipping %s: its runs model %s is not built", source, runs_relation
+            )
         else:
             # Raising here would stop every other source's runs from being
             # observed too. A skipped source's runs keep their last version, so

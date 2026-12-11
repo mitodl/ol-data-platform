@@ -1066,17 +1066,20 @@ def test_sensor_skips_a_source_with_only_some_models_built(tables):
         [{"readable_id": RESOURCE, "run_id": RUN}]
     )
     assert "integrations__learn__content_files" not in tables
+    ocw_run = SOURCE_RUNS["ocw"][0]
     dagster_instance = DagsterInstance.ephemeral()
-    dagster_instance.add_dynamic_partitions("learn_content_file_run", [RUN])
+    dagster_instance.add_dynamic_partitions("learn_content_file_run", [RUN, ocw_run])
 
     result: Any = learn_content_file_text_sensor(
         build_sensor_context(instance=dagster_instance)
     )
 
-    ocw_run = SOURCE_RUNS["ocw"][0]
-    assert result.dynamic_partitions_requests[0].partition_keys == [ocw_run]
-    # The registered MITx Online run isn't observed, so it isn't emptied.
-    assert result.asset_events == []
+    # Only OCW is observed: the registered MITx Online run gets no observation,
+    # so its last version stands and it isn't emptied.
+    (observation,) = result.asset_events
+    assert observation.partition == MultiPartitionKey(
+        {"etl_source": "ocw", "run": ocw_run}
+    )
 
 
 def test_sensor_skips_a_run_id_with_the_partition_separator(tables):
