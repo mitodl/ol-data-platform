@@ -97,9 +97,8 @@ models:
     `is_learning_resource_drawer_view` marks those. `lrd_open` fires on every
     render of the drawer, so it over-counts drawer opens.
 
-    Holds only what raw__posthog__learn__s3__events holds, which starts at the
-    ingest's cold start (2026-09-18 11:00 UTC). Older export hours, back to
-    2025-01-01, are in the landing zone but not loaded.
+    Holds only what raw__posthog__learn__s3__events holds: export hours from
+    2025-01-01 on (the 2025 hours were loaded after the 2026-09-18 cold start).
   columns:
   - name: resource_event_uuid
     description: >

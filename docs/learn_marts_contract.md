@@ -417,8 +417,8 @@ required columns.
 `view_count` is about eleven times `drawer_view_count`, because Learn's rule also
 counts the feature-flag, page-view and web-vitals events captured while a
 resource's drawer is open. The model carries an id Learn no longer has; Learn
-skips it. Counts start at 2026-09-18, the first hour loaded into
-`raw__posthog__learn__s3__events`, until the older export hours are loaded.
+skips it. Counts cover what `raw__posthog__learn__s3__events` holds, PostHog
+export hours from 2025-01-01 on.
 
 ## Grain Expectations
 
