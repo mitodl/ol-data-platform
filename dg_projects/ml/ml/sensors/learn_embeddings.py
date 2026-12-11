@@ -16,7 +16,7 @@ from ml.assets.learn_embeddings import (
     CONTENT_FILE_RUNS,
     CONTENT_FILE_TEXT_KEY,
     content_file_text_versions,
-    source_is_built,
+    unbuilt_models,
 )
 from ml.lib.learn_embeddings import CONTENT_FILE_SOURCES
 from ol_orchestrate.lib.dagster_helpers import contains_invalid_partition_strings
@@ -50,10 +50,18 @@ def learn_content_file_text_sensor(context: SensorEvaluationContext):
     )
     built = []
     for source in sorted(CONTENT_FILE_SOURCES):
-        if source_is_built(source):
+        unbuilt = unbuilt_models(source)
+        if not unbuilt:
             built.append(source)
-        else:
+        elif len(unbuilt) == len(CONTENT_FILE_SOURCES[source].relations):
             context.log.warning("Skipping %s: none of its models is built", source)
+        else:
+            # Raising here would stop every other source's runs from being
+            # observed too. A skipped source's runs keep their last version, so
+            # nothing is emptied while it is skipped.
+            context.log.error(
+                "Skipping %s: %s not built", source, ", ".join(sorted(unbuilt))
+            )
     if not built:
         return SensorResult()
     versions = pl.concat(

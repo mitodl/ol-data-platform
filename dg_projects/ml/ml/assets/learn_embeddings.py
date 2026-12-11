@@ -168,26 +168,23 @@ def partition_run(key: MultiPartitionKey) -> tuple[str, str]:
     return dimensions["etl_source"], dimensions["run"]
 
 
-def source_is_built(etl_source: str) -> bool:
-    """Return whether any of the source's integrations models has a table.
+def unbuilt_models(etl_source: str) -> list[str]:
+    """Return the source's integrations models that have no table.
 
     An environment can lack a source's raw data, e.g. QA has no Canvas archives,
-    so none of its models is built there. A source with only some of its models
-    built is broken rather than absent, and reading it fails.
+    so none of its models is built there. It can also lack only some of it: QA
+    builds the MITx Online runs model from the app database, but not the files
+    model, which needs the Open edX extraction QA has never run. Reading a source
+    with any model missing fails.
 
     :param etl_source: the source
-    :rtype: bool
+    :rtype: list[str]
     """
-    source = CONTENT_FILE_SOURCES[etl_source]
-    return any(
-        read_table(LAYER, relation) is not None
-        for relation in (
-            source.files_relation,
-            source.runs_relation,
-            source.waiting_runs_relation,
-        )
-        if relation is not None
-    )
+    return [
+        relation
+        for relation in CONTENT_FILE_SOURCES[etl_source].relations
+        if read_table(LAYER, relation) is None
+    ]
 
 
 def waiting_runs(etl_source: str) -> pl.LazyFrame:
