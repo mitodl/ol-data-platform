@@ -105,9 +105,11 @@
         output has the source's columns and no row_num.
         The aggregate needs the source CTE's column list: `columns`, or by default
         the columns of `raw_table`'s relation, for a `source_cte` that selects
-        `*` from it. Where those columns can't be read (no relation, as in
-        sqlfluff's in-memory DuckDB target), it falls back to the window, which
-        keeps the same rows. `snapshot_by` is not supported with it.
+        `*` from it. On a DuckDB target with no relation to read (sqlfluff's
+        in-memory target, a unit test without the override) it falls back to the
+        window, which keeps the same rows; on Trino or StarRocks it raises, since
+        there the window is what can't finish. `snapshot_by` is not supported
+        with it.
 
         There is deliberately no default ordering column. The old default was
         `_airbyte_extracted_at`, which is how a model could acquire a dependency on
@@ -140,7 +142,12 @@
     {%- set dedup_input = source_cte ~ '_snapshot' if snapshot_by is not none else source_cte %}
     {%- if method == 'aggregate' and columns is none and raw_table is not none %}
     {%- set columns = deduplicate_source_columns(raw_table) %}
-    {%- if not columns %}
+    {%- if not columns and execute and target.type != 'duckdb' %}
+    {{ exceptions.raise_compiler_error(
+        "deduplicate_raw_table: found no columns for raw table '" ~ raw_table ~ "' on " ~ target.name
+        ~ ". The window method would rebuild it, but with the full sort method='aggregate' avoids."
+    ) }}
+    {%- elif not columns %}
     {%- do log("deduplicate_raw_table: no columns found for " ~ raw_table ~ ", deduplicating with the window method.", info=execute) %}
     {%- set method = 'window' %}
     {%- endif %}
