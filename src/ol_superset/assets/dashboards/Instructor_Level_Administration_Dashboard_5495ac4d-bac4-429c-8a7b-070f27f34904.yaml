@@ -113,6 +113,7 @@ metadata:
       - ROOT_ID
     tabsInScope:
     - TAB-8p1CGidw8lv4ZPPkTXA9q
+    - TAB-learnerfeedback
     targets:
     - column:
         name: courserun_readable_id
