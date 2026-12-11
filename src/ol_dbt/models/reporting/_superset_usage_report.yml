@@ -16,6 +16,9 @@ models:
   config:
     grants:
       select: []
+      insert: []
+      update: []
+      delete: []
     meta:
       superset_dataset: false
   tests:

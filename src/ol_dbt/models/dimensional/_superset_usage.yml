@@ -9,6 +9,9 @@ models:
   config:
     grants:
       select: []
+      insert: []
+      update: []
+      delete: []
   columns:
   - name: superset_user_pk
     description: str, surrogate key generated from superset_user_id.
@@ -38,6 +41,9 @@ models:
   config:
     grants:
       select: []
+      insert: []
+      update: []
+      delete: []
   columns:
   - name: superset_dashboard_pk
     description: str, surrogate key generated from dashboard_id.
@@ -71,6 +77,9 @@ models:
   config:
     grants:
       select: []
+      insert: []
+      update: []
+      delete: []
   columns:
   - name: superset_chart_pk
     description: str, surrogate key generated from chart_id.
@@ -124,6 +133,9 @@ models:
   config:
     grants:
       select: []
+      insert: []
+      update: []
+      delete: []
   columns:
   - name: superset_event_pk
     description: str, surrogate key generated from log_id.

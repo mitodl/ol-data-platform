@@ -17,10 +17,17 @@ select
     -- Superset logs 0 for "no dashboard" and "no chart" on some events (e.g. a chart
     -- loaded in Explore before it is saved).
     , nullif(dashboard_id, 0) as dashboard_id
-    -- A chart downloaded from a dashboard names the chart only in the event's chartId.
+    -- A chart downloaded from a dashboard names the chart only in the event's chartId,
+    -- and GET /api/v1/chart/<pk>/data/ only as its pk. The loader lifts a chart-data
+    -- request's form_data.slice_id to form_data_slice_id.
     , coalesce(
         nullif(slice_id, 0)
         , nullif({{ try_cast(json_extract_scalar(adapter.quote('json'), "'$.chartId'"), 'bigint') }}, 0)
+        , nullif({{ try_cast(json_extract_scalar(adapter.quote('json'), "'$.form_data_slice_id'"), 'bigint') }}, 0)
+        , case
+            when {{ json_extract_scalar(adapter.quote('json'), "'$.object_ref'") }} = 'ChartDataRestApi.get_data'
+                then nullif({{ try_cast(json_extract_scalar(adapter.quote('json'), "'$.pk'"), 'bigint') }}, 0)
+        end
     ) as chart_id
     , {{ adapter.quote('json') }} as log_json
     , duration_ms as log_duration_ms

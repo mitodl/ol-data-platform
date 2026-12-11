@@ -227,6 +227,14 @@ unit_tests:
         "pk": 9}', dttm: '2026-12-01 10:00:04', dashboard_id: null, slice_id: 9}
     - {id: 6, action: ChartDataRestApi.data, user_id: 7, json: '{"result_format":
         "xlsx"}', dttm: '2026-12-01 10:00:05', dashboard_id: null, slice_id: 9}
+    - {id: 7, action: ChartDataRestApi.data, user_id: 7, json: '{"object_ref": "ChartDataRestApi.get_data",
+        "pk": 14, "format": "csv"}', dttm: '2026-12-01 10:00:06', dashboard_id: null,
+      slice_id: null}
+    - {id: 8, action: ChartDataRestApi.data, user_id: 7, json: '{"object_ref": "ChartDataRestApi.data",
+        "form_data_slice_id": 15}', dttm: '2026-12-01 10:00:07', dashboard_id: null,
+      slice_id: null}
+    - {id: 9, action: DashboardRestApi.get, user_id: 7, json: '{"object_ref": "DashboardRestApi.get",
+        "pk": 3}', dttm: '2026-12-01 10:00:08', dashboard_id: null, slice_id: null}
   expect:
     rows:
     - {log_id: 1, log_event_name: load_chart, log_result_format: null, dashboard_id: null,
@@ -241,3 +249,9 @@ unit_tests:
       chart_id: 9}
     - {log_id: 6, log_event_name: null, log_result_format: xlsx, dashboard_id: null,
       chart_id: 9}
+    - {log_id: 7, log_event_name: null, log_result_format: csv, dashboard_id: null,
+      chart_id: 14}
+    - {log_id: 8, log_event_name: null, log_result_format: null, dashboard_id: null,
+      chart_id: 15}
+    - {log_id: 9, log_event_name: null, log_result_format: null, dashboard_id: null,
+      chart_id: null}
