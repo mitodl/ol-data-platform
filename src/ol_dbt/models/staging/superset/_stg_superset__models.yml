@@ -1,0 +1,215 @@
+---
+version: 2
+
+models:
+- name: stg__superset__app__postgres__logs
+  description: Production Superset's action log, one row per logged action. json and
+    referrer are already cut down at load (see the source).
+  columns:
+  - name: log_id
+    description: int, primary key of the log row. Increases with log_created_on.
+    tests:
+    - not_null
+    - unique
+  - name: log_action
+    description: str, what was logged. "log" for events the browser sends (named in
+      log_event_name), otherwise the API method or view that ran, e.g. ChartDataRestApi.data.
+    tests:
+    - not_null
+  - name: user_id
+    description: int, foreign key to stg__superset__app__postgres__ab_user. Null for
+      requests with no logged-in user.
+  - name: log_event_name
+    description: str, the event a browser-sent log row records, e.g. mount_dashboard,
+      load_chart, export_csv_dashboard_chart. Null for other actions.
+  - name: dashboard_id
+    description: int, the dashboard the action was on, when Superset recorded one.
+  - name: chart_id
+    description: int, the chart the action was on, when Superset recorded one.
+  - name: log_json
+    description: str, JSON object of the allow-listed scalar keys of the logged payload.
+  - name: log_duration_ms
+    description: int, how long the action took, in milliseconds.
+  - name: log_referrer_url
+    description: str, the request's Referer header without its query string.
+  - name: log_created_on
+    description: str, when the row was logged, ISO 8601 UTC.
+    tests:
+    - not_null
+
+- name: stg__superset__app__postgres__slices
+  description: Production Superset's charts, one row per chart.
+  columns:
+  - name: chart_id
+    description: int, primary key of the chart
+    tests:
+    - not_null
+    - unique
+  - name: chart_name
+    description: str, chart title
+  - name: chart_viz_type
+    description: str, chart type, e.g. table, echarts_timeseries_bar
+  - name: chart_datasource_type
+    description: str, the kind of datasource the chart reads, "table" for a dataset
+  - name: dataset_id
+    description: int, foreign key to stg__superset__app__postgres__tables when the
+      chart reads a dataset
+  - name: chart_description
+    description: str, chart description
+  - name: chart_uuid
+    description: str, the chart's UUID, which the asset YAML in src/ol_superset keys
+      on
+    tests:
+    - not_null
+  - name: chart_certified_by
+    description: str, who certified the chart, if anyone
+  - name: chart_created_by_user_id
+    description: int, foreign key to stg__superset__app__postgres__ab_user for who
+      created the chart
+  - name: chart_updated_by_user_id
+    description: int, foreign key to stg__superset__app__postgres__ab_user for who
+      last changed the chart
+  - name: chart_last_saved_by_user_id
+    description: int, foreign key to stg__superset__app__postgres__ab_user for who
+      last saved the chart
+  - name: chart_created_on
+    description: str, when the chart was created, ISO 8601 UTC
+  - name: chart_updated_on
+    description: str, when the chart was last changed, ISO 8601 UTC
+  - name: chart_last_saved_on
+    description: str, when the chart was last saved from Explore, ISO 8601 UTC
+
+- name: stg__superset__app__postgres__dashboards
+  description: Production Superset's dashboards, one row per dashboard.
+  columns:
+  - name: dashboard_id
+    description: int, primary key of the dashboard
+    tests:
+    - not_null
+    - unique
+  - name: dashboard_title
+    description: str, dashboard title
+  - name: dashboard_slug
+    description: str, the dashboard's URL slug, if set
+  - name: dashboard_is_published
+    description: boolean, whether the dashboard is published
+  - name: dashboard_description
+    description: str, dashboard description
+  - name: dashboard_uuid
+    description: str, the dashboard's UUID, which the asset YAML in src/ol_superset
+      keys on
+    tests:
+    - not_null
+  - name: dashboard_certified_by
+    description: str, who certified the dashboard, if anyone
+  - name: dashboard_created_by_user_id
+    description: int, foreign key to stg__superset__app__postgres__ab_user for who
+      created the dashboard
+  - name: dashboard_updated_by_user_id
+    description: int, foreign key to stg__superset__app__postgres__ab_user for who
+      last changed the dashboard
+  - name: dashboard_created_on
+    description: str, when the dashboard was created, ISO 8601 UTC
+  - name: dashboard_updated_on
+    description: str, when the dashboard was last changed, ISO 8601 UTC
+
+- name: stg__superset__app__postgres__tables
+  description: Production Superset's datasets, one row per dataset.
+  columns:
+  - name: dataset_id
+    description: int, primary key of the dataset
+    tests:
+    - not_null
+    - unique
+  - name: dataset_table_name
+    description: str, the table or view the dataset reads, or the virtual dataset's
+      name
+  - name: dataset_schema
+    description: str, the schema of the table
+  - name: dataset_catalog
+    description: str, the catalog of the table
+  - name: database_id
+    description: int, foreign key to stg__superset__app__postgres__dbs
+  - name: dataset_description
+    description: str, dataset description
+  - name: dataset_is_sqllab_view
+    description: boolean, whether the dataset was saved from SQL Lab
+  - name: dataset_uuid
+    description: str, the dataset's UUID
+  - name: dataset_created_by_user_id
+    description: int, foreign key to stg__superset__app__postgres__ab_user for who
+      created the dataset
+  - name: dataset_updated_by_user_id
+    description: int, foreign key to stg__superset__app__postgres__ab_user for who
+      last changed the dataset
+  - name: dataset_created_on
+    description: str, when the dataset was created, ISO 8601 UTC
+  - name: dataset_updated_on
+    description: str, when the dataset was last changed, ISO 8601 UTC
+
+- name: stg__superset__app__postgres__dbs
+  description: Production Superset's database connections, one row per connection.
+  columns:
+  - name: database_id
+    description: int, primary key of the database connection
+    tests:
+    - not_null
+    - unique
+  - name: database_name
+    description: str, the connection's name, e.g. StarRocks - Lakehouse
+  - name: database_uuid
+    description: str, the connection's UUID
+  - name: database_is_exposed_in_sqllab
+    description: boolean, whether the connection is offered in SQL Lab
+  - name: database_created_on
+    description: str, when the connection was created, ISO 8601 UTC
+  - name: database_updated_on
+    description: str, when the connection was last changed, ISO 8601 UTC
+
+- name: stg__superset__app__postgres__ab_user
+  description: Production Superset's users, one row per user.
+  columns:
+  - name: user_id
+    description: int, primary key of the user
+    tests:
+    - not_null
+    - unique
+  - name: user_username
+    description: str, the user's login name. Often their email address.
+    tests:
+    - not_null
+    - unique
+  - name: user_email
+    description: str, the user's email address
+  - name: user_first_name
+    description: str, the user's first name
+  - name: user_last_name
+    description: str, the user's last name
+  - name: user_is_active
+    description: boolean, whether the user can log in
+  - name: user_login_count
+    description: int, how many times the user has logged in
+  - name: user_last_login_on
+    description: str, when the user last logged in, ISO 8601 UTC
+  - name: user_created_on
+    description: str, when the user was created, ISO 8601 UTC
+
+unit_tests:
+- name: test_stg_superset_logs_reads_zero_ids_as_none
+  description: Superset logs dashboard_id and slice_id 0 when there is no dashboard
+    or chart, so staging makes them null; the event name comes out of json.
+  model: stg__superset__app__postgres__logs
+  given:
+  - input: source('ol_warehouse_raw_data', 'raw__superset__app__postgres__logs')
+    rows:
+    - {id: 1, action: log, user_id: 7, json: '{"event_name": "load_chart", "slice_id":
+        0}', dttm: '2026-12-01 10:00:00', dashboard_id: 0, slice_id: 0}
+    - {id: 2, action: log, user_id: 7, json: '{"event_name": "load_chart", "slice_id":
+        9}', dttm: '2026-12-01 10:00:01', dashboard_id: 3, slice_id: 9}
+    - {id: 3, action: ChartDataRestApi.data, user_id: null, json: null, dttm: '2026-12-01
+        10:00:02', dashboard_id: null, slice_id: null}
+  expect:
+    rows:
+    - {log_id: 1, log_event_name: load_chart, dashboard_id: null, chart_id: null}
+    - {log_id: 2, log_event_name: load_chart, dashboard_id: 3, chart_id: 9}
+    - {log_id: 3, log_event_name: null, dashboard_id: null, chart_id: null}

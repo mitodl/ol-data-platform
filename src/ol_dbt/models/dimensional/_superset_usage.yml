@@ -1,0 +1,195 @@
+---
+version: 2
+
+models:
+- name: dim_superset_user
+  description: Production Superset's users, one row per user. Superset's own accounts,
+    not learners.
+  columns:
+  - name: superset_user_pk
+    description: str, surrogate key generated from superset_user_id.
+    tests:
+    - not_null
+    - unique
+  - name: superset_user_id
+    description: int, the user's id in Superset.
+    tests:
+    - not_null
+    - unique
+  - name: superset_username
+    description: str, the user's login name. Often their email address.
+    tests:
+    - not_null
+  - name: superset_user_email
+    description: str, the user's email address.
+  - name: superset_user_first_name
+    description: str, the user's first name.
+  - name: superset_user_last_name
+    description: str, the user's last name.
+  - name: superset_user_is_active
+    description: boolean, whether the user can log in.
+  - name: superset_user_login_count
+    description: int, how many times the user has logged in.
+  - name: superset_user_last_login_on
+    description: str, when the user last logged in, ISO 8601 UTC.
+  - name: superset_user_created_on
+    description: str, when the user was created, ISO 8601 UTC.
+
+- name: dim_superset_dashboard
+  description: Production Superset's dashboards, one row per dashboard.
+  columns:
+  - name: superset_dashboard_pk
+    description: str, surrogate key generated from dashboard_id.
+    tests:
+    - not_null
+    - unique
+  - name: dashboard_id
+    description: int, the dashboard's id in Superset.
+    tests:
+    - not_null
+    - unique
+  - name: dashboard_title
+    description: str, dashboard title.
+  - name: dashboard_slug
+    description: str, the dashboard's URL slug, if set.
+  - name: dashboard_uuid
+    description: str, the dashboard's UUID, which the asset YAML in src/ol_superset
+      keys on.
+  - name: dashboard_is_published
+    description: boolean, whether the dashboard is published.
+  - name: dashboard_certified_by
+    description: str, who certified the dashboard, if anyone.
+  - name: dashboard_created_on
+    description: str, when the dashboard was created, ISO 8601 UTC.
+  - name: dashboard_updated_on
+    description: str, when the dashboard was last changed, ISO 8601 UTC.
+
+- name: dim_superset_chart
+  description: Production Superset's charts, one row per chart, with the dataset and
+    database connection each reads.
+  columns:
+  - name: superset_chart_pk
+    description: str, surrogate key generated from chart_id.
+    tests:
+    - not_null
+    - unique
+  - name: chart_id
+    description: int, the chart's id in Superset.
+    tests:
+    - not_null
+    - unique
+  - name: chart_name
+    description: str, chart title.
+  - name: chart_viz_type
+    description: str, chart type, e.g. table, echarts_timeseries_bar.
+  - name: chart_uuid
+    description: str, the chart's UUID, which the asset YAML in src/ol_superset keys
+      on.
+  - name: chart_certified_by
+    description: str, who certified the chart, if anyone.
+  - name: dataset_id
+    description: int, the Superset dataset the chart reads. Null for a chart on a
+      saved query.
+  - name: dataset_table_name
+    description: str, the table or view the dataset reads, or a virtual dataset's
+      name.
+  - name: dataset_schema
+    description: str, the schema of the dataset's table.
+  - name: dataset_is_sqllab_view
+    description: boolean, whether the dataset was saved from SQL Lab.
+  - name: database_name
+    description: str, the database connection the dataset is on, e.g. StarRocks -
+      Lakehouse or Trino.
+  - name: chart_created_on
+    description: str, when the chart was created, ISO 8601 UTC.
+  - name: chart_updated_on
+    description: str, when the chart was last changed, ISO 8601 UTC.
+
+- name: tfact_superset_event
+  description: One row per dashboard view, chart view, filter change, Explore open,
+    SQL Lab query or download in production Superset, from the events the browser
+    logs. The API calls logged for the same actions are left out so nothing is counted
+    twice. Other logged actions (list pages, favorites, imports, the Dagster dataset
+    refresh) are not in it.
+  columns:
+  - name: superset_event_pk
+    description: str, surrogate key generated from log_id.
+    tests:
+    - not_null
+    - unique
+  - name: log_id
+    description: int, the Superset log row the event comes from.
+    tests:
+    - not_null
+    - unique
+  - name: superset_user_fk
+    description: str, foreign key to dim_superset_user. Null when no user was logged
+      in.
+    tests:
+    - relationships:
+        arguments:
+          to: ref('dim_superset_user')
+          field: superset_user_pk
+        config:
+          severity: warn
+  - name: superset_dashboard_fk
+    description: str, foreign key to dim_superset_dashboard. Null for an event outside
+      a dashboard. A dashboard deleted since the event has no dimension row.
+  - name: superset_chart_fk
+    description: str, foreign key to dim_superset_chart. Null for an event not on
+      one chart. A chart deleted since the event has no dimension row.
+  - name: event_type
+    description: str, what the person did. One of dashboard_view, chart_view, filter_change,
+      explore_open, sql_lab_query, download.
+    tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values: [dashboard_view, chart_view, filter_change, explore_open, sql_lab_query,
+            download]
+  - name: event_name
+    description: str, Superset's name for the event, e.g. mount_dashboard, load_chart,
+      export_csv_dashboard_chart, chart_download_as_xls.
+    tests:
+    - not_null
+  - name: download_format
+    description: str, the file format of a download (csv, xlsx, pdf, image, json or
+      other). Null for other events.
+  - name: event_timestamp
+    description: str, when the event was logged, ISO 8601 UTC.
+    tests:
+    - not_null
+  - name: event_date_fk
+    description: int, foreign key to dim_date, the UTC day of the event as YYYYMMDD.
+    tests:
+    - not_null
+
+unit_tests:
+- name: test_tfact_superset_event_classifies_browser_events
+  description: Browser-logged events become event types and download formats; API
+    rows and unrecognised events are left out, and a missing user has no user key.
+  model: tfact_superset_event
+  given:
+  - input: ref('stg__superset__app__postgres__logs')
+    rows:
+    - {log_id: 1, log_action: log, user_id: 7, log_event_name: mount_dashboard, dashboard_id: 3,
+      chart_id: null, log_created_on: '2026-12-01T10:00:00.000000'}
+    - {log_id: 2, log_action: log, user_id: 7, log_event_name: load_chart, dashboard_id: 3,
+      chart_id: 9, log_created_on: '2026-12-01T10:00:01.000000'}
+    - {log_id: 3, log_action: log, user_id: 7, log_event_name: export_xlsx_dashboard_chart,
+      dashboard_id: 3, chart_id: 9, log_created_on: '2026-12-01T10:01:00.000000'}
+    - {log_id: 4, log_action: log, user_id: 7, log_event_name: chart_download_as_csv_pivoted,
+      dashboard_id: null, chart_id: 9, log_created_on: '2026-12-01T10:02:00.000000'}
+    - {log_id: 5, log_action: log, user_id: null, log_event_name: dashboard_download_as_pdf,
+      dashboard_id: 3, chart_id: null, log_created_on: '2026-12-02T00:00:00.000000'}
+    - {log_id: 6, log_action: ChartDataRestApi.data, user_id: 7, log_event_name: null,
+      dashboard_id: 3, chart_id: 9, log_created_on: '2026-12-01T10:00:01.000000'}
+    - {log_id: 7, log_action: log, user_id: 7, log_event_name: hide_browser_tab, dashboard_id: 3,
+      chart_id: null, log_created_on: '2026-12-01T10:03:00.000000'}
+  expect:
+    rows:
+    - {log_id: 1, event_type: dashboard_view, download_format: null, event_date_fk: 20261201}
+    - {log_id: 2, event_type: chart_view, download_format: null, event_date_fk: 20261201}
+    - {log_id: 3, event_type: download, download_format: xlsx, event_date_fk: 20261201}
+    - {log_id: 4, event_type: download, download_format: csv, event_date_fk: 20261201}
+    - {log_id: 5, event_type: download, download_format: pdf, event_date_fk: 20261202}
