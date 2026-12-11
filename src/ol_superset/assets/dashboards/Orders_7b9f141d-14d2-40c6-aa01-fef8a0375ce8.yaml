@@ -187,6 +187,39 @@ metadata:
     - 39
     - 135
     controlValues:
+      creatable: true
+      defaultToFirstItem: false
+      enableEmptyFilter: false
+      inverseSelection: false
+      multiSelect: true
+      searchAllOptions: false
+    defaultDataMask:
+      extraFormData: {}
+      filterState: {}
+      ownState: {}
+    description: Type or paste order reference numbers, e.g. from the Learner Lookup
+      dashboard. Paste one per line, or separated by commas with no spaces. Only exact
+      numbers match.
+    filterType: filter_select
+    id: NATIVE_FILTER-orderreference
+    name: Order Reference Number
+    scope:
+      excluded:
+      - 114
+      rootPath:
+      - ROOT_ID
+    sortMetric: null
+    targets:
+    - column:
+        name: order_reference_number
+      datasetUuid: 2f64a0b1-a1d4-4dec-95c3-7978296a3555
+    type: NATIVE_FILTER
+  - cascadeParentIds: []
+    chartsInScope:
+    - 38
+    - 39
+    - 135
+    controlValues:
       defaultToFirstItem: false
       enableEmptyFilter: false
       inverseSelection: false
@@ -314,6 +347,7 @@ position:
     meta:
       code: |-
         ### Change Log:
+        12/11/26 added an Order Reference Number filter
         11/13/25 added b2b contract number field
       height: 43
       width: 6
