@@ -13,8 +13,10 @@ sources:
       (ol_dlt.sources.superset_app). Appended incrementally on id; rows less than
       an
       hour old are left for the next run. json is cut to an allow-list of scalar keys
-      at load and referrer to its scheme, host and path, so neither holds filter
-      values, form data or SQL.
+      at load (strings up to 100 characters) and referrer to its scheme, host and
+      path, which drops native-filter values, form data and SQL. An allow-listed key
+      can still carry short text, since Superset logs URL arguments under whatever
+      key the client sends.
     columns:
     - name: id
       description: int, primary key of the log row. Increases with dttm.

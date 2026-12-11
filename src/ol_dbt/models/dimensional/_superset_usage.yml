@@ -4,7 +4,8 @@ version: 2
 models:
 - name: dim_superset_user
   description: Production Superset's users, one row per user. Superset's own accounts,
-    not learners.
+    not learners. Names and email addresses stay in staging; usage reporting needs
+    only the login name.
   columns:
   - name: superset_user_pk
     description: str, surrogate key generated from superset_user_id.
@@ -20,12 +21,6 @@ models:
     description: str, the user's login name. Often their email address.
     tests:
     - not_null
-  - name: superset_user_email
-    description: str, the user's email address.
-  - name: superset_user_first_name
-    description: str, the user's first name.
-  - name: superset_user_last_name
-    description: str, the user's last name.
   - name: superset_user_is_active
     description: boolean, whether the user can log in.
   - name: superset_user_login_count
@@ -108,9 +103,13 @@ models:
 - name: tfact_superset_event
   description: One row per dashboard view, chart view, filter change, Explore open,
     SQL Lab query or download in production Superset, from the events the browser
-    logs. The API calls logged for the same actions are left out so nothing is counted
-    twice. Other logged actions (list pages, favorites, imports, the Dagster dataset
-    refresh) are not in it.
+    logs, plus SQL Lab's server-side CSV export as api_export. The API calls logged
+    for the same actions are left out so nothing is counted twice. Other logged actions
+    (list pages, favorites, imports, the Dagster dataset refresh) are not in it. A
+    CSV or Excel file fetched straight from the chart data API has no browser event,
+    and the loader keeps neither the format argument nor the nested form data that
+    would show it, so such an export is not counted. Excel exports of a pivoted table
+    from a dashboard chart menu log nothing at all.
   columns:
   - name: superset_event_pk
     description: str, surrogate key generated from log_id.
@@ -122,6 +121,14 @@ models:
     tests:
     - not_null
     - unique
+  - name: superset_user_id
+    description: int, the user's id in Superset. Null when no user was logged in.
+  - name: dashboard_id
+    description: int, the dashboard the event was on. Null for an event outside a
+      dashboard; an Explore or SQL Lab event that Superset stamped with the dashboard
+      it was batched with is also null here.
+  - name: chart_id
+    description: int, the chart the event was on. Null for an event not on one chart.
   - name: superset_user_fk
     description: str, foreign key to dim_superset_user. Null when no user was logged
       in.
@@ -140,21 +147,22 @@ models:
       one chart. A chart deleted since the event has no dimension row.
   - name: event_type
     description: str, what the person did. One of dashboard_view, chart_view, filter_change,
-      explore_open, sql_lab_query, download.
+      explore_open, sql_lab_query, download (a download the browser reported) or api_export
+      (SQL Lab's CSV export endpoint, which a browser download also calls).
     tests:
     - not_null
     - accepted_values:
         arguments:
           values: [dashboard_view, chart_view, filter_change, explore_open, sql_lab_query,
-            download]
+            download, api_export]
   - name: event_name
     description: str, Superset's name for the event, e.g. mount_dashboard, load_chart,
       export_csv_dashboard_chart, chart_download_as_xls.
     tests:
     - not_null
   - name: download_format
-    description: str, the file format of a download (csv, xlsx, pdf, image, json or
-      other). Null for other events.
+    description: str, the file format of a download or api_export (csv, xlsx, pdf,
+      image, json or other). Null for other events.
   - name: event_timestamp
     description: str, when the event was logged, ISO 8601 UTC.
     tests:
@@ -166,8 +174,9 @@ models:
 
 unit_tests:
 - name: test_tfact_superset_event_classifies_browser_events
-  description: Browser-logged events become event types and download formats; API
-    rows and unrecognised events are left out, and a missing user has no user key.
+  description: Browser-logged events become event types and download formats; SQL
+    Lab's CSV export is an api_export; other API rows and unrecognised events are
+    left out; an Explore event keeps no dashboard; a missing user has no user key.
   model: tfact_superset_event
   given:
   - input: ref('stg__superset__app__postgres__logs')
@@ -186,10 +195,21 @@ unit_tests:
       dashboard_id: 3, chart_id: 9, log_created_on: '2026-12-01T10:00:01.000000'}
     - {log_id: 7, log_action: log, user_id: 7, log_event_name: hide_browser_tab, dashboard_id: 3,
       chart_id: null, log_created_on: '2026-12-01T10:03:00.000000'}
+    - {log_id: 8, log_action: log, user_id: 7, log_event_name: mount_explorer, log_event_source: explore,
+      dashboard_id: 3, chart_id: 9, log_created_on: '2026-12-01T10:04:00.000000'}
+    - {log_id: 9, log_action: SqlLabRestApi.export_csv, user_id: 7, log_event_name: null,
+      dashboard_id: null, chart_id: null, log_created_on: '2026-12-01T10:05:00.000000'}
   expect:
     rows:
-    - {log_id: 1, event_type: dashboard_view, download_format: null, event_date_fk: 20261201}
-    - {log_id: 2, event_type: chart_view, download_format: null, event_date_fk: 20261201}
-    - {log_id: 3, event_type: download, download_format: xlsx, event_date_fk: 20261201}
-    - {log_id: 4, event_type: download, download_format: csv, event_date_fk: 20261201}
-    - {log_id: 5, event_type: download, download_format: pdf, event_date_fk: 20261202}
+    - {log_id: 1, dashboard_id: 3, event_type: dashboard_view, download_format: null,
+      event_date_fk: 20261201}
+    - {log_id: 2, dashboard_id: 3, event_type: chart_view, download_format: null,
+      event_date_fk: 20261201}
+    - {log_id: 3, dashboard_id: 3, event_type: download, download_format: xlsx, event_date_fk: 20261201}
+    - {log_id: 4, dashboard_id: null, event_type: download, download_format: csv,
+      event_date_fk: 20261201}
+    - {log_id: 5, dashboard_id: 3, event_type: download, download_format: pdf, event_date_fk: 20261202}
+    - {log_id: 8, dashboard_id: null, event_type: explore_open, download_format: null,
+      event_date_fk: 20261201}
+    - {log_id: 9, dashboard_id: null, event_type: api_export, download_format: csv,
+      event_date_fk: 20261201}

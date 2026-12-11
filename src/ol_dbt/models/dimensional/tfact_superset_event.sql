@@ -1,21 +1,32 @@
 -- One row per thing a person did in production Superset that usage reporting counts.
 -- These come from the events the browser logs (log_action = 'log'), which name the
 -- dashboard and chart. The API rows logged for the same actions (ChartDataRestApi.data
--- and the like) are left out, since counting both would count one view twice.
+-- and the like) are left out, since counting both would count one view twice. The one
+-- API row kept is SQL Lab's CSV export, as api_export, since a script can call it with
+-- no browser event.
 with logs as (
     select * from {{ ref('stg__superset__app__postgres__logs') }}
-    where log_action = 'log'
+    where
+        log_action = 'log'
+        or log_action = 'SqlLabRestApi.export_csv'
 )
 
 , classified as (
     select
         log_id
         , user_id
-        , dashboard_id
         , chart_id
-        , log_event_name
         , log_created_on
+        , coalesce(log_event_name, log_action) as event_name
+        -- The browser sends events in batches, and Superset stamps the first event's
+        -- dashboard on all of them, so an Explore event sent just after leaving a
+        -- dashboard carries that dashboard. The event's own source says where it was.
         , case
+            when log_event_source is null or log_event_source = 'dashboard'
+                then dashboard_id
+        end as dashboard_id
+        , case
+            when log_action = 'SqlLabRestApi.export_csv' then 'api_export'
             when log_event_name = 'mount_dashboard' then 'dashboard_view'
             when log_event_name = 'load_chart' then 'chart_view'
             when log_event_name = 'change_dashboard_filter' then 'filter_change'
@@ -33,6 +44,9 @@ with logs as (
 select
     {{ dbt_utils.generate_surrogate_key(['log_id']) }} as superset_event_pk
     , log_id
+    , user_id as superset_user_id
+    , dashboard_id
+    , chart_id
     , case
         when user_id is not null
             then {{ dbt_utils.generate_surrogate_key(['user_id']) }}
@@ -46,14 +60,14 @@ select
             then {{ dbt_utils.generate_surrogate_key(['chart_id']) }}
     end as superset_chart_fk
     , event_type
-    , log_event_name as event_name
+    , event_name
     , case
-        when event_type != 'download' then null
-        when log_event_name like '%csv%' then 'csv'
-        when log_event_name like '%xls%' then 'xlsx'
-        when log_event_name like '%pdf%' then 'pdf'
-        when log_event_name like '%image%' then 'image'
-        when log_event_name like '%json%' then 'json'
+        when event_type not in ('download', 'api_export') then null
+        when event_name like '%csv%' then 'csv'
+        when event_name like '%xls%' then 'xlsx'
+        when event_name like '%pdf%' then 'pdf'
+        when event_name like '%image%' then 'image'
+        when event_name like '%json%' then 'json'
         else 'other'
     end as download_format
     , log_created_on as event_timestamp

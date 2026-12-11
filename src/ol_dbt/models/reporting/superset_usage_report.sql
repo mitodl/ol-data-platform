@@ -20,7 +20,10 @@ with events as (
 
 , daily as (
     select
-        superset_user_fk
+        superset_user_id
+        , dashboard_id
+        , chart_id
+        , superset_user_fk
         , superset_dashboard_fk
         , superset_chart_fk
         , event_date_fk
@@ -30,11 +33,15 @@ with events as (
         , count_if(event_type = 'explore_open') as explore_opens
         , count_if(event_type = 'sql_lab_query') as sql_lab_queries
         , count_if(event_type = 'download') as downloads
-        , count_if(download_format = 'csv') as csv_downloads
-        , count_if(download_format = 'xlsx') as xlsx_downloads
+        , count_if(event_type = 'api_export') as api_exports
+        , count_if(event_type = 'download' and download_format = 'csv') as csv_downloads
+        , count_if(event_type = 'download' and download_format = 'xlsx') as xlsx_downloads
     from events
     group by
-        superset_user_fk
+        superset_user_id
+        , dashboard_id
+        , chart_id
+        , superset_user_fk
         , superset_dashboard_fk
         , superset_chart_fk
         , event_date_fk
@@ -42,11 +49,11 @@ with events as (
 
 select
     date_dim.date as usage_date
-    , superset_user.superset_user_id
+    , daily.superset_user_id
     , superset_user.superset_username
-    , dashboards.dashboard_id
+    , daily.dashboard_id
     , dashboards.dashboard_title
-    , charts.chart_id
+    , daily.chart_id
     , charts.chart_name
     , charts.chart_viz_type
     , charts.dataset_schema
@@ -58,6 +65,7 @@ select
     , daily.explore_opens
     , daily.sql_lab_queries
     , daily.downloads
+    , daily.api_exports
     , daily.csv_downloads
     , daily.xlsx_downloads
 from daily

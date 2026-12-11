@@ -22,10 +22,16 @@ models:
   - name: log_event_name
     description: str, the event a browser-sent log row records, e.g. mount_dashboard,
       load_chart, export_csv_dashboard_chart. Null for other actions.
+  - name: log_event_source
+    description: str, where a browser-sent event happened (dashboard, explore, sqlLab).
+      Null for other actions and some older events.
   - name: dashboard_id
-    description: int, the dashboard the action was on, when Superset recorded one.
+    description: int, the dashboard Superset recorded for the action; 0 is read as
+      null. The browser sends events in batches and Superset stamps the first event's
+      dashboard on all of them, so check log_event_source before trusting it.
   - name: chart_id
-    description: int, the chart the action was on, when Superset recorded one.
+    description: int, the chart Superset recorded for the action, or for a chart download
+      from a dashboard the event's chartId; 0 is read as null.
   - name: log_json
     description: str, JSON object of the allow-listed scalar keys of the logged payload.
   - name: log_duration_ms
@@ -197,7 +203,8 @@ models:
 unit_tests:
 - name: test_stg_superset_logs_reads_zero_ids_as_none
   description: Superset logs dashboard_id and slice_id 0 when there is no dashboard
-    or chart, so staging makes them null; the event name comes out of json.
+    or chart, so staging makes them null; a chart downloaded from a dashboard is named
+    only by chartId; the event name comes out of json.
   model: stg__superset__app__postgres__logs
   given:
   - input: source('ol_warehouse_raw_data', 'raw__superset__app__postgres__logs')
@@ -208,8 +215,12 @@ unit_tests:
         9}', dttm: '2026-12-01 10:00:01', dashboard_id: 3, slice_id: 9}
     - {id: 3, action: ChartDataRestApi.data, user_id: null, json: null, dttm: '2026-12-01
         10:00:02', dashboard_id: null, slice_id: null}
+    - {id: 4, action: log, user_id: 7, json: '{"event_name": "chart_download_as_image",
+        "chartId": 12, "source": "dashboard"}', dttm: '2026-12-01 10:00:03', dashboard_id: 3,
+      slice_id: null}
   expect:
     rows:
     - {log_id: 1, log_event_name: load_chart, dashboard_id: null, chart_id: null}
     - {log_id: 2, log_event_name: load_chart, dashboard_id: 3, chart_id: 9}
     - {log_id: 3, log_event_name: null, dashboard_id: null, chart_id: null}
+    - {log_id: 4, log_event_name: chart_download_as_image, dashboard_id: 3, chart_id: 12}

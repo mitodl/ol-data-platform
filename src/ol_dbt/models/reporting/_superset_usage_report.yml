@@ -4,11 +4,11 @@ version: 2
 models:
 - name: superset_usage_report
   description: Production Superset usage, one row per user, UTC day, dashboard and
-    chart, with counts of views, filter changes, Explore opens, SQL Lab queries and
-    downloads. dashboard_id is null for activity outside a dashboard (Explore, SQL
-    Lab) and chart_id for dashboard-level events (a dashboard view, a filter change,
-    a dashboard PDF). It names Superset's own staff users, so it gets no Superset
-    dataset until who may read it is decided.
+    chart, with counts of views, filter changes, Explore opens, SQL Lab queries, downloads
+    and SQL Lab CSV exports. dashboard_id is null for activity outside a dashboard
+    (Explore, SQL Lab) and chart_id for dashboard-level events (a dashboard view,
+    a filter change, a dashboard PDF). It names Superset's own staff users, so it
+    gets no Superset dataset until who may read it is decided.
   config:
     meta:
       superset_dataset: false
@@ -27,16 +27,17 @@ models:
     - not_null
   - name: superset_user_id
     description: int, the user's id in Superset. Null for activity with no logged-in
-      user.
+      user. Kept for a user deleted since, whose username is then null.
   - name: superset_username
     description: str, the user's login name. Often their email address.
   - name: dashboard_id
     description: int, the dashboard's id in Superset. Null for activity outside a
-      dashboard.
+      dashboard. Kept for a dashboard deleted since.
   - name: dashboard_title
     description: str, dashboard title. Null for a dashboard deleted since.
   - name: chart_id
-    description: int, the chart's id in Superset. Null for dashboard-level events.
+    description: int, the chart's id in Superset. Null for dashboard-level events
+      and SQL Lab. Kept for a chart deleted since.
   - name: chart_name
     description: str, chart title. Null for a chart deleted since.
   - name: chart_viz_type
@@ -68,15 +69,22 @@ models:
     tests:
     - not_null
   - name: downloads
-    description: int, downloads of any format (CSV, Excel, image, PDF, JSON) that
-      day.
+    description: int, downloads of any format (CSV, Excel, image, PDF, JSON) the browser
+      reported that day. CSV or Excel fetched straight from the chart data API is
+      not counted (see tfact_superset_event).
+    tests:
+    - not_null
+  - name: api_exports
+    description: int, calls to SQL Lab's CSV export endpoint that day. A download
+      from SQL Lab in the browser counts here and in downloads; a scripted one only
+      here.
     tests:
     - not_null
   - name: csv_downloads
-    description: int, CSV downloads that day.
+    description: int, CSV downloads the browser reported that day.
     tests:
     - not_null
   - name: xlsx_downloads
-    description: int, Excel downloads that day.
+    description: int, Excel downloads the browser reported that day.
     tests:
     - not_null
