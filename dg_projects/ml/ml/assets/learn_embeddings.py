@@ -43,12 +43,14 @@ from ml.lib.learn_embeddings import (
     CHUNK_SCHEMA,
     CONTENT_FILE_SOURCES,
     EMBEDDED_SCHEMA,
+    FAILED_EXTRACTION,
     KNOWN_SCHEMA,
     LEARN_VECTOR_SPACE,
     TOPIC_DOC_KIND,
     TOPICS_RELATION,
     VECTOR_SCHEMA,
     active_chunkers,
+    carried_chunks,
     checksums_of,
     chunk_frame,
     chunkers_version,
@@ -385,7 +387,9 @@ def content_file_embedding_chunks(
 
     The document key is the file's path in the source. Learn's point id needs the
     run's platform code and resource readable_id, which come from the runs model
-    of the source.
+    of the source. A file whose text extraction failed keeps the chunks it has in
+    the partition (:func:`ml.lib.learn_embeddings.carried_chunks`); a file gone
+    from the files model loses them.
     """
     etl_source, run = partition_run(context.partition_key)
     source = CONTENT_FILE_SOURCES[etl_source]
@@ -422,8 +426,30 @@ def content_file_embedding_chunks(
             run,
             source.runs_relation,
         )
-    chunks = chunk_frame(
-        documents, active_chunkers(CONTENT_FILE_DOC_KIND), source.files_relation
+    chunkers = active_chunkers(CONTENT_FILE_DOC_KIND)
+    failed, _ = content_file_documents(
+        etl_source,
+        files.filter(
+            (pl.col("extraction_status") == FAILED_EXTRACTION)
+            & pl.col("content").is_null()
+        ),
+        runs,
+    )
+    carried = carried_chunks(
+        failed,
+        read_rows(
+            LAYER,
+            CONTENT_FILE_CHUNKS_KEY.path[-1],
+            CHUNK_SCHEMA.names(),
+            etl_source=etl_source,
+            run_readable_id=run,
+        )
+        if failed
+        else None,
+        [chunker.chunker_id for chunker in chunkers],
+    )
+    chunks = pl.concat(
+        [chunk_frame(documents, chunkers, source.files_relation), carried]
     ).with_columns(
         pl.lit(etl_source).alias("etl_source"),
         pl.lit(run).alias("run_readable_id"),
@@ -434,6 +460,10 @@ def content_file_embedding_chunks(
             "row_count": MetadataValue.int(chunks.height),
             "document_count": MetadataValue.int(len(documents)),
             "unmatched_file_count": MetadataValue.int(unmatched),
+            "failed_file_count": MetadataValue.int(len(failed)),
+            "failed_file_with_chunks_count": MetadataValue.int(
+                carried["doc_key"].n_unique()
+            ),
         },
     )
 
