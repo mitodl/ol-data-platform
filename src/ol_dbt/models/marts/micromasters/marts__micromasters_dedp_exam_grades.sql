@@ -78,7 +78,9 @@ select
     , users.user_edxorg_username
     , users.user_mitxonline_username
     , users.full_name as user_full_name
-    , users.email as user_email
+    -- The platform email, which finds the learner on MicroMasters and MITx Online, not the
+    -- Keycloak email.
+    , users.platform_email as user_email
     , kept_grades.passing_grade as proctoredexamgrade_passing_grade
     , kept_grades.grade_value as proctoredexamgrade_percentage_grade
     , kept_grades.grade_created_on as proctoredexamgrade_created_on

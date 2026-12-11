@@ -17,7 +17,7 @@ with user_roles as (
             when 'mitxpro' then du.user_mitxpro_username
             when 'residential' then du.user_residential_username
         end as user_username
-        , du.email as user_email
+        , du.platform_email as user_email
         , ucr.courserun_readable_id
         , ucr.course_roles
     from user_roles as ucr

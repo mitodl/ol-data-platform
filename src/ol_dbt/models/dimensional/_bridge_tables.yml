@@ -264,6 +264,7 @@ models:
       qa_branches:
       - emeritus/bigquery
       - irx/bigquery
+      - keycloak/app_postgres
       - micromasters/app_postgres
       - mitlearn/app_postgres
       - mitx/mysql
@@ -313,6 +314,7 @@ models:
       qa_branches:
       - emeritus/bigquery
       - irx/bigquery
+      - keycloak/app_postgres
       - micromasters/app_postgres
       - mitlearn/app_postgres
       - mitx/mysql

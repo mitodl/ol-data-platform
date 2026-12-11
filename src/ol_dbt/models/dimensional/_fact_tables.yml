@@ -24,6 +24,7 @@ models:
       - edxorg/api
       - emeritus/bigquery
       - irx/bigquery
+      - keycloak/app_postgres
       - micromasters/app_postgres
       - mitlearn/app_postgres
       - mitx/mysql
@@ -635,6 +636,7 @@ models:
       - edxorg/program_reports
       - emeritus/bigquery
       - irx/bigquery
+      - keycloak/app_postgres
       - micromasters/app_postgres
       - mitlearn/app_postgres
       - mitx/mysql
@@ -1372,14 +1374,17 @@ unit_tests:
     rows:
     - user_pk: "USER_1"
       email: "one@example.com"
+      platform_email: "one@example.com"
       mitxonline_application_user_id: 1
       edxorg_openedx_user_id:
     - user_pk: "USER_2"
       email: "two@example.com"
+      platform_email: "two@example.com"
       mitxonline_application_user_id: 2
       edxorg_openedx_user_id:
     - user_pk: "USER_3"
       email: "carol@example.com"
+      platform_email: "carol@example.com"
       mitxonline_application_user_id:
       edxorg_openedx_user_id: 30
   - input: ref('dim_course_run')
@@ -1483,6 +1488,7 @@ unit_tests:
     rows:
     - user_pk: "USER_DEE"
       email: "dee@example.com"
+      platform_email: "dee@example.com"
   - input: ref('dim_course_run')
     rows:
     - courserun_pk: "RUN_EDXORG"
@@ -1573,6 +1579,7 @@ unit_tests:
       mitxonline_application_user_id: 7
     - user_pk: "USER_3"
       email: "carol@example.com"
+      platform_email: "carol@example.com"
       edxorg_openedx_user_id: 30
   - input: ref('dim_course_run')
     rows:
@@ -2395,29 +2402,38 @@ unit_tests:
     - user_pk: "USER_E1"
       emeritus_user_id: "E-1"
       email: "e1@example.com"
+      platform_email: "e1@example.com"
     - user_pk: "USER_E2"
       email: "e2@example.com"
+      platform_email: "e2@example.com"
     - user_pk: "USER_G1"
       global_alumni_user_id: "G-1-OTHER"
       email: "g1@example.com"
+      platform_email: "g1@example.com"
     - user_pk: "USER_G2"
       global_alumni_user_id: "G-2"
       email: "g2@example.com"
+      platform_email: "g2@example.com"
     - user_pk: "USER_E3"
       emeritus_user_id: "E-3"
       email: "e3@example.com"
+      platform_email: "e3@example.com"
     - user_pk: "USER_G3"
       global_alumni_user_id: "G-3"
       email: "g3@example.com"
+      platform_email: "g3@example.com"
     - user_pk: "USER_E4"
       emeritus_user_id: "E-4"
       email: "e4@example.com"
+      platform_email: "e4@example.com"
     - user_pk: "USER_G4"
       global_alumni_user_id: "G-4"
       email: "g4@example.com"
+      platform_email: "g4@example.com"
     - user_pk: "USER_G4_OTHER_EMAIL"
       global_alumni_user_id: "G-4"
       email: "g4-other@example.com"
+      platform_email: "g4-other@example.com"
   - input: ref('dim_course_run')
     rows:
     - courserun_pk: "RUN_A_XPRO"
