@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from ol_orchestrate.lib.embeddings.qdrant import (
     create_collection_like,
+    create_missing_payload_indexes,
     delete_points,
     point_vector,
     scroll_point_ids,
@@ -71,9 +72,14 @@ def test_point_vector_sends_the_sparse_text_for_qdrant_to_encode():
 
 
 class StubClient:
-    """Answer get_collection with a template and record what is created."""
+    """Answer get_collection with a template and record what is created.
 
-    def __init__(self, template: SimpleNamespace, existing: set[str]) -> None:
+    ``existing`` maps each collection other than the template to its indexed keys.
+    """
+
+    def __init__(
+        self, template: SimpleNamespace, existing: dict[str, set[str]]
+    ) -> None:
         self.template = template
         self.existing = existing
         self.created: dict[str, Any] = {}
@@ -83,15 +89,17 @@ class StubClient:
         return name in self.existing
 
     def get_collection(self, name: str) -> SimpleNamespace:
-        assert name == "base.content_files"
-        return self.template
+        if name == "base.content_files":
+            return self.template
+        return SimpleNamespace(payload_schema=dict.fromkeys(self.existing[name]))
 
     def create_collection(self, name: str, **kwargs: Any) -> None:
         self.created = {"name": name, **kwargs}
+        self.existing[name] = set()
 
     def create_payload_index(self, name, field_name, *, field_schema, wait) -> None:
-        assert name == self.created["name"]
         assert wait
+        self.existing[name].add(field_name)
         self.indexes.append((field_name, field_schema))
 
 
@@ -143,7 +151,7 @@ def template() -> SimpleNamespace:
 
 
 def test_a_collection_is_created_with_the_templates_settings_and_indexes():
-    stub = StubClient(template(), existing=set())
+    stub = StubClient(template(), existing={})
 
     create_collection_like(
         stub,
@@ -181,7 +189,7 @@ def test_a_collection_is_created_with_the_templates_settings_and_indexes():
 
 
 def test_an_existing_collection_is_not_recreated():
-    stub = StubClient(template(), existing={"base.platform_content_files"})
+    stub = StubClient(template(), existing={"base.platform_content_files": set()})
 
     with pytest.raises(ValueError, match="already exists"):
         create_collection_like(
@@ -192,3 +200,19 @@ def test_an_existing_collection_is_not_recreated():
         )
 
     assert stub.created == {}
+
+
+def test_an_interrupted_setup_gets_its_missing_indexes():
+    stub = StubClient(
+        template(), existing={"base.platform_content_files": {"run_readable_id"}}
+    )
+
+    added = create_missing_payload_indexes(
+        stub, "base.content_files", "base.platform_content_files"
+    )
+
+    assert added == ["platform.code"]
+    assert stub.indexes == [("platform.code", models.PayloadSchemaType.KEYWORD)]
+    assert not create_missing_payload_indexes(
+        stub, "base.content_files", "base.platform_content_files"
+    )

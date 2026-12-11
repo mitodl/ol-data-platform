@@ -57,8 +57,8 @@ from ml.lib.learn_embeddings import (
     CONTENT_FILE_PAYLOAD_COLUMNS,
     CONTENT_FILE_SOURCES,
     TOPIC_DOC_KIND,
-    active_strategies,
     content_file_documents,
+    strategies,
     strategies_for_run,
 )
 from ml.lib.learn_projection import (
@@ -76,10 +76,11 @@ from ol_orchestrate.lib.embeddings.learn import (
 from ol_orchestrate.lib.embeddings.pipeline import ChunkRow
 from ol_orchestrate.lib.embeddings.qdrant import (
     delete_points,
+    require_qdrant_target,
     scroll_point_ids,
     upsert_points,
 )
-from ol_orchestrate.lib.embeddings.strategy import EmbeddingStrategy, QdrantTarget
+from ol_orchestrate.lib.embeddings.strategy import EmbeddingStrategy
 from ol_orchestrate.resources.embeddings import QdrantResource
 from ol_orchestrate.resources.secrets.vault import Vault
 from pydantic import Field
@@ -122,13 +123,17 @@ def projected_strategies(
         with a Qdrant target
     :rtype: list[EmbeddingStrategy]
     :raises ValueError: when a named strategy has no Qdrant target, or two
-        strategies of the kind share a collection: an upsert replaces a whole
-        point, and each strategy deletes what it no longer has
+        active strategies of any kind share a collection: an upsert replaces a
+        whole point, and each strategy deletes what it no longer has (the topic
+        projection, unscoped, deletes every point it did not write)
     """
-    targeted = [s for s in active_strategies(doc_kind) if s.qdrant is not None]
-    collections = [s.qdrant.collection for s in targeted if s.qdrant is not None]
+    collections = [
+        s.qdrant.collection
+        for s in strategies().values()
+        if s.role != "retired" and s.qdrant is not None
+    ]
     if shared := sorted({c for c in collections if collections.count(c) > 1}):
-        msg = f"{doc_kind} strategies share Qdrant collections: {shared}"
+        msg = f"active strategies share Qdrant collections: {shared}"
         raise ValueError(msg)
     chosen = strategies_for_run(doc_kind, strategy_ids)
     if strategy_ids is None:
@@ -137,13 +142,6 @@ def projected_strategies(
         msg = f"strategies with no Qdrant target: {untargeted}"
         raise ValueError(msg)
     return chosen
-
-
-def _target(strategy: EmbeddingStrategy) -> QdrantTarget:
-    if strategy.qdrant is None:
-        msg = f"{strategy.strategy_id} has no Qdrant target"
-        raise ValueError(msg)
-    return strategy.qdrant
 
 
 def project(  # noqa: PLR0913
@@ -178,7 +176,9 @@ def project(  # noqa: PLR0913
     """
     client = platform_qdrant.get_client()
     collections = {
-        strategy.strategy_id: platform_qdrant.collection_name(_target(strategy))
+        strategy.strategy_id: platform_qdrant.collection_name(
+            require_qdrant_target(strategy)
+        )
         for strategy in chosen
     }
     if missing_collections := sorted(
@@ -195,7 +195,7 @@ def project(  # noqa: PLR0913
     absent: list[str] = []
     unrecorded: list[str] = []
     for strategy in chosen:
-        target = _target(strategy)
+        target = require_qdrant_target(strategy)
         strategy_id = strategy.strategy_id
         collection = collections[strategy_id]
         recorded = previous.filter(pl.col("strategy_id") == strategy_id)

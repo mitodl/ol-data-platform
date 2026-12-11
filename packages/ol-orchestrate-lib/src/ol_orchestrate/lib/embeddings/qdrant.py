@@ -55,6 +55,19 @@ def point_vector(
     return vector
 
 
+def require_qdrant_target(strategy: EmbeddingStrategy) -> QdrantTarget:
+    """Return a strategy's Qdrant target.
+
+    :param strategy: the strategy
+    :rtype: QdrantTarget
+    :raises ValueError: when the strategy has no Qdrant target
+    """
+    if strategy.qdrant is None:
+        msg = f"{strategy.strategy_id} has no Qdrant target"
+        raise ValueError(msg)
+    return strategy.qdrant
+
+
 def build_points(
     strategy: EmbeddingStrategy,
     chunks: Sequence[tuple[Document, ChunkRow]],
@@ -77,10 +90,7 @@ def build_points(
         is from another strategy
     :raises KeyError: when a chunk has no vector row
     """
-    target = strategy.qdrant
-    if target is None:
-        msg = f"{strategy.strategy_id} has no Qdrant target"
-        raise ValueError(msg)
+    target = require_qdrant_target(strategy)
     points = []
     for document, row in chunks:
         vector_row = vectors[row.chunk_key]
@@ -230,10 +240,32 @@ def create_collection_like(
             template.config.strict_mode_config, models.StrictModeConfig
         ),
     )
-    for field_name, index in sorted(template.payload_schema.items()):
+    create_missing_payload_indexes(client, template_name, collection_name)
+
+
+def create_missing_payload_indexes(
+    client: QdrantClient, template_name: str, collection_name: str
+) -> list[str]:
+    """Create each payload index the template has and the collection lacks.
+
+    A collection's indexes are created after the collection, so a setup that
+    stopped in between leaves one that strict mode refuses to filter on.
+
+    :param client: a client whose key may create payload indexes
+    :param template_name: the collection whose indexes are copied
+    :param collection_name: the collection to index
+    :returns: the keys indexed, sorted
+    :rtype: list[str]
+    """
+    template = client.get_collection(template_name).payload_schema
+    indexed = client.get_collection(collection_name).payload_schema
+    missing = sorted(template.keys() - indexed.keys())
+    for field_name in missing:
+        index = template[field_name]
         client.create_payload_index(
             collection_name,
             field_name,
             field_schema=index.params or index.data_type,
             wait=True,
         )
+    return missing

@@ -25,7 +25,10 @@ switches to them (the cost section of docs/learn_embedding_config.md).
 import os
 
 from cyclopts import App
-from ol_orchestrate.lib.embeddings.qdrant import create_collection_like
+from ol_orchestrate.lib.embeddings.qdrant import (
+    create_collection_like,
+    create_missing_payload_indexes,
+)
 from qdrant_client import QdrantClient
 
 # The platform's collection and the Learn collection whose settings it copies.
@@ -39,7 +42,8 @@ app = App(help=__doc__)
 
 @app.default
 def create(base: str, *, replication_factor: int = 1) -> None:
-    """Create every platform collection that does not exist yet.
+    """Create every platform collection that does not exist yet, and index any
+    that exists without its template's payload indexes.
 
     :param base: the collections' prefix, e.g. mitlearn-qa
     :param replication_factor: replicas of each shard
@@ -50,7 +54,9 @@ def create(base: str, *, replication_factor: int = 1) -> None:
     for collection, template in TEMPLATES.items():
         name = f"{base}.{collection}"
         if client.collection_exists(name):
-            print(f"{name} exists, left as it is")
+            # A run stopped between creating a collection and its indexes.
+            added = create_missing_payload_indexes(client, f"{base}.{template}", name)
+            print(f"{name} exists; indexes added: {added or 'none'}")
             continue
         create_collection_like(
             client,

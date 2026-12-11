@@ -394,11 +394,42 @@ def test_strategies_sharing_a_collection_are_refused(monkeypatch):
     learn_v1 = strategies()["learn_v1_content_files"]
     twin = learn_v1.model_copy(update={"strategy_id": "twin", "role": "candidate"})
     monkeypatch.setattr(
-        projection, "active_strategies", lambda _doc_kind: [learn_v1, twin]
+        projection, "strategies", lambda: {"learn_v1": learn_v1, "twin": twin}
     )
 
     with pytest.raises(ValueError, match="share Qdrant collections"):
         projected_strategies("content_file", None)
+
+
+def test_a_topic_strategy_in_the_content_file_collection_is_refused(monkeypatch):
+    # The topic projection is unscoped, so it would delete the content-file points.
+    known = strategies()
+    topic = known["learn_v1_topics"]
+    assert topic.qdrant is not None
+    intruder = topic.model_copy(
+        update={
+            "strategy_id": "intruder",
+            "role": "candidate",
+            "qdrant": topic.qdrant.model_copy(
+                update={"collection": "platform_content_files"}
+            ),
+        }
+    )
+    monkeypatch.setattr(projection, "strategies", lambda: {**known, "x": intruder})
+
+    for doc_kind in ("content_file", "topic"):
+        with pytest.raises(ValueError, match="platform_content_files"):
+            projected_strategies(doc_kind, None)
+
+
+def test_a_retired_strategy_keeps_no_claim_on_its_collection(monkeypatch):
+    known = strategies()
+    retired = known["learn_v1_content_files"].model_copy(
+        update={"strategy_id": "old", "role": "retired"}
+    )
+    monkeypatch.setattr(projection, "strategies", lambda: {**known, "old": retired})
+
+    assert projected_strategies("content_file", None)
 
 
 def test_dev_has_no_projection(monkeypatch):
