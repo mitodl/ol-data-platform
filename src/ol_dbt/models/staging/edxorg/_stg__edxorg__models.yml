@@ -1648,3 +1648,55 @@ unit_tests:
     rows:
     - {studentmodule_id: 91, coursestructure_block_id: a, studentmodule_load_id: '1791305000.000000'}
     - {studentmodule_id: 3, coursestructure_block_id: c, studentmodule_load_id: '1791305000.000000'}
+- name: test_stg__edxorg__s3__tracking_logs__user_activity_builds_a_reprocess_range
+  description: >
+    An incremental build with both tracking_log_reprocess vars reads only the
+    events whose raw date falls in the range, in place of the event-time
+    watermark, so it never reads the stored table. The range compares the raw
+    text, so an event logged with an offset belongs to its local date.
+  model: stg__edxorg__s3__tracking_logs__user_activity
+  overrides:
+    macros:
+      is_incremental: true
+    vars:
+      tracking_log_reprocess_from: '2016-01-01'
+      tracking_log_reprocess_before: '2017-01-01'
+  given:
+  - input: this
+    rows:
+    - {user_username: stored, useractivity_timestamp: '2030-01-01T00:00:00.000000000Z'}
+  - input: source('ol_warehouse_raw_data','raw__edxorg__s3__tracking_logs')
+    # SQL, because the source declares no Airbyte metadata columns, which the dedup orders by.
+    format: sql
+    rows: |
+      select 'before' as username, '{"user_id": 1}' as context, '{}' as event, 'server' as event_source,
+        'problem_check' as event_type, '2015-12-31 23:59:59.999999+00:00' as time, cast(null as varchar) as name,
+        cast(null as varchar) as page, cast(null as varchar) as session, cast(null as varchar) as ip,
+        cast(null as varchar) as host, cast(null as varchar) as agent, cast(null as varchar) as accept_language,
+        cast(null as varchar) as referer, timestamp '2023-01-01 00:00:00' as _airbyte_extracted_at,
+        timestamp '2023-01-01 00:00:00' as _ab_source_file_last_modified
+      union all
+      select 'first' as username, '{"user_id": 2}' as context, '{}' as event, 'server' as event_source,
+        'problem_check' as event_type, '2016-01-01 00:00:00.000000+00:00' as time, cast(null as varchar) as name,
+        cast(null as varchar) as page, cast(null as varchar) as session, cast(null as varchar) as ip,
+        cast(null as varchar) as host, cast(null as varchar) as agent, cast(null as varchar) as accept_language,
+        cast(null as varchar) as referer, timestamp '2023-01-01 00:00:00' as _airbyte_extracted_at,
+        timestamp '2023-01-01 00:00:00' as _ab_source_file_last_modified
+      union all
+      select 'last' as username, '{"user_id": 3}' as context, '{}' as event, 'server' as event_source,
+        'problem_check' as event_type, '2016-12-31 22:00:00.000000-05:00' as time, cast(null as varchar) as name,
+        cast(null as varchar) as page, cast(null as varchar) as session, cast(null as varchar) as ip,
+        cast(null as varchar) as host, cast(null as varchar) as agent, cast(null as varchar) as accept_language,
+        cast(null as varchar) as referer, timestamp '2023-01-01 00:00:00' as _airbyte_extracted_at,
+        timestamp '2023-01-01 00:00:00' as _ab_source_file_last_modified
+      union all
+      select 'after' as username, '{"user_id": 4}' as context, '{}' as event, 'server' as event_source,
+        'problem_check' as event_type, '2017-01-01 00:00:00.000000+00:00' as time, cast(null as varchar) as name,
+        cast(null as varchar) as page, cast(null as varchar) as session, cast(null as varchar) as ip,
+        cast(null as varchar) as host, cast(null as varchar) as agent, cast(null as varchar) as accept_language,
+        cast(null as varchar) as referer, timestamp '2023-01-01 00:00:00' as _airbyte_extracted_at,
+        timestamp '2023-01-01 00:00:00' as _ab_source_file_last_modified
+  expect:
+    rows:
+    - {user_username: first}
+    - {user_username: last}

@@ -3225,3 +3225,64 @@ unit_tests:
     rows:
     - {user_username: a, useractivity_timestamp: '2022-03-13T02:30:00.123456000Z'}
     - {user_username: b, useractivity_timestamp: '2022-07-15T10:00:00.500000000Z'}
+- name: test_stg__mitxonline__openedx__tracking_logs__user_activity_builds_the_first_reprocess_range
+  description: >
+    The first range of a rebuild is a full build bounded above by
+    tracking_log_reprocess_before, and by raw_load_id_before when set. API
+    enrollment events with no username stay in through the main filter.
+  model: stg__mitxonline__openedx__tracking_logs__user_activity
+  overrides:
+    macros:
+      is_incremental: false
+    vars:
+      tracking_log_reprocess_before: '2022-01-01'
+      raw_load_id_before: '1700000000'
+  given:
+  - input: source('ol_warehouse_raw_data', 'raw__mitxonline__openedx__tracking_log_events')
+    rows:
+    - {username: a, context: '{"user_id": 1}', event: '{}', event_source: server,
+      event_type: problem_check, time: '2021-12-31T23:00:00.5+00:00', _dlt_load_id: '1690000000.1',
+      _file_modified_at: '2023-11-14 00:00:00'}
+    - {username: '', context: '{}', event: '{"user_id": 2}', event_source: server,
+      event_type: edx.course.enrollment.activated, time: '2021-06-01T00:00:00.5+00:00',
+      _dlt_load_id: '1690000000.1', _file_modified_at: '2023-11-14 00:00:00'}
+    - {username: late, context: '{"user_id": 3}', event: '{}', event_source: server,
+      event_type: problem_check, time: '2021-06-01T00:00:00.5+00:00', _dlt_load_id: '1710000000.1',
+      _file_modified_at: '2023-11-14 00:00:00'}
+    - {username: b, context: '{"user_id": 4}', event: '{}', event_source: server,
+      event_type: problem_check, time: '2022-01-01T00:00:00.5+00:00', _dlt_load_id: '1690000000.1',
+      _file_modified_at: '2023-11-14 00:00:00'}
+  expect:
+    rows:
+    - {user_username: a, openedx_user_id: 1}
+    - {user_username: '', openedx_user_id: 2}
+- name: test_stg__mitxonline__openedx__tracking_logs__user_activity_builds_a_later_reprocess_range
+  description: >
+    A later range of a rebuild is an incremental build that reads its event-date
+    range instead of the load watermark, and skips the separate scan for earlier
+    API enrollments, which reads the stored table.
+  model: stg__mitxonline__openedx__tracking_logs__user_activity
+  overrides:
+    macros:
+      is_incremental: true
+    vars:
+      tracking_log_reprocess_from: '2022-01-01'
+  given:
+  - input: this
+    rows:
+    - {user_username: '', useractivity_timestamp: '2030-01-01T00:00:00.000000000Z',
+      useractivity_load_id: '1800000000.1'}
+  - input: source('ol_warehouse_raw_data', 'raw__mitxonline__openedx__tracking_log_events')
+    rows:
+    - {username: a, context: '{"user_id": 1}', event: '{}', event_source: server,
+      event_type: problem_check, time: '2021-12-31T23:00:00.5+00:00', _dlt_load_id: '1790000000.1',
+      _file_modified_at: '2023-11-14 00:00:00'}
+    - {username: '', context: '{}', event: '{"user_id": 2}', event_source: server,
+      event_type: edx.course.enrollment.activated, time: '2021-06-01T00:00:00.5+00:00',
+      _dlt_load_id: '1790000000.1', _file_modified_at: '2023-11-14 00:00:00'}
+    - {username: b, context: '{"user_id": 4}', event: '{}', event_source: server,
+      event_type: problem_check, time: '2022-01-01 00:00:00.5+00:00', _dlt_load_id: '1690000000.1',
+      _file_modified_at: '2023-11-14 00:00:00'}
+  expect:
+    rows:
+    - {user_username: b, openedx_user_id: 4}

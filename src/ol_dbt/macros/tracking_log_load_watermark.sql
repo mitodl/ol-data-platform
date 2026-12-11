@@ -25,21 +25,12 @@
         falls back to the event-time watermark, as before; the following builds use
         the load id.
 
-        For a one-off backfill of rows an earlier event-time watermark skipped, pass
-        `--vars '{tracking_log_reprocess_from: "YYYY-MM-DD"}'`. That reprocesses every
-        raw row whose event date (the raw text's first 10 characters, so start a day
-        early for events logged with a non-UTC offset) is on or after it, through
-        today. That scans the whole raw table. The model's unique_key and
-        delete+insert replace the rows that are already there.
+        The tracking_log_reprocess_* vars replace this filter with an event-date
+        range (tracking_log_reprocess_range).
     -#}
-    {%- set reprocess_from = var('tracking_log_reprocess_from', none) -%}
-    {%- if reprocess_from is not none -%}
-        {%- if not modules.re.fullmatch('[0-9]{4}-[0-9]{2}-[0-9]{2}', reprocess_from | string) -%}
-            {{ exceptions.raise_compiler_error(
-                "tracking_log_reprocess_from must be a YYYY-MM-DD date, got: " ~ reprocess_from
-            ) }}
-        {%- endif -%}
-        substr({{ adapter.quote('time') }}, 1, 10) >= '{{ reprocess_from }}'
+    {%- set reprocess_range = tracking_log_reprocess_range(load_column) -%}
+    {%- if reprocess_range is not none -%}
+        {{ reprocess_range }}
     {%- else -%}
         {%- set stored_load_id = stored_dlt_load_id(stored_column) -%}
         {%- if stored_load_id is none -%}
@@ -48,4 +39,95 @@
             {{ load_column }} >= '{{ dlt_load_id_floor(stored_load_id, lookback_seconds) }}'
         {%- endif -%}
     {%- endif -%}
+{% endmacro %}
+
+
+{% macro tracking_log_reprocess_range(load_column=none) %}
+    {#-
+        The raw rows a tracking-log user_activity build reads when the
+        tracking_log_reprocess_* vars are set, as a predicate on the raw `time` text,
+        or none when neither var is set.
+
+        `time` is in every tracking-log model's unique_key, so an event-date range
+        holds every copy of the keys it reads and none of any other range's. Builds
+        over disjoint ranges are independent: each deduplicates its own keys and
+        its delete+insert touches no other range's rows, so a failed range can be
+        built again on its own. That is how a model too large for one query (a
+        StarRocks rebuild from raw spills to S3 and runs past insert_timeout) is
+        rebuilt from raw:
+
+            --full-refresh --vars '{tracking_log_reprocess_before: "2019-01-01"}'
+            --vars '{tracking_log_reprocess_from: "2019-01-01", tracking_log_reprocess_before: "2020-01-01"}'
+            ...
+            --vars '{tracking_log_reprocess_from: "2025-01-01"}'
+
+        then a build with no vars to return to the model's own watermark. The dates
+        compare with the raw text, so a range holds the events whose first 10
+        characters fall in it. An event logged with a non-UTC offset belongs to the
+        range of its local date, which is still exactly one range.
+
+        `tracking_log_reprocess_from` alone, on an existing table, reprocesses from
+        that date through today, e.g. to backfill rows an earlier event-time
+        watermark skipped. The model's unique_key and delete+insert replace the rows
+        already there.
+
+        A dlt-loaded model passes `load_column`. For it, set `raw_load_id_before`
+        on every range to a load that had finished when the rebuild started: the
+        first build with no vars then reads every load from the newest stored one
+        less the lookback, so a late file that landed during the rebuild with an
+        event date in a range already built is read then. Without the bound, a
+        late file loaded more than the 3-hour lookback before the last range ran
+        is never read.
+
+        Both bounds are literals on the raw column, not on substr(), so Iceberg
+        can skip every raw file whose `time` range lies outside them.
+    -#}
+    {%- set after = var('tracking_log_reprocess_from', none) -%}
+    {%- set before = var('tracking_log_reprocess_before', none) -%}
+    {%- if after is none and before is none -%}
+        {%- do return(none) -%}
+    {%- endif -%}
+    {%- for name, value in [('tracking_log_reprocess_from', after), ('tracking_log_reprocess_before', before)] -%}
+        {%- if value is not none and not modules.re.fullmatch('[0-9]{4}-[0-9]{2}-[0-9]{2}', value | string) -%}
+            {{ exceptions.raise_compiler_error(name ~ " must be a YYYY-MM-DD date, got: " ~ value) }}
+        {%- endif -%}
+    {%- endfor -%}
+    {%- if after is not none and before is not none and (after | string) >= (before | string) -%}
+        {{ exceptions.raise_compiler_error(
+            "tracking_log_reprocess_from (" ~ after ~ ") must be before tracking_log_reprocess_before ("
+            ~ before ~ ")."
+        ) }}
+    {%- endif -%}
+    {%- if execute and after is not none and not is_incremental() -%}
+        {#- A first build or --full-refresh replaces the table with what it reads, so
+            one starting at `after` would drop every earlier event. -#}
+        {{ exceptions.raise_compiler_error(
+            "tracking_log_reprocess_from requires an existing table. "
+            ~ "Build the first range with tracking_log_reprocess_before alone."
+        ) }}
+    {%- endif -%}
+    {%- if execute and after is none and is_incremental() -%}
+        {#- An incremental build bounded only above would read every earlier event
+            again, outside the model's watermark. -#}
+        {{ exceptions.raise_compiler_error(
+            "tracking_log_reprocess_before on an existing table needs tracking_log_reprocess_from. "
+            ~ "Use it alone only with --full-refresh, for the first range."
+        ) }}
+    {%- endif -%}
+    {%- set conditions = [] -%}
+    {%- if after is not none -%}
+        {%- do conditions.append(adapter.quote('time') ~ " >= '" ~ after ~ "'") -%}
+    {%- endif -%}
+    {%- if before is not none -%}
+        {%- do conditions.append(adapter.quote('time') ~ " < '" ~ before ~ "'") -%}
+    {%- endif -%}
+    {%- if load_column is not none and var('raw_load_id_before', none) is not none -%}
+        {%- if var('raw_load_id_from', none) is not none -%}
+            {{ exceptions.raise_compiler_error(
+                "raw_load_id_from does not apply to a tracking-log reprocess range. Set raw_load_id_before alone."
+            ) }}
+        {%- endif -%}
+        {%- do conditions.append(dlt_load_id_window(none, load_column)) -%}
+    {%- endif -%}
+    {%- do return(conditions | join(' and ')) -%}
 {% endmacro %}

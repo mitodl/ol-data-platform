@@ -89,6 +89,43 @@ writes position deletes. `INSERT OVERWRITE`
 on Iceberg replaces only the partitions it writes and never truncates the table,
 so don't use `insert_overwrite` expecting a full replace.
 
+## Rebuilding the largest models from raw
+
+The production StarRocks build continues the largest incremental models from the
+tables Trino built. A full refresh of one of them from raw in a single query spills
+to S3 and runs past `insert_timeout`, so a schema change or a data fix that needs a
+rebuild runs it in pieces. Build into your own copy first
+(`--target starrocks_dev_production`) and compare it with the canonical table before
+rebuilding the canonical one.
+
+The four tracking-log `user_activity` staging models rebuild in event-date ranges.
+`time` is in their `unique_key`, so a range holds every copy of its keys, and ranges
+are independent: a range that fails can be built again on its own. The first range
+is a `--full-refresh` with an upper bound only, the last has a lower bound only, and
+a build with no vars afterwards returns the model to its watermark:
+
+```bash
+ol-dbt starrocks build ... --select stg__edxorg__s3__tracking_logs__user_activity \
+    --full-refresh --vars '{tracking_log_reprocess_before: "2016-01-01"}'
+ol-dbt starrocks build ... --select stg__edxorg__s3__tracking_logs__user_activity \
+    --vars '{tracking_log_reprocess_from: "2016-01-01", tracking_log_reprocess_before: "2017-01-01"}'
+# ... one build per range ...
+ol-dbt starrocks build ... --select stg__edxorg__s3__tracking_logs__user_activity \
+    --vars '{tracking_log_reprocess_from: "2025-01-01"}'
+```
+
+The MITx Online, xPRO and MITx Residential models still load new files, so add
+`raw_load_id_before` to every range, set to the newest `_dlt_load_id` in raw when the
+rebuild starts. The build with no vars then reads every load from there, including
+late files whose events fall in a range already built. Select one model per
+invocation, because the vars apply to every model the build selects.
+
+`stg__edxorg__s3__courseware_studentmodule` and `stg__edxorg__s3__program_learner_report`
+rebuild in dlt load-id ranges with `raw_load_id_before` and `raw_load_id_from`, as
+`macros/dlt_load_id_window.sql` describes. Unlike event-date ranges, these merge with
+the rows stored before them, so they run in load order and a failed one is rerun
+before the next.
+
 ## Trino stays the production engine until M3
 
 Until production consumers move and the Trino build is disabled, every model change
