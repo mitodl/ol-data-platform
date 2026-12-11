@@ -143,12 +143,7 @@ CONTENT_FILE_SOURCE_KEYS = sorted(
     {
         AssetKey([LAYER, relation])
         for source in CONTENT_FILE_SOURCES.values()
-        for relation in (
-            source.files_relation,
-            source.runs_relation,
-            source.waiting_runs_relation,
-        )
-        if relation is not None
+        for relation in source.relations
     },
     key=lambda key: key.to_user_string(),
 )
