@@ -36,6 +36,11 @@ MARKDOWN_FILE_EXTENSION = ".md"
 # The platform's first content-file collection, separate from Learn's live
 # ``content_files`` until the cutover (docs/learn_embedding_config.md, decision 1).
 PLATFORM_CONTENT_FILES_COLLECTION = "platform_content_files"
+# The etl_sources whose content-file points Learn keeps when a run is unpublished,
+# removing them only when the resource is deleted (QDRANT_RETAINED_SOURCES in
+# mit-learn learning_resources/etl/constants.py, resource_run_unpublished in
+# learning_resources_search/plugins.py, at 3b055256d).
+QDRANT_RETAINED_SOURCES = frozenset({"mitxonline", "xpro", "oll", "canvas"})
 
 # The payload keys of a content-file chunk, from QDRANT_CONTENT_FILE_PARAM_MAP in
 # mit-learn vector_search/constants.py.

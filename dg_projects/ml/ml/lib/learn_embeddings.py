@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from functools import cache
 from pathlib import Path
+from typing import Any
 
 import polars as pl
 from ml.lib.learn_parity import QDRANT_BATCH_SIZE, LearnPoint
@@ -110,6 +111,34 @@ CONTENT_FILE_COLUMNS = (
     "file_type",
     "file_extension",
 )
+# The chunk payload fields every content-file model has a column for, named as
+# Learn's ContentFileSerializer names them. Learn writes every payload field,
+# null when the file has none, so these are written null too.
+CONTENT_FILE_PAYLOAD_COLUMNS = (
+    "edx_module_id",
+    "title",
+    "description",
+    "url",
+    "content_type",
+    "checksum",
+)
+
+
+def content_file_payload(row: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the payload fields of a content file from its files-model row.
+
+    ``platform`` is the serializer's object, with only its ``code`` here: Learn's
+    content-file search filters on ``platform.code``.
+
+    :param row: a files-model row joined to its run's ``platform_code``
+    :rtype: dict[str, Any]
+    """
+    return {
+        **{name: row[name] for name in CONTENT_FILE_PAYLOAD_COLUMNS},
+        "platform": {"code": row["platform_code"]},
+    }
+
+
 # The etl_sources the content-file models carry. Learn's platform code is the
 # PlatformType name its ETL sets (learning_resources/constants.py): one per source,
 # except xPRO, whose ETL maps each course's platform (XPRO_PLATFORM_TRANSFORM).
@@ -298,7 +327,11 @@ def strategies_for_run(
 
 
 def content_file_documents(
-    etl_source: str, files: pl.DataFrame, runs: pl.DataFrame
+    etl_source: str,
+    files: pl.DataFrame,
+    runs: pl.DataFrame,
+    *,
+    with_payload: bool = False,
 ) -> tuple[list[Document], int]:
     """Return content files as documents keyed by their path in the source.
 
@@ -311,9 +344,12 @@ def content_file_documents(
 
     :param etl_source: the source the files are from
     :param files: rows of the source's content-file model, with its
-        :attr:`ContentFileSource.file_columns`
+        :attr:`ContentFileSource.file_columns`, and
+        ``CONTENT_FILE_PAYLOAD_COLUMNS`` when ``with_payload`` is set
     :param runs: ``run_id``, ``readable_id`` (the run's resource) and
         ``platform_code`` rows, from :meth:`ContentFileSource.run_resources`
+    :param with_payload: put the payload fields the files model has in each
+        document's metadata, for the Qdrant projection
     :returns: the documents, and how many files had no resource
     :rtype: tuple[list[Document], int]
     :raises ValueError: when a run has more than one resource
@@ -340,6 +376,7 @@ def content_file_documents(
             platform_code=row["platform_code"],
             file_type=row["file_type"],
             file_extension=row["file_extension"],
+            payload=content_file_payload(row) if with_payload else {},
         ).to_document()
         for row in matched.iter_rows(named=True)
     ]

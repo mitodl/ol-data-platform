@@ -388,9 +388,10 @@ incremental until `--full-refresh` is used.
   API version the ml location's Learn embedding assets call. Deployed envs
   authenticate with workload identity; in dev set `AZURE_OPENAI_API_KEY` too
 - `LEARN_QDRANT_COLLECTION_BASE`: Learn's Qdrant collection prefix (e.g.
-  `mitlearn-production`) for the ml location's `matches_learn_qdrant` checks.
+  `mitlearn-production`) for the ml location's `matches_learn_qdrant` checks
+  and its projection into the platform's collections on Learn's cluster.
   Required in qa and production, where the code location fails to load without
-  it; dev has neither the checks nor the variable
+  it; dev has neither the checks, the projection nor the variable
 
 ## Trust These Instructions
 
