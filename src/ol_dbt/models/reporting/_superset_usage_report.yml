@@ -76,14 +76,14 @@ models:
     - not_null
   - name: downloads
     description: int, downloads of any format (CSV, Excel, image, PDF, JSON) the browser
-      reported that day. CSV or Excel fetched straight from the chart data API is
-      not counted (see tfact_superset_event).
+      reported that day. A scripted export is in api_exports instead (see tfact_superset_event).
     tests:
     - not_null
   - name: api_exports
-    description: int, calls to SQL Lab's CSV export endpoint that day. A download
-      from SQL Lab in the browser counts here and in downloads; a scripted one only
-      here.
+    description: int, calls to SQL Lab's CSV export endpoint and chart-data API requests
+      for CSV or Excel that day. A download from SQL Lab in the browser calls the
+      SQL Lab endpoint, so it counts here and in downloads; a scripted export counts
+      only here.
     tests:
     - not_null
   - name: csv_downloads

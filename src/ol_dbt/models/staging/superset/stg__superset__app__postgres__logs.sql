@@ -8,6 +8,12 @@ select
     , user_id
     , {{ json_extract_scalar(adapter.quote('json'), "'$.event_name'") }} as log_event_name
     , {{ json_extract_scalar(adapter.quote('json'), "'$.source'") }} as log_event_source
+    -- A chart-data request's format: the format URL argument of
+    -- GET /api/v1/chart/<pk>/data/, or result_format in a JSON request body.
+    , lower(coalesce(
+        {{ json_extract_scalar(adapter.quote('json'), "'$.format'") }}
+        , {{ json_extract_scalar(adapter.quote('json'), "'$.result_format'") }}
+    )) as log_result_format
     -- Superset logs 0 for "no dashboard" and "no chart" on some events (e.g. a chart
     -- loaded in Explore before it is saved).
     , nullif(dashboard_id, 0) as dashboard_id

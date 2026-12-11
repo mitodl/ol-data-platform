@@ -25,6 +25,10 @@ models:
   - name: log_event_source
     description: str, where a browser-sent event happened (dashboard, explore, sqlLab).
       Null for other actions and some older events.
+  - name: log_result_format
+    description: str, lowercase, the result format a chart-data API request asked
+      for (json, csv, xlsx), from the format URL argument or the JSON body's result_format.
+      Null for the browser's form-posted exports, whose format Superset does not log.
   - name: dashboard_id
     description: int, the dashboard Superset recorded for the action; 0 is read as
       null. The browser sends events in batches and Superset stamps the first event's
@@ -204,7 +208,8 @@ unit_tests:
 - name: test_stg_superset_logs_reads_zero_ids_as_none
   description: Superset logs dashboard_id and slice_id 0 when there is no dashboard
     or chart, so staging makes them null; a chart downloaded from a dashboard is named
-    only by chartId; the event name comes out of json.
+    only by chartId; the event name and a chart-data request's format (the URL format,
+    else result_format, lowercased) come out of json.
   model: stg__superset__app__postgres__logs
   given:
   - input: source('ol_warehouse_raw_data', 'raw__superset__app__postgres__logs')
@@ -218,9 +223,21 @@ unit_tests:
     - {id: 4, action: log, user_id: 7, json: '{"event_name": "chart_download_as_image",
         "chartId": 12, "source": "dashboard"}', dttm: '2026-12-01 10:00:03', dashboard_id: 3,
       slice_id: null}
+    - {id: 5, action: ChartDataRestApi.data, user_id: 7, json: '{"format": "CSV",
+        "pk": 9}', dttm: '2026-12-01 10:00:04', dashboard_id: null, slice_id: 9}
+    - {id: 6, action: ChartDataRestApi.data, user_id: 7, json: '{"result_format":
+        "xlsx"}', dttm: '2026-12-01 10:00:05', dashboard_id: null, slice_id: 9}
   expect:
     rows:
-    - {log_id: 1, log_event_name: load_chart, dashboard_id: null, chart_id: null}
-    - {log_id: 2, log_event_name: load_chart, dashboard_id: 3, chart_id: 9}
-    - {log_id: 3, log_event_name: null, dashboard_id: null, chart_id: null}
-    - {log_id: 4, log_event_name: chart_download_as_image, dashboard_id: 3, chart_id: 12}
+    - {log_id: 1, log_event_name: load_chart, log_result_format: null, dashboard_id: null,
+      chart_id: null}
+    - {log_id: 2, log_event_name: load_chart, log_result_format: null, dashboard_id: 3,
+      chart_id: 9}
+    - {log_id: 3, log_event_name: null, log_result_format: null, dashboard_id: null,
+      chart_id: null}
+    - {log_id: 4, log_event_name: chart_download_as_image, log_result_format: null,
+      dashboard_id: 3, chart_id: 12}
+    - {log_id: 5, log_event_name: null, log_result_format: csv, dashboard_id: null,
+      chart_id: 9}
+    - {log_id: 6, log_event_name: null, log_result_format: xlsx, dashboard_id: null,
+      chart_id: 9}

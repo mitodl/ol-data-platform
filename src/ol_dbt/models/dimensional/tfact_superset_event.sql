@@ -1,14 +1,17 @@
 -- One row per thing a person did in production Superset that usage reporting counts.
 -- These come from the events the browser logs (log_action = 'log'), which name the
 -- dashboard and chart. The API rows logged for the same actions (ChartDataRestApi.data
--- and the like) are left out, since counting both would count one view twice. The one
--- API row kept is SQL Lab's CSV export, as api_export, since a script can call it with
--- no browser event.
+-- and the like) are left out, since counting both would count one view twice. The API
+-- rows kept, as api_export, are exports a script can make with no browser event: SQL
+-- Lab's CSV export, and a chart-data request for CSV or Excel. The browser form-posts
+-- its chart exports, and Superset logs no format for those, so they are never counted
+-- here as well as from their browser event.
 with logs as (
     select * from {{ ref('stg__superset__app__postgres__logs') }}
     where
         log_action = 'log'
         or log_action = 'SqlLabRestApi.export_csv'
+        or log_action = 'ChartDataRestApi.data'
 )
 
 , classified as (
@@ -18,10 +21,13 @@ with logs as (
         , chart_id
         , log_created_on
         , log_event_source
+        , log_result_format
         , dashboard_id
         , coalesce(log_event_name, log_action) as event_name
         , case
             when log_action = 'SqlLabRestApi.export_csv' then 'api_export'
+            when log_action = 'ChartDataRestApi.data'
+                then case when log_result_format in ('csv', 'xlsx') then 'api_export' end
             when log_event_name = 'mount_dashboard' then 'dashboard_view'
             when log_event_name = 'load_chart' then 'chart_view'
             when log_event_name = 'change_dashboard_filter' then 'filter_change'
@@ -44,6 +50,7 @@ with logs as (
         , log_created_on
         , event_name
         , event_type
+        , log_result_format
         -- The browser sends events in batches, and Superset stamps the first event's
         -- dashboard on all of them, so an Explore event sent just after leaving a
         -- dashboard carries that dashboard. The event's own source says where it was.
@@ -81,6 +88,7 @@ select
     , event_name
     , case
         when event_type not in ('download', 'api_export') then null
+        when log_result_format is not null then log_result_format
         when event_name like '%csv%' then 'csv'
         when event_name like '%xls%' then 'xlsx'
         when event_name like '%pdf%' then 'pdf'

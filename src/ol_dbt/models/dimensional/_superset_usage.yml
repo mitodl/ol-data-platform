@@ -112,13 +112,15 @@ models:
 - name: tfact_superset_event
   description: One row per dashboard view, chart view, filter change, Explore open,
     SQL Lab query or download in production Superset, from the events the browser
-    logs, plus SQL Lab's server-side CSV export as api_export. The API calls logged
-    for the same actions are left out so nothing is counted twice. Other logged actions
-    (list pages, favorites, imports, the Dagster dataset refresh) are not in it. A
-    CSV or Excel file fetched straight from the chart data API has no browser event,
-    and the loader keeps neither the format argument nor the nested form data that
-    would show it, so such an export is not counted. Excel exports of a pivoted table
-    from a dashboard chart menu log nothing at all.
+    logs, plus as api_export the exports a script can make with no browser event (SQL
+    Lab's server-side CSV export, and a chart-data API request for CSV or Excel).
+    The API calls logged for the same actions as a browser event are left out so nothing
+    is counted twice. Other logged actions (list pages, favorites, imports, the Dagster
+    dataset refresh) are not in it. A chart-data request's format is counted from
+    rows loaded once the loader kept the format URL argument; a script that form-posts
+    its export, as the browser does, is not counted, because Superset logs no format
+    for it. Excel exports of a pivoted table from a dashboard chart menu log nothing
+    at all.
   config:
     grants:
       select: []
@@ -218,6 +220,10 @@ unit_tests:
       chart_id: 9, log_created_on: '2026-12-01T10:06:00.000000'}
     - {log_id: 11, log_action: log, user_id: 7, log_event_name: mount_explorer, dashboard_id: 3,
       chart_id: 9, log_created_on: '2026-12-01T10:07:00.000000'}
+    - {log_id: 12, log_action: ChartDataRestApi.data, user_id: 7, log_event_name: null,
+      log_result_format: xlsx, dashboard_id: 3, chart_id: 9, log_created_on: '2026-12-01T10:08:00.000000'}
+    - {log_id: 13, log_action: ChartDataRestApi.data, user_id: 7, log_event_name: null,
+      log_result_format: json, dashboard_id: 3, chart_id: 9, log_created_on: '2026-12-01T10:09:00.000000'}
   expect:
     rows:
     - {log_id: 1, dashboard_id: 3, event_type: dashboard_view, download_format: null,
@@ -235,4 +241,6 @@ unit_tests:
     - {log_id: 10, dashboard_id: null, event_type: chart_view, download_format: null,
       event_date_fk: 20261201}
     - {log_id: 11, dashboard_id: null, event_type: explore_open, download_format: null,
+      event_date_fk: 20261201}
+    - {log_id: 12, dashboard_id: null, event_type: api_export, download_format: xlsx,
       event_date_fk: 20261201}
