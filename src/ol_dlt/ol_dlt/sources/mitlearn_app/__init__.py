@@ -9,13 +9,13 @@ S3 Data Lake`` until the unit's dlt cutover.
 Data flow:
     MIT Learn RDS Postgres  ->  raw__mitlearn__app__postgres__<table>
 
-Scope is the 11 tables the inventory unit ``mitlearn/app_postgres`` marks
+Scope is the 15 tables the inventory unit ``mitlearn/app_postgres`` marks
 ``modeled: true``; the production connection syncs 97.
 
 Every table is loaded with ``write_disposition="replace"`` and no cursor, for
 the reasons ``mitxonline_app`` gives. The largest, ``users_user`` and
 ``profiles_profile``, were about 924,000 rows each in production raw on
-2026-11-10 (Athena), with 0 duplicate primary keys across all 11 tables.
+2026-11-10 (Athena), with 0 duplicate primary keys across the first 11 tables.
 
 ``users_user.password`` is excluded: a Django password hash that no dbt model
 selects.
@@ -36,7 +36,15 @@ MITLEARN_APP_SPEC = DatabaseSourceSpec(
     database="mitopen",
     vault_mount="postgres-mitlearn",
     tables=(
+        DatabaseTable(name="channels_channel", primary_key="id"),
+        DatabaseTable(name="channels_channelunitdetail", primary_key="channel_id"),
         DatabaseTable(name="content_feedback_contentfeedback", primary_key="id"),
+        DatabaseTable(
+            name="learning_resources_learningresourceofferor", primary_key="code"
+        ),
+        DatabaseTable(
+            name="learning_resources_learningresourceplatform", primary_key="code"
+        ),
         DatabaseTable(
             name="learning_resources_learningresourcetopic", primary_key="id"
         ),

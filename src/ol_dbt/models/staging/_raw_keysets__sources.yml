@@ -346,6 +346,34 @@ sources:
         source database clock read before the load's first keyset select, one value
         per load. A raw row the loader wrote after this existed when the keyset was
         read.
+  - name: raw__mitlearn__app__postgres__channels_channel__keyset
+    description: >-
+      Primary key of every current record of raw__mitlearn__app__postgres__channels_channel,
+      read from the mitlearn/app_postgres source database by ol_dlt.keyset after each
+      load and replaced each time. A key in raw that is missing here was deleted at
+      the source.
+    columns:
+    - name: id
+      description: primary key of a current source record.
+    - name: _keyset_read_started_at
+      description: >-
+        source database clock read before the load's first keyset select, one value
+        per load. A raw row the loader wrote after this existed when the keyset was
+        read.
+  - name: raw__mitlearn__app__postgres__channels_channelunitdetail__keyset
+    description: >-
+      Primary key of every current record of raw__mitlearn__app__postgres__channels_channelunitdetail,
+      read from the mitlearn/app_postgres source database by ol_dlt.keyset after each
+      load and replaced each time. A key in raw that is missing here was deleted at
+      the source.
+    columns:
+    - name: channel_id
+      description: primary key of a current source record.
+    - name: _keyset_read_started_at
+      description: >-
+        source database clock read before the load's first keyset select, one value
+        per load. A raw row the loader wrote after this existed when the keyset was
+        read.
   - name: raw__mitlearn__app__postgres__content_feedback_contentfeedback__keyset
     description: >-
       Primary key of every current record of raw__mitlearn__app__postgres__content_feedback_contentfeedback,
@@ -354,6 +382,34 @@ sources:
       the source.
     columns:
     - name: id
+      description: primary key of a current source record.
+    - name: _keyset_read_started_at
+      description: >-
+        source database clock read before the load's first keyset select, one value
+        per load. A raw row the loader wrote after this existed when the keyset was
+        read.
+  - name: raw__mitlearn__app__postgres__learning_resources_learningresourceofferor__keyset
+    description: >-
+      Primary key of every current record of raw__mitlearn__app__postgres__learning_resources_learningresourceofferor,
+      read from the mitlearn/app_postgres source database by ol_dlt.keyset after each
+      load and replaced each time. A key in raw that is missing here was deleted at
+      the source.
+    columns:
+    - name: code
+      description: primary key of a current source record.
+    - name: _keyset_read_started_at
+      description: >-
+        source database clock read before the load's first keyset select, one value
+        per load. A raw row the loader wrote after this existed when the keyset was
+        read.
+  - name: raw__mitlearn__app__postgres__learning_resources_learningresourceplatform__keyset
+    description: >-
+      Primary key of every current record of raw__mitlearn__app__postgres__learning_resources_learningresourceplatform,
+      read from the mitlearn/app_postgres source database by ol_dlt.keyset after each
+      load and replaced each time. A key in raw that is missing here was deleted at
+      the source.
+    columns:
+    - name: code
       description: primary key of a current source record.
     - name: _keyset_read_started_at
       description: >-

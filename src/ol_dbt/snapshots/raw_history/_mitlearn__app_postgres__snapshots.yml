@@ -5,6 +5,117 @@
 # columns of a raw table's dbt source YAML changed.
 version: 2
 snapshots:
+- name: snapshot_raw__mitlearn__app__postgres__channels_channel
+  description: >-
+    History of raw__mitlearn__app__postgres__channels_channel (mitlearn/app_postgres,
+    table channels_channel): one row per version of each record, with every source
+    column except the loader's, secret-pattern columns and any the inventory excludes.
+    Resolution is one snapshot run, and history starts at the first run. A record
+    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
+    keyset (raw__mitlearn__app__postgres__channels_channel__keyset) has been read;
+    until then, and while it is stale, deletes wait.
+  config:
+    meta:
+      raw_history:
+        unit: mitlearn/app_postgres
+        absence: deleted
+        delete_capture: keyset
+        keyset_table: raw__mitlearn__app__postgres__channels_channel__keyset
+        keyset_lakes: []
+  columns:
+  - name: id
+    description: >-
+      primary key of the mitlearn/app_postgres channels_channel record.
+  - name: name
+    description: str, the channel's URL slug, unique within its channel type
+  - name: title
+    description: str, the channel's display title
+  - name: channel_type
+    description: str, the kind of channel - topic, department, unit or pathway
+  - name: published
+    description: boolean, whether the channel's page is published
+  - name: about
+    description: str, JSON of the channel's about section
+  - name: avatar
+    description: str, storage path of the channel's avatar image
+  - name: banner
+    description: str, storage path of the channel's banner image
+  - name: configuration
+    description: str, JSON of the channel's page configuration
+  - name: search_filter
+    description: >-
+      str, the search query string the channel's page lists resources with
+  - name: ga_tracking_id
+    description: str, Google Analytics tracking id for the channel's page
+  - name: widget_list_id
+    description: int, foreign key to the channel's widget list
+  - name: featured_list_id
+    description: int, foreign key to the learning path featured on the channel
+  - name: public_description
+    description: str, the channel's public description
+  - name: created_on
+    description: timestamp, when the channel record was created
+  - name: updated_on
+    description: timestamp, when the channel record was last updated
+  - name: dbt_scd_id
+    description: >-
+      key of this version (hash of the primary key and dbt_updated_at).
+  - name: dbt_updated_at
+    description: time of the snapshot run that recorded this version.
+  - name: dbt_valid_from
+    description: time of the snapshot run that first saw this version.
+  - name: dbt_valid_to
+    description: >-
+      time of the snapshot run that saw it replaced or deleted; null for the current
+      version.
+  - name: dbt_is_deleted
+    description: >-
+      'True' on the row written when the record left the source, 'False' otherwise.
+      The deleted row also has a null dbt_valid_to.
+- name: snapshot_raw__mitlearn__app__postgres__channels_channelunitdetail
+  description: >-
+    History of raw__mitlearn__app__postgres__channels_channelunitdetail (mitlearn/app_postgres,
+    table channels_channelunitdetail): one row per version of each record, with every
+    source column except the loader's, secret-pattern columns and any the inventory
+    excludes. Resolution is one snapshot run, and history starts at the first run.
+    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
+    the unit's keyset (raw__mitlearn__app__postgres__channels_channelunitdetail__keyset)
+    has been read; until then, and while it is stale, deletes wait.
+  config:
+    meta:
+      raw_history:
+        unit: mitlearn/app_postgres
+        absence: deleted
+        delete_capture: keyset
+        keyset_table: raw__mitlearn__app__postgres__channels_channelunitdetail__keyset
+        keyset_lakes: []
+  columns:
+  - name: channel_id
+    description: >-
+      primary key of the mitlearn/app_postgres channels_channelunitdetail record.
+  - name: unit_id
+    description: >-
+      str, foreign key to learning_resources_learningresourceofferor.code, null when
+      the offeror was deleted
+  - name: created_on
+    description: timestamp, when the link was created
+  - name: updated_on
+    description: timestamp, when the link was last updated
+  - name: dbt_scd_id
+    description: >-
+      key of this version (hash of the primary key and dbt_updated_at).
+  - name: dbt_updated_at
+    description: time of the snapshot run that recorded this version.
+  - name: dbt_valid_from
+    description: time of the snapshot run that first saw this version.
+  - name: dbt_valid_to
+    description: >-
+      time of the snapshot run that saw it replaced or deleted; null for the current
+      version.
+  - name: dbt_is_deleted
+    description: >-
+      'True' on the row written when the record left the source, 'False' otherwise.
+      The deleted row also has a null dbt_valid_to.
 - name: snapshot_raw__mitlearn__app__postgres__content_feedback_contentfeedback
   description: >-
     History of raw__mitlearn__app__postgres__content_feedback_contentfeedback (mitlearn/app_postgres,
@@ -55,6 +166,121 @@ snapshots:
     description: timestamp, when the feedback was submitted
   - name: updated_on
     description: timestamp, when the feedback record was last updated
+  - name: dbt_scd_id
+    description: >-
+      key of this version (hash of the primary key and dbt_updated_at).
+  - name: dbt_updated_at
+    description: time of the snapshot run that recorded this version.
+  - name: dbt_valid_from
+    description: time of the snapshot run that first saw this version.
+  - name: dbt_valid_to
+    description: >-
+      time of the snapshot run that saw it replaced or deleted; null for the current
+      version.
+  - name: dbt_is_deleted
+    description: >-
+      'True' on the row written when the record left the source, 'False' otherwise.
+      The deleted row also has a null dbt_valid_to.
+- name: snapshot_raw__mitlearn__app__postgres__learning_resources_learningresourceofferor
+  description: >-
+    History of raw__mitlearn__app__postgres__learning_resources_learningresourceofferor
+    (mitlearn/app_postgres, table learning_resources_learningresourceofferor): one
+    row per version of each record, with every source column except the loader's,
+    secret-pattern columns and any the inventory excludes. Resolution is one snapshot
+    run, and history starts at the first run. A record deleted at the source gets
+    a final row with dbt_is_deleted 'True' once the unit's keyset (raw__mitlearn__app__postgres__learning_resources_learningresourceofferor__keyset)
+    has been read; until then, and while it is stale, deletes wait.
+  config:
+    meta:
+      raw_history:
+        unit: mitlearn/app_postgres
+        absence: deleted
+        delete_capture: keyset
+        keyset_table: raw__mitlearn__app__postgres__learning_resources_learningresourceofferor__keyset
+        keyset_lakes: []
+  columns:
+  - name: code
+    description: >-
+      primary key of the mitlearn/app_postgres learning_resources_learningresourceofferor
+      record.
+  - name: name
+    description: str, the offeror's display name
+  - name: professional
+    description: >-
+      boolean, whether the offeror's resources are professional education
+  - name: offerings
+    description: >-
+      array, the kinds of offerings shown on the offeror's channel page
+  - name: audience
+    description: array, the audiences shown on the offeror's channel page
+  - name: formats
+    description: array, the formats shown on the offeror's channel page
+  - name: fee
+    description: array, the fee descriptions shown on the offeror's channel page
+  - name: certifications
+    description: array, the certifications shown on the offeror's channel page
+  - name: content_types
+    description: array, the content types shown on the offeror's channel page
+  - name: more_information
+    description: str, URL of the offeror's own site. Blank if none.
+  - name: value_prop
+    description: str, the offeror's value proposition text. Blank if none.
+  - name: display_facet
+    description: boolean, whether MIT Learn shows the offeror as a search facet
+  - name: created_on
+    description: timestamp, when the offeror record was created
+  - name: updated_on
+    description: timestamp, when the offeror record was last updated
+  - name: dbt_scd_id
+    description: >-
+      key of this version (hash of the primary key and dbt_updated_at).
+  - name: dbt_updated_at
+    description: time of the snapshot run that recorded this version.
+  - name: dbt_valid_from
+    description: time of the snapshot run that first saw this version.
+  - name: dbt_valid_to
+    description: >-
+      time of the snapshot run that saw it replaced or deleted; null for the current
+      version.
+  - name: dbt_is_deleted
+    description: >-
+      'True' on the row written when the record left the source, 'False' otherwise.
+      The deleted row also has a null dbt_valid_to.
+- name: snapshot_raw__mitlearn__app__postgres__learning_resources_learningresourceplatform
+  description: >-
+    History of raw__mitlearn__app__postgres__learning_resources_learningresourceplatform
+    (mitlearn/app_postgres, table learning_resources_learningresourceplatform): one
+    row per version of each record, with every source column except the loader's,
+    secret-pattern columns and any the inventory excludes. Resolution is one snapshot
+    run, and history starts at the first run. A record deleted at the source gets
+    a final row with dbt_is_deleted 'True' once the unit's keyset (raw__mitlearn__app__postgres__learning_resources_learningresourceplatform__keyset)
+    has been read; until then, and while it is stale, deletes wait.
+  config:
+    meta:
+      raw_history:
+        unit: mitlearn/app_postgres
+        absence: deleted
+        delete_capture: keyset
+        keyset_table: raw__mitlearn__app__postgres__learning_resources_learningresourceplatform__keyset
+        keyset_lakes: []
+  columns:
+  - name: code
+    description: >-
+      primary key of the mitlearn/app_postgres learning_resources_learningresourceplatform
+      record.
+  - name: name
+    description: str, the platform's display name
+  - name: url
+    description: str, the platform's URL. Blank if none.
+  - name: is_edx
+    description: boolean, whether the platform runs Open edX
+  - name: has_content_files
+    description: >-
+      boolean, whether MIT Learn loads content files for the platform's resources
+  - name: created_on
+    description: timestamp, when the platform record was created
+  - name: updated_on
+    description: timestamp, when the platform record was last updated
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).

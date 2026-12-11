@@ -185,7 +185,7 @@ class TestCommittedFiles:
         assert tuple(re.findall(r"'([^']*)'", patterns.group(1))) == SECRET_PATTERNS
 
     def test_real_scope(self) -> None:
-        """350 tables: 339 on 2026-11-10, plus mitxonline courses_paidcourserun.
+        """354 tables: 339 on 2026-11-10, plus mitxonline courses_paidcourserun.
 
         Less mitx's five unmodeled assessment_ai* tables, plus zendesk macros once
         it synced incremental_deduped_history, plus ocw external_resources_externalresourcestate
@@ -194,11 +194,12 @@ class TestCommittedFiles:
         salesforce Opportunity and OpportunityLineItem when the unit was retired, plus xpro's
         five product page section tables once they were modeled, plus zendesk groups and
         ticket_fields once dlt replaced what Airbyte appended, plus superset's slices,
-        dashboards, tables, dbs and ab_user once they were modeled.
+        dashboards, tables, dbs and ab_user once they were modeled, plus mitlearn's
+        offeror, platform, channel and channel unit tables once they were modeled.
         """
         selected = history_tables(load_units(REAL_INVENTORY))
         raw_tables = {table.raw_table for rows in selected.values() for table in rows}
-        assert len(raw_tables) == 350  # noqa: PLR2004
+        assert len(raw_tables) == 354  # noqa: PLR2004
         assert not raw_tables & LEARNER_ACTIVITY_TABLES
 
     def test_live_snapshots_are_mitxonline_xpro_podcasts_and_zendesk(self) -> None:

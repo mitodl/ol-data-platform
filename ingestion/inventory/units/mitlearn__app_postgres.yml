@@ -165,7 +165,7 @@ tables:
   namespace: public
   primary_key:
   - - id
-  modeled: false
+  modeled: true
 - name: channels_channeldepartmentdetail
   raw_table: raw__mitlearn__app__postgres__channels_channeldepartmentdetail
   sync_mode: incremental_deduped_history
@@ -207,7 +207,7 @@ tables:
   namespace: public
   primary_key:
   - - channel_id
-  modeled: false
+  modeled: true
 - name: channels_fields_fieldchannel
   raw_table: raw__mitlearn__app__postgres__channels_fields_fieldchannel
   sync_mode: incremental_deduped_history
@@ -431,14 +431,14 @@ tables:
   namespace: public
   primary_key:
   - - code
-  modeled: false
+  modeled: true
 - name: learning_resources_learningresourceplatform
   raw_table: raw__mitlearn__app__postgres__learning_resources_learningresourceplatform
   sync_mode: incremental_deduped_history
   namespace: public
   primary_key:
   - - code
-  modeled: false
+  modeled: true
 - name: learning_resources_learningresourceprice
   raw_table: raw__mitlearn__app__postgres__learning_resources_learningresourceprice
   sync_mode: incremental_deduped_history
