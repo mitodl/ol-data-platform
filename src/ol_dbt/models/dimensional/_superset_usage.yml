@@ -6,6 +6,9 @@ models:
   description: Production Superset's users, one row per user. Superset's own accounts,
     not learners. Names and email addresses stay in staging; usage reporting needs
     only the login name.
+  config:
+    grants:
+      select: []
   columns:
   - name: superset_user_pk
     description: str, surrogate key generated from superset_user_id.
@@ -32,6 +35,9 @@ models:
 
 - name: dim_superset_dashboard
   description: Production Superset's dashboards, one row per dashboard.
+  config:
+    grants:
+      select: []
   columns:
   - name: superset_dashboard_pk
     description: str, surrogate key generated from dashboard_id.
@@ -62,6 +68,9 @@ models:
 - name: dim_superset_chart
   description: Production Superset's charts, one row per chart, with the dataset and
     database connection each reads.
+  config:
+    grants:
+      select: []
   columns:
   - name: superset_chart_pk
     description: str, surrogate key generated from chart_id.
@@ -110,6 +119,9 @@ models:
     and the loader keeps neither the format argument nor the nested form data that
     would show it, so such an export is not counted. Excel exports of a pivoted table
     from a dashboard chart menu log nothing at all.
+  config:
+    grants:
+      select: []
   columns:
   - name: superset_event_pk
     description: str, surrogate key generated from log_id.
@@ -125,8 +137,10 @@ models:
     description: int, the user's id in Superset. Null when no user was logged in.
   - name: dashboard_id
     description: int, the dashboard the event was on. Null for an event outside a
-      dashboard; an Explore or SQL Lab event that Superset stamped with the dashboard
-      it was batched with is also null here.
+      dashboard, including an Explore or SQL Lab event Superset stamped with the dashboard
+      it was batched with. An older event with no recorded source keeps its dashboard
+      only when it can happen only on one (a dashboard view, filter change or dashboard
+      export), so an older chart view on a dashboard has none.
   - name: chart_id
     description: int, the chart the event was on. Null for an event not on one chart.
   - name: superset_user_fk
@@ -176,15 +190,16 @@ unit_tests:
 - name: test_tfact_superset_event_classifies_browser_events
   description: Browser-logged events become event types and download formats; SQL
     Lab's CSV export is an api_export; other API rows and unrecognised events are
-    left out; an Explore event keeps no dashboard; a missing user has no user key.
+    left out; an event whose source isn't the dashboard keeps no dashboard, and with
+    no source only a dashboard-only event keeps it; a missing user has no user key.
   model: tfact_superset_event
   given:
   - input: ref('stg__superset__app__postgres__logs')
     rows:
     - {log_id: 1, log_action: log, user_id: 7, log_event_name: mount_dashboard, dashboard_id: 3,
       chart_id: null, log_created_on: '2026-12-01T10:00:00.000000'}
-    - {log_id: 2, log_action: log, user_id: 7, log_event_name: load_chart, dashboard_id: 3,
-      chart_id: 9, log_created_on: '2026-12-01T10:00:01.000000'}
+    - {log_id: 2, log_action: log, user_id: 7, log_event_name: load_chart, log_event_source: dashboard,
+      dashboard_id: 3, chart_id: 9, log_created_on: '2026-12-01T10:00:01.000000'}
     - {log_id: 3, log_action: log, user_id: 7, log_event_name: export_xlsx_dashboard_chart,
       dashboard_id: 3, chart_id: 9, log_created_on: '2026-12-01T10:01:00.000000'}
     - {log_id: 4, log_action: log, user_id: 7, log_event_name: chart_download_as_csv_pivoted,
@@ -199,6 +214,10 @@ unit_tests:
       dashboard_id: 3, chart_id: 9, log_created_on: '2026-12-01T10:04:00.000000'}
     - {log_id: 9, log_action: SqlLabRestApi.export_csv, user_id: 7, log_event_name: null,
       dashboard_id: null, chart_id: null, log_created_on: '2026-12-01T10:05:00.000000'}
+    - {log_id: 10, log_action: log, user_id: 7, log_event_name: load_chart, dashboard_id: 3,
+      chart_id: 9, log_created_on: '2026-12-01T10:06:00.000000'}
+    - {log_id: 11, log_action: log, user_id: 7, log_event_name: mount_explorer, dashboard_id: 3,
+      chart_id: 9, log_created_on: '2026-12-01T10:07:00.000000'}
   expect:
     rows:
     - {log_id: 1, dashboard_id: 3, event_type: dashboard_view, download_format: null,
@@ -212,4 +231,8 @@ unit_tests:
     - {log_id: 8, dashboard_id: null, event_type: explore_open, download_format: null,
       event_date_fk: 20261201}
     - {log_id: 9, dashboard_id: null, event_type: api_export, download_format: csv,
+      event_date_fk: 20261201}
+    - {log_id: 10, dashboard_id: null, event_type: chart_view, download_format: null,
+      event_date_fk: 20261201}
+    - {log_id: 11, dashboard_id: null, event_type: explore_open, download_format: null,
       event_date_fk: 20261201}

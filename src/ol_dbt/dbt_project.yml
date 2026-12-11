@@ -170,6 +170,15 @@ models:
         openmetadata:
           owner: data-platform
           tier: Tier.Tier4
+      # Superset's own users and what they did in Superset are for the data platform
+      # team, so no role is granted select here or on the Superset dimensional and
+      # reporting models. On Galaxy that leaves accountadmin, ol_platform_admin and
+      # ol_data_engineer (select on the whole catalog). On StarRocks ol-infrastructure
+      # grants ol_data_analyst and ol_business_analyst whole layer databases, which a
+      # per-table grant can't narrow, so those two still read these models there.
+      superset:
+        +grants:
+          select: []
     migration:
       +materialized: table
       +schema: migration

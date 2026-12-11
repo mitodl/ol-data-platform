@@ -14,7 +14,7 @@ select
     -- A chart downloaded from a dashboard names the chart only in the event's chartId.
     , coalesce(
         nullif(slice_id, 0)
-        , nullif(cast({{ json_extract_scalar(adapter.quote('json'), "'$.chartId'") }} as bigint), 0)
+        , nullif({{ try_cast(json_extract_scalar(adapter.quote('json'), "'$.chartId'"), 'bigint') }}, 0)
     ) as chart_id
     , {{ adapter.quote('json') }} as log_json
     , duration_ms as log_duration_ms

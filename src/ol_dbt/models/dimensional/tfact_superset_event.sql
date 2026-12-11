@@ -17,14 +17,9 @@ with logs as (
         , user_id
         , chart_id
         , log_created_on
+        , log_event_source
+        , dashboard_id
         , coalesce(log_event_name, log_action) as event_name
-        -- The browser sends events in batches, and Superset stamps the first event's
-        -- dashboard on all of them, so an Explore event sent just after leaving a
-        -- dashboard carries that dashboard. The event's own source says where it was.
-        , case
-            when log_event_source is null or log_event_source = 'dashboard'
-                then dashboard_id
-        end as dashboard_id
         , case
             when log_action = 'SqlLabRestApi.export_csv' then 'api_export'
             when log_event_name = 'mount_dashboard' then 'dashboard_view'
@@ -39,6 +34,29 @@ with logs as (
                 then 'download'
         end as event_type
     from logs
+)
+
+, scoped as (
+    select
+        log_id
+        , user_id
+        , chart_id
+        , log_created_on
+        , event_name
+        , event_type
+        -- The browser sends events in batches, and Superset stamps the first event's
+        -- dashboard on all of them, so an Explore event sent just after leaving a
+        -- dashboard carries that dashboard. The event's own source says where it was.
+        -- Older events record no source, so for those only the events that happen
+        -- only on a dashboard keep it (mount_dashboard, change_dashboard_filter,
+        -- export_*_dashboard_chart, dashboard_download_as_*).
+        , case
+            when log_event_source = 'dashboard' then dashboard_id
+            when log_event_source is null and event_name like '%dashboard%'
+                then dashboard_id
+        end as dashboard_id
+    from classified
+    where event_type is not null
 )
 
 select
@@ -72,5 +90,4 @@ select
     end as download_format
     , log_created_on as event_timestamp
     , {{ iso8601_to_date_key('log_created_on') }} as event_date_fk
-from classified
-where event_type is not null
+from scoped

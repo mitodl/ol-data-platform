@@ -6,10 +6,16 @@ models:
   description: Production Superset usage, one row per user, UTC day, dashboard and
     chart, with counts of views, filter changes, Explore opens, SQL Lab queries, downloads
     and SQL Lab CSV exports. dashboard_id is null for activity outside a dashboard
-    (Explore, SQL Lab) and chart_id for dashboard-level events (a dashboard view,
-    a filter change, a dashboard PDF). It names Superset's own staff users, so it
-    gets no Superset dataset until who may read it is decided.
+    and chart_id for dashboard-level events (a dashboard view, a filter change, a
+    dashboard PDF); see tfact_superset_event for how a dashboard is assigned. It names
+    Superset's own staff users, so no role is granted select on it. On Trino that
+    leaves accountadmin, ol_platform_admin and ol_data_engineer. On StarRocks the
+    ol_data_analyst and ol_business_analyst grants on the whole reporting database
+    still reach it (see the superset folder in dbt_project.yml). It gets no Superset
+    dataset until the platform team's dashboard has a role scoped to it.
   config:
+    grants:
+      select: []
     meta:
       superset_dataset: false
   tests:
