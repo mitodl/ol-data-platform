@@ -1119,10 +1119,12 @@ Local app is the directory under `ol-infrastructure/local-dev/apps/` that runs t
 | 23 | `zendesk/api` | none | 17 | 0 | |
 | 24 | `mailgun/api` | none | 0 | 0 | No modeled table |
 
-Three units have no active connection and are not in the order: `mitxonline/hubspot`,
-`xpro/hubspot` and `mitxonline/openedx_notes`. None gets a dlt source unless its load is wanted
-again. RFC 12319 step 7 names Salesforce and HubSpot as sources to migrate; this departs from it
-because their connections are inactive. Two more inactive units have been retired:
+Three units had no active connection and are not in the order: `mitxonline/hubspot`,
+`xpro/hubspot` and `mitxonline/openedx_notes`. The two HubSpot units load with a dlt source
+in production (`HUBSPOT_DLT_ENVIRONMENTS`), into tables named
+`raw__<deployment>__hubspot__api__*`. The Airbyte HubSpot tables that hold rows stay frozen
+as the archive (`retired.yml`). `mitxonline/openedx_notes` gets a dlt source only if its load
+is wanted again. Two more inactive units have been retired:
 `open_discussions/app_postgres` (#3648) and `salesforce/api`, which the owner decided on
 2026-12-04 to retire (last load 2026-06-16). Salesforce's Opportunity and OpportunityLineItem stay
 as frozen history for the 4 models that read them (`retired.yml`).
