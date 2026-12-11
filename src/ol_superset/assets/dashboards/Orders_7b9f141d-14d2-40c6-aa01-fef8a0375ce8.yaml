@@ -209,6 +209,9 @@ metadata:
       rootPath:
       - ROOT_ID
     sortMetric: null
+    tabsInScope:
+    - TAB-dTXAM_ZcZJ
+    - TAB-D_LxiXuGR
     targets:
     - column:
         name: order_reference_number
