@@ -1059,7 +1059,7 @@ def test_sensor_skips_a_source_whose_models_are_not_built(tables):
 
 
 def test_sensor_skips_a_source_with_only_some_models_built(tables):
-    """QA builds the MITx Online runs model but not its files model."""
+    """A source's runs model is built before its files model's first build."""
     load_empty_xpro_and_ocw(tables)
     load_source(tables, "ocw", content_files(**{"block-v1:a": "Text."}))
     tables["integrations__learn__mitxonline_runs"] = pl.DataFrame(
