@@ -1,0 +1,428 @@
+"""Project the Learn embedding tables into an in-memory Qdrant.
+
+The warehouse, the embedder and the course run are the ones of
+test_learn_embeddings. Local Qdrant has no BM25 model, so the platform client here
+writes a fixed sparse vector where the projection sends Qdrant the chunk text.
+"""
+
+import uuid
+from datetime import UTC, datetime
+from typing import Any
+
+import polars as pl
+import pytest
+from dagster import AssetCheckSeverity, materialize
+from ml.assets import learn_qdrant_projection as projection
+from ml.assets.learn_embeddings import (
+    CONTENT_FILE_CHUNKS_KEY,
+    topic_embedding_chunks,
+    topic_embedding_vectors,
+)
+from ml.assets.learn_qdrant_projection import (
+    CONTENT_FILE_PROJECTION_KEY,
+    TOPIC_PROJECTION_KEY,
+    content_file_qdrant_projection,
+    learn_projection_definitions,
+    projected_strategies,
+    topic_qdrant_projection,
+)
+from ml.lib.learn_embeddings import TOPICS_RELATION, strategies
+from ml.lib.learn_projection import plan_projection
+from ml.resources.learn_vectors import LearnVectorsResource
+from ml_tests import test_learn_embeddings as embedding_tests
+from ml_tests.test_learn_embeddings import (
+    BUILT_AT,
+    PARTITION,
+    RESOURCE,
+    RUN,
+    TOPIC_UUID,
+    VECTOR_LENGTH,
+    Warehouse,
+    build_content_files,
+    content_files,
+    fake_embeddings,
+    instance,
+    learn_point_id,
+    load_sources,
+)
+from ol_orchestrate.lib.embeddings.documents import md5_hex
+from ol_orchestrate.resources.embeddings import QdrantResource
+from ol_orchestrate.resources.secrets.vault import Vault
+from qdrant_client import QdrantClient, models
+
+BASE = "mitlearn-test"
+CONTENT_FILES = f"{BASE}.platform_content_files"
+TOPICS = f"{BASE}.platform_topics"
+DENSE = "text-embedding-3-large"
+SPARSE = "bm25"
+CLIENTS: list[QdrantClient] = []
+tables = embedding_tests.tables
+
+
+class LocalQdrant(QdrantClient):
+    """Write a fixed sparse vector where a point asks Qdrant to encode text."""
+
+    def upsert(self, collection_name: str, points: Any, **kwargs: Any) -> Any:
+        encoded = [
+            point.model_copy(
+                update={
+                    "vector": {
+                        name: models.SparseVector(indices=[0], values=[1.0])
+                        if isinstance(value, models.Document)
+                        else value
+                        for name, value in point.vector.items()
+                    }
+                }
+            )
+            for point in points
+        ]
+        return super().upsert(collection_name, points=encoded, **kwargs)
+
+
+class FakePlatformQdrant(QdrantResource):
+    def get_client(self) -> QdrantClient:
+        return CLIENTS[0]
+
+
+@pytest.fixture
+def platform() -> QdrantClient:
+    client = LocalQdrant(":memory:")
+    for collection in (CONTENT_FILES, TOPICS):
+        client.create_collection(
+            collection,
+            vectors_config={
+                DENSE: models.VectorParams(
+                    size=VECTOR_LENGTH, distance=models.Distance.COSINE
+                )
+            },
+            sparse_vectors_config={SPARSE: models.SparseVectorParams()},
+        )
+    CLIENTS[:] = [client]
+    return client
+
+
+def platform_qdrant() -> FakePlatformQdrant:
+    return FakePlatformQdrant(
+        vault=Vault(vault_addr="https://vault.example.com", vault_auth_type="token"),
+        vault_path="pipelines/qdrant_platform",
+        base_collection_name=BASE,
+    )
+
+
+def add_payload_columns(tables: dict[str, pl.DataFrame]) -> None:
+    files = tables["integrations__learn__content_files"]
+    tables["integrations__learn__content_files"] = files.with_columns(
+        pl.col("key").alias("edx_module_id"),
+        pl.concat_str(pl.lit("Title of "), pl.col("key")).alias("title"),
+        pl.lit(None, dtype=pl.String).alias("description"),
+        pl.concat_str(pl.lit("https://example.com/"), pl.col("key")).alias("url"),
+        pl.lit("page").alias("content_type"),
+    )
+
+
+def load(tables: dict[str, pl.DataFrame], **contents: str | None) -> None:
+    load_sources(tables, **contents)
+    add_payload_columns(tables)
+
+
+def project_content_files(tables, dagster_instance=None, **config: Any):
+    return materialize(
+        [content_file_qdrant_projection],
+        partition_key=PARTITION,
+        instance=dagster_instance or instance(),
+        resources={
+            "learn_embeddings_io_manager": Warehouse(tables),
+            "platform_qdrant": platform_qdrant(),
+        },
+        run_config={
+            "ops": {
+                "integrations__qdrant_projected_points__content_file": {
+                    "config": config
+                }
+            }
+        }
+        if config
+        else None,
+        raise_on_error=False,
+    )
+
+
+def all_points(client: QdrantClient, collection: str) -> dict[str, models.Record]:
+    records, _ = client.scroll(collection, limit=1000, with_vectors=True)
+    return {str(record.id): record for record in records}
+
+
+def recorded(tables: dict[str, pl.DataFrame]) -> set[str]:
+    return set(tables[CONTENT_FILE_PROJECTION_KEY.path[-1]]["point_id"].to_list())
+
+
+def test_a_run_is_projected_with_learns_point_ids_and_payload(tables, platform):
+    load(tables, **{"block-v1:a": "First file.", "block-v1:b": "Second file."})
+    assert build_content_files(tables).success
+
+    result = project_content_files(tables)
+
+    assert result.success
+    chunks = tables[CONTENT_FILE_CHUNKS_KEY.path[-1]]
+    points = all_points(platform, CONTENT_FILES)
+    point_a = learn_point_id("mitxonline", RESOURCE, RUN, "block-v1:a", "0")
+    assert set(points) == set(chunks["point_id"].to_list()) == recorded(tables)
+    assert point_a in points
+    assert points[point_a].payload == {
+        "key": "block-v1:a",
+        "file_type": None,
+        "file_extension": ".html",
+        "resource_readable_id": RESOURCE,
+        "run_readable_id": RUN,
+        "edx_module_id": "block-v1:a",
+        "title": "Title of block-v1:a",
+        "description": None,
+        "url": "https://example.com/block-v1:a",
+        "content_type": "page",
+        "checksum": md5_hex("First file."),
+        "platform": {"code": "mitxonline"},
+        "resource_point_id": str(
+            uuid.uuid5(uuid.NAMESPACE_DNS, f"mitxonline.{RESOURCE}")
+        ),
+        "chunk_number": 0,
+        "chunk_content": "First file.",
+    }
+    assert points[point_a].vector[DENSE][:2] != [0.0, 0.0]
+    (evaluation,) = result.get_asset_check_evaluations()
+    assert evaluation.passed
+    record = tables[CONTENT_FILE_PROJECTION_KEY.path[-1]]
+    assert set(record["strategy_id"].to_list()) == {"learn_v1_content_files"}
+    assert set(record["run_readable_id"].to_list()) == {RUN}
+
+
+def test_a_removed_file_loses_its_points(tables, platform):
+    dagster_instance = instance()
+    load(tables, **{"block-v1:a": "First file.", "block-v1:b": "Second file."})
+    assert build_content_files(tables, dagster_instance).success
+    assert project_content_files(tables, dagster_instance).success
+    point_b = learn_point_id("mitxonline", RESOURCE, RUN, "block-v1:b", "0")
+    assert point_b in all_points(platform, CONTENT_FILES)
+
+    load(tables, **{"block-v1:a": "First file."})
+    assert build_content_files(tables, dagster_instance).success
+    result = project_content_files(tables, dagster_instance)
+
+    assert result.success
+    points = all_points(platform, CONTENT_FILES)
+    assert point_b not in points
+    assert set(points) == recorded(tables)
+    metadata = result.asset_materializations_for_node(
+        "integrations__qdrant_projected_points__content_file"
+    )[0].metadata
+    assert metadata["learn_v1_content_files/deleted"].value == 1
+
+
+def test_a_point_a_failed_run_left_unrecorded_is_deleted(tables, platform):
+    load(tables, **{"block-v1:a": "First file."})
+    assert build_content_files(tables).success
+    orphan = learn_point_id("mitxonline", RESOURCE, RUN, "block-v1:gone", "0")
+    platform.upsert(
+        CONTENT_FILES,
+        points=[
+            models.PointStruct(
+                id=orphan,
+                vector={DENSE: [1.0] * VECTOR_LENGTH},
+                payload={"run_readable_id": RUN, "platform": {"code": "mitxonline"}},
+            )
+        ],
+    )
+
+    result = project_content_files(tables)
+
+    assert result.success
+    assert orphan not in all_points(platform, CONTENT_FILES)
+    assert set(all_points(platform, CONTENT_FILES)) == recorded(tables)
+    (evaluation,) = result.get_asset_check_evaluations()
+    assert evaluation.passed
+
+
+def test_a_retained_run_with_no_files_keeps_its_points(tables, platform):
+    dagster_instance = instance()
+    load(tables, **{"block-v1:a": "First file."})
+    assert build_content_files(tables, dagster_instance).success
+    assert project_content_files(tables, dagster_instance).success
+    before = set(all_points(platform, CONTENT_FILES))
+
+    tables["integrations__learn__content_files"] = content_files(none="").clear()
+    add_payload_columns(tables)
+    # The waiting runs were rebuilt after the files, so the run is gone, not held.
+    BUILT_AT["integrations__learn__content_files"] = 2
+    BUILT_AT["integrations__learn__content_file_waiting_runs"] = 3
+    assert build_content_files(tables, dagster_instance).success
+    assert tables[CONTENT_FILE_CHUNKS_KEY.path[-1]].is_empty()
+    assert project_content_files(tables, dagster_instance).success
+
+    assert set(all_points(platform, CONTENT_FILES)) == before == recorded(tables)
+
+
+def test_a_missing_collection_fails_and_keeps_the_record(tables, platform):
+    load(tables, **{"block-v1:a": "First file."})
+    assert build_content_files(tables).success
+    platform.delete_collection(CONTENT_FILES)
+
+    result = project_content_files(tables)
+
+    assert not result.success
+    assert CONTENT_FILE_PROJECTION_KEY.path[-1] not in tables
+
+
+def test_topics_are_projected_with_their_name(tables, platform):
+    tables[TOPICS_RELATION] = pl.DataFrame(
+        [
+            {
+                "learningresourcetopic_id": 1,
+                "learningresourcetopic_name": "Calculus",
+                "learningresourcetopic_parent_id": None,
+                "learningresourcetopic_uuid": TOPIC_UUID,
+            }
+        ]
+    )
+    resources = {
+        "io_manager": Warehouse(tables),
+        "embeddings": fake_embeddings(),
+        "learn_vectors": LearnVectorsResource(),
+        "platform_qdrant": platform_qdrant(),
+    }
+    assert materialize(
+        [topic_embedding_chunks, topic_embedding_vectors], resources=resources
+    ).success
+
+    result = materialize([topic_qdrant_projection], resources=resources)
+
+    assert result.success
+    points = all_points(platform, TOPICS)
+    assert {point_id: point.payload for point_id, point in points.items()} == {
+        TOPIC_UUID: {"name": "Calculus"}
+    }
+    assert tables[TOPIC_PROJECTION_KEY.path[-1]]["point_id"].to_list() == [TOPIC_UUID]
+    (evaluation,) = result.get_asset_check_evaluations()
+    assert evaluation.passed
+    assert evaluation.severity == AssetCheckSeverity.ERROR
+
+
+# ---------------------------------------------------------------------- planning
+def chunk(point_id: str, text: str, number: int = 0) -> dict[str, Any]:
+    return {
+        "chunk_key": f"key-{point_id}",
+        "doc_key": f"doc-{point_id}",
+        "doc_kind": "content_file",
+        "chunker_id": "chunker",
+        "chunk_number": number,
+        "chunk_text": text,
+        "chunk_checksum": md5_hex(text),
+        "point_id": point_id,
+    }
+
+
+def vector(point_id: str, text: str, strategy_id: str = "s") -> dict[str, Any]:
+    return {
+        "chunk_key": f"key-{point_id}",
+        "strategy_id": strategy_id,
+        "input_checksum": md5_hex(text),
+        "vector": [1.0, 0.0],
+    }
+
+
+def test_a_chunk_without_a_current_vector_keeps_its_point():
+    chunks = pl.DataFrame([chunk("p1", "new text"), chunk("p2", "same")])
+    vectors = pl.DataFrame(
+        [vector("p1", "old text"), vector("p2", "same")],
+        schema_overrides={"vector": pl.List(pl.Float32())},
+    )
+
+    plan = plan_projection(
+        "s", chunks, vectors, {"p1", "p2", "gone"}, retain_when_empty=False
+    )
+
+    assert plan.upsert["point_id"].to_list() == ["p2"]
+    assert plan.kept_ids == ["p1"]
+    assert plan.delete_ids == ["gone"]
+    assert plan.projected_ids == ["p1", "p2"]
+
+
+def test_another_strategys_vector_is_not_projected():
+    chunks = pl.DataFrame([chunk("p1", "text")])
+    vectors = pl.DataFrame(
+        [vector("p1", "text", strategy_id="other")],
+        schema_overrides={"vector": pl.List(pl.Float32())},
+    )
+
+    plan = plan_projection("s", chunks, vectors, set(), retain_when_empty=False)
+
+    assert plan.upsert.is_empty()
+    assert plan.projected_ids == []
+
+
+def test_a_run_with_no_chunks_loses_its_points_unless_retained():
+    chunks = pl.DataFrame([chunk("p1", "text")]).clear()
+    vectors = pl.DataFrame(
+        [vector("p1", "text")], schema_overrides={"vector": pl.List(pl.Float32())}
+    ).clear()
+
+    dropped = plan_projection("s", chunks, vectors, {"p1"}, retain_when_empty=False)
+    retained = plan_projection("s", chunks, vectors, {"p1"}, retain_when_empty=True)
+
+    assert (dropped.delete_ids, dropped.projected_ids) == (["p1"], [])
+    assert (retained.delete_ids, retained.projected_ids) == ([], ["p1"])
+
+
+def test_a_point_id_two_chunks_share_is_written_once():
+    chunks = pl.DataFrame([chunk("p1", "b", number=1), chunk("p1", "a", number=0)])
+    vectors = pl.DataFrame(
+        [vector("p1", "a")], schema_overrides={"vector": pl.List(pl.Float32())}
+    )
+
+    plan = plan_projection("s", chunks, vectors, set(), retain_when_empty=False)
+
+    assert plan.duplicated_ids == ["p1"]
+    assert plan.upsert["chunk_text"].to_list() == ["a"]
+
+
+# -------------------------------------------------------------------- strategies
+def test_the_serving_strategies_are_projected_to_their_own_collections():
+    chosen = projected_strategies("content_file", None)
+
+    assert [s.strategy_id for s in chosen] == ["learn_v1_content_files"]
+
+
+def test_strategies_sharing_a_collection_are_refused(monkeypatch):
+    learn_v1 = strategies()["learn_v1_content_files"]
+    twin = learn_v1.model_copy(update={"strategy_id": "twin", "role": "candidate"})
+    monkeypatch.setattr(
+        projection, "active_strategies", lambda _doc_kind: [learn_v1, twin]
+    )
+
+    with pytest.raises(ValueError, match="share Qdrant collections"):
+        projected_strategies("content_file", None)
+
+
+def test_dev_has_no_projection(monkeypatch):
+    vault = Vault(vault_addr="https://vault.example.com", vault_auth_type="token")
+    monkeypatch.setenv("LEARN_QDRANT_COLLECTION_BASE", "mitlearn-qa")
+
+    assert learn_projection_definitions(vault, "dev") == ({}, [])
+    resources, assets = learn_projection_definitions(vault, "qa")
+    assert resources["platform_qdrant"].vault_path == "pipelines/qdrant_platform"
+    assert resources["platform_qdrant"].base_collection_name == "mitlearn-qa"
+    assert {asset.key for asset in assets} == {
+        CONTENT_FILE_PROJECTION_KEY,
+        TOPIC_PROJECTION_KEY,
+    }
+
+
+@pytest.mark.usefixtures("platform")
+def test_projected_at_is_a_utc_timestamp(tables):
+    load(tables, **{"block-v1:a": "First file."})
+    assert build_content_files(tables).success
+    started = datetime.now(tz=UTC)
+
+    assert project_content_files(tables).success
+
+    projected_at = tables[CONTENT_FILE_PROJECTION_KEY.path[-1]]["projected_at"]
+    assert projected_at.dtype == pl.Datetime("us", "UTC")
+    assert projected_at.min() >= started
