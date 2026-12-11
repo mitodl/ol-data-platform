@@ -670,6 +670,33 @@ def test_starrocks_auth_tells_apart_addresses_that_normalize_alike() -> None:
     assert len(names) == 2  # noqa: PLR2004
 
 
+@pytest.mark.parametrize(("output", "revoked"), [("exec", True), ("mysql", True), ("env", False), ("token", False)])
+def test_starrocks_auth_revokes_a_vault_login_only_it_used(
+    monkeypatch: pytest.MonkeyPatch, output: str, *, revoked: bool
+) -> None:
+    """Exec and mysql are done with the login at exit; env and token hand it to a later command."""
+    auth = _starrocks_auth()
+    registered: list[Any] = []
+
+    def revoke() -> None:
+        pass
+
+    monkeypatch.setattr(auth, "_vault_credentials", lambda *_: ("v-user", "pw", revoke))
+    monkeypatch.setattr(auth, "atexit", types.SimpleNamespace(register=registered.append))
+    handlers: list[Any] = []
+    monkeypatch.setattr(auth.signal, "getsignal", lambda _: auth.signal.SIG_DFL)
+    monkeypatch.setattr(auth.signal, "signal", lambda _signum, handler: handlers.append(handler))
+    for name in ("_output_token", "_output_env", "_output_exec", "_output_mysql"):
+        monkeypatch.setattr(auth, name, lambda **_: None)
+    monkeypatch.setattr("sys.argv", ["starrocks-auth", "--env", "qa", "--mode", "vault", "--output", output])
+
+    auth.main()
+
+    assert registered == ([revoke] if revoked else [])
+    # SIGTERM has to unwind through the atexit revoke too.
+    assert len(handlers) == (1 if revoked else 0)
+
+
 @pytest.mark.parametrize("preferred_username", ["", "@", "z@", "..@"])
 def test_starrocks_auth_refuses_a_name_too_short_for_a_copy(preferred_username: str) -> None:
     """Cleanup refuses a prefix under two characters, so a build must not make one."""
