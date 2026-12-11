@@ -129,6 +129,34 @@ class Warehouse(IOManager):
 
 # When each fake table was last built, in ms; a table not named here reads 0.
 BUILT_AT: dict[str, int] = {}
+PAYLOAD_RELATIONS = {
+    source.payload_runs_relation for source in CONTENT_FILE_SOURCES.values()
+}
+
+
+def derived_payload_runs(
+    store: dict[str, pl.DataFrame], table_name: str
+) -> pl.DataFrame:
+    """Return a payload model with a row for every run of the runs models loaded.
+
+    A test that stores the payload model itself reads that instead.
+    """
+    return pl.concat(
+        [
+            pl.DataFrame(
+                schema={"etl_source": pl.String, "run_readable_id": pl.String}
+            ),
+            *(
+                store[source.runs_relation].select(
+                    pl.lit(etl_source).alias("etl_source"),
+                    pl.col("run_id").alias("run_readable_id"),
+                )
+                for etl_source, source in CONTENT_FILE_SOURCES.items()
+                if source.payload_runs_relation == table_name
+                and source.runs_relation in store
+            ),
+        ]
+    )
 
 
 @pytest.fixture
@@ -145,6 +173,8 @@ def tables(monkeypatch) -> dict[str, pl.DataFrame]:
 
     def read(database_name: str, table_name: str) -> pl.LazyFrame:
         assert database_name.startswith("ol_warehouse_production_test_")
+        if table_name not in store and table_name in PAYLOAD_RELATIONS:
+            return derived_payload_runs(store, table_name).lazy()
         if table_name not in store:
             raise NoSuchTableError(table_name)
         return store[table_name].lazy()
@@ -563,6 +593,24 @@ def test_a_source_path_change_moves_the_text_version(tables):
 
     assert len(before) == len(after) == 1
     assert before != after
+
+
+def test_a_run_waits_for_its_payload_row(tables):
+    """A run the payload model has no row for yet is neither observed nor emptied."""
+    load_sources(tables, **{"block-v1:a": "Text."})
+    tables["integrations__learn__content_file_runs"] = pl.DataFrame(
+        schema={"etl_source": pl.String, "run_readable_id": pl.String}
+    )
+
+    assert content_file_text_versions("mitxonline", registered=[RUN]).is_empty()
+
+    tables["integrations__learn__content_file_runs"] = pl.DataFrame(
+        [{"etl_source": "mitxonline", "run_readable_id": RUN}]
+    )
+    (version,) = content_file_text_versions("mitxonline", registered=[RUN])[
+        "text_version"
+    ]
+    assert version != EMPTY_TEXT_VERSION
 
 
 def test_topic_point_id_is_the_topic_uuid(tables):

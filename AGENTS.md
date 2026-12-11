@@ -392,6 +392,9 @@ incremental until `--full-refresh` is used.
   and its projection into the platform's collections on Learn's cluster.
   Required in qa and production, where the code location fails to load without
   it; dev has neither the checks, the projection nor the variable
+- `LEARN_APP_BASE_URL`: Learn's frontend URL (e.g. `https://learn.mit.edu`), Learn's
+  own `APP_BASE_URL`, which the content-file projection builds an offeror's
+  channel URL from. Read when the projection runs, so a run fails without it
 
 ## Trust These Instructions
 

@@ -238,6 +238,11 @@ def content_file_text_versions(
     content files. No run gets ``EMPTY_TEXT_VERSION`` while the waiting-runs
     table is older than the files table (``waiting_runs_are_current``).
 
+    A run with no row in the source's payload model
+    (``ContentFileSource.payload_runs_relation``) gets no version either, so it is
+    not observed until that model has its row: the projection cannot write its
+    points without it, and the model can be rebuilt hours after the runs model.
+
     :param etl_source: the source
     :param run_readable_id: one run, or every run of the source when omitted
     :param registered: the runs that have a partition
@@ -248,8 +253,16 @@ def content_file_text_versions(
     files = require_table(LAYER, source.files_relation).filter(
         pl.col("etl_source") == etl_source
     )
-    runs = source.run_resources(require_table(LAYER, source.runs_relation)).rename(
-        {"run_id": "run_readable_id"}
+    runs = (
+        source.run_resources(require_table(LAYER, source.runs_relation))
+        .rename({"run_id": "run_readable_id"})
+        .join(
+            require_table(LAYER, source.payload_runs_relation)
+            .filter(pl.col("etl_source") == etl_source)
+            .select("run_readable_id"),
+            on="run_readable_id",
+            how="semi",
+        )
     )
     if run_readable_id is not None:
         files = files.filter(pl.col("run_readable_id") == run_readable_id)
