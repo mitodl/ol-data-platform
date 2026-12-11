@@ -421,9 +421,8 @@ mailgun_assets = (
 # ol-infrastructure's dagster stack). The dlt tables have names of their own, so
 # unlike Mailgun nothing here collides with the Airbyte connections' assets, and
 # the Airbyte tables that hold rows stay frozen as the archive (retired.yml).
-# QA is absent because
-# both units are `qa: omit`, and `dev` because they are `strategies.local:
-# fixture`.
+# QA is absent because both units are `qa: omit`, and `dev` because they are
+# `strategies.local: fixture`.
 HUBSPOT_DLT_ENVIRONMENTS = frozenset({"ci", "production"})
 
 hubspot_assets = (
