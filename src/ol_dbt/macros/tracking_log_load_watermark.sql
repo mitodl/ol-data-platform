@@ -49,10 +49,13 @@
         or none when neither var is set.
 
         `time` is in every tracking-log model's unique_key, so an event-date range
-        holds every copy of the keys it reads and none of any other range's. Builds
-        over disjoint ranges are independent: each deduplicates its own keys and
-        its delete+insert touches no other range's rows, so a failed range can be
-        built again on its own. That is how a model too large for one query (a
+        holds every copy of the keys it reads. Builds over disjoint ranges are
+        independent: each deduplicates its own keys and its delete+insert touches
+        no other range's rows, so a failed range after the first can be built again
+        on its own. (The first range is a --full-refresh, so rerunning it drops the
+        later ones. A key can also reach two ranges if the same instant was logged
+        with offsets that put it on two local dates; Open edX logs UTC.) That is how
+        a model too large for one query (a
         StarRocks rebuild from raw spills to S3 and runs past insert_timeout) is
         rebuilt from raw:
 

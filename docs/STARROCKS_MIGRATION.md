@@ -98,11 +98,18 @@ rebuild runs it in pieces. Build into your own copy first
 (`--target starrocks_dev_production`) and compare it with the canonical table before
 rebuilding the canonical one.
 
+For a canonical rebuild, stop the model's scheduled builds on every engine until the
+last range is done. After the first range the table holds only the events before its
+bound, so a scheduled build would read everything after it in one query, which is
+what the ranges avoid, and could commit to the table while a range writes it.
+Readers of the model and its children see partial data until the last range.
+
 The four tracking-log `user_activity` staging models rebuild in event-date ranges.
 `time` is in their `unique_key`, so a range holds every copy of its keys, and ranges
-are independent: a range that fails can be built again on its own. The first range
-is a `--full-refresh` with an upper bound only, the last has a lower bound only, and
-a build with no vars afterwards returns the model to its watermark:
+are independent: a range after the first that fails can be built again on its own.
+The first range is a `--full-refresh` with an upper bound only (rerunning it drops
+the later ranges), the last has a lower bound only, and a build with no vars
+afterwards returns the model to its watermark:
 
 ```bash
 ol-dbt starrocks build ... --select stg__edxorg__s3__tracking_logs__user_activity \
@@ -117,8 +124,9 @@ ol-dbt starrocks build ... --select stg__edxorg__s3__tracking_logs__user_activit
 The MITx Online, xPRO and MITx Residential models still load new files, so add
 `raw_load_id_before` to every range, set to the newest `_dlt_load_id` in raw when the
 rebuild starts. The build with no vars then reads every load from there, including
-late files whose events fall in a range already built. Select one model per
-invocation, because the vars apply to every model the build selects.
+late files whose events fall in a range already built. The bound leaves out raw rows
+with a null `_dlt_load_id`, so check that the raw table has none first. Select one
+model per invocation, because the vars apply to every model the build selects.
 
 `stg__edxorg__s3__courseware_studentmodule` and `stg__edxorg__s3__program_learner_report`
 rebuild in dlt load-id ranges with `raw_load_id_before` and `raw_load_id_from`, as

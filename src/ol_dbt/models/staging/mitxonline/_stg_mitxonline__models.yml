@@ -3286,3 +3286,36 @@ unit_tests:
   expect:
     rows:
     - {user_username: b, openedx_user_id: 4}
+- name: test_stg__mitxonline__openedx__tracking_logs__user_activity_bounds_a_middle_range_by_load
+  description: >
+    A middle range of a rebuild on a dlt model reads its event-date range and only
+    the loads before raw_load_id_before, so a file loaded after the rebuild began
+    is
+    left to the first build with no vars.
+  model: stg__mitxonline__openedx__tracking_logs__user_activity
+  overrides:
+    macros:
+      is_incremental: true
+    vars:
+      tracking_log_reprocess_from: '2022-01-01'
+      tracking_log_reprocess_before: '2023-01-01'
+      raw_load_id_before: '1800000000'
+  given:
+  - input: this
+    rows:
+    - {user_username: stored, useractivity_timestamp: '2030-01-01T00:00:00.000000000Z',
+      useractivity_load_id: '1900000000.1'}
+  - input: source('ol_warehouse_raw_data', 'raw__mitxonline__openedx__tracking_log_events')
+    rows:
+    - {username: in_range, context: '{"user_id": 1}', event: '{}', event_source: server,
+      event_type: problem_check, time: '2022-06-01T00:00:00.5+00:00', _dlt_load_id: '1700000000.1',
+      _file_modified_at: '2023-11-14 00:00:00'}
+    - {username: late_load, context: '{"user_id": 2}', event: '{}', event_source: server,
+      event_type: problem_check, time: '2022-06-01T00:00:00.5+00:00', _dlt_load_id: '1800000000.1',
+      _file_modified_at: '2023-11-14 00:00:00'}
+    - {username: after_range, context: '{"user_id": 3}', event: '{}', event_source: server,
+      event_type: problem_check, time: '2023-01-01T00:00:00.5+00:00', _dlt_load_id: '1700000000.1',
+      _file_modified_at: '2023-11-14 00:00:00'}
+  expect:
+    rows:
+    - {user_username: in_range, openedx_user_id: 1}
