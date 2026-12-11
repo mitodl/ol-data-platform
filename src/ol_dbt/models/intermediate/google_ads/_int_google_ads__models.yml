@@ -412,7 +412,7 @@ models:
     - not_null
   - name: change_order
     description: bigint, the anchor change's change_order in int__google_ads__campaign_changes,
-      the campaign's last setting change on or before the snapshot day (its first
+      the campaign's last setting change before the snapshot was taken (its first
       change when it has none)
     tests:
     - not_null
