@@ -13,6 +13,14 @@
 ) }}
 {% endsnapshot %}
 
+{% snapshot snapshot_raw__thirdparty__zendesk_support__groups %}
+{{ raw_history_snapshot(
+    'raw__thirdparty__zendesk_support__groups',
+    unique_key='id',
+    live=true
+) }}
+{% endsnapshot %}
+
 {% snapshot snapshot_raw__thirdparty__zendesk_support__macros %}
 {{ raw_history_snapshot(
     'raw__thirdparty__zendesk_support__macros',
@@ -24,6 +32,14 @@
 {% snapshot snapshot_raw__thirdparty__zendesk_support__organizations %}
 {{ raw_history_snapshot(
     'raw__thirdparty__zendesk_support__organizations',
+    unique_key='id',
+    live=true
+) }}
+{% endsnapshot %}
+
+{% snapshot snapshot_raw__thirdparty__zendesk_support__ticket_fields %}
+{{ raw_history_snapshot(
+    'raw__thirdparty__zendesk_support__ticket_fields',
     unique_key='id',
     live=true
 ) }}

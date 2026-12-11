@@ -13,7 +13,7 @@ to a model.
 
 import logging
 import uuid
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from functools import cache
@@ -80,6 +80,22 @@ class ContentFileSource:
     waiting_runs_relation: str | None = None
 
     @property
+    def relations(self) -> tuple[str, ...]:
+        """Every integrations model the source is read from.
+
+        :rtype: tuple[str, ...]
+        """
+        return tuple(
+            relation
+            for relation in (
+                self.files_relation,
+                self.runs_relation,
+                self.waiting_runs_relation,
+            )
+            if relation is not None
+        )
+
+    @property
     def file_columns(self) -> tuple[str, ...]:
         """The files model's columns a document is built from.
 
@@ -110,6 +126,7 @@ CONTENT_FILE_COLUMNS = (
     "content",
     "file_type",
     "file_extension",
+    "extraction_status",
 )
 # The chunk payload fields every content-file model has a column for, named as
 # Learn's ContentFileSerializer names them. Learn writes every payload field,
@@ -139,6 +156,9 @@ def content_file_payload(row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+# A file whose text extraction failed: every content-file model keeps its row,
+# with null content, so a scoped prune does not unpublish it (Learn's failed_keys).
+FAILED_EXTRACTION = "failed"
 # The etl_sources the content-file models carry. Learn's platform code is the
 # PlatformType name its ETL sets (learning_resources/constants.py): one per source,
 # except xPRO, whose ETL maps each course's platform (XPRO_PLATFORM_TRANSFORM).
@@ -445,6 +465,40 @@ def chunk_frame(
         for document, row in chunk_documents(documents, chunker)
     ]
     return pl.DataFrame(rows, schema=CHUNK_SCHEMA)
+
+
+def carried_chunks(
+    failed: Sequence[Document],
+    stored: pl.DataFrame | None,
+    chunker_ids: Collection[str],
+) -> pl.DataFrame:
+    """Return the stored chunks of files whose text extraction failed.
+
+    A failed extraction says nothing about a file's text, so its chunks stay as
+    the last extraction left them, as Learn keeps a failed file's ContentFile and
+    its points. Without this, a rebuild drops the file's chunks and vectors while
+    Learn still serves it. The point id is computed again from the file's current
+    document, so it follows the file's resource and key. A chunker no longer
+    active keeps no chunks.
+
+    :param failed: the documents of the files whose extraction failed
+    :param stored: the partition's rows of the chunk table, ``None`` before it
+        exists
+    :param chunker_ids: the active chunkers' ids
+    :returns: the stored chunk rows of the failed files, in ``CHUNK_SCHEMA``
+    :rtype: pl.DataFrame
+    """
+    by_key = {document.doc_key: document for document in failed}
+    if stored is None or not by_key:
+        return pl.DataFrame(schema=CHUNK_SCHEMA)
+    kept = stored.filter(
+        pl.col("doc_key").is_in(list(by_key))
+        & pl.col("chunker_id").is_in(list(chunker_ids))
+    )
+    point_ids = [point_id(by_key[row.doc_key], row) for _, row in stored_chunks(kept)]
+    return kept.with_columns(pl.Series("point_id", point_ids, pl.String)).select(
+        CHUNK_SCHEMA.names()
+    )
 
 
 def sibling_runs(runs: pl.DataFrame, run: str) -> list[str]:

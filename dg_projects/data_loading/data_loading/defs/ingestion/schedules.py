@@ -223,9 +223,10 @@ xpro_app_ingest_schedule = (
         # Selected by definition, not by the "xpro" group, which the xPro
         # course structure blocks share.
         target=dg.AssetSelection.assets(xpro_app_assets),
-        # Every six hours, matching the Airbyte connection this replaces
-        # (inventory unit xpro/app_postgres, sync_interval_hours: 6). Offset from
-        # the MITx Online load at :20 so the two do not start together.
+        # Every six hours, the cadence of the Airbyte connection this replaced.
+        # Offset from the MITx Online load at :20 so the two do not start
+        # together. No default_status: it deploys stopped, and the production
+        # cutover starts it after the first hand-run load is compared.
         cron_schedule="40 */6 * * *",
         execution_timezone="Etc/UTC",
     )
@@ -263,7 +264,7 @@ hubspot_ingest_schedules = [
 ]
 # Defined only where the assets are (see ZENDESK_DLT_ENVIRONMENTS). Daily, the
 # cadence of the Airbyte connection "Zendesk Support → S3 Data Lake" (inventory
-# unit zendesk/api, sync_interval_hours: 24), offset from the Mailgun load. It
+# unit zendesk/api, synced every 24 hours), offset from the Mailgun load. It
 # deploys stopped, and the production cutover starts it after the first
 # hand-run load is compared with the Airbyte archive.
 zendesk_ingest_schedule = (

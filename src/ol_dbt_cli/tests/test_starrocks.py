@@ -1131,6 +1131,16 @@ def test_explicit_indirect_selection_overrides_env_default(mock_fetch, mock_port
 @patch("ol_dbt_cli.commands.starrocks._dbt_run")
 @patch("ol_dbt_cli.commands.starrocks._start_port_forward")
 @patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials")
+def test_exclude_reaches_dbt_run(mock_fetch, mock_port_forward, mock_dbt_run) -> None:
+    run(env="dev", exclude="slow_model+")
+
+    _, kwargs = mock_dbt_run.call_args
+    assert kwargs["exclude"] == "slow_model+"
+
+
+@patch("ol_dbt_cli.commands.starrocks._dbt_run")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward")
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials")
 def test_dev_env_accepts_the_local_b2b_target(mock_fetch, mock_port_forward, mock_dbt_run) -> None:
     """The profile Dagster's `dev` builds the b2b views on is reachable from the CLI too."""
     run(env="dev", target="starrocks_local_b2b")

@@ -365,15 +365,10 @@ def test_xpro_app_assets_load_where_dlt_owns_the_unit(environment: str) -> None:
         assert scheduled == {
             key for key in asset_keys if "raw__xpro__app__postgres__" in key
         }
-
-
-def test_xpro_app_dlt_does_not_run_in_production() -> None:
-    """Production still loads this unit through Airbyte under the same keys."""
-    with _repository_for("production") as repo:
-        asset_keys = {key.to_user_string() for key in repo.assets_defs_by_key}
-        assert asset_keys, "code location exposed no assets under production"
-        assert not [key for key in asset_keys if "raw__xpro__app__postgres__" in key]
-        assert "xpro_app_ingest_schedule" not in {s.name for s in repo.schedule_defs}
+        # The production cutover loads the unit by hand first and compares it
+        # with the Airbyte archive before the schedule starts (cutover recipe,
+        # steps 6 to 10), so the schedule deploys stopped.
+        assert schedule.default_status == dg.DefaultScheduleStatus.STOPPED
 
 
 _MAILGUN_ASSET_KEYS = {
@@ -461,11 +456,9 @@ def test_zendesk_assets_load_where_dlt_owns_the_unit(environment: str) -> None:
         assert schedule.default_status == dg.DefaultScheduleStatus.STOPPED
 
 
-@pytest.mark.parametrize("environment", ["dev", "qa", "production"])
+@pytest.mark.parametrize("environment", ["dev", "qa"])
 def test_zendesk_dlt_does_not_run_outside_its_environments(environment: str) -> None:
-    """Airbyte still loads the unit in production under the same keys, and the
-    unit is `qa: mirror` and `local: fixture`.
-    """
+    """The unit is `qa: mirror` and `local: fixture`."""
     with _repository_for(environment) as repo:
         asset_keys = {key.to_user_string() for key in repo.assets_defs_by_key}
         assert asset_keys, f"code location exposed no assets under {environment}"

@@ -308,10 +308,11 @@ superset_app_assets = (
 # Environments where dlt owns the MITx Online app-database load: all of them
 # since the production cutover (INGESTION_INVENTORY_SPEC.md "10.5 The per-unit
 # cutover recipe"). Production joined only after the Airbyte connection "MITx
-# Online Production App DB → S3 Data Lake" was deleted. The lakehouse code
-# location builds an asset for every connection whose name ends in "S3 Data
-# Lake", paused or not, keyed exactly as these dlt assets are, so the two would
-# have claimed one asset key and written one Iceberg table.
+# Online Production App DB → S3 Data Lake" was paused and the lakehouse pods
+# restarted. Lakehouse builds an asset for every active connection whose
+# name ends in "S3 Data Lake", keyed exactly as these dlt assets are, so while
+# the connection was active the two would have claimed one asset key and written
+# one Iceberg table.
 #
 # Production reads the MITx Online RDS read replica: ol-infrastructure's Dagster
 # stack sets MITXONLINE_APP_DB_HOST to the app stack's rds_replica_host there.
@@ -326,20 +327,14 @@ mitxonline_app_assets = (
     if DAGSTER_ENV in MITXONLINE_APP_DLT_ENVIRONMENTS
     else None
 )
-# Environments where dlt owns the xPro app-database load. Production is absent
-# for the reason MITXONLINE_APP_DLT_ENVIRONMENTS gives: the Airbyte connection
-# "xPro Production App DB → S3 Data Lake" still loads the unit there under the
-# same asset keys.
+# Environments where dlt owns the xPro app-database load: all of them since the
+# production cutover, which joined only after the Airbyte connection "xPro
+# Production App DB → S3 Data Lake" was paused and the lakehouse pods restarted,
+# for the reason MITXONLINE_APP_DLT_ENVIRONMENTS gives.
 #
-# QA is different from MITx Online in one respect. QA_DATA_TOPOLOGY_SPEC.md §7
-# measured the QA xPro connection on 2026-09-17 as active on the Iceberg
-# destination with no jobs, so the lakehouse selector (endswith "s3 data lake")
-# may match it. That connection has to be deleted in QA Airbyte before this
-# deploys there, or the lakehouse code location claims the same keys.
-#
-# Add "production" in the SAME change that disables the Airbyte connection and
-# flips the inventory unit to `loader: dlt`.
-XPRO_APP_DLT_ENVIRONMENTS = frozenset({"dev", "ci", "qa"})
+# Production reads the xPro RDS read replica: ol-infrastructure's Dagster stack
+# sets XPRO_APP_DB_HOST to the app stack's rds_replica_host there.
+XPRO_APP_DLT_ENVIRONMENTS = frozenset({"dev", "ci", "qa", "production"})
 
 xpro_app_assets = (
     build_ingest_assets(
@@ -437,16 +432,11 @@ hubspot_assets = (
     if DAGSTER_ENV in HUBSPOT_DLT_ENVIRONMENTS
     else {}
 )
-# Environments where dlt loads Zendesk Support (inventory unit zendesk/api),
-# limited to ci for the reasons MAILGUN_DLT_ENVIRONMENTS gives: the Airbyte
-# connection "Zendesk Support → S3 Data Lake" still loads the unit in
-# production under the same table names (see ol_dlt.sources.zendesk), the unit
-# is `qa: mirror`, and `dev` is `strategies.local: fixture`.
-#
-# Add "production" in the change that deletes the Airbyte connection and flips
-# the unit to `loader: dlt` (INGESTION_INVENTORY_SPEC.md "10.5 The per-unit
-# cutover recipe").
-ZENDESK_DLT_ENVIRONMENTS = frozenset({"ci"})
+# Environments where dlt loads Zendesk Support (inventory unit zendesk/api).
+# Production since its cutover from the Airbyte connection "Zendesk Support → S3
+# Data Lake", which is paused. QA mirrors production (`qa: mirror`), and `dev` is
+# `strategies.local: fixture`.
+ZENDESK_DLT_ENVIRONMENTS = frozenset({"ci", "production"})
 
 zendesk_assets = (
     build_ingest_assets(

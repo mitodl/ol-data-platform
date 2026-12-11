@@ -40,6 +40,7 @@ from ml_tests.test_learn_embeddings import (
     Warehouse,
     build_content_files,
     content_files,
+    failed,
     fake_embeddings,
     instance,
     learn_point_id,
@@ -215,6 +216,28 @@ def test_a_removed_file_loses_its_points(tables, platform):
         "integrations__qdrant_projected_points__content_file"
     )[0].metadata
     assert metadata["learn_v1_content_files/deleted"].value == 1
+
+
+def test_a_failed_file_keeps_its_points_and_checksum(tables, platform):
+    """Learn keeps a failed file's ContentFile, so its points keep the checksum."""
+    dagster_instance = instance()
+    load(tables, **{"block-v1:a": "First file.", "block-v1:b": "Second file."})
+    assert build_content_files(tables, dagster_instance).success
+    assert project_content_files(tables, dagster_instance).success
+    point_a = learn_point_id("mitxonline", RESOURCE, RUN, "block-v1:a", "0")
+    before = all_points(platform, CONTENT_FILES)[point_a].payload
+
+    tables["integrations__learn__content_files"] = failed(
+        tables["integrations__learn__content_files"], "block-v1:a"
+    )
+    assert build_content_files(tables, dagster_instance).success
+    result = project_content_files(tables, dagster_instance)
+
+    assert result.success
+    points = all_points(platform, CONTENT_FILES)
+    assert points[point_a].payload == before
+    assert before["checksum"] == md5_hex("First file.")
+    assert set(points) == recorded(tables)
 
 
 def test_a_point_a_failed_run_left_unrecorded_is_deleted(tables, platform):

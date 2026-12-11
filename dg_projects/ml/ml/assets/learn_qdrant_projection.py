@@ -395,6 +395,26 @@ def content_file_qdrant_projection(
         LAYER, CONTENT_FILE_CHUNKS_KEY.path[-1], CHUNK_SCHEMA.names(), **in_partition
     ).filter(pl.col("doc_key").is_in(list(by_key)))
     mapper = ContentFilePointMapper()
+    # A file whose extraction failed has no text and no checksum, and its chunks
+    # are those carried from its last text (carried_chunks). Learn keeps that
+    # file's ContentFile, so its points keep the checksum of that text.
+    carried_checksums = dict(
+        chunks.filter(
+            pl.col("doc_key").is_in(
+                [key for key, document in by_key.items() if document.text is None]
+            )
+        )
+        .select("doc_key", "text_checksum")
+        .unique("doc_key")
+        .iter_rows()
+    )
+
+    def payload(chunk: ChunkRow) -> dict[str, Any]:
+        fields = mapper.payload(by_key[chunk.doc_key], chunk)
+        if chunk.doc_key in carried_checksums:
+            fields["checksum"] = carried_checksums[chunk.doc_key]
+        return fields
+
     rows, metadata, check = project(
         context,
         platform_qdrant,
@@ -414,7 +434,7 @@ def content_file_qdrant_projection(
             )
         ),
         retain_when_empty=etl_source in QDRANT_RETAINED_SOURCES,
-        payload=lambda chunk: mapper.payload(by_key[chunk.doc_key], chunk),
+        payload=payload,
         scope=run_scope(
             run,
             runs["platform_code"].drop_nulls().unique().to_list()
