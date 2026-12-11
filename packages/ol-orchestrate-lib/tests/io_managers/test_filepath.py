@@ -7,6 +7,8 @@ that was recorded but never present, re-run ~368,000 times in fourteen days
 because every attempt failed somewhere downstream of here.
 """
 
+import shutil
+import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -135,6 +137,52 @@ def test_an_output_is_copied_without_reading_it_whole(
     assert destination.read_bytes() == content
     assert not source.exists()
     assert context.metadata["path"].value == f"file://{destination}"
+
+
+def test_a_copy_that_fails_partway_leaves_the_earlier_object_intact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed copy must not publish a truncated file at a content-hash key.
+
+    The key an export is written to is the hash of its content, so it can be the
+    key an earlier materialization recorded. A plain write commits what it has
+    buffered when it closes on the exception.
+    """
+    source = tmp_path / "35035_course_content.imscc"
+    source.write_bytes(b"new export " * 1000)
+    lake = tmp_path / "lake"
+    lake.mkdir()
+    destination = lake / "course_content.imscc"
+    destination.write_bytes(b"the export an earlier run recorded")
+
+    def fail_partway(source_file, destination_file, length) -> None:  # noqa: ARG001
+        destination_file.write(source_file.read(100))
+        msg = "disk read failed"
+        raise OSError(msg)
+
+    monkeypatch.setattr(shutil, "copyfileobj", fail_partway)
+    # fsspec's local filesystem stages a transactional write in the system temp
+    # directory, so point that somewhere the test can see is left empty.
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(staging))
+
+    with pytest.raises(OSError, match="disk read failed"):
+        FileObjectIOManager().handle_output(
+            FakeOutputContext(), (source, f"file://{destination}")
+        )
+
+    monkeypatch.undo()
+    assert destination.read_bytes() == b"the export an earlier run recorded"
+    assert [path.name for path in lake.iterdir()] == ["course_content.imscc"]
+    assert list(staging.iterdir()) == []
+    assert source.exists()
+
+    # The failed transaction must not leave the filesystem deferring writes.
+    FileObjectIOManager().handle_output(
+        FakeOutputContext(), (source, f"file://{destination}")
+    )
+    assert destination.read_bytes() == b"new export " * 1000
 
 
 def test_no_materialization_at_all_fails_permanently() -> None:
