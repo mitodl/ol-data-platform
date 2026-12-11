@@ -437,10 +437,12 @@ def content_file_embedding_chunks(
     )
     carried = carried_chunks(
         failed,
-        read_rows(
+        read_rows_by_key(
             LAYER,
             CONTENT_FILE_CHUNKS_KEY.path[-1],
             CHUNK_SCHEMA.names(),
+            "doc_key",
+            sorted(document.doc_key for document in failed),
             etl_source=etl_source,
             run_readable_id=run,
         )

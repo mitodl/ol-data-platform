@@ -1319,6 +1319,25 @@ def test_a_failed_file_keeps_its_chunks_and_an_absent_one_loses_them(
     assert materialization.metadata["failed_file_with_chunks_count"].value == 1
 
 
+def test_a_failed_file_that_extracts_again_takes_its_new_text(tables):
+    load_source(tables, "mitxonline", content_files(**{"block-v1:a": "Old text."}))
+    assert build_source_chunks(tables, "mitxonline").success
+    failed_files = failed(content_files(**{"block-v1:a": ""}), "block-v1:a")
+    load_source(tables, "mitxonline", failed_files)
+    assert build_source_chunks(tables, "mitxonline").success
+    failed_version = content_file_text_versions("mitxonline", RUN)
+
+    load_source(tables, "mitxonline", content_files(**{"block-v1:a": "New text."}))
+    assert build_source_chunks(tables, "mitxonline").success
+
+    assert tables[CONTENT_FILE_CHUNKS_KEY.path[-1]]["chunk_text"].to_list() == [
+        "New text."
+    ]
+    # Each change of extraction outcome moves the run's text version, so the
+    # sensor asks for both rebuilds.
+    assert not content_file_text_versions("mitxonline", RUN).equals(failed_version)
+
+
 def test_a_failed_file_with_no_chunks_gets_none(tables):
     load_source(tables, "mitxonline", failed(content_files(a="text"), "a"))
 
