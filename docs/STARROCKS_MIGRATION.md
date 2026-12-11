@@ -89,6 +89,61 @@ writes position deletes. `INSERT OVERWRITE`
 on Iceberg replaces only the partitions it writes and never truncates the table,
 so don't use `insert_overwrite` expecting a full replace.
 
+## Rebuilding the largest models from raw
+
+The production StarRocks build continues the largest incremental models from the
+tables Trino built. A full refresh of one of them from raw in a single query spills
+to S3 and runs past `insert_timeout`, so a schema change or a data fix that needs a
+rebuild runs it in pieces. Build into your own copy first
+(`--target starrocks_dev_production`) and compare it with the canonical table before
+rebuilding the canonical one. There is no rollback after that: a full refresh on
+StarRocks drops the Iceberg table with `force`, which deletes its files
+(`macros/starrocks_drop_relation.sql`), so the old table can't be restored. Raw is the
+only source, and a failed range is recovered by running it again. The copy's rebuild
+is what shows raw can still produce the whole table (e.g. that none of its files sit
+in an S3 archive tier, which reads as a 403) before the canonical one is dropped.
+
+For a canonical rebuild, stop the model's scheduled builds on every engine until the
+last range is done. After the first range the table holds only the events before its
+bound, so a scheduled build would read everything after it in one query, which is
+what the ranges avoid, and could commit to the table while a range writes it.
+Readers of the model and its children see partial data until the last range.
+
+The four tracking-log `user_activity` staging models rebuild in event-date ranges.
+`time` is in their `unique_key`, so a range holds every copy of its keys, and ranges
+are independent: a range after the first that fails can be built again on its own.
+The first range is a `--full-refresh` with an upper bound only (rerunning it drops
+the later ranges), the last has a lower bound only, and a build with no vars
+afterwards returns the model to its watermark:
+
+```bash
+ol-dbt starrocks run ... --select stg__edxorg__s3__tracking_logs__user_activity \
+    --full-refresh --vars '{tracking_log_reprocess_before: "2016-01-01"}'
+ol-dbt starrocks run ... --select stg__edxorg__s3__tracking_logs__user_activity \
+    --vars '{tracking_log_reprocess_from: "2016-01-01", tracking_log_reprocess_before: "2017-01-01"}'
+# ... one run per range ...
+ol-dbt starrocks run ... --select stg__edxorg__s3__tracking_logs__user_activity \
+    --vars '{tracking_log_reprocess_from: "2025-01-01"}'
+ol-dbt starrocks build ... --select stg__edxorg__s3__tracking_logs__user_activity
+```
+
+Use `run`, not `build`, for the ranges. `build` also runs the model's unit tests,
+which would inherit the range vars and fail on the guards, and its data tests would
+check a partial table. The final `build` with no vars runs both.
+
+The MITx Online, xPRO and MITx Residential models still load new files, so add
+`raw_load_id_before` to every range, set to the newest `_dlt_load_id` in raw when the
+rebuild starts. The build with no vars then reads every load from there, including
+late files whose events fall in a range already built. The bound leaves out raw rows
+with a null `_dlt_load_id`, so check that the raw table has none first. Select one
+model per invocation, because the vars apply to every model the run selects.
+
+`stg__edxorg__s3__courseware_studentmodule` and `stg__edxorg__s3__program_learner_report`
+rebuild in dlt load-id ranges with `raw_load_id_before` and `raw_load_id_from`, as
+`macros/dlt_load_id_window.sql` describes. Unlike event-date ranges, these merge with
+the rows stored before them, so they run in load order and a failed one is rerun
+before the next.
+
 ## Trino stays the production engine until M3
 
 Until production consumers move and the Trino build is disabled, every model change
