@@ -18,6 +18,14 @@ snapshots:
         unit: zendesk/api
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-11T19:18Z
+          kind: airbyte_archive
+          note: 29 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T19:18Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: primary key of the zendesk/api brands record.
@@ -69,20 +77,82 @@ snapshots:
     description: >-
       'True' on the row written when the record left the source, 'False' otherwise.
       The deleted row also has a null dbt_valid_to.
-- name: snapshot_raw__thirdparty__zendesk_support__macros
+- name: snapshot_raw__thirdparty__zendesk_support__groups
   description: >-
-    History of raw__thirdparty__zendesk_support__macros (zendesk/api, table macros):
+    History of raw__thirdparty__zendesk_support__groups (zendesk/api, table groups):
     one row per version of each record, with every source column except the loader's,
     secret-pattern columns and any the inventory excludes. Resolution is one snapshot
-    run, and history starts at the first run. Deletes are not recorded: the load is
-    incremental, so raw keeps every record it has seen and nothing tells this table
-    which ones the source has deleted.
+    run, and history starts at the first run. A record that leaves the source gets
+    a final row with dbt_is_deleted 'True', since every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: zendesk/api
         absence: deleted
-        delete_capture: none
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T19:18Z
+          kind: airbyte_archive
+          note: 29 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T19:18Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
+  columns:
+  - name: id
+    description: primary key of the zendesk/api groups record.
+  - name: url
+    description: str, the API url of the group
+  - name: name
+    description: str, the name of the group. e.g. "Admin", "Finance"
+  - name: description
+    description: str, the description of the group
+  - name: default
+    description: bool, if the group is the default one for the account
+  - name: deleted
+    description: bool, if the group has been deleted
+  - name: is_public
+    description: bool, if the group is public or private
+  - name: created_at
+    description: str, the time the group was created
+  - name: updated_at
+    description: str, the time of the last update of the group
+  - name: dbt_scd_id
+    description: >-
+      key of this version (hash of the primary key and dbt_updated_at).
+  - name: dbt_updated_at
+    description: time of the snapshot run that recorded this version.
+  - name: dbt_valid_from
+    description: time of the snapshot run that first saw this version.
+  - name: dbt_valid_to
+    description: >-
+      time of the snapshot run that saw it replaced or deleted; null for the current
+      version.
+  - name: dbt_is_deleted
+    description: >-
+      'True' on the row written when the record left the source, 'False' otherwise.
+      The deleted row also has a null dbt_valid_to.
+- name: snapshot_raw__thirdparty__zendesk_support__macros
+  description: >-
+    History of raw__thirdparty__zendesk_support__macros (zendesk/api, table macros):
+    one row per version of each record, with every source column except the loader's,
+    secret-pattern columns and any the inventory excludes. Resolution is one snapshot
+    run, and history starts at the first run. A record that leaves the source gets
+    a final row with dbt_is_deleted 'True', since every load reads the whole table.
+  config:
+    meta:
+      raw_history:
+        unit: zendesk/api
+        absence: deleted
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T19:18Z
+          kind: airbyte_archive
+          note: 29 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T19:18Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: primary key of the zendesk/api macros record.
@@ -141,6 +211,14 @@ snapshots:
         unit: zendesk/api
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-11T19:18Z
+          kind: airbyte_archive
+          note: 29 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T19:18Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: primary key of the zendesk/api organizations record.
@@ -189,20 +267,78 @@ snapshots:
     description: >-
       'True' on the row written when the record left the source, 'False' otherwise.
       The deleted row also has a null dbt_valid_to.
-- name: snapshot_raw__thirdparty__zendesk_support__users
+- name: snapshot_raw__thirdparty__zendesk_support__ticket_fields
   description: >-
-    History of raw__thirdparty__zendesk_support__users (zendesk/api, table users):
-    one row per version of each record, with every source column except the loader's,
-    secret-pattern columns and any the inventory excludes. Resolution is one snapshot
-    run, and history starts at the first run. Deletes are not recorded: the load is
-    incremental, so raw keeps every record it has seen and nothing tells this table
-    which ones the source has deleted.
+    History of raw__thirdparty__zendesk_support__ticket_fields (zendesk/api, table
+    ticket_fields): one row per version of each record, with every source column except
+    the loader's, secret-pattern columns and any the inventory excludes. Resolution
+    is one snapshot run, and history starts at the first run. A record that leaves
+    the source gets a final row with dbt_is_deleted 'True', since every load reads
+    the whole table.
   config:
     meta:
       raw_history:
         unit: zendesk/api
         absence: deleted
-        delete_capture: none
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T19:18Z
+          kind: airbyte_archive
+          note: 29 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T19:18Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
+  columns:
+  - name: id
+    description: primary key of the zendesk/api ticket_fields record.
+  - name: url
+    description: str, the API url of the ticket field
+  - name: title
+    description: >-
+      str, the title of the ticket field. e.g. MIT xPRO Course or Program
+  - name: description
+    description: str, the description of the ticket field
+  - name: created_at
+    description: str, the time the field was created
+  - name: updated_at
+    description: str, the time of the last update of the field
+  - name: dbt_scd_id
+    description: >-
+      key of this version (hash of the primary key and dbt_updated_at).
+  - name: dbt_updated_at
+    description: time of the snapshot run that recorded this version.
+  - name: dbt_valid_from
+    description: time of the snapshot run that first saw this version.
+  - name: dbt_valid_to
+    description: >-
+      time of the snapshot run that saw it replaced or deleted; null for the current
+      version.
+  - name: dbt_is_deleted
+    description: >-
+      'True' on the row written when the record left the source, 'False' otherwise.
+      The deleted row also has a null dbt_valid_to.
+- name: snapshot_raw__thirdparty__zendesk_support__users
+  description: >-
+    History of raw__thirdparty__zendesk_support__users (zendesk/api, table users):
+    one row per version of each record, with every source column except the loader's,
+    secret-pattern columns and any the inventory excludes. Resolution is one snapshot
+    run, and history starts at the first run. A record that leaves the source gets
+    a final row with dbt_is_deleted 'True', since every load reads the whole table.
+  config:
+    meta:
+      raw_history:
+        unit: zendesk/api
+        absence: deleted
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T19:18Z
+          kind: airbyte_archive
+          note: 29 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T19:18Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: primary key of the zendesk/api users record.
