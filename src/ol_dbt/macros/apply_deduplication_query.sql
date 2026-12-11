@@ -5,10 +5,13 @@
         order, or none when the table has no such column, which means "do not
         deduplicate this table".
 
-        A list is for tables whose models break ties on a second loader column,
-        such as `_ab_source_file_last_modified` on Airbyte S3-source tables. Keeping
-        that column in the inventory rather than in model SQL is what lets it
-        change with the unit's loader.
+        A list is for tables whose models break ties on a second column: a loader
+        column, such as `_ab_source_file_last_modified` on Airbyte S3-source tables,
+        or a source column for a table whose one load can hold a key twice, such as
+        the Zendesk tables read from a cursor export. Keeping that column in the
+        inventory rather than in model SQL is what lets it change with the unit's
+        loader, and is what reaches the raw history snapshot, which calls
+        deduplicate_raw_table with no `then_by`.
 
         Resolved per RAW TABLE through the ingestion inventory, not per dbt source and
         not from `source.loader`. One dbt source mixes tables from units with different

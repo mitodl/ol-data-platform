@@ -379,6 +379,8 @@ snapshots:
       bool, if the user is shared from a different Zendesk Support instance.
   - name: details
     description: str, any details about the user, such as an address
+  - name: notes
+    description: str, any notes about the user
   - name: verified
     description: bool, any of the user's identities is verified.
   - name: chat_only
