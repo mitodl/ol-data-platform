@@ -943,6 +943,81 @@ def test_port_forward_fails_when_another_tunnel_answers_on_the_port() -> None:
             _start_port_forward(_KUBECTL_ENV)
 
 
+def _kubectl_runs(*scripts: str) -> tuple[list[list[str]], list[Any], Any]:
+    """Popen stand-in running ``scripts`` in turn for successive kubectl starts, the last one for any further start."""
+    import subprocess  # noqa: PLC0415
+    import sys  # noqa: PLC0415
+
+    argv: list[list[str]] = []
+    children: list[Any] = []
+    real_popen = subprocess.Popen
+
+    def popen(args: list[str], **kwargs: Any) -> subprocess.Popen[bytes]:
+        argv.append(args)
+        script = scripts[min(len(argv), len(scripts)) - 1]
+        child = real_popen([sys.executable, "-c", script], **kwargs)  # noqa: S603
+        children.append(child)
+        return child
+
+    return argv, children, popen
+
+
+_BINDS_THEN_DIES = "import time; print('Forwarding from 127.0.0.1:19031 -> 9030', flush=True); time.sleep(0.3)"
+_BINDS_AND_STAYS = "import time; print('Forwarding from 127.0.0.1:19031 -> 9030', flush=True); time.sleep(30)"
+
+
+def _wait_for(condition: Any, timeout: float = 10) -> None:
+    deadline = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.05)
+
+
+def test_port_forward_is_replaced_on_the_same_port_when_its_fe_pod_goes() -> None:
+    """An evicted FE pod takes its kubectl with it; dbt's next connection needs a tunnel."""
+    argv, children, popen = _kubectl_runs(_BINDS_THEN_DIES, _BINDS_AND_STAYS)
+    stops: list[Any] = []
+    with (
+        patch("ol_dbt_cli.commands.starrocks._local_port", return_value=19031),
+        patch("ol_dbt_cli.commands.starrocks._PORT_FORWARD_RETRY_SECONDS", 0.05),
+        patch("ol_dbt_cli.commands.starrocks.subprocess.Popen", popen),
+        patch("ol_dbt_cli.commands.starrocks.atexit.register", stops.append),
+    ):
+        try:
+            assert _start_port_forward(_KUBECTL_ENV) == 19031
+            _wait_for(lambda: len(children) == 2)
+            time.sleep(0.5)
+            assert children[1].poll() is None, "the replacement is the live tunnel"
+        finally:
+            for stop in stops:
+                stop()
+            for child in children:
+                child.kill()
+    assert argv[0] == argv[1]
+    assert argv[1][-1] == "19031:9030"
+
+
+def test_stopped_port_forward_is_not_replaced() -> None:
+    argv, children, popen = _kubectl_runs(_BINDS_AND_STAYS)
+    stops: list[Any] = []
+    with (
+        patch("ol_dbt_cli.commands.starrocks._local_port", return_value=19031),
+        patch("ol_dbt_cli.commands.starrocks._PORT_FORWARD_RETRY_SECONDS", 0.05),
+        patch("ol_dbt_cli.commands.starrocks.subprocess.Popen", popen),
+        patch("ol_dbt_cli.commands.starrocks.atexit.register", stops.append),
+    ):
+        try:
+            _start_port_forward(_KUBECTL_ENV)
+            (stop,) = stops
+            stop()
+            children[0].wait(timeout=5)
+            time.sleep(0.3)
+        finally:
+            for child in children:
+                child.kill()
+    assert len(argv) == 1
+
+
 # ---------------------------------------------------------------------------
 # _local_port
 # ---------------------------------------------------------------------------
