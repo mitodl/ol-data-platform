@@ -4,6 +4,8 @@
 -- begin 2026-11-13, so a setting that changed and changed back before then stays as replayed.
 -- A table of its own: inlined in int__google_ads__campaign_versions, it pushes that query past
 -- Trino's stage limit.
+{%- set setting_types = "('budget', 'campaign_status', 'campaign_start', 'campaign_end')" %}
+
 with changes as (
     select
         course
@@ -15,102 +17,84 @@ with changes as (
     where course is not null
 )
 
-, live_snapshots as (
+, snapshots as (
     select
         snapshots.snapshot_date
         , courses.course
-        , names.latest_name as campaign_name
-        , cast(snapshots.campaign_budget_amount as decimal(12, 2)) as daily_budget
+        , courses.campaign_name
+        , cast(snapshots.campaign_budget_amount as decimal(12, 2)) as budget
         , {{ timestamptz_to_local_date('snapshots.campaign_start_at', google_ads_default_time_zone()) }}
-        as campaign_start_date
+        as campaign_start
         , {{ timestamptz_to_local_date('snapshots.campaign_end_at', google_ads_default_time_zone()) }}
-        as campaign_end_date
+        as campaign_end
     from {{ ref('stg__google_ads__api__campaign_snapshots') }} as snapshots
     inner join {{ ref('int__google_ads__campaign_courses') }} as courses
         on snapshots.account_id = courses.account_id and snapshots.campaign_id = courses.campaign_id
-    inner join (
-        select distinct account_id, campaign_id, latest_name
-        from {{ ref('int__google_ads__campaign_names') }}
-    ) as names
-        on snapshots.account_id = names.account_id and snapshots.campaign_id = names.campaign_id
     where
         courses.course is not null
         and snapshots.campaign_status = 'ENABLED'
-        and (
-            snapshots.campaign_end_at is null
-            or {{ timestamptz_to_local_date('snapshots.campaign_end_at', google_ads_default_time_zone()) }}
-            >= snapshots.snapshot_date
-        )
-        and names.latest_name like '%Search%' and names.latest_name not like '%Experiment%'
+        and courses.campaign_name like '%Search%' and courses.campaign_name not like '%Experiment%'
 )
 
 -- A snapshot's anchor is the campaign's last setting change on or before its day, or its first
 -- change of any kind when it has no setting change yet; a campaign with no change is skipped.
+-- change_order follows change_at, so the anchor's date is the matching max or min date.
 , snapshot_anchors as (
     select
-        live_snapshots.course
-        , live_snapshots.campaign_name
-        , live_snapshots.snapshot_date
-        , live_snapshots.daily_budget
-        , live_snapshots.campaign_start_date
-        , live_snapshots.campaign_end_date
+        snapshots.course
+        , snapshots.campaign_name
+        , snapshots.snapshot_date
+        , snapshots.budget
+        , snapshots.campaign_start
+        , snapshots.campaign_end
         , coalesce(
-            max(case when changes.change_type in ('budget', 'campaign_status', 'campaign_start', 'campaign_end')
-                then changes.change_order end)
+            max(case when changes.change_type in {{ setting_types }} then changes.change_order end)
             , min(changes.change_order)
-        ) as anchor_order
-    from live_snapshots
+        ) as change_order
+        , coalesce(
+            max(case when changes.change_type in {{ setting_types }} then changes.change_date end)
+            , min(changes.change_date)
+        ) as change_date
+    from snapshots
     inner join changes
         on
-            live_snapshots.course = changes.course
-            and live_snapshots.campaign_name = changes.campaign_name
-            and changes.change_date <= live_snapshots.snapshot_date
+            snapshots.course = changes.course
+            and snapshots.campaign_name = changes.campaign_name
+            and changes.change_date <= snapshots.snapshot_date
+    where coalesce(snapshots.campaign_end, date '9999-12-31') >= snapshots.snapshot_date
     group by
-        live_snapshots.course
-        , live_snapshots.campaign_name
-        , live_snapshots.snapshot_date
-        , live_snapshots.daily_budget
-        , live_snapshots.campaign_start_date
-        , live_snapshots.campaign_end_date
+        snapshots.course
+        , snapshots.campaign_name
+        , snapshots.snapshot_date
+        , snapshots.budget
+        , snapshots.campaign_start
+        , snapshots.campaign_end
 )
 
--- Each anchor's settings are its latest snapshot's: a later snapshot that differs again
--- replaces the earlier fix from the same point, as the replay's sort keeps the later one last.
-, anchor_settings as (
+-- Each anchor keeps its latest snapshot's value per setting: a later snapshot that differs
+-- again replaces the earlier fix from the same point, as the replay's sort keeps it last.
+select
+    course
+    , campaign_name
+    , change_order
+    , change_date
+    , setting
+    , max_by(setting_value, snapshot_date) as setting_value
+from (
     select
         snapshot_anchors.course
         , snapshot_anchors.campaign_name
-        , snapshot_anchors.anchor_order
-        , max(anchor_changes.change_date) as anchor_date
-        , cast(max_by(snapshot_anchors.daily_budget, snapshot_anchors.snapshot_date) as varchar) as budget
-        , cast(max_by(snapshot_anchors.campaign_start_date, snapshot_anchors.snapshot_date) as varchar)
-        as campaign_start
-        , cast(max_by(
-            snapshot_anchors.campaign_end_date
-            , case when snapshot_anchors.campaign_end_date is not null then snapshot_anchors.snapshot_date end
-        ) as varchar) as campaign_end
+        , snapshot_anchors.change_order
+        , snapshot_anchors.change_date
+        , snapshot_anchors.snapshot_date
+        , settings.setting
+        , case settings.setting
+            when 'budget' then cast(snapshot_anchors.budget as varchar)
+            when 'start' then cast(snapshot_anchors.campaign_start as varchar)
+            else cast(snapshot_anchors.campaign_end as varchar)
+        end as setting_value
     from snapshot_anchors
-    inner join changes as anchor_changes
-        on
-            snapshot_anchors.course = anchor_changes.course
-            and snapshot_anchors.anchor_order = anchor_changes.change_order
-    group by snapshot_anchors.course, snapshot_anchors.campaign_name, snapshot_anchors.anchor_order
-)
-
-select
-    course, campaign_name, anchor_order as change_order, anchor_date as change_date
-    , 'budget' as setting, budget as setting_value
-from anchor_settings
-where budget is not null
-union all
-select
-    course, campaign_name, anchor_order as change_order, anchor_date as change_date
-    , 'start' as setting, campaign_start as setting_value
-from anchor_settings
-where campaign_start is not null
-union all
-select
-    course, campaign_name, anchor_order as change_order, anchor_date as change_date
-    , 'end' as setting, campaign_end as setting_value
-from anchor_settings
-where campaign_end is not null
+    cross join (values ('budget'), ('start'), ('end')) as settings (setting)
+) as anchor_settings
+where setting_value is not null
+group by course, campaign_name, change_order, change_date, setting
