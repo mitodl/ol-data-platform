@@ -171,12 +171,15 @@ models:
           owner: data-platform
           tier: Tier.Tier4
       # Superset's own users and what they did in Superset are for the data platform
-      # team, so no role is granted select or writes here or on the Superset
-      # dimensional and reporting models. On Galaxy that leaves accountadmin, ol_platform_admin and
-      # ol_data_engineer (select on the whole catalog). On StarRocks ol-infrastructure
-      # grants ol_data_analyst and ol_business_analyst whole layer databases, which a
-      # per-table grant can't narrow, so those two still read these models there.
+      # team. ol-infrastructure grants the analyst roles whole layer databases
+      # (lib/data_lake_access.py GOVERNANCE_LAYER_ACCESS), which a per-table grant
+      # can't narrow, so these models, and the Superset dimensional and reporting
+      # ones, are built into a schema of their own that no governance role is
+      # granted. No role is granted select or writes on them either. That leaves
+      # accountadmin and ol_platform_admin on Galaxy, plus ol_data_engineer, which
+      # reads the whole catalog on both engines.
       superset:
+        +schema: platform_usage
         +grants:
           select: []
           insert: []
@@ -208,6 +211,14 @@ models:
           snapshot_retention_days: 14
           optimize_after_every_n_runs: 1
           analyze_after_every_n_runs: 7
+      # Same schema and grants as staging/superset.
+      superset:
+        +schema: platform_usage
+        +grants:
+          select: []
+          insert: []
+          update: []
+          delete: []
     intermediate:
       +materialized: table
       +schema: intermediate
@@ -243,6 +254,14 @@ models:
         openmetadata:
           owner: data-platform
           tier: Tier.Tier2
+      # Same schema and grants as staging/superset.
+      superset:
+        +schema: platform_usage
+        +grants:
+          select: []
+          insert: []
+          update: []
+          delete: []
     integrations:
       +materialized: table
       +schema: integrations

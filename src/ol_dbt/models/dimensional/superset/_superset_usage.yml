@@ -6,12 +6,6 @@ models:
   description: Production Superset's users, one row per user. Superset's own accounts,
     not learners. Names and email addresses stay in staging; usage reporting needs
     only the login name.
-  config:
-    grants:
-      select: []
-      insert: []
-      update: []
-      delete: []
   columns:
   - name: superset_user_pk
     description: str, surrogate key generated from superset_user_id.
@@ -38,12 +32,6 @@ models:
 
 - name: dim_superset_dashboard
   description: Production Superset's dashboards, one row per dashboard.
-  config:
-    grants:
-      select: []
-      insert: []
-      update: []
-      delete: []
   columns:
   - name: superset_dashboard_pk
     description: str, surrogate key generated from dashboard_id.
@@ -74,12 +62,6 @@ models:
 - name: dim_superset_chart
   description: Production Superset's charts, one row per chart, with the dataset and
     database connection each reads.
-  config:
-    grants:
-      select: []
-      insert: []
-      update: []
-      delete: []
   columns:
   - name: superset_chart_pk
     description: str, surrogate key generated from chart_id.
@@ -130,12 +112,6 @@ models:
     its export, as the browser does, is not counted, because Superset logs no format
     for it. Excel exports of a pivoted table from a dashboard chart menu log nothing
     at all.
-  config:
-    grants:
-      select: []
-      insert: []
-      update: []
-      delete: []
   columns:
   - name: superset_event_pk
     description: str, surrogate key generated from log_id.
