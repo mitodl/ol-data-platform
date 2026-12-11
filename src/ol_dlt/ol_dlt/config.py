@@ -23,11 +23,14 @@ Profiles:
 
 import os
 import tempfile
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
 import dlt
 from dlt.destinations import filesystem
+
+from ol_dlt import vault
 
 DEFAULT_PROFILE = "dev"
 
@@ -209,6 +212,26 @@ def pipeline_for(
     )
 
 
+def start_from_env(env_var: str) -> datetime | None:
+    """Return the ISO 8601 time in ``env_var``, or None when it is unset.
+
+    A source's configurable first-load start point. The time must carry a UTC
+    offset, because a naive one would be read in the container's local zone.
+
+    :param env_var: The environment variable to read.
+    :returns: The time, or None when the variable is unset or empty.
+    :rtype: datetime | None
+    """
+    raw = os.getenv(env_var)
+    if not raw:
+        return None
+    start = datetime.fromisoformat(raw)
+    if start.tzinfo is None:
+        msg = f"{env_var} needs a UTC offset, got {raw!r}"
+        raise ValueError(msg)
+    return start
+
+
 def resolve_secret(explicit: str | None, env_var: str) -> str | None:
     """Resolve a credential lazily: explicit value, else ``env_var``.
 
@@ -233,6 +256,30 @@ def require_secrets(**named_values: str | None) -> dict[str, str]:
         msg = f"Missing required credentials: {', '.join(missing)}"
         raise ValueError(msg)
     return {name: value for name, value in named_values.items() if value is not None}
+
+
+def deployed_or_local_secret(  # noqa: PLR0913
+    explicit: str | None,
+    env_var: str,
+    *,
+    vault_mount: str,
+    vault_path: str,
+    vault_key: str,
+    kv_version: int = 1,
+) -> str:
+    """Resolve a credential from Vault when deployed, else ``explicit`` or ``env_var``.
+
+    Deployed profiles ignore ``explicit`` and the environment, so a stray env
+    var can't stand in for the managed secret. Raises naming ``env_var`` when
+    the value is absent or empty either way.
+    """
+    if active_profile() in DEPLOYED_PROFILES:
+        value: str | None = vault.read_kv_secret(
+            vault_mount, vault_path, kv_version=kv_version
+        )[vault_key]
+    else:
+        value = resolve_secret(explicit, env_var)
+    return require_secrets(**{env_var: value})[env_var]
 
 
 # Minimum fraction of the last successful load's row count a "replace" fetch

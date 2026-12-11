@@ -18,10 +18,11 @@ in the group without a result for its latest load, so all of the group's
 snapshots wait. That fails closed, and reaches Sentry through the failure hook
 rather than asset_check_failure_sensor.
 
-Only the tables lakehouse loads (Airbyte) are checked here. A table loaded in
-another code location (dlt, in data_loading) has no check, and its snapshot's
-gate passes with nothing to wait for, so a unit's cutover to dlt drops its
-load-side guard until data_loading defines one.
+A table loaded in another code location (dlt, in data_loading) gets its check
+here too, one per inventory unit, since data_loading has no dbt to run the
+macro with. No job of this location includes that load, so the check carries an
+automation condition: history_load_guard_automation_sensor requests it once the
+load's run has finished, and the snapshot waits for it as for any other.
 """
 
 import json
@@ -34,14 +35,18 @@ from dagster import (
     AssetCheckSeverity,
     AssetCheckSpec,
     AssetKey,
+    AssetSelection,
+    AutomationCondition,
+    AutomationConditionSensorDefinition,
     Config,
+    DefaultSensorStatus,
     MetadataValue,
     multi_asset_check,
 )
 from dagster_dbt import DbtCliResource
 from pydantic import Field
 
-from lakehouse.assets.lakehouse.dbt import dbt_credentials, dbt_dev_vars
+from lakehouse.assets.lakehouse.dbt import dbt_credentials, dbt_vars
 from lakehouse.lib.history_load_guard import (
     CHECK_NAME,
     GuardedTable,
@@ -49,6 +54,10 @@ from lakehouse.lib.history_load_guard import (
     parse_load_counts,
 )
 from lakehouse.resources.starrocks import StarRocksResource
+
+# The database units in history scope load every six hours or more, so five
+# minutes adds little to their snapshots' lag.
+SENSOR_INTERVAL_SECONDS = 5 * 60
 
 
 class HistoryLoadGuardConfig(Config):
@@ -58,8 +67,8 @@ class HistoryLoadGuardConfig(Config):
         default_factory=list,
         description=(
             "Raw tables to pass even when short. Compare the missing keys "
-            "with the expected delete count first. The snapshot run still needs "
-            "raw_history_allow_deletes for its own guard."
+            "with the expected delete count first. The snapshot's run needs the "
+            "same table in its raw_history_allow_deletes config for its own guard."
         ),
     )
 
@@ -85,7 +94,11 @@ def _result(
     )
 
 
-def _group_check(group: str, tables: list[GuardedTable]) -> AssetChecksDefinition:
+def _group_check(
+    group: str,
+    tables: list[GuardedTable],
+    automation_condition: AutomationCondition | None,
+) -> AssetChecksDefinition:
     by_key = {table.raw_key: table for table in tables}
 
     @multi_asset_check(
@@ -99,6 +112,7 @@ def _group_check(group: str, tables: list[GuardedTable]) -> AssetChecksDefinitio
                     "holds open, by more than raw_history_delete_guard allows, "
                     "and holds the snapshot until a load passes."
                 ),
+                automation_condition=automation_condition,
             )
             for table in tables
         ],
@@ -125,7 +139,7 @@ def _group_check(group: str, tables: list[GuardedTable]) -> AssetChecksDefinitio
                     "raw_history_load_guard",
                     "--args",
                     args,
-                    *dbt_dev_vars(),
+                    *dbt_vars(),
                 ],
                 raise_on_error=True,
             )
@@ -145,14 +159,41 @@ def _group_check(group: str, tables: list[GuardedTable]) -> AssetChecksDefinitio
     return _check
 
 
+def _after_each_load() -> AutomationCondition:
+    """Request a unit's check after each load, starting with any before the sensor.
+
+    ``eager()``'s ``since_last_handled`` also resets on the condition's initial
+    evaluation, so on the sensor's first tick a check with no result for its
+    table's latest load is not requested, and no later tick sees it newly
+    missing. The cutover's first dlt load can finish before that tick, and its
+    snapshot would then wait for the next load. Without that reset, the first
+    tick requests the check for such a load, and only for such a load: one the
+    last Airbyte sync's job already checked is not missing.
+
+    :returns: ``eager()`` without the initial-evaluation reset.
+    :rtype: AutomationCondition
+    """
+    return AutomationCondition.eager().replace(
+        "handled",
+        (
+            AutomationCondition.newly_requested() | AutomationCondition.newly_updated()
+        ).with_label("handled"),
+    )
+
+
 def build_history_load_guard_checks(
-    tables: Iterable[GuardedTable], group_by_key: Mapping[AssetKey, str]
+    tables: Iterable[GuardedTable],
+    group_by_key: Mapping[AssetKey, str],
+    *,
+    automation_condition: AutomationCondition | None = None,
 ) -> list[AssetChecksDefinition]:
-    """One check per Airbyte group that loads a guarded raw table.
+    """One check per group that loads a guarded raw table.
 
     :param tables: every guarded raw table (``guarded_tables``).
-    :param group_by_key: the group of each asset lakehouse loads, from the
-        Airbyte asset definitions.
+    :param group_by_key: the group of each raw table: its Airbyte group, or its
+        inventory unit for a table another code location loads.
+    :param automation_condition: what requests the checks, for a group no job
+        of this location loads; ``None`` leaves them to the job that selects them.
     :returns: the checks, one per group with at least one guarded table.
     :rtype: list[AssetChecksDefinition]
     """
@@ -160,4 +201,43 @@ def build_history_load_guard_checks(
     for table in tables:
         if (group := group_by_key.get(table.raw_key)) is not None:
             grouped.setdefault(group, []).append(table)
-    return [_group_check(group, members) for group, members in sorted(grouped.items())]
+    return [
+        _group_check(group, members, automation_condition)
+        for group, members in sorted(grouped.items())
+    ]
+
+
+def build_unit_history_load_guards(
+    tables: Iterable[GuardedTable],
+    group_by_key: Mapping[AssetKey, str],
+    *,
+    automated: bool,
+) -> tuple[list[AssetChecksDefinition], list[AutomationConditionSensorDefinition]]:
+    """Build the checks on tables another location loads, and the sensor for them.
+
+    :param tables: every guarded raw table (``guarded_tables``).
+    :param group_by_key: each such table's inventory unit
+        (``non_airbyte_load_groups``).
+    :param automated: whether the snapshots run on their own here; where they
+        do not, the checks carry no condition and no sensor is registered (a
+        condition no declared sensor covers gets Dagster's synthesized one).
+    :returns: the checks, and the sensor, if any, that requests them.
+    :rtype: tuple[list[AssetChecksDefinition],
+        list[AutomationConditionSensorDefinition]]
+    """
+    checks = build_history_load_guard_checks(
+        tables,
+        group_by_key,
+        automation_condition=_after_each_load() if automated else None,
+    )
+    if not (automated and checks):
+        return checks, []
+    return checks, [
+        AutomationConditionSensorDefinition(
+            "history_load_guard_automation_sensor",
+            # The snapshots wait on these checks, so a slow tick holds them too.
+            minimum_interval_seconds=SENSOR_INTERVAL_SECONDS,
+            default_status=DefaultSensorStatus.RUNNING,
+            target=AssetSelection.checks(*checks),
+        )
+    ]

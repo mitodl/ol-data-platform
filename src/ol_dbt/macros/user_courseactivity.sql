@@ -152,13 +152,13 @@ where
     select
         user_username
         , courserun_readable_id
-        , date({{ from_iso8601_timestamp('useractivity_timestamp') }}) as courseactivity_date
+        , {{ iso8601_local_date('useractivity_timestamp') }} as courseactivity_date
         , count(*) as courseactivity_num_events
     from course_activities
     group by
         user_username
         , courserun_readable_id
-        , date({{ from_iso8601_timestamp('useractivity_timestamp') }})
+        , {{ iso8601_local_date('useractivity_timestamp') }}
 )
 
 select * from daily_activities_stats

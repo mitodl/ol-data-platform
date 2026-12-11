@@ -1031,6 +1031,56 @@ def list_roles(session: requests.Session, base_url: str) -> dict[str, int]:
     return result
 
 
+def get_superset_databases(
+    session: requests.Session, base_url: str
+) -> list[dict[str, object]]:
+    """
+    Fetch every database connection from the Superset API.
+
+    Args:
+        session: Authenticated requests session
+        base_url: Base URL of Superset instance
+
+    Returns:
+        List of dicts with 'id', 'database_name' and 'uuid'
+
+    Raises:
+        requests.HTTPError: When a page can't be fetched. A partial list would
+            make roles sync revoke database access it can't see.
+    """
+    databases: list[dict[str, object]] = []
+    page = 0
+    page_size = 100
+    while True:
+        params = {
+            "q": json.dumps(
+                {
+                    "page": page,
+                    "page_size": page_size,
+                    "columns": ["id", "database_name", "uuid"],
+                }
+            )
+        }
+        response = session.get(
+            f"{base_url}/api/v1/database/", params=params, timeout=30
+        )
+        response.raise_for_status()
+        data = response.json()
+        results = data.get("result", [])
+        databases.extend(
+            {
+                "id": db["id"],
+                "database_name": db["database_name"],
+                "uuid": db["uuid"],
+            }
+            for db in results
+        )
+        page += 1
+        if not results or page * page_size >= data.get("count", 0):
+            break
+    return databases
+
+
 def list_datasets_name_to_id(
     session: requests.Session, base_url: str
 ) -> dict[str, list[int]]:
@@ -1077,9 +1127,14 @@ def list_datasets_name_to_id(
     return result
 
 
-def list_rls_filters(session: requests.Session, base_url: str) -> dict[str, int]:
-    """Return {filter_name: filter_id} for all existing RLS filters."""
-    result: dict[str, int] = {}
+def get_rls_filters(session: requests.Session, base_url: str) -> list[dict[str, Any]]:
+    """
+    Return every live RLS filter as the list endpoint gives it.
+
+    Each has "id", "name", "filter_type", "tables" ([{"id", "table_name"}]) and
+    "roles" ([{"id", "name"}]), among others.
+    """
+    result: list[dict[str, Any]] = []
     page = 0
     page_size = 100
     while True:
@@ -1090,12 +1145,19 @@ def list_rls_filters(session: requests.Session, base_url: str) -> dict[str, int]
         )
         response.raise_for_status()
         data = response.json()
-        for item in data.get("result", []):
-            result[item["name"]] = item["id"]
-        if len(data.get("result", [])) < page_size:
+        items = data["result"]
+        result.extend(items)
+        # Stop on the total, not a short page: the server may cap page_size
+        # below what was asked (FAB_API_MAX_PAGE_SIZE).
+        if not items or len(result) >= data["count"]:
             break
         page += 1
     return result
+
+
+def list_rls_filters(session: requests.Session, base_url: str) -> dict[str, int]:
+    """Return {filter_name: filter_id} for all existing RLS filters."""
+    return {item["name"]: item["id"] for item in get_rls_filters(session, base_url)}
 
 
 def apply_rls_filter(

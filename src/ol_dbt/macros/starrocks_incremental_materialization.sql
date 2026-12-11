@@ -7,15 +7,17 @@
     fail with "Unknown table". The table materialization already uses
     target_relation.schema.
     Upstream: https://github.com/StarRocks/dbt-starrocks/issues/132, fixed by
-    https://github.com/StarRocks/dbt-starrocks/pull/133 (merged 2026-10-15, not
-    in a release as of 1.12.2). Delete this file once dbt-starrocks is bumped
-    past a release that contains it.
+    https://github.com/StarRocks/dbt-starrocks/pull/133 in 1.12.3.
 
     This is the 1.12.2 materialization verbatim (Apache-2.0, Copyright
-    2021-present StarRocks, Inc.) apart from that one line. A materialization
-    in the root project takes precedence over the adapter's.
+    2021-present StarRocks, Inc.) apart from that one line and the
+    grant_config line: 1.12.2 passes apply_grants a grant_config it never
+    sets, which renders undefined, so incremental models got no grants.
+    1.12.3 still never sets grant_config, so this file stays.
+    A materialization in the root project takes precedence over the adapter's.
 #}
 {%- materialization incremental, adapter='starrocks' -%}
+    {%- set grant_config = config.get('grants') -%}
     {%- set keys = config.get('keys', validator=validation.any[list]) -%}
     {%- set full_refresh_mode = (should_full_refresh()) -%}
     {%- set identifier = this.name -%}

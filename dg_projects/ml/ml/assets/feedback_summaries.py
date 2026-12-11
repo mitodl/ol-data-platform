@@ -23,6 +23,7 @@ from ml.lib.summarize import (
     Summarizer,
     fetch_summary_prompt,
     filter_unsummarized,
+    recorded_failures,
     summarize_and_checkpoint,
     summary_use_case,
 )
@@ -124,7 +125,7 @@ class FeedbackSummariesConfig(Config):
 
 
 @asset(
-    code_version="feedback_summaries_v8",
+    code_version="feedback_summaries_v9",
     group_name="feedback",
     key=AssetKey(["intermediate", "feedback_summaries"]),
     deps=[AssetKey(["intermediate", "int__feedback__conversation"])],
@@ -230,12 +231,23 @@ def feedback_summaries(
             log=context.log,
         )
     except BatchFailed as exc:
-        # Every chunk before the stop is already upserted into the table.
-        msg = f"feedback_summaries stopped with model {config.model!r}: {exc}"
+        # Every chunk before the stop is already upserted into the table, with
+        # the failures recorded_failures returns, so a run whose only new
+        # conversations failed that way fails once and the next run does not
+        # submit them again. Rows that were all rejected (400/413/422) with no
+        # other outcome are request_rejections and are not recorded, so a lone
+        # rejected conversation fails every run until another succeeds with it.
+        recorded = len(recorded_failures(exc.report))
+        msg = (
+            f"feedback_summaries stopped with model {config.model!r}: {exc}. "
+            f"{recorded} failed conversation(s) are recorded and not retried, "
+            f"the other {len(exc.report.failures) - recorded} retry next run."
+        )
         raise Failure(msg) from exc
 
     llm_call_count = report.succeeded
     failed_count = len(report.failures)
+    recorded_count = len(recorded_failures(report))
     filtered_count = sum(
         isinstance(failure.error, LLMContentFiltered) for failure in report.failures
     )
@@ -244,18 +256,18 @@ def feedback_summaries(
         "%d failed, %d already summarized, %d total upstream)",
         summaries_df.height,
         llm_call_count,
-        summaries_df.height - llm_call_count - filtered_count,
+        summaries_df.height - llm_call_count - recorded_count,
         failed_count,
         already_summarized_df.height,
         source_df.height,
     )
     if failed_count:
         context.log.warning(
-            "%d conversation(s) failed to summarize this run; %d stopped by the "
-            "content filter are recorded and not retried, the rest retry next "
-            "run. %s",
+            "%d conversation(s) failed to summarize this run; %d are recorded "
+            "with their error class in summary_failure and not retried, the "
+            "rest retry next run. %s",
             failed_count,
-            filtered_count,
+            recorded_count,
             report.describe(),
         )
 
@@ -267,6 +279,7 @@ def feedback_summaries(
             "llm_call_count": MetadataValue.int(llm_call_count),
             "failed_count": MetadataValue.int(failed_count),
             "content_filtered_count": MetadataValue.int(filtered_count),
+            "recorded_failure_count": MetadataValue.int(recorded_count),
             "already_summarized_count": MetadataValue.int(already_summarized_df.height),
             "total_upstream_count": MetadataValue.int(source_df.height),
         }

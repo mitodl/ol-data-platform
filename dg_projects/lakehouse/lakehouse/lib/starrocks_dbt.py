@@ -198,15 +198,21 @@ def materialized_view_relations(manifest: Mapping[str, Any]) -> list[str]:
     return relations
 
 
-# Two ways a REFRESH fails because the Trino project rebuilt an Iceberg base
-# table under it. Every `dimensional` table the MVs read is materialized='table',
-# so each Trino build replaces it with a new Iceberg table, and the automation
-# sensor runs that build several times a day on no fixed schedule.
+# REFRESH failures that clear on a later attempt. The first three come from the
+# Trino project rebuilding an Iceberg base table under the MV. Every
+# `dimensional` table the MVs read is materialized='table', so each Trino build
+# replaces it with a new Iceberg table, and the automation sensor runs that
+# build several times a day on no fixed schedule.
 #
 # "does not exist when collecting snapshot infos" -- the REFRESH landed inside
 # the swap itself. On 2026-09-25 run 1889c9b0 rebuilt bridge_organization_courserun
 # from 06:04:10 to 06:04:33 UTC and the nightly began refreshing
 # mv_b2b_learner_enrollment at 06:04:22.
+#
+# "disappeared after metadata refresh" -- the same mid-swap REFRESH, reported
+# from StarRocks' partition-change tracking. On 2026-12-03 run 0e849d59 rebuilt
+# bridge_user_contract from 06:05:44 to 06:06:03 UTC, and the retry of
+# mv_b2b_contract_member_enrollment at 06:05:45 failed with it.
 #
 # "was recreated but its table type is not supported for automatic meta
 # repair" -- the first REFRESH of an MV after the swap. StarRocks marks the MV
@@ -218,11 +224,28 @@ def materialized_view_relations(manifest: Mapping[str, Any]) -> list[str]:
 # error wasn't retried on 09-25 (the retries never got back to that MV), so
 # that it clears once the new table exists is inferred. The delay covers a
 # swap still in progress (the 09-25 CREATE TABLE ran 22s).
+#
+# "Failed to allocate resource to query: pending timeout" -- the MVs refresh
+# in the batch resource group (their resource_group property), and with query
+# queue v1 a refresh waits for a batch slot and fails after
+# query_queue_pending_timeout_second. A build overrunning into the refresh
+# can hold every slot. Reproduced on StarRocks 4.1.7 with a batch
+# concurrency_limit of 1 held by another INSERT.
+#
+# A base table rebuilt under the refresh can cost two attempts (mid-swap, then
+# recreated), and an MV reads several base tables the same build replaces one
+# after another. On 12-03 mv_b2b_contract_member_enrollment saw dim_user
+# recreated and then bridge_user_contract mid-swap, and failed there. That the
+# next attempt would have seen bridge_user_contract recreated, as on 09-25, is
+# inferred, which makes four attempts to clear it. Five covers two base tables
+# that each cost two attempts, and the refresh that succeeds.
 MV_REFRESH_RETRIABLE_PATTERN = re.compile(
     r"does not exist when collecting snapshot infos"
+    r"|disappeared after metadata refresh"
     r"|was recreated but its table type is not supported for automatic meta repair"
+    r"|Failed to allocate resource to query: pending timeout"
 )
-MAX_MV_REFRESH_ATTEMPTS = 3
+MAX_MV_REFRESH_ATTEMPTS = 5
 MV_REFRESH_RETRY_DELAY_SECONDS = 30
 
 
@@ -246,7 +269,10 @@ def refresh_materialized_views(
     sleep: Callable[[float], None] = time.sleep,
     after_refresh: Callable[[str], None] | None = None,
 ) -> None:
-    """Refresh every MV in *relations*, retrying base-table-rebuild failures.
+    """Refresh every MV in *relations*, retrying transient failures.
+
+    The transient failures are the ones `MV_REFRESH_RETRIABLE_PATTERN` matches:
+    a base table rebuilt under the refresh, and a batch-queue pending timeout.
 
     One MV failing doesn't stop the rest. Before this, the first failure ended
     the asset and every MV after it in the list kept the previous day's data. A
@@ -280,7 +306,7 @@ def refresh_materialized_views(
                     failures[relation] = exc
                     break
                 log.warning(
-                    "Refresh of %s failed on a rebuilt base table (attempt %d/%d), "
+                    "Refresh of %s failed with a retriable error (attempt %d/%d), "
                     "retrying in %ds: %s",
                     relation,
                     attempt,
@@ -316,6 +342,48 @@ def _materialized_view_nodes(
     manifest: Mapping[str, Any],
 ) -> Iterator[Mapping[str, Any]]:
     return (node for node in manifest["nodes"].values() if _is_materialized_view(node))
+
+
+def views_reading(manifest: Mapping[str, Any], sources: Collection[str]) -> set[str]:
+    """Find the materialized views that select from any of *sources*.
+
+    :param manifest: The parsed StarRocks dbt manifest.
+    :param sources: Source tables as `<source name>.<table name>`, the two
+        arguments `source()` takes.
+    :returns: The views' dbt unique ids.
+    :raises ValueError: when a name in *sources* is no source in the manifest.
+        A misspelled name would otherwise leave every view in, and the
+        base-table check would fail the build on the table it meant.
+    """
+    source_ids = {
+        f"{source['source_name']}.{source['name']}": unique_id
+        for unique_id, source in manifest["sources"].items()
+    }
+    unknown = sorted(set(sources) - source_ids.keys())
+    if unknown:
+        msg = f"No such dbt sources in the StarRocks manifest: {unknown}"
+        raise ValueError(msg)
+    wanted = {source_ids[name] for name in sources}
+    return {
+        unique_id
+        for unique_id, node in manifest["nodes"].items()
+        if _is_materialized_view(node)
+        and wanted.intersection(node["depends_on"]["nodes"])
+    }
+
+
+def without_nodes(
+    manifest: Mapping[str, Any], unique_ids: Collection[str]
+) -> dict[str, Any]:
+    """Return *manifest* with the nodes in *unique_ids* removed."""
+    return {
+        **manifest,
+        "nodes": {
+            unique_id: node
+            for unique_id, node in manifest["nodes"].items()
+            if unique_id not in unique_ids
+        },
+    }
 
 
 @dataclass(frozen=True)

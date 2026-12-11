@@ -13,6 +13,8 @@ from dagster import AssetCheckEvaluation, AssetCheckSeverity, AssetKey
 from dagster._core.definitions.freshness import FreshnessState, FreshnessStateChange
 from dagster_dbt import DagsterDbtTranslator
 from lakehouse.lib.openmetadata_asset_checks import (
+    DEFAULT_LAKE_DATABASE,
+    DEFAULT_LAKE_SERVICE,
     TEST_DEFINITION_NAME,
     push_check_evaluations,
     push_freshness_changes,
@@ -59,13 +61,52 @@ def test_table_fqns_cover_only_the_given_table_nodes() -> None:
     }
     platforms = AssetKey(["staging", "platforms"])
     fqns = table_fqns_by_asset_key(
-        manifest, _NameTranslator(), {DIM_USER, platforms}, "Starburst Galaxy"
+        manifest,
+        _NameTranslator(),
+        {DIM_USER, platforms},
+        "Starburst Galaxy",
+        "ol_data_lake_production",
     )
     assert fqns == {
         DIM_USER: DIM_USER_FQN,
         platforms: (
             "Starburst Galaxy.ol_data_lake_production"
             ".ol_warehouse_production_staging.platforms"
+        ),
+    }
+
+
+@pytest.mark.parametrize(
+    "database", ["ol_data_lake_production", None], ids=["trino", "starrocks"]
+)
+def test_table_fqns_name_the_lake_service_from_either_engines_manifest(
+    database: str | None,
+) -> None:
+    # dbt-starrocks leaves database null on the lake's relations.
+    report = _node("example_report", schema="reporting")
+    report["database"] = database
+    report["alias"] = "Example_Report"
+    user = _node("dim_user")
+    user["database"] = database
+    manifest = {"nodes": {"model.p.dim_user": user, "model.p.report": report}}
+    report_key = AssetKey(["reporting", "example_report"])
+    fqns = table_fqns_by_asset_key(
+        manifest,
+        _NameTranslator(),
+        {DIM_USER, report_key},
+        DEFAULT_LAKE_SERVICE,
+        DEFAULT_LAKE_DATABASE,
+    )
+    # The defaults name production's lake service. Lowercased: OpenMetadata
+    # catalogs the Glue table lowercase.
+    assert fqns == {
+        DIM_USER: (
+            "Data Lake.ol_data_lake_production"
+            ".ol_warehouse_production_dimensional.dim_user"
+        ),
+        report_key: (
+            "Data Lake.ol_data_lake_production"
+            ".ol_warehouse_production_reporting.example_report"
         ),
     }
 

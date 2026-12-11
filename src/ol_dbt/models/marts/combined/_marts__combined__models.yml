@@ -193,6 +193,10 @@ models:
   description: ecommerce regular b2c orders. A MicroMasters order migrated to MITx
     Online appears once, as its MITx Online copy.
   config:
+    # Customer service and finance look up orders here; they read none of the
+    # rest of mart.
+    grants:
+      +select: ["ol_commerce_operations"]
     meta:
       qa_branches:
       - micromasters/app_postgres
@@ -759,7 +763,14 @@ models:
         column_list: ["user_username", "user_email"]
         row_condition: "program_id =2 and platform_name ='edX.org'"
 - name: marts__combined__products
-  description: combined course or program products from MITx Online, xPro, or edX.org
+  description: Course runs and programs from MITx Online, xPro and edX.org. MITx Online
+    lists every course run and program, with its ecommerce product where one exists,
+    whether or not it was ever for sale. edX.org lists every edX.org course run, with
+    its paid mode's price where one exists, except a run whose id exactly equals a
+    MITx Online product_readable_id. edX.org ids are {org}/{course}/{run} and MITx
+    Online's are course-v1:{org}+{course}+{run}, so a run MITx Online also lists usually
+    appears under both platforms. xPro lists only its course run and program ecommerce
+    products, one row per program run for a program product.
   config:
     meta:
       qa_branches:
@@ -787,19 +798,21 @@ models:
   - name: product_name
     description: str, title of the course run or program run
   - name: product_id
-    description: int, primary key from ecommerce_product on MITx Online or xPro
+    description: int, primary key from ecommerce_product on MITx Online or xPro. Null
+      for edX.org, and for a MITx Online course run or program with no ecommerce product.
   - name: product_type
     description: str, either 'course run', 'program' (MITx Online programs), or 'program
       run' (xPro programs)
   - name: product_description
     description: str, product description
   - name: list_price
-    description: numeric, the latest list price for the product. Null for MITx Online
-      programs and courses that have no ecommerce product record with a normalized
-      price.
+    description: numeric, the latest list price for the product. Null for a MITx Online
+      course run or program with no ecommerce product, and for an edX.org course run
+      with no paid mode.
   - name: product_is_active
     description: boolean, indicating whether the product is visible at the checkout
-      page on MITx Online or xPro
+      page on MITx Online or xPro. Null for edX.org, and for a MITx Online course
+      run or program with no ecommerce product.
   - name: product_is_private
     description: boolean, indicating whether the product is public or private. Public
       products are listed in the product drop-down on the bulk purchase form for xPro.
@@ -807,7 +820,8 @@ models:
     - not_null
   - name: product_created_on
     description: timestamp, date and time when the product was created on MITx Online
-      or xPro
+      or xPro. Null for edX.org, and for a MITx Online course run or program with
+      no ecommerce product.
   - name: start_on
     description: timestamp, date and time when the course or program starts
   - name: end_on
@@ -1202,6 +1216,8 @@ models:
 - name: marts__combined_discounts
   description: a table that includes coupon and enrollment codes from xpro and mitxonline
   config:
+    grants:
+      +select: ["ol_commerce_operations"]
     meta:
       qa_branches:
       - micromasters/app_postgres
@@ -1275,6 +1291,13 @@ models:
   - name: couponpaymentversion_id
     description: int, foreign key to ecommerce_couponpaymentversion for orders that
       use a coupon
+  - name: discount_is_deleted_at_source
+    description: boolean, true for a MITx Online discount the platform has deleted.
+      Its code no longer works at checkout, but its redemption counts still stand.
+      Null for xpro, whose deletes are not tracked.
+    tests:
+    - not_null:
+        where: "platform = 'MITx Online'"
   tests:
   - dbt_expectations.expect_compound_columns_to_be_unique:
       arguments:

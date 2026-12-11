@@ -56,6 +56,7 @@ from ol_dbt_cli.lib.metric_sync import (
     structural_changes,
 )
 from ol_dbt_cli.lib.openmetadata import OpenMetadataClient, OpenMetadataError
+from tests.openmetadata_fakes import install
 
 FIXTURES = Path(__file__).parent / "fixtures" / "metrics"
 SERVICE = "Starburst Galaxy"
@@ -275,6 +276,9 @@ class FakeOpenMetadata(OpenMetadataClient):
             case ("GET", "metrics", "name", name) if name in self.broken:
                 raise OpenMetadataError(f"{method} {path} -> 500: boom", 500)
             case ("GET", "metrics", "name", name) if name in self.metrics:
+                # MetricRepository drops it from allowedFields in 2.1.0.
+                assert query is not None
+                assert "assets" not in query["fields"].split(",")
                 return copy.deepcopy(self.metrics[name])
             case ("GET", "metrics", metric_id, "versions"):
                 [name] = [n for n, m in self.metrics.items() if m["id"] == metric_id]
@@ -325,9 +329,14 @@ class FakeOpenMetadata(OpenMetadataClient):
             self._record(created)
             return copy.deepcopy(created)
         updated = {**copy.deepcopy(body), "id": live["id"], "fullyQualifiedName": live["fullyQualifiedName"]}
-        # MetricUpdater replaces both relationship lists with the body's.
-        updated["relatedMetrics"] = self._related_refs(body)
-        updated["assets"] = body.get("assets", [])
+        # withUnrequestedRelatedMetrics: a bot PUT adds related metrics and never removes one.
+        requested = self._related_refs(body)
+        requested_ids = {r["id"] for r in requested}
+        updated["relatedMetrics"] = requested + [
+            r for r in live.get("relatedMetrics", []) if r["id"] not in requested_ids
+        ]
+        # linkRequestedAssets: a PUT never unlinks one.
+        updated["assets"] = live.get("assets", [])
         # keepsStoredDescription for a bot PUT; otherwise updateDescription sanitizes.
         updated["description"] = live.get("description") or _sanitize(body.get("description"))
         # DefaultBotPolicy denies a bot EditDisplayName, so updateDisplayName keeps a stored one.
@@ -359,9 +368,7 @@ def metrics_dir(tmp_path: Path) -> Path:
 @pytest.fixture
 def server(monkeypatch: pytest.MonkeyPatch, metrics_dir: Path) -> FakeOpenMetadata:
     fake = FakeOpenMetadata()
-    monkeypatch.setattr(OpenMetadataClient, "from_env", classmethod(lambda cls: fake))
-    monkeypatch.setattr(metrics_command, "get_repo_root", lambda: metrics_dir.parent)
-    monkeypatch.setattr(metrics_command, "load_catalog_manifest", lambda dbt_dir, path: _manifest())
+    install(monkeypatch, metrics_command, fake, metrics_dir.parent, _manifest)
     return fake
 
 
@@ -1002,27 +1009,38 @@ def test_a_failed_read_skips_only_that_metric(server: FakeOpenMetadata, metrics_
     assert set(server.metrics) == {"learner_completion_status"}
 
 
-@pytest.mark.parametrize("file_related", [None, []])
 def test_a_put_keeps_assets_and_the_related_metrics_the_file_does_not_set(
-    server: FakeOpenMetadata, metrics_dir: Path, file_related: list[str] | None
+    server: FakeOpenMetadata, metrics_dir: Path
 ) -> None:
     _sync(metrics_dir)
     metric = server.metrics["certified_learners"]
     other = server.metrics["learner_completion_status"]
     metric["assets"] = [{"id": "dashboard-1", "type": "dashboard", "name": "Contract health"}]
     metric["relatedMetrics"] = [{"id": other["id"], "type": "metric", "fullyQualifiedName": other["name"]}]
-    fields: dict[str, Any] = {"metricType": "SUM"}
-    if file_related is not None:
-        fields["relatedMetrics"] = file_related
-    _edit_file(metrics_dir, "certified_learners", **fields)
+    _edit_file(metrics_dir, "certified_learners", metricType="SUM")
     assert _sync(metrics_dir, names=("certified_learners",)) is False
     metric = server.metrics["certified_learners"]
     assert metric["metricType"] == "SUM"
-    assert metric["assets"] == [{"id": "dashboard-1", "type": "dashboard"}]
-    # An explicit empty list in the file clears them.
-    assert [r["fullyQualifiedName"] for r in metric["relatedMetrics"]] == (
-        [] if file_related == [] else ["learner_completion_status"]
-    )
+    assert metric["assets"] == [{"id": "dashboard-1", "type": "dashboard", "name": "Contract health"}]
+    assert [r["fullyQualifiedName"] for r in metric["relatedMetrics"]] == ["learner_completion_status"]
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_a_file_that_drops_a_related_metric_writes_nothing(
+    server: FakeOpenMetadata, metrics_dir: Path, capsys: pytest.CaptureFixture[str], dry_run: bool
+) -> None:
+    _sync(metrics_dir)
+    other = server.metrics["learner_completion_status"]
+    server.metrics["certified_learners"]["relatedMetrics"] = [
+        {"id": other["id"], "type": "metric", "fullyQualifiedName": other["name"]}
+    ]
+    _edit_file(metrics_dir, "certified_learners", metricType="SUM", relatedMetrics=[])
+    server.calls.clear()
+    capsys.readouterr()
+    assert _sync(metrics_dir, names=("certified_learners",), dry_run=dry_run) is True
+    assert server.writes() == []
+    out = " ".join(capsys.readouterr().out.split())
+    assert "relatedMetrics leaves out learner_completion_status" in out
 
 
 def test_version_mismatch_stops_before_the_first_file(server: FakeOpenMetadata, metrics_dir: Path) -> None:
@@ -1365,3 +1383,20 @@ def test_client_sends_json_patch_maps_404_to_none_and_reads_an_empty_body(monkey
     assert sent[-1].get_header("Authorization") == "Bearer token"
     assert json.loads(sent[-1].data) == ops
     assert client.request("PUT", "/v1/lineage", {"edge": {}}) is None
+
+
+@pytest.mark.parametrize("manifest_database", ["ol_data_lake_production", None], ids=["trino", "starrocks"])
+def test_the_lake_service_resolves_from_either_engines_manifest(
+    monkeypatch: pytest.MonkeyPatch, metrics_dir: Path, manifest_database: str | None
+) -> None:
+    # dbt-starrocks leaves database null on the lake's relations; --database names the Glue database.
+    def manifest() -> ManifestRegistry:
+        registry = _manifest()
+        registry.by_name[PROGRESS].database = manifest_database
+        return registry
+
+    fake = FakeOpenMetadata()
+    fake.tables = {f"Data Lake.ol_data_lake_production.ol_warehouse_production_dimensional.{PROGRESS}": "table-1"}
+    install(monkeypatch, metrics_command, fake, metrics_dir.parent, manifest)
+    metrics_command.sync(service="Data Lake", database="ol_data_lake_production", metrics_dir_path=str(metrics_dir))
+    assert [e["edge"]["fromEntity"] for e in fake.lineage] == [{"id": "table-1", "type": "table"}] * 2

@@ -385,6 +385,7 @@
 {{ raw_history_snapshot(
     'raw__mitxonline__app__postgres__flexiblepricing_currencyexchangerate',
     unique_key='id',
+    absence='aged_out',
     live=true
 ) }}
 {% endsnapshot %}
@@ -441,6 +442,7 @@
 {{ raw_history_snapshot(
     'raw__mitxonline__app__postgres__users_user',
     unique_key='id',
+    ignore_columns=['last_login', 'updated_on', 'hubspot_sync_datetime'],
     live=true
 ) }}
 {% endsnapshot %}

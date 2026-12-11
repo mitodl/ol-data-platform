@@ -26,6 +26,7 @@ from typing import Annotated, cast
 
 from cyclopts import Parameter
 from rich.console import Console
+from rich.markup import escape
 
 from ol_dbt_cli.lib.cohort_policy import COHORT_POLICY_CHECK, check_cohort_policy
 from ol_dbt_cli.lib.data_contracts import (
@@ -79,6 +80,7 @@ from ol_dbt_cli.lib.qa_contract import (
 from ol_dbt_cli.lib.qa_observation import OBSERVATION_FILENAME, QA_GLUE_DATABASE, load_observation
 from ol_dbt_cli.lib.raw_delete_filter_calls import RAW_DELETE_FILTER_CHECK, check_raw_delete_filter
 from ol_dbt_cli.lib.raw_json_calls import RAW_JSON_CALLS_CHECK, check_raw_json_calls
+from ol_dbt_cli.lib.reserved_words import RESERVED_WORDS_CHECK, check_reserved_words
 from ol_dbt_cli.lib.sql_parser import (
     ParsedModel,
     consumed_columns_by_ref_via_scope,
@@ -89,7 +91,7 @@ from ol_dbt_cli.lib.sql_parser import (
     resolve_star_columns,
 )
 from ol_dbt_cli.lib.validation import Severity, ValidationIssue, ValidationReport
-from ol_dbt_cli.lib.yaml_registry import YamlRegistry, build_yaml_registry
+from ol_dbt_cli.lib.yaml_registry import SchemaFileError, YamlRegistry, build_yaml_registry
 
 console = Console()
 err_console = Console(stderr=True)
@@ -1035,7 +1037,7 @@ def validate(
                 "broken_ref_columns, docs_coverage, pk_test_coverage, yaml_integrity, select_star, "
                 "dimensional_layering, qa_branch_contract, data_contract, metric_registry, pipe_concat, "
                 "null_ordering, distinct_from, cohort_policy, raw_json_calls, exposure_contract, glossary_terms, "
-                "raw_delete_filter."
+                "raw_delete_filter, starrocks_reserved_words."
             ),
         ),
     ] = None,
@@ -1048,7 +1050,7 @@ def validate(
                 "yaml_sql_sync, upstream_refs, dangling_refs, broken_ref_columns, docs_coverage, "
                 "pk_test_coverage, yaml_integrity, select_star, dimensional_layering, qa_branch_contract, "
                 "data_contract, metric_registry, pipe_concat, null_ordering, distinct_from, cohort_policy, "
-                "raw_json_calls, exposure_contract, glossary_terms, raw_delete_filter. "
+                "raw_json_calls, exposure_contract, glossary_terms, raw_delete_filter, starrocks_reserved_words. "
                 "Mutually exclusive with --skip."
             ),
         ),
@@ -1227,6 +1229,9 @@ def validate(
     20. raw_delete_filter    — a staging model reading a raw table in raw_delete_filter_map()
                                reads it through live_raw_rows, so records the source deleted
                                leave staging as they leave the raw history snapshot (ERROR)
+    21. starrocks_reserved_words — no model, macro, test or YAML expression uses a StarRocks
+                               reserved word (key, text, files, ...) as a bare identifier, and
+                               a YAML column so named with data tests sets quote: true (ERROR)
 
     Uses dbt manifest.json when available (run `dbt parse` first) for accurate
     column resolution. Falls back to sqlglot-based raw SQL parsing otherwise.
@@ -1298,6 +1303,7 @@ def validate(
         PIPE_CONCAT_CHECK,
         NULL_ORDERING_CHECK,
         DISTINCT_FROM_CHECK,
+        RESERVED_WORDS_CHECK,
         COHORT_POLICY_CHECK,
         RAW_JSON_CALLS_CHECK,
         RAW_DELETE_FILTER_CHECK,
@@ -1314,6 +1320,7 @@ def validate(
         PIPE_CONCAT_CHECK,
         NULL_ORDERING_CHECK,
         DISTINCT_FROM_CHECK,
+        RESERVED_WORDS_CHECK,
         COHORT_POLICY_CHECK,
         RAW_JSON_CALLS_CHECK,
         RAW_DELETE_FILTER_CHECK,
@@ -1420,8 +1427,13 @@ def validate(
         _update_qa_baseline(manifest, inventory_dir)
         return
 
-    # Build YAML registry
-    yaml_registry = build_yaml_registry(models_dir)
+    # Exits rather than reporting the file as an issue, because the global
+    # checks below parse every schema file too and would fail on it.
+    try:
+        yaml_registry = build_yaml_registry(models_dir)
+    except SchemaFileError as exc:
+        err_console.print(f"[red]Error:[/] {escape(str(exc))}")
+        sys.exit(1)
 
     # Collect all SQL model files
     all_sql_files = sorted(models_dir.rglob("*.sql"))
@@ -1657,6 +1669,11 @@ def validate(
     # Global like pipe_concat: the operator is as wrong in a macro as in a model.
     if DISTINCT_FROM_CHECK not in skipped:
         check_distinct_from(dbt_dir, report)
+
+    # Global like pipe_concat: a reserved name is as wrong in a macro or a YAML
+    # expression as in a model.
+    if RESERVED_WORDS_CHECK not in skipped:
+        check_reserved_words(dbt_dir, report)
 
     # Global because the declarations live in YAML, which --changed-only does not select.
     if COHORT_POLICY_CHECK not in skipped:

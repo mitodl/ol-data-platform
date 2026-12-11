@@ -15,6 +15,10 @@ table_prefix: raw__ocw__studio__postgres__
 dlt:
   source_module: ol_dlt.sources.ocw_studio_app
   write_disposition: replace
+  # Airbyte syncs it more often than daily, so staging is built after each
+  # load (dlt_staging_automation_sensor) once the unit is `loader: dlt`.
+  # Until then its Airbyte sync_and_stage job builds staging.
+  staging: after_load
 airbyte:
   source_kind: source-postgres
   replication_method: xmin
@@ -128,7 +132,7 @@ tables:
   namespace: public
   primary_key:
   - - id
-  modeled: false
+  modeled: true
 - name: gdrive_sync_driveapiquerytracker
   raw_table: raw__ocw__studio__postgres__gdrive_sync_driveapiquerytracker
   sync_mode: incremental_deduped_history

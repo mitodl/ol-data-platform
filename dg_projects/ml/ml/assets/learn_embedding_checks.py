@@ -3,7 +3,8 @@
 The platform's point ids are Learn's, so a partition's chunks are read back from
 Learn's ``content_files`` collection by id, and the run's points there are listed
 to find the ones the platform lacks. Text and checksum mismatches are expected for
-mitxonline and xpro OLX files, whose text the platform approximates
+mitxonline and xpro OLX files, whose text the platform approximates, and for
+Canvas PDFs, which Learn's legacy ETL reads with an OCR model
 (docs/learn_embedding_config.md), so they only warn. Both sides embed a chunk
 with Learn's text with text-embedding-3-large, Learn through OpenAI and the
 platform through Azure OpenAI, and the two return slightly different vectors of
@@ -15,9 +16,15 @@ vectors are under ``MIN_COSINE_SIMILARITY`` too often to be noise
 differently.
 
 The checks have no automation condition, so they run with every materialization
-of their asset: automation's, backfills' and the UI's. They read Learn's cluster
-through the ``learn_qdrant`` resource, which dev has no access to, so
-:func:`learn_parity_definitions` defines both only outside dev.
+of their asset: automation's, backfills' and the UI's.
+
+The coverage asset counts every point of Learn's content-file collection and the
+platform's by category, for the categories the per-run checks never see. It has
+its own group, so materializing the embedding group does not start it.
+
+All of them read Learn's cluster through the ``learn_qdrant`` resource, which dev
+has no access to, so :func:`learn_parity_definitions` defines them only outside
+dev.
 """
 
 import os
@@ -29,14 +36,20 @@ from dagster import (
     AssetCheckResult,
     AssetChecksDefinition,
     AssetCheckSeverity,
+    AssetCheckSpec,
+    AssetKey,
+    AssetsDefinition,
     ConfigurableResource,
+    MaterializeResult,
     MetadataValue,
+    asset,
     asset_check,
 )
 from ml.assets.learn_embeddings import (
     CONTENT_FILE_CHUNKS_KEY,
     CONTENT_FILE_PARTITIONS,
     CONTENT_FILE_VECTORS_KEY,
+    GROUP_NAME,
     LAYER,
     TOPIC_CHUNKS_KEY,
     TOPIC_VECTORS_KEY,
@@ -50,12 +63,15 @@ from ml.lib.learn_embeddings import (
     strategies,
 )
 from ml.lib.learn_parity import (
+    COVERAGE_COUNT_SCHEMA,
     FLOOR_COSINE_SIMILARITY,
     MIN_COSINE_SIMILARITY,
     ParityReport,
+    collection_coverage,
     compare_with_learn,
     content_file_run_filter,
     dense_vector_size,
+    point_counts_by_category,
     retrieve_points,
     scroll_point_ids,
 )
@@ -330,35 +346,171 @@ def topic_vectors_match_learn(learn_qdrant: QdrantResource) -> AssetCheckResult:
     )
 
 
+CONTENT_FILE_COVERAGE_KEY = AssetKey(
+    [GROUP_NAME, "learn_content_file_collection_coverage"]
+)
+COVERAGE_CHECK_NAME = "platform_collection_covers_learn"
+# Not GROUP_NAME: a materialization of that group would scroll every point.
+COVERAGE_GROUP_NAME = "learn_embedding_coverage"
+
+
+def _label(value: str | None) -> str:
+    # A point can have no platform or file type in its payload (null), and the
+    # platform's payload gives a resource with no platform the code "". They are
+    # different join keys, so they print differently.
+    if value is None:
+        return "(none)"
+    return value or '""'
+
+
+def _coverage_table(coverage: pl.DataFrame) -> str:
+    lines = [
+        "| platform.code | file_type | Learn's points | platform's points |",
+        "|---|---|--:|--:|",
+    ]
+    lines.extend(
+        f"| {_label(row['platform_code'])} | {_label(row['file_type'])} "
+        f"| {row['learn_points']:,} | {row['platform_points']:,} |"
+        for row in coverage.iter_rows(named=True)
+    )
+    return "\n".join(lines)
+
+
+def coverage_check_result(coverage: pl.DataFrame) -> AssetCheckResult:
+    """Warn for each category of Learn's points the platform's collection lacks.
+
+    A category the platform builds can still have fewer points than Learn's, since
+    the platform approximates the text of mitxonline and xpro OLX files, reads
+    Canvas PDFs with Tika where Learn uses an OCR model, and chunks them
+    differently, so only a category with no points at all is uncovered.
+
+    :param coverage: ``collection_coverage`` rows
+    :rtype: AssetCheckResult
+    """
+    uncovered = coverage.filter(
+        (pl.col("learn_points") > 0) & (pl.col("platform_points") == 0)
+    )
+    metadata = {
+        "uncovered_categories": MetadataValue.int(uncovered.height),
+        "uncovered_learn_points": MetadataValue.int(
+            int(uncovered["learn_points"].sum())
+        ),
+    }
+    if uncovered.is_empty():
+        return AssetCheckResult(
+            check_name=COVERAGE_CHECK_NAME, passed=True, metadata=metadata
+        )
+    names = [
+        f"{_label(row['platform_code'])}/{_label(row['file_type'])}"
+        for row in uncovered.iter_rows(named=True)
+    ]
+    return AssetCheckResult(
+        check_name=COVERAGE_CHECK_NAME,
+        passed=False,
+        severity=AssetCheckSeverity.WARN,
+        description=(
+            f"{uncovered.height} platform.code/file_type categories of Learn's "
+            f"content_files, {int(uncovered['learn_points'].sum()):,} points, have "
+            f"no points in the platform's collection: {', '.join(names)}."
+        ),
+        metadata=metadata,
+    )
+
+
+@asset(
+    key=CONTENT_FILE_COVERAGE_KEY,
+    group_name=COVERAGE_GROUP_NAME,
+    check_specs=[
+        AssetCheckSpec(
+            COVERAGE_CHECK_NAME,
+            asset=CONTENT_FILE_COVERAGE_KEY,
+            description=(
+                "Every platform.code and file_type with points in Learn's "
+                "content_files collection has points in the platform's."
+            ),
+        )
+    ],
+    description=(
+        "Point counts per platform.code and file_type in Learn's content_files "
+        "collection and the platform's platform_content_files collection, so the "
+        "categories the platform does not build are visible before Learn reads "
+        "the platform's collection. Scrolls both collections, so it is "
+        "materialized by hand."
+    ),
+)
+def learn_content_file_collection_coverage(
+    learn_qdrant: QdrantResource,
+) -> MaterializeResult:
+    """Count both content-file collections' points per category."""
+    client = learn_qdrant.get_client()
+    target = strategies()[LEARN_V1_CONTENT_FILES_ID].qdrant
+    if target is None:
+        msg = f"{LEARN_V1_CONTENT_FILES_ID} names no Qdrant collection"
+        raise ValueError(msg)
+    platform_collection = learn_qdrant.collection_name(target)
+    # The projection has not written the collection yet, which is the coverage
+    # of nothing rather than a failure.
+    platform_exists = client.collection_exists(platform_collection)
+    coverage = collection_coverage(
+        point_counts_by_category(
+            client, learn_qdrant.collection_name(LEARN_CONTENT_FILES_COLLECTION)
+        ),
+        point_counts_by_category(client, platform_collection)
+        if platform_exists
+        else pl.DataFrame(schema=COVERAGE_COUNT_SCHEMA),
+    )
+    return MaterializeResult(
+        metadata={
+            "platform_collection": MetadataValue.text(platform_collection),
+            "platform_collection_exists": MetadataValue.bool(platform_exists),
+            "learn_points": MetadataValue.int(int(coverage["learn_points"].sum())),
+            "platform_points": MetadataValue.int(
+                int(coverage["platform_points"].sum())
+            ),
+            "categories": MetadataValue.md(_coverage_table(coverage)),
+        },
+        check_results=[coverage_check_result(coverage)],
+    )
+
+
 def learn_parity_definitions(
     vault: Vault, dagster_env: str
-) -> tuple[dict[str, ConfigurableResource], list[AssetChecksDefinition]]:
-    """Return the resources that read Learn's cluster, and the checks.
+) -> tuple[
+    dict[str, ConfigurableResource],
+    list[AssetsDefinition],
+    list[AssetChecksDefinition],
+]:
+    """Return the resources that read Learn's cluster, the assets and the checks.
 
     The checks run with every build of the vector assets, so where they are
     defined their resource must resolve. Dev has no Learn cluster, so it gets no
-    checks and a ``learn_vectors`` with no client, and its builds embed every
-    new text. A deployed env without ``LEARN_QDRANT_COLLECTION_BASE`` fails here,
-    when the code location loads.
+    coverage asset, no checks and a ``learn_vectors`` with no client, and its
+    builds embed every new text. A deployed env without
+    ``LEARN_QDRANT_COLLECTION_BASE`` fails here, when the code location loads.
 
     :param vault: the Vault resource the Qdrant credentials are read with
     :param dagster_env: ``dev``, ``qa`` or ``production``
-    :returns: the resources by key, and the checks
-    :rtype: tuple[dict[str, ConfigurableResource], list[AssetChecksDefinition]]
+    :returns: the resources by key, the assets and the checks
+    :rtype: tuple[dict[str, ConfigurableResource], list[AssetsDefinition],
+        list[AssetChecksDefinition]]
     :raises KeyError: outside dev, when LEARN_QDRANT_COLLECTION_BASE is unset
     """
     if dagster_env == "dev":
-        return {"learn_vectors": LearnVectorsResource()}, []
+        return {"learn_vectors": LearnVectorsResource()}, [], []
     learn_qdrant = QdrantResource(
         vault=vault,
         vault_path="pipelines/qdrant",
         # e.g. mitlearn-production
         base_collection_name=os.environ["LEARN_QDRANT_COLLECTION_BASE"],
     )
-    return {
-        "learn_qdrant": learn_qdrant,
-        "learn_vectors": LearnVectorsResource(qdrant=learn_qdrant),
-    }, [
-        content_file_vectors_match_learn,
-        topic_vectors_match_learn,
-    ]
+    return (
+        {
+            "learn_qdrant": learn_qdrant,
+            "learn_vectors": LearnVectorsResource(qdrant=learn_qdrant),
+        },
+        [learn_content_file_collection_coverage],
+        [
+            content_file_vectors_match_learn,
+            topic_vectors_match_learn,
+        ],
+    )

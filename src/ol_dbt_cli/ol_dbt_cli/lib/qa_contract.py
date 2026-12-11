@@ -284,18 +284,26 @@ class Gap:
         return f"{self.branch} {self.table}: {self.condition}"
 
 
-def _condition(state: TableState, mirror_max_age: timedelta | None, observed_at: datetime) -> tuple[str, str] | None:
+def _conditions(state: TableState, mirror_max_age: timedelta | None, observed_at: datetime) -> list[tuple[str, str]]:
+    """Return the table's gap conditions and their reasons.
+
+    An uncounted table can also be stale, and reports both: a qa_partial_tables
+    entry waives the uncounted gap, which must not hide an expired mirror copy.
+    """
     if not state.present:
-        return "empty", "absent from QA raw"
+        return [("empty", "absent from QA raw")]
     if not state.iceberg:
-        return "empty", "not Iceberg (legacy JSON destination)"
-    if state.rows is None:
-        return "empty", "no current snapshot"
-    if state.rows == 0:
-        return "empty", "no rows"
+        return [("empty", "not Iceberg (legacy JSON destination)")]
+    found = []
+    if state.error:
+        found.append(("uncounted", state.error))
+    elif state.rows is None:
+        return [("empty", "no current snapshot")]
+    elif state.rows == 0:
+        return [("empty", "no rows")]
     if mirror_max_age is not None and state.snapshot_at and observed_at - state.snapshot_at > mirror_max_age:
-        return "stale", f"copied {state.snapshot_at:%Y-%m-%d}, past mirror_max_age_days"
-    return None
+        found.append(("stale", f"copied {state.snapshot_at:%Y-%m-%d}, past mirror_max_age_days"))
+    return found
 
 
 def qa_gaps(manifest: ManifestRegistry, units: list[Unit], observation: Observation) -> list[Gap]:
@@ -331,16 +339,12 @@ def qa_gaps(manifest: ManifestRegistry, units: list[Unit], observation: Observat
     for (branch, table), models in sorted(readers.items()):
         state = observation.tables.get(table)
         if state is None:
-            found: tuple[str, str] | None = (
-                "unobserved",
-                "not in the QA observation; refresh it with `ol-dbt inventory observe`",
-            )
+            found = [("unobserved", "not in the QA observation; refresh it with `ol-dbt inventory observe`")]
         else:
             unit = by_key[branch]
             max_age = timedelta(days=unit.data["mirror_max_age_days"]) if qa_strategy(unit) == "mirror" else None
-            found = _condition(state, max_age, observation.observed_at)
-        if found:
-            gaps.append(Gap(branch, table, *found, models=tuple(sorted(models))))
+            found = _conditions(state, max_age, observation.observed_at)
+        gaps.extend(Gap(branch, table, *condition, models=tuple(sorted(models))) for condition in found)
     return gaps
 
 
@@ -359,8 +363,10 @@ def check_qa_scheduled(
     without is listed in qa_partial_tables, and an entry there that is no longer
     a gap fails, so a later lapse of that table is caught here again. Partial
     entries are tables, not branches, so a model newly reading another lapsed
-    table of the same branch still fails. They waive only the missing rows: an
-    absent, unobserved, non-Iceberg or stale table fails as any other.
+    table of the same branch still fails. They waive only the missing rows, so
+    an uncounted table (an Iceberg table whose rows the observation could not
+    count) is waived too: an absent, unobserved, non-Iceberg or stale table
+    fails as any other.
     """
     tables_read = upstream_tables(manifest, units)
     owners = tables_by_raw_name(units)
@@ -419,20 +425,22 @@ def check_qa_scheduled(
 
         partial = set(contract.partial or [])
         gaps = gaps_by_model[node.name]
+        # Waived per gap, not per table: an uncounted mirror past its age
+        # keeps the stale gap.
         waived = {
-            gap.table
+            gap
             for gap in gaps
             if gap.table in partial
-            and gap.condition == "empty"
+            and gap.condition in {"empty", "uncounted"}
             and (state := observation.tables[gap.table]).present
             and state.iceberg
         }
-        if lapsed := [gap for gap in gaps if gap.table not in waived]:
+        if lapsed := [gap for gap in gaps if gap not in waived]:
             report.add(
                 QA_CONTRACT_CHECK,
                 Severity.ERROR,
                 node.name,
-                f"is tagged {QA_SCHEDULED_TAG} but reads {len(lapsed)} table(s) QA does not hold",
+                f"is tagged {QA_SCHEDULED_TAG} but reads {len(lapsed)} table(s) QA does not hold or could not count",
                 f"{'; '.join(f'{gap.branch} {gap.table} ({gap.reason})' for gap in lapsed)}. "
                 f"{BASELINE_FILENAME} does not cover a scheduled model. Restore the branch in QA, list "
                 f"an empty Iceberg table in qa_partial_tables if this model's QA form may go without it, "
@@ -535,9 +543,10 @@ def render_qa_baseline(gaps: list[Gap]) -> str:
         "#",
         "# Each line is a table of a declared QA branch that the committed QA",
         "# observation (qa_observation.json) shows empty, a mirror past its",
-        "# mirror_max_age_days, or a table the observation does not cover yet",
-        "# (unobserved). These are operational lapses, tolerated so QA builds",
-        "# keep running while they are repaired. A gap NOT listed here fails",
+        "# mirror_max_age_days, a table whose rows could not be counted",
+        "# (uncounted, e.g. equality deletes), or a table the observation does",
+        "# not cover yet (unobserved). These are operational lapses, tolerated",
+        "# so QA builds keep running while they are repaired. A gap NOT listed here fails",
         "# `ol-dbt validate`, and so does a line here that is no longer a gap.",
         "# Contradictions between qa_branches and the inventory",
         "# are never baselined. See docs/specs/QA_DATA_TOPOLOGY_SPEC.md §2.",

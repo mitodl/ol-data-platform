@@ -1106,7 +1106,7 @@ class TestChangedOnlyWithNoChangedModel:
     def test_ci_skip_list_still_runs_yaml_integrity_as_json(
         self, repo: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """The changed-models step in dbt PR CI skips eleven global checks and leaves yaml_integrity on."""
+        """The changed-models step in dbt PR CI skips twelve global checks and leaves yaml_integrity on."""
         (repo / "src" / "ol_dbt" / "models" / "_models.yml").write_text(
             yaml.safe_dump({"version": 2, "models": [{"name": "model_without_sql"}]})
         )
@@ -1115,7 +1115,7 @@ class TestChangedOnlyWithNoChangedModel:
                 repo,
                 skip_checks=(
                     "dimensional_layering,qa_branch_contract,data_contract,metric_registry,pipe_concat,null_ordering,"
-                    "distinct_from,cohort_policy,raw_json_calls,exposure_contract,glossary_terms"
+                    "distinct_from,starrocks_reserved_words,cohort_policy,raw_json_calls,exposure_contract,glossary_terms"
                 ),
                 output_format="json",
             )
@@ -1130,3 +1130,17 @@ class TestChangedOnlyWithNoChangedModel:
         out = capsys.readouterr().out
         assert "No changed models" in out
         assert "Summary" not in out
+
+
+def test_a_schema_file_that_does_not_parse_is_named(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The YAML registry used to skip it, dropping what it declares without naming the file."""
+    dbt_dir = tmp_path / "src" / "ol_dbt"
+    (dbt_dir / "models" / "staging").mkdir(parents=True)
+    (dbt_dir / "dbt_project.yml").write_text("name: test\n")
+    (dbt_dir / "models" / "staging" / "stg_users.sql").write_text("select user_id from raw_users\n")
+    bad = dbt_dir / "models" / "staging" / "_sources.yml"
+    bad.write_text("sources:\n  - name: ol_warehouse_raw_data\n    tables: [\n")
+    with pytest.raises(SystemExit) as exc:
+        validate_module.validate(dbt_dir_path=str(dbt_dir))
+    assert exc.value.code == 1
+    assert str(bad) in capsys.readouterr().err.replace("\n", "")

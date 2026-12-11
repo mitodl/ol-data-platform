@@ -538,7 +538,7 @@ def remove_database_orphan_files(  # noqa: PLR0913
     catalog_factory: Callable[[], Catalog],
     store: ObjectStore,
     *,
-    database: str,
+    databases: tuple[str, ...],
     min_age_days: int,
     now: datetime,
     delete: bool,
@@ -546,8 +546,11 @@ def remove_database_orphan_files(  # noqa: PLR0913
     claims_max_age_seconds: float = GLUE_CLAIMS_MAX_AGE_SECONDS,
     record_deletion: DeletionRecorder | None = None,
     logger: logging.Logger = log,
-) -> DatabaseOrphanFiles:
-    """Run :func:`remove_table_orphan_files` over a Glue database's Iceberg tables.
+) -> list[DatabaseOrphanFiles]:
+    """Run :func:`remove_table_orphan_files` over Glue databases' Iceberg tables.
+
+    Every database shares one Glue listing and one worker pool, so a large
+    table in one database does not leave the workers idle before the next.
 
     :param catalog_factory: Called once per worker thread. A pyiceberg catalog
         and its FileIO must not be shared between threads.
@@ -562,25 +565,29 @@ def remove_database_orphan_files(  # noqa: PLR0913
         table itself moving, leaves it undeleted.
     :param record_deletion: Called by each worker before its table's delete,
         so it must be safe to call from several threads at once.
+    :returns: One result per database, in the order given.
     """
     require_minimum_age(min_age_days)
-    if delete and database.endswith(HISTORY_DATABASE_SUFFIX):
-        msg = f"Refusing a delete run over the history layer database {database}."
+    history = [name for name in databases if name.endswith(HISTORY_DATABASE_SUFFIX)]
+    if delete and history:
+        msg = f"Refusing a delete run over the history layer database {history[0]}."
         raise ValueError(msg)
     if delete:
         _required_recorder(record_deletion)
     claims = _GlueClaims(glue, delete=delete)
     unreadable = claims.unreadable
     overlaps = claims.overlaps
+    tables: dict[str, list[TableOrphanFiles]] = {name: [] for name in databases}
+    failures: dict[str, list[str]] = {name: [] for name in databases}
     work = [
         row
         for row in claims.tables
-        if row["database"] == database and row["metadata_location"]
+        if row["database"] in tables and row["metadata_location"]
     ]
     local = threading.local()
 
     def process(row: dict[str, str]) -> TableOrphanFiles:
-        name = row["table"]
+        database, name = row["database"], row["table"]
         if other := overlaps.get((database, name)):
             return TableOrphanFiles(
                 database=database,
@@ -614,21 +621,25 @@ def remove_database_orphan_files(  # noqa: PLR0913
             logger=logger,
         )
 
-    tables: list[TableOrphanFiles] = []
-    failures: list[str] = []
     with ThreadPoolExecutor(max_workers=workers) as executor:
-        futures = [(row["table"], executor.submit(process, row)) for row in work]
-        for name, future in futures:
+        futures = [
+            (row["database"], row["table"], executor.submit(process, row))
+            for row in work
+        ]
+        for database, name, future in futures:
             try:
-                tables.append(future.result())
+                tables[database].append(future.result())
             except Exception as error:  # noqa: BLE001
                 logger.warning(
                     "Orphan-file pass failed for %s.%s: %s", database, name, error
                 )
-                failures.append(f"{name}: {error}")
-    return DatabaseOrphanFiles(
-        database=database,
-        tables=tables,
-        failures=failures,
-        unreadable_databases=unreadable,
-    )
+                failures[database].append(f"{name}: {error}")
+    return [
+        DatabaseOrphanFiles(
+            database=database,
+            tables=tables[database],
+            failures=failures[database],
+            unreadable_databases=unreadable,
+        )
+        for database in tables
+    ]

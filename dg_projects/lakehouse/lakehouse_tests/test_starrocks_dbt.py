@@ -43,6 +43,8 @@ from lakehouse.lib.starrocks_dbt import (
     starrocks_credentials,
     unreadable_base_tables,
     view_grains,
+    views_reading,
+    without_nodes,
 )
 from lakehouse.resources.starrocks import _RETRIABLE_ERRORS
 
@@ -524,6 +526,24 @@ BASE_TABLE_RECREATED_FAILURE = (
     "not supported for automatic meta repair. Only Hive tables support automatic "
     'repair. Please manually refresh the MV.")'
 )
+# Verbatim (stack trace trimmed) from the 2026-12-03 b2b_analytics_starrocks_job
+# run d94177b9, whose retry overlapped a Trino rebuild of bridge_user_contract.
+BASE_TABLE_DISAPPEARED_FAILURE = (
+    "(1064, 'execute task mv-2311936 failed: Refresh mv "
+    "mv_b2b_contract_member_enrollment failed after 1 times, try lock failed: 0, "
+    "error-msg : com.starrocks.sql.common.DmlException: Materialized view "
+    "b2b_learner_records.mv_b2b_contract_member_enrollment refresh failed: base "
+    "table ol_data_lake_production.ol_warehouse_production_dimensional."
+    "bridge_user_contract disappeared after metadata refresh')"
+)
+# Verbatim (stack trace trimmed) from a StarRocks 4.1.7 REFRESH ... WITH SYNC MODE
+# while another INSERT held the batch group's only slot (2026-11-25).
+BATCH_QUEUE_PENDING_TIMEOUT_FAILURE = (
+    "(1064, 'execute task mv-11018 failed: Refresh mv mv_batch failed after 1 "
+    "times, try lock failed: 0, error-msg : com.starrocks.common.StarRocksException: "
+    "Failed to allocate resource to query: pending timeout [5s], you could modify "
+    "the session variable [query_queue_pending_timeout_second] to pending more time')"
+)
 UNRELATED_REFRESH_FAILURE = (
     "(1064, 'Getting analyzing error. Detail message: Unknown column org_key.')"
 )
@@ -555,10 +575,18 @@ def _refresh(starrocks, relations, sleeps):
 
 class TestRefreshMaterializedViews:
     @pytest.mark.parametrize(
-        "message", [BASE_TABLE_MID_SWAP_FAILURE, BASE_TABLE_RECREATED_FAILURE]
+        "message",
+        [
+            BASE_TABLE_MID_SWAP_FAILURE,
+            BASE_TABLE_DISAPPEARED_FAILURE,
+            BASE_TABLE_RECREATED_FAILURE,
+            BATCH_QUEUE_PENDING_TIMEOUT_FAILURE,
+        ],
     )
-    def test_a_rebuilt_base_table_is_retried(self, message):
-        """Both 09-25 failures clear on the next REFRESH once the new table exists."""
+    def test_a_transient_failure_is_retried(self, message):
+        """Both 09-25 failures clear on the next REFRESH once the new table exists,
+        and a batch queue timeout clears once a slot frees.
+        """
         starrocks = ScriptedStarRocks({"b2b_analytics.mv_a": [message]})
         sleeps: list[float] = []
         _refresh(starrocks, ["b2b_analytics.mv_a"], sleeps)
@@ -581,7 +609,23 @@ class TestRefreshMaterializedViews:
             }
         )
         _refresh(starrocks, ["b2b_analytics.mv_a"], [])
-        assert len(starrocks.statements) == MAX_MV_REFRESH_ATTEMPTS
+        assert len(starrocks.statements) == 3
+
+    def test_two_base_tables_rebuilt_under_one_refresh(self):
+        """The 12-03 sequence on one MV: dim_user recreated, then
+        bridge_user_contract mid-swap, then its recreate on the next REFRESH.
+        """
+        starrocks = ScriptedStarRocks(
+            {
+                "b2b_analytics.mv_a": [
+                    BASE_TABLE_RECREATED_FAILURE,
+                    BASE_TABLE_DISAPPEARED_FAILURE,
+                    BASE_TABLE_RECREATED_FAILURE,
+                ]
+            }
+        )
+        _refresh(starrocks, ["b2b_analytics.mv_a"], [])
+        assert len(starrocks.statements) == 4
 
     def test_an_unrelated_error_is_not_retried(self):
         starrocks = ScriptedStarRocks(
@@ -800,6 +844,68 @@ def _probe(relations, failing):
         relations, fetch, log=logging.getLogger("test"), sleep=sleeps.append
     )
     return failures, statements, sleeps
+
+
+def _named_sources(manifest):
+    """Add the `source_name` and `name` dbt gives every source."""
+    for unique_id, source in manifest["sources"].items():
+        source["source_name"], source["name"] = unique_id.split(".")[2:]
+    return manifest
+
+
+class TestViewsReading:
+    def manifest(self):
+        return _named_sources(
+            _manifest_reading(
+                ["bridge_user_contract", "dim_contract"],
+                [
+                    _reading(
+                        _mv_node("mv_b2b_learner", ["user_pk"]),
+                        "source.open_learning.dimensional.bridge_user_contract",
+                        "source.open_learning.dimensional.dim_contract",
+                    ),
+                    _reading(
+                        _mv_node("mv_b2b_contract_utilization", ["contract_pk"]),
+                        "source.open_learning.dimensional.dim_contract",
+                    ),
+                    _reading(
+                        _model_node(
+                            "not_a_view",
+                            materialized="table",
+                            tags=["starrocks"],
+                        ),
+                        "source.open_learning.dimensional.bridge_user_contract",
+                    ),
+                ],
+            )
+        )
+
+    def test_names_only_the_views_that_read_the_source(self):
+        assert views_reading(self.manifest(), {"dimensional.bridge_user_contract"}) == {
+            "model.open_learning.mv_b2b_learner"
+        }
+
+    def test_no_sources_leaves_every_view_in(self):
+        assert views_reading(self.manifest(), frozenset()) == set()
+
+    def test_an_unknown_source_raises(self):
+        """A typo would otherwise exclude nothing, and the base-table check
+        would fail every build on the table it was meant to name.
+        """
+        with pytest.raises(ValueError, match="bridge_user_contracts"):
+            views_reading(self.manifest(), {"dimensional.bridge_user_contracts"})
+
+    def test_without_nodes_drops_them_from_every_view_helper(self):
+        manifest = self.manifest()
+        kept = without_nodes(
+            manifest, views_reading(manifest, {"dimensional.bridge_user_contract"})
+        )
+        assert materialized_view_relations(kept) == [
+            "b2b_analytics.mv_b2b_contract_utilization"
+        ]
+        assert manifest["nodes"].keys() - kept["nodes"].keys() == {
+            "model.open_learning.mv_b2b_learner"
+        }
 
 
 CONNECT_FAILURE = "(2003, \"Can't connect to MySQL server on 'starrocks-fe'\")"

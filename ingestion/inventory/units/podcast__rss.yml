@@ -12,7 +12,10 @@ loader: dlt
 table_prefix: raw__podcast__rss__
 # An RSS feed may carry only a show's recent episodes, so an episode that drops
 # out of the feed was not necessarily deleted.
+# Live because the snapshots are the only lasting record of episodes that leave
+# their feed, which includes every row raw loses when its tables are rebuilt.
 history:
+  live: true
   absence: aged_out
 dlt:
   source_module: ol_dlt.sources.podcast_rss
@@ -22,11 +25,20 @@ tables:
   raw_table: raw__podcast__rss__channels
   sync_mode: full_refresh_overwrite_deduped
   primary_key:
-  - - readable_id
+  - - rss_url
   modeled: true
 - name: raw__podcast__rss__episodes
   raw_table: raw__podcast__rss__episodes
   sync_mode: full_refresh_overwrite_deduped
+  # A guid is unique only within its feed.
   primary_key:
-  - - readable_id
+  - - channel_rss_url
+  - - episode_key
+  modeled: true
+# One row per config file per load, so each load's rows are what
+# open-podcast-data configured then and whether each feed loaded. The Learn
+# views read it to drop a removed podcast and keep a failing one.
+- name: raw__podcast__rss__feed_checks
+  raw_table: raw__podcast__rss__feed_checks
+  sync_mode: full_refresh_append
   modeled: true

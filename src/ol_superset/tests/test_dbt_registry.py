@@ -153,6 +153,12 @@ def test_build_dbt_registry_get_model(dbt_project: Path) -> None:
     assert registry.get_model("nonexistent_model") is None
 
 
+def test_build_dbt_registry_get_model_ignores_case(dbt_project: Path) -> None:
+    registry = build_dbt_registry(dbt_project)
+
+    assert registry.get_model("MARTS__ORDERS") is registry.get_model("marts__orders")
+
+
 def test_build_dbt_registry_empty_models_dir(tmp_path: Path) -> None:
     """Registry with no _*.yml files returns empty models dict."""
     (tmp_path / "dbt_project.yml").write_text(

@@ -255,7 +255,8 @@ models:
 - name: stg__mitxresidential__openedx__tracking_logs__user_activity
   description: Residential MITx event data that are emitted by server and the browser
     to capture information about user's interactions with a course. This table filters
-    out events that don't supply user identifiers like username and user_id.
+    out events that don't supply user identifiers like username and user_id, and server
+    "exception" events due to server errors.
   columns:
   - name: user_username
     description: str, username on Residential MITx
@@ -265,6 +266,11 @@ models:
     description: int, the edX user ID extracted from context field in tracking log
     tests:
     - not_null
+    config:
+      meta:
+        openmetadata:
+          tags:
+          - PII.Sensitive
   - name: courserun_readable_id
     description: str, open edX Course ID formatted as course-v1:{org}+{course}+{run}.
       Extracted from various fields - context.course_id, context.path, event_type

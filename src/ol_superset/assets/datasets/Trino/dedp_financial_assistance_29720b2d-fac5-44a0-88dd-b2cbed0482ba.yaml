@@ -4,9 +4,10 @@ catalog: ol_data_lake_production
 columns:
 - advanced_data_type: null
   column_name: flexiblepriceapplication_original_income
+  datetime_format: null
   description: null
   expression: ''
-  extra: null
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -16,9 +17,10 @@ columns:
   verbose_name: null
 - advanced_data_type: null
   column_name: flexiblepriceapplication_income_usd
+  datetime_format: null
   description: null
   expression: ''
-  extra: null
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -28,9 +30,10 @@ columns:
   verbose_name: null
 - advanced_data_type: null
   column_name: income_less_than_10000
+  datetime_format: null
   description: null
   expression: ''
-  extra: null
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -40,9 +43,10 @@ columns:
   verbose_name: null
 - advanced_data_type: null
   column_name: flexiblepriceapplication_exchange_rate_timestamp
+  datetime_format: null
   description: null
   expression: ''
-  extra: null
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -52,9 +56,10 @@ columns:
   verbose_name: null
 - advanced_data_type: null
   column_name: flexiblepriceapplication_original_currency
+  datetime_format: null
   description: null
   expression: ''
-  extra: null
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -64,9 +69,10 @@ columns:
   verbose_name: null
 - advanced_data_type: null
   column_name: flexiblepriceapplication_created_on
+  datetime_format: null
   description: null
   expression: ''
-  extra: null
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -76,9 +82,10 @@ columns:
   verbose_name: null
 - advanced_data_type: null
   column_name: flexiblepriceapplication_updated_on
+  datetime_format: null
   description: null
   expression: ''
-  extra: null
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -88,9 +95,10 @@ columns:
   verbose_name: null
 - advanced_data_type: null
   column_name: courserun_start_on
+  datetime_format: null
   description: null
   expression: ''
-  extra: null
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -100,9 +108,10 @@ columns:
   verbose_name: null
 - advanced_data_type: null
   column_name: user_full_name
+  datetime_format: null
   description: null
   expression: ''
-  extra: null
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -112,9 +121,10 @@ columns:
   verbose_name: null
 - advanced_data_type: null
   column_name: courserun_end_on
+  datetime_format: null
   description: null
   expression: ''
-  extra: null
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -124,9 +134,10 @@ columns:
   verbose_name: null
 - advanced_data_type: null
   column_name: flexiblepriceapplication_status
+  datetime_format: null
   description: null
   expression: ''
-  extra: null
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -136,9 +147,10 @@ columns:
   verbose_name: null
 - advanced_data_type: null
   column_name: user_email
+  datetime_format: null
   description: null
   expression: ''
-  extra: null
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -148,9 +160,10 @@ columns:
   verbose_name: null
 - advanced_data_type: null
   column_name: courserunenrollment_is_active
+  datetime_format: null
   description: null
   expression: ''
-  extra: null
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -159,10 +172,24 @@ columns:
   type: BOOLEAN
   verbose_name: null
 - advanced_data_type: null
-  column_name: mitxonline_program_id
+  column_name: user_latest_row_desc
+  datetime_format: null
   description: null
   expression: ''
-  extra: null
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: BIGINT
+  verbose_name: null
+- advanced_data_type: null
+  column_name: mitxonline_program_id
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -172,9 +199,10 @@ columns:
   verbose_name: null
 - advanced_data_type: null
   column_name: user_id
+  datetime_format: null
   description: null
   expression: ''
-  extra: null
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -182,6 +210,7 @@ columns:
   python_date_format: null
   type: BIGINT
   verbose_name: null
+currency_code_column: null
 database_uuid: 8702691f-d666-4dac-943b-9382c02233e3  # Trino
 default_endpoint: null
 description: Auto refreshed at 2026-04-08T17:12:20.415543+00:00
@@ -195,7 +224,8 @@ metrics:
   d3format: null
   description: null
   expression: COUNT(*)
-  extra: null
+  extra:
+    warning_markdown: ''
   metric_name: count
   metric_type: count
   verbose_name: COUNT(*)
@@ -204,7 +234,7 @@ normalize_columns: false
 offset: 0
 params: null
 schema: ol_warehouse_production_reporting
-sql: null
+sql: ''
 table_name: dedp_financial_assistance
 template_params: null
 uuid: 29720b2d-fac5-44a0-88dd-b2cbed0482ba

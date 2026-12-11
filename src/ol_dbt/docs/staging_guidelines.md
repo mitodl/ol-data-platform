@@ -40,6 +40,27 @@ Raw tables, staging models, and staging fields can all be documented directly in
 - All staging models should be documented in `.yml` files maintained in the corresponding model directories.
 - Fields should be documented. If you are unable to determine the meaning of a field, seek clarity in the issue discussion or through other channels.
 
+### Declaring PII on sources
+A source column that holds personal data gets a PII tag in its `.yml` entry, declared from what the application's model says the field holds (e.g. the Django model's field, or the `.. pii:` annotation on an Open edX model):
+
+```yaml
+    - name: email
+      description: str, email address of the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
+```
+
+Use `PII.Sensitive` for a value that identifies a person on its own (a name, email address, username, user id, street address, phone number, IP address) and for financial data such as income. Use `PII.NonSensitive` for a value that identifies a person only in combination with others (gender, birth year or date, city, state, country, postal code, employer, job title, education). These are the same lines the glossary's `open-learning.identifiability` terms draw, so a dimensional column with a direct-identifier term is `PII.Sensitive` and one with an indirect-identifier term is `PII.NonSensitive`.
+
+Declare it once, on the source. `ol-dbt pii sync` carries each tag to every downstream column that keeps the value (a rename, `lower()`, `coalesce`, `max_by`), but not to one that keeps only a property of it (a comparison, a count, a hash), and writes them to OpenMetadata daily. `ol-dbt pii report --manifest <production manifest> --catalog <its catalog.json>` prints what each column resolves to and where it came from. A tag declared on a model column overrides what lineage gives it, and the report lists each such override.
+
+A model read back through a source (e.g. `source('dimensional', 'dim_user')`) passes its tags on to the source's readers, so the source needs no tags of its own. A tag declared on such a source only fills columns the model leaves untagged, and one that differs from the model's is reported as a conflict. When the model is built by another dbt target, as with the StarRocks b2b views reading the dimensional tables the Trino build makes, pass that build's artifacts as well: `ol-dbt pii report --manifest <StarRocks manifest> --without-catalog --compiled-only --upstream-manifest <Trino manifest> --upstream-catalog <its catalog.json>`. The StarRocks build uploads no catalog and compiles only the b2b views, which is what `--without-catalog` and `--compiled-only` account for. The daily sync tags the views in OpenMetadata the same way, with `--service StarRocks --database default_catalog`.
+
+A JSON payload that mixes personal and other data (a tracking log's `context`, a payment receipt's `data`) is the exception. Declaring the payload would tag every field extracted from it, amounts and course ids included, so leave it undeclared and declare each personal field on the model that extracts it (e.g. the user id each tracking-log staging model extracts from `context`, `receipt_payer_email` on `int__mitxpro__ecommerce_receipt`). A masked card number (only its last four digits) is `PII.NonSensitive`.
+
 ### Addressing Null Values (or not addressing)
 For fields that are not transformed, please leave null values in place. When we transform the values of fields (e.g., converting multiple booleans to categorical values), we should account for null values. _We will have future discussions on this topic._
 

@@ -2,6 +2,8 @@
 
 import hashlib
 import json
+import runpy
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -22,6 +24,7 @@ from ol_dlt.extraction import (
     needs_read,
 )
 from ol_dlt.sources import ocw_content
+from tests.conftest import resource_state
 
 _BUCKET = "ocw-test"
 _EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
@@ -636,23 +639,35 @@ def test_named_courses_are_read_again_unchanged_when_forced(
     test_profile: Path, bucket: FakeS3, fake_tika: FakeTika
 ) -> None:
     _load()
+    force = {"b-course", "not-a-course"}
 
-    rows = _load(courses=["b-course", "not-a-course"], force=True)
+    rows = _load(courses=["b-course", "not-a-course"], force=force)
 
     assert len(rows) == 9  # noqa: PLR2004
     assert fake_tika.calls == 3  # noqa: PLR2004
+    assert force == {"not-a-course"}
 
 
-def test_force_without_courses_is_refused() -> None:
-    with pytest.raises(ValueError, match="name them in courses"):
-        ocw_content.ocw_content_source(bucket=_BUCKET, force=True)
+@pytest.mark.integration
+def test_a_forced_course_is_read_once_when_the_load_runs_again(
+    test_profile: Path, bucket: FakeS3, fake_tika: FakeTika
+) -> None:
+    """drain runs the source until a load reads nothing, with the same set."""
+    _load()
+    force = {"b-course"}
+
+    first = _load(force=force)
+    second = _load(force=force)
+
+    assert len(first) == len(second) == 9  # noqa: PLR2004
+    assert fake_tika.calls == 3  # noqa: PLR2004
+    assert force == set()
 
 
 def _resource_state() -> dict[str, Any]:
-    pipeline = config.pipeline_for("ocw", pipeline_name="ocw_content")
-    return pipeline.state["sources"]["ocw_content_ingest"]["resources"][
-        ocw_content.RAW_TABLE
-    ]
+    return resource_state(
+        "ocw", "ocw_content", "ocw_content_ingest", ocw_content.RAW_TABLE
+    )
 
 
 @pytest.mark.integration
@@ -1385,3 +1400,30 @@ def test_a_tika_outage_is_tika_unavailable() -> None:
     failed = (None, "failed", False)
     with pytest.raises(TikaUnavailableError, match="Tika failed"):
         collect(FakeTika(fail=True), "a-course", [failed] * FAILURES_BEFORE_PROBE)
+
+
+@pytest.mark.parametrize(
+    ("argv", "pipeline_name", "courses"),
+    [
+        ([], "ocw_content_pipeline", None),
+        (["course-a", "course-b"], "ocw_course_pipeline", ["course-a", "course-b"]),
+    ],
+    ids=["sweep", "named-courses"],
+)
+def test_python_dash_m_runs_one_load(
+    monkeypatch: pytest.MonkeyPatch,
+    argv: list[str],
+    pipeline_name: str,
+    courses: list[str] | None,
+) -> None:
+    runs: list[tuple[str, Any]] = []
+    monkeypatch.setattr(ocw_content, "build_source", lambda named: ("source", named))
+    for name in ("ocw_content_pipeline", "ocw_course_pipeline"):
+        monkeypatch.setattr(
+            getattr(ocw_content, name),
+            "run",
+            lambda source, name=name: runs.append((name, source)),
+        )
+    monkeypatch.setattr(sys, "argv", ["ocw_content", *argv])
+    runpy.run_module("ol_dlt.sources.ocw_content", run_name="__main__")
+    assert runs == [(pipeline_name, ("source", courses))]

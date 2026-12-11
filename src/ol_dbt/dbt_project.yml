@@ -41,6 +41,30 @@ vars:
     ol_data_lake_production: "s3://ol-data-lake-staging-production/processed"
     ol_data_lake_ci: "s3://ol-data-lake-staging-ci/processed"
     ol_data_lake_local: "s3://ol-data-lake-local/warehouse"
+  # Targets whose builds apply the grants config (macro apply_grants). The QA
+  # lake build applies them too, so the StarRocks grant step runs on a full
+  # scheduled build before production's.
+  grant_targets: ["production", "starrocks_qa_lake", "starrocks_production_lake"]
+  # The roles each engine's grants may name; each engine drops the others
+  # (macro engine_grant_config). On StarRocks these are the layer-scoped
+  # governance roles of ol-infrastructure's data_lake_access. Every other role
+  # (ol_platform_admin, ol_data_engineer, the Vault service roles) gets its lake
+  # access from ol-infrastructure, and dbt leaves its grants alone. Drop the
+  # trino entry with dbt-trino.
+  grant_roles:
+    trino: ["accountadmin", "business_intelligence", "finance", "mit_irx", "mit_learn_etl",
+      "ol_business_analyst", "ol_data_analyst", "ol_data_engineer", "ol_platform_admin",
+      "production_analyst", "read_only_production"]
+    starrocks: ["ol_data_analyst", "ol_business_analyst", "ol_commerce_operations",
+      "ol_researcher", "ol_instructor", "ol_learner_support"]
+  # The Gravitino catalog over the same lake as each Glue catalog dbt builds in.
+  # The roles in grant_roles.starrocks are to read the lake only through it, so
+  # StarRocks applies the grants config there and not on the build catalog
+  # (macro starrocks__apply_grants). ol-infrastructure substructure/starrocks
+  # gravitino_catalog.catalog_name gives the names.
+  governed_catalogs:
+    ol_data_lake_qa: "ol_governed_lake_qa"
+    ol_data_lake_production: "ol_governed_lake_production"
 
   open_learning:
     platforms: ["Bootcamps", "xPro", "xPRO Emeritus", "xPRO Global Alumni", "MITx\
@@ -130,6 +154,7 @@ vars:
 # using the `{{ config(...) }}` macro.
 models:
   open_learning:
+    +post-hook: "{{ starrocks_table_grants() }}"
     +grants:
       select: ["read_only_production", "ol_data_analyst", "production_analyst", "ol_data_engineer"]
       insert: ["production_analyst", "ol_data_engineer"]
@@ -145,6 +170,21 @@ models:
         openmetadata:
           owner: data-platform
           tier: Tier.Tier4
+      # Superset's own users and what they did in Superset are for the data platform
+      # team. ol-infrastructure grants the analyst roles whole layer databases
+      # (lib/data_lake_access.py GOVERNANCE_LAYER_ACCESS), which a per-table grant
+      # can't narrow, so these models, and the Superset dimensional and reporting
+      # ones, are built into a schema of their own that no governance role is
+      # granted. No role is granted select or writes on them either. That leaves
+      # accountadmin and ol_platform_admin on Galaxy, plus ol_data_engineer, which
+      # reads the whole catalog on both engines.
+      superset:
+        +schema: platform_usage
+        +grants:
+          select: []
+          insert: []
+          update: []
+          delete: []
     migration:
       +materialized: table
       +schema: migration
@@ -171,6 +211,14 @@ models:
           snapshot_retention_days: 14
           optimize_after_every_n_runs: 1
           analyze_after_every_n_runs: 7
+      # Same schema and grants as staging/superset.
+      superset:
+        +schema: platform_usage
+        +grants:
+          select: []
+          insert: []
+          update: []
+          delete: []
     intermediate:
       +materialized: table
       +schema: intermediate
@@ -206,6 +254,14 @@ models:
         openmetadata:
           owner: data-platform
           tier: Tier.Tier2
+      # Same schema and grants as staging/superset.
+      superset:
+        +schema: platform_usage
+        +grants:
+          select: []
+          insert: []
+          update: []
+          delete: []
     integrations:
       +materialized: table
       +schema: integrations
@@ -248,11 +304,27 @@ models:
         update: []
         delete: []
         all privileges: []
-      # Clears the root Iceberg `format` property, which StarRocks native tables
-      # and materialized views reject. The empty value is null, not {}:
-      # dbt-starrocks 1.12.2 renders {} as an empty PROPERTIES () block that
-      # fails to parse (https://github.com/StarRocks/dbt-starrocks/issues/128).
-      +properties:
+      # Replaces the root Iceberg `format` property, which StarRocks native
+      # tables and materialized views reject. dbt-starrocks 1.12.2 rendered {}
+      # as an empty PROPERTIES () block that failed to parse
+      # (https://github.com/StarRocks/dbt-starrocks/issues/128); 1.12.3 leaves
+      # the block out.
+      # A refresh runs in the MV's resource_group, not the refreshing user's
+      # classified group, and StarRocks defaults it to default_mv_wg, which
+      # competes with interactive queries. `batch` is declared per environment
+      # in ol-infrastructure substructure/starrocks/Pulumi.lakehouse.*.yaml
+      # (starrocks:resource_groups). The local cluster (local-dev in
+      # ol-infrastructure) has none, and CREATE MATERIALIZED VIEW fails on a
+      # group that doesn't exist, so it keeps the default.
+      # enable_query_rewrite is off because these views are read by name, and a
+      # rewrite candidate costs every query on its base tables: the planner checks
+      # each candidate's freshness against the Iceberg snapshots it reads. On QA
+      # that took 2.9 s of a 3.4 s plan for count(*) on dim_course_run, past the
+      # 3 s new_planner_optimize_timeout; with rewrite off it planned in 0.3 s.
+      # A model that sets its own `properties` replaces this dict, so it must
+      # repeat it, per target.
+      +properties: "{{ {'enable_query_rewrite': 'false'} if target.name == 'starrocks_local_b2b'\
+        \ else {'resource_group': 'batch', 'enable_query_rewrite': 'false'} }}"
       +meta:
         required_docs: true
         iceberg_maintenance:
@@ -273,8 +345,9 @@ models:
         update: []
         delete: []
         all privileges: []
-      # null, not {}, as in b2b_analytics above
-      +properties:
+      # As in b2b_analytics above
+      +properties: "{{ {'enable_query_rewrite': 'false'} if target.name == 'starrocks_local_b2b'\
+        \ else {'resource_group': 'batch', 'enable_query_rewrite': 'false'} }}"
       +meta:
         required_docs: true
         iceberg_maintenance:

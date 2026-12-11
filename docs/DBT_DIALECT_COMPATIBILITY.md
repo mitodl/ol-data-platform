@@ -34,6 +34,36 @@ goes through a macro. DuckDB, which PR CI compiles and unit tests on, accepts
 `is [not] distinct from`, so the `distinct_from` check of `ol-dbt validate` (run in dbt
 PR CI) fails on it instead.
 
+`trim(both '"' from col)` does not parse on StarRocks; use `{{ trim_characters('col', "'\"'") }}`.
+
+## Reserved words as column names
+
+StarRocks reserves words Trino accepts as bare identifiers, e.g. `key` and `text`
+(`1064 Unexpected input 'key'`, even after a table alias as in `t.text`). Quote them
+with `{{ adapter.quote('key') }}`, which renders `"key"` on Trino and DuckDB and
+`` `key` `` on StarRocks. For a table or CTE alias, pick a name that isn't reserved
+(`files` and `row_number` are). A YAML column with one of these names and data tests
+sets `quote: true`, since generic tests render the column name bare.
+
+The `starrocks_reserved_words` check of `ol-dbt validate` (run in dbt PR CI) fails on a
+reserved word after a qualifier (`t.key`), as an alias with or without `as`
+(`as text`, `select a key from t`), as a column where an expression starts
+(`select key`, `, text`, `by key`), or as a CTE or table name (`with files as`,
+`join files`), and on such a YAML column without `quote: true`. Its list is every
+keyword StarRocks' grammar leaves out of `nonReserved` (StarRocks 4.1.8,
+`ol_dbt_cli/lib/reserved_words.py`). It reads source files, so it misses a column
+passed to a macro or a YAML test argument as a one-word string, e.g.
+`generate_surrogate_key(['key'])` or `field: key`. Double quotes are not a fix on
+StarRocks: it reads `"key"` as a string literal, which works only as an alias
+(`as "key"`).
+
+## A literal union's first branch sets nullability
+
+StarRocks types a `union all` column NOT NULL when its first branch selects a non-null
+literal, so `create table ... as` fails with `NULL value in non-nullable column` on a
+later branch's NULL. A cast keeps it NOT NULL and so does a `values` list; wrap the
+first branch's literal in `nullif('x', '')`, as `dim_payment_method` does.
+
 ## Ascending sort keys say `nulls last`
 
 An ascending ORDER BY puts NULLs last on Trino and DuckDB and first on StarRocks, so
@@ -98,6 +128,17 @@ both, or delete+insert stops replacing rows and a `group by` splits one value in
   against Trino-built rows, that was 0.055% of a week's tracking-log `answers`, and 0.08%
   of `answers` and 0.055% of `correct_map` for a week of MITx Online studentmodule rows.
 
+## Overriding a package macro on one engine
+
+A package macro that dispatches (e.g. `dbt_utils.test_equal_rowcount`) can be replaced
+on one engine by defining `<engine>__<macro name>` under `src/ol_dbt/macros/`.
+`dbt_project.yml` sets a dispatch search order only for `dbt_date`, and with no search
+order dbt looks in this project before the package, so the override applies on that
+engine and the others keep the package's version. `macros/equal_rowcount.sql` does this
+for Trino, which cannot group by a select alias the way dbt_utils' version does. Copy
+the package macro's signature, and check it again when `packages.yml` moves the package
+to a new version.
+
 ## Examples
 
 These were the first macros written, and each is applied across the models:
@@ -111,7 +152,23 @@ These were the first macros written, and each is applied across the models:
    - Trino: `from_iso8601_timestamp(str)`, appending `Z` to zone-less strings so
      they parse as UTC
    - DuckDB: `cast(str as timestamp)`
-   - StarRocks: strip any zone suffix and the `T`, then `cast(str as datetime)`
+   - StarRocks: strip any zone suffix and the `T`, `cast(str as datetime)`, then
+     `convert_tz` from the string's `+HH:MM`/`+HHMM` offset to UTC. StarRocks has no
+     zoned type, so the result is a datetime holding UTC.
+   - The day an event happened goes through `iso8601_local_date(str)`, not
+     `date(from_iso8601_timestamp(str))`: Trino's `date()` gives the day in the string's
+     own offset, and on StarRocks the UTC datetime would move an evening `-04:00` event
+     to the next day. StarRocks takes the first 10 characters.
+   - `format_timestamp_as_iso8601` writes UTC with a `Z` on StarRocks, where Trino's
+     `to_iso8601` keeps the source offset, so the staged text of a non-UTC input differs
+     between the engines. The four tracking-log staging tables in production had no
+     non-UTC offsets on 2026-11-30.
+   - `cast_timestamp_to_iso8601` reads a string input through the same parse on
+     StarRocks, and a datetime or date input with a plain cast (`typeof()` picks the
+     branch when the query is planned). Trino reads a space-separated string with
+     `try_cast(... as timestamp)`, which drops its offset, so only a `T`-separated
+     string's offset gives the same instant on both. No string input to the macro had a
+     non-UTC offset in production on 2026-11-30.
 
 3. **`array_join(array, delimiter)`** - Join array elements
    - Trino: `array_join(arr, delim)` (native)
@@ -168,6 +225,11 @@ These replace the bare aggregate, array and string calls:
 12. **`try_cast(expr, type)`**, **`date_diff(unit, date1, date2)`**, **`dbt.dateadd`** - existing
     macros, now used for every bare `try_cast`, `date_diff` and `date_add` in the models.
     StarRocks' `date_diff()` is `date1 - date2`, the reverse of Trino's.
+
+13. **`char_length(string)`** - Number of characters in a string
+    - Trino, DuckDB: `length(str)` (native, counts characters)
+    - StarRocks: `char_length(str)`. Its `length()` counts UTF-8 bytes while `substr()` counts
+      characters, so `substr(s, length(prefix) + 2)` cuts non-ASCII text in the wrong place
 
 ## Known gaps
 

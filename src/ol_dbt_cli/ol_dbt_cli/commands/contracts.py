@@ -19,6 +19,7 @@ from cyclopts import App, Parameter
 from rich.console import Console
 from rich.markup import escape
 
+from ol_dbt_cli.commands._openmetadata_output import DatabaseOption
 from ol_dbt_cli.lib.data_contracts import (
     DEFAULT_CONTRACTS_DIR,
     DataContract,
@@ -68,7 +69,11 @@ def _resolve_dirs(dbt_dir_path: str | None, contracts_dir_path: str | None) -> t
 
 
 def _load(
-    dbt_dir_path: str | None, contracts_dir_path: str | None, manifest_path: str | None, names: tuple[str, ...]
+    dbt_dir_path: str | None,
+    contracts_dir_path: str | None,
+    manifest_path: str | None,
+    names: tuple[str, ...],
+    database: str | None,
 ) -> tuple[list[DataContract], ManifestRegistry]:
     dbt_dir, contracts_dir = _resolve_dirs(dbt_dir_path, contracts_dir_path)
     contracts = load_contracts(contracts_dir)
@@ -81,7 +86,7 @@ def _load(
     manifest = ManifestRegistry()
     if any(c.entity.kind != "fqn" for c in contracts):
         try:
-            manifest = load_catalog_manifest(dbt_dir, manifest_path)
+            manifest = load_catalog_manifest(dbt_dir, manifest_path, database)
         except ValueError as exc:
             err_console.print(f"[red]Error:[/] {escape(str(exc))}")
             sys.exit(1)
@@ -99,7 +104,7 @@ _MANIFEST = Parameter(
 )
 _SERVICE = Parameter(
     name=["--service"],
-    help='OpenMetadata database service that dbt relations live under, e.g. "Starburst Galaxy".',
+    help='OpenMetadata database service that dbt relations live under, e.g. "Data Lake".',
 )
 _NAMES = Parameter(name=["--contract", "-c"], help="Only these contracts (by contract name). Repeatable.")
 
@@ -108,6 +113,7 @@ _NAMES = Parameter(name=["--contract", "-c"], help="Only these contracts (by con
 def sync(
     *,
     service: Annotated[str, _SERVICE],
+    database: DatabaseOption = None,
     dry_run: Annotated[
         bool,
         Parameter(
@@ -127,7 +133,7 @@ def sync(
     updatedAt. Each contract is validated against the live entity first and not
     written if a column is missing or retyped; --dry-run stops after that step.
     """
-    contracts, manifest = _load(dbt_dir_path, contracts_dir_path, manifest_path, names)
+    contracts, manifest = _load(dbt_dir_path, contracts_dir_path, manifest_path, names, database)
     client = OpenMetadataClient.from_env()
     failures = 0
     for contract in contracts:
@@ -165,6 +171,7 @@ def sync(
 def validate(
     *,
     service: Annotated[str, _SERVICE],
+    database: DatabaseOption = None,
     names: Annotated[tuple[str, ...], _NAMES] = (),
     dbt_dir_path: Annotated[str | None, _DBT_DIR] = None,
     contracts_dir_path: Annotated[str | None, _CONTRACTS_DIR] = None,
@@ -177,7 +184,7 @@ def validate(
     run would. Exits non-zero when any contract is Failed or Aborted, or has a
     retyped column, which OpenMetadata reports without failing the contract.
     """
-    contracts, manifest = _load(dbt_dir_path, contracts_dir_path, manifest_path, names)
+    contracts, manifest = _load(dbt_dir_path, contracts_dir_path, manifest_path, names, database)
     client = OpenMetadataClient.from_env()
     failures = 0
     for contract in contracts:

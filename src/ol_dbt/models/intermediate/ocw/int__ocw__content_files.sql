@@ -58,6 +58,7 @@ with content as (
         , cast(null as varchar) as file_extension
         , cast(null as varchar) as image_src
         , cast(null as varchar) as youtube_id
+        , cast(null as varchar) as transcript_language
         , coursecontent_learning_resource_types as content_tags
         , cast(null as varchar) as extraction_status
         , cast(null as varchar) as text_file_path
@@ -90,6 +91,7 @@ with content as (
     select
         coursecontent_s3_key
         , coursecontent_transcript_index
+        , coursecontent_transcript_language
         , coursecontent_text
         , coursecontent_text_extraction_status
     from content
@@ -220,6 +222,7 @@ with content as (
             , resource_transcripts.coursecontent_text_extraction_status
         ) as text_extraction_status
         , coalesce(transcript_texts.coursecontent_text, resource_transcripts.coursecontent_text) as text_content
+        , transcript_texts.coursecontent_transcript_language as text_transcript_language
     from resource_transcripts
     -- The list entry chosen, else the single file, which has no place in the list.
     left join transcript_texts
@@ -258,6 +261,7 @@ with content as (
         , case
             when is_video and is_current_format then nullif(coursecontent_video_youtube_id, '')
         end as youtube_id
+        , nullif(text_transcript_language, '') as transcript_language
         , coursecontent_learning_resource_types as content_tags
         , text_extraction_status as extraction_status
         , text_file_path
@@ -279,20 +283,21 @@ select
     courses.courserun_readable_id
     , content_files.course_slug
     -- The directory holding data.json, with its trailing slash.
-    , substr(content_files.coursecontent_s3_key, 1, length(content_files.coursecontent_s3_key) - length('data.json'))
+    , substr(content_files.coursecontent_s3_key, 1, {{ char_length('content_files.coursecontent_s3_key') }} - length('data.json'))
         as content_file_key
     , content_files.content_type
     , content_files.title
     , content_files.description
     , {{ dbt.concat([
         "'" ~ ocw_base_url ~ "'"
-        , "substr(content_files.coursecontent_s3_key, 1, length(content_files.coursecontent_s3_key) - length('data.json'))"
+        , "substr(content_files.coursecontent_s3_key, 1, " ~ char_length('content_files.coursecontent_s3_key') ~ " - length('data.json'))"
     ]) }} as url
     , content_files.content
     , content_files.file_type
     , content_files.file_extension
     , content_files.image_src
     , content_files.youtube_id
+    , content_files.transcript_language
     , content_files.content_tags
     , content_files.extraction_status
     , content_files.text_file_path

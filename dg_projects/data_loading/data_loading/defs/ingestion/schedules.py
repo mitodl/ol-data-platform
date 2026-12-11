@@ -13,12 +13,19 @@ from ol_dlt.sources import (
 from ol_orchestrate.lib.constants import DAGSTER_ENV
 
 from data_loading.defs.ingestion.assets import (
+    OCW_CONTENT_RUN_TAGS,
     TRACKING_LOGS_DEPLOYMENTS,
+    ga4_events_assets,
     google_ads_assets,
+    hubspot_assets,
+    mailgun_assets,
     mitxonline_app_assets,
     qa_first_app_database_assets,
+    search_console_assets,
+    superset_app_assets,
     tracking_logs_table,
     xpro_app_assets,
+    zendesk_assets,
 )
 from data_loading.defs.ingestion.sensor import IN_FLIGHT_RUN_STATUSES
 
@@ -52,7 +59,6 @@ mit_climate_ingest_schedule = dg.ScheduleDefinition(
 mit_edx_programs_ingest_schedule = dg.ScheduleDefinition(
     name="mit_edx_programs_ingest_daily_schedule",
     target=dg.AssetSelection.keys(
-        ["ol_warehouse_raw_data", "raw__edxorg__discovery__api__programs"],
         ["ol_warehouse_raw_data", "raw__edxorg__discovery__api__program"],
         ["ol_warehouse_raw_data", "raw__edxorg__discovery__api__program_course"],
         ["ol_warehouse_raw_data", "raw__edxorg__discovery__api__mitx_course"],
@@ -67,6 +73,7 @@ podcast_rss_ingest_schedule = dg.ScheduleDefinition(
     target=dg.AssetSelection.keys(
         ["ol_warehouse_raw_data", "raw__podcast__rss__channels"],
         ["ol_warehouse_raw_data", "raw__podcast__rss__episodes"],
+        ["ol_warehouse_raw_data", "raw__podcast__rss__feed_checks"],
     ),
     cron_schedule="0 4 * * *",
     execution_timezone="Etc/UTC",
@@ -95,6 +102,49 @@ google_ads_ingest_schedule = dg.ScheduleDefinition(
     # its cursors per batch, so the next run resumes where this one stopped. A
     # normal run took 3 h 51 min on 2026-11-19, most of it the keyword_daily merge.
     tags={"dagster/max_runtime": str(6 * 60 * 60)},
+)
+
+# The GA4 and Search Console exports in mitol01's BigQuery. GA4 writes the
+# previous day's table during the morning (US), and the source only reads tables
+# old enough that GA4 has stopped changing them. Search Console's export lands
+# within two days. Stopped by default: neither export exists until the GA4 link
+# and the Search Console bulk export are made by hand (ol-infrastructure's gcp
+# stack README), and until then every tick fails on the missing dataset. The
+# Search Analytics API backfill has no schedule; it is launched by hand once.
+#
+# dlt's Iceberg writer holds a whole load in memory. A GA4 load is one day's
+# table (~270K events a day in November 2026, more on bot-surge days), and a
+# Search Console load is seven days of a table with a row per URL, query,
+# country and device. Neither is measured against a real export yet, so both
+# take the PostHog schedule's ceiling. A run launched from the UI gets the 8Gi
+# default instead, so run the first catch-up through the schedule.
+BIGQUERY_EXPORT_RUN_TAGS = {
+    "dagster-k8s/config": json.dumps(
+        {
+            "container_config": {
+                "resources": {
+                    "requests": {"memory": "2Gi"},
+                    "limits": {"memory": "16Gi"},
+                }
+            }
+        }
+    ),
+}
+ga4_events_ingest_schedule = dg.ScheduleDefinition(
+    name="ga4_events_ingest_daily_schedule",
+    target=dg.AssetSelection.assets(ga4_events_assets),
+    cron_schedule="0 14 * * *",
+    execution_timezone="Etc/UTC",
+    default_status=dg.DefaultScheduleStatus.STOPPED,
+    tags=BIGQUERY_EXPORT_RUN_TAGS,
+)
+search_console_ingest_schedule = dg.ScheduleDefinition(
+    name="search_console_ingest_daily_schedule",
+    target=dg.AssetSelection.assets(*search_console_assets),
+    cron_schedule="30 14 * * *",
+    execution_timezone="Etc/UTC",
+    default_status=dg.DefaultScheduleStatus.STOPPED,
+    tags=BIGQUERY_EXPORT_RUN_TAGS,
 )
 
 # Sloan Executive Education, ahead of the lakehouse's non_airbyte_staging_daily
@@ -156,10 +206,10 @@ mitxonline_app_ingest_schedule = (
         # not by the "mitxonline" group, which the MITx Online course structure
         # blocks share.
         target=dg.AssetSelection.assets(mitxonline_app_assets),
-        # Every six hours, matching the cadence of the Airbyte connection this
-        # replaces (inventory unit mitxonline/app_postgres,
-        # sync_interval_hours: 6). Offset off the hour so it does not start
-        # alongside the lakehouse dbt runs.
+        # Every six hours, the cadence of the Airbyte connection this replaced.
+        # Offset off the hour so it does not start alongside the lakehouse dbt
+        # runs. No default_status: it deploys stopped, and the production
+        # cutover starts it after the first hand-run load is compared.
         cron_schedule="20 */6 * * *",
         execution_timezone="Etc/UTC",
     )
@@ -173,13 +223,58 @@ xpro_app_ingest_schedule = (
         # Selected by definition, not by the "xpro" group, which the xPro
         # course structure blocks share.
         target=dg.AssetSelection.assets(xpro_app_assets),
-        # Every six hours, matching the Airbyte connection this replaces
-        # (inventory unit xpro/app_postgres, sync_interval_hours: 6). Offset from
-        # the MITx Online load at :20 so the two do not start together.
+        # Every six hours, the cadence of the Airbyte connection this replaced.
+        # Offset from the MITx Online load at :20 so the two do not start
+        # together. No default_status: it deploys stopped, and the production
+        # cutover starts it after the first hand-run load is compared.
         cron_schedule="40 */6 * * *",
         execution_timezone="Etc/UTC",
     )
     if xpro_app_assets
+    else None
+)
+# Defined only where the assets are (see MAILGUN_DLT_ENVIRONMENTS). Daily (every
+# 24 hours), the cadence of the deleted Airbyte connection that loaded the unit
+# before the dlt cutover.
+# No default_status: it deploys stopped, and the production cutover starts it
+# after the first hand-run load is compared with the Airbyte archive.
+mailgun_ingest_schedule = (
+    dg.ScheduleDefinition(
+        name="mailgun_ingest_schedule",
+        target=dg.AssetSelection.assets(mailgun_assets),
+        cron_schedule="40 5 * * *",
+        execution_timezone="Etc/UTC",
+    )
+    if mailgun_assets
+    else None
+)
+# Defined only where the assets are (see HUBSPOT_DLT_ENVIRONMENTS). Daily, the
+# cadence the retired Airbyte HubSpot connections ran at.
+# No default_status: each deploys stopped, and is started once its portal's
+# first hand-run load has succeeded.
+HUBSPOT_CRONS = {"mitxonline": "10 6 * * *", "xpro": "40 6 * * *"}
+hubspot_ingest_schedules = [
+    dg.ScheduleDefinition(
+        name=f"hubspot_{deployment}_ingest_schedule",
+        target=dg.AssetSelection.assets(assets),
+        cron_schedule=HUBSPOT_CRONS[deployment],
+        execution_timezone="Etc/UTC",
+    )
+    for deployment, assets in hubspot_assets.items()
+]
+# Defined only where the assets are (see ZENDESK_DLT_ENVIRONMENTS). Daily, the
+# cadence of the Airbyte connection "Zendesk Support → S3 Data Lake" (inventory
+# unit zendesk/api, synced every 24 hours), offset from the Mailgun load. It
+# deploys stopped, and the production cutover starts it after the first
+# hand-run load is compared with the Airbyte archive.
+zendesk_ingest_schedule = (
+    dg.ScheduleDefinition(
+        name="zendesk_ingest_schedule",
+        target=dg.AssetSelection.assets(zendesk_assets),
+        cron_schedule="50 5 * * *",
+        execution_timezone="Etc/UTC",
+    )
+    if zendesk_assets
     else None
 )
 # The cadence of each unit's production Airbyte connection (inventory
@@ -189,6 +284,7 @@ QA_FIRST_APP_DATABASE_CRONS = {
     "learn_ai_app": "30 */6 * * *",  # learn_ai/app_postgres, 6h
     "ocw_studio_app": "50 */6 * * *",  # ocw/app_postgres, 6h
     "micromasters_app": "25 5 * * *",  # micromasters/app_postgres, 24h
+    "ovs_app": "10 */6 * * *",  # ovs/app_postgres, 6h
     "mitx_edxapp": "15 */12 * * *",  # mitx/mysql, 12h
     "xpro_edxapp": "35 */12 * * *",  # xpro/mysql, 12h (history: 24h)
     "mitxonline_edxapp": "55 */12 * * *",  # mitxonline/mysql, 12h
@@ -246,6 +342,31 @@ def no_run_in_flight(
 # A backlog (the first run, or catching up after the schedule was off) can
 # outlast an hour.
 no_posthog_run_in_flight = no_run_in_flight(POSTHOG_SCHEDULE_NAME)
+
+
+# Superset has no read replica, so this reads its primary. 08:15 UTC is 03:15 or
+# 04:15 in Cambridge, when nobody is using it. RUNNING by default in production,
+# where the usage monitoring reads from. Defined only where the assets are: a
+# schedule whose selection matches no asset fails the tick.
+SUPERSET_APP_SCHEDULE_NAME = "superset_app_ingest_daily_schedule"
+superset_app_ingest_schedule = (
+    dg.ScheduleDefinition(
+        name=SUPERSET_APP_SCHEDULE_NAME,
+        target=dg.AssetSelection.assets(superset_app_assets),
+        cron_schedule="15 8 * * *",
+        execution_timezone="Etc/UTC",
+        # The backfill appends from the saved cursor, so a second run started
+        # while one is still loading would append the same rows again.
+        should_execute=no_run_in_flight(SUPERSET_APP_SCHEDULE_NAME),
+        default_status=(
+            dg.DefaultScheduleStatus.RUNNING
+            if DAGSTER_ENV == "production"
+            else dg.DefaultScheduleStatus.STOPPED
+        ),
+    )
+    if superset_app_assets
+    else None
+)
 
 
 posthog_events_ingest_schedule = dg.ScheduleDefinition(
@@ -423,14 +544,6 @@ tracking_logs_ingest_schedules = {
 OCW_CONTENT_SCHEDULE_NAME = "ocw_content_ingest_daily_schedule"
 # Defined in ocw_content_sensor, named here so the schedule can wait for its runs.
 OCW_CONTENT_SENSOR_NAME = "ocw_content_publish_sensor"
-# Carried by the sweep and by every course load. The run coordinator's
-# tag_concurrency_limits in ol-infrastructure (dagster_instance.yaml) caps runs
-# with this key at one, so a load requested while another is starting waits in
-# the queue. Loads no longer lose each other's state, so the cap is now what
-# keeps them from contending to commit to one Iceberg table. The in-flight checks
-# below only keep the sensor and schedule from requesting runs that would sit
-# there.
-OCW_CONTENT_RUN_TAGS = {"ocw/content_load": "true"}
 
 
 def ocw_content_run_in_flight(instance: dg.DagsterInstance) -> bool:
@@ -500,15 +613,19 @@ ocw_content_ingest_schedule = dg.ScheduleDefinition(
 # Canvas course files and text for MIT Learn's ContentFiles. The 00:00 export of
 # every course has landed by now, and the lakehouse's non_airbyte_staging_daily
 # follows at 06:00. A course that did not change costs its zip directory and
-# its pages and assignment settings, read to find what is published. Stopped
-# everywhere: the first load sends every published file through production Tika,
-# so it is started by hand.
+# its pages and assignment settings, read to find what is published. RUNNING by
+# default in production only, like the Canvas exports it reads. The first load,
+# which sent every published file through Tika, ran by hand on 2026-11-09.
 canvas_content_ingest_schedule = dg.ScheduleDefinition(
     name="canvas_content_ingest_daily_schedule",
     target=dg.AssetSelection.keys(["ol_warehouse_raw_data", canvas_content.RAW_TABLE]),
     cron_schedule="5 5 * * *",
     execution_timezone="Etc/UTC",
-    default_status=dg.DefaultScheduleStatus.STOPPED,
+    default_status=(
+        dg.DefaultScheduleStatus.RUNNING
+        if DAGSTER_ENV == "production"
+        else dg.DefaultScheduleStatus.STOPPED
+    ),
 )
 
 defs = dg.Definitions(
@@ -520,25 +637,34 @@ defs = dg.Definitions(
         podcast_rss_ingest_schedule,
         youtube_ingest_schedule,
         google_ads_ingest_schedule,
+        ga4_events_ingest_schedule,
+        search_console_ingest_schedule,
         see_ingest_schedule,
         news_events_ingest_schedule,
         keycloak_ingest_schedule,
+        *([superset_app_ingest_schedule] if superset_app_ingest_schedule else []),
         *([mitxonline_app_ingest_schedule] if mitxonline_app_ingest_schedule else []),
         *([xpro_app_ingest_schedule] if xpro_app_ingest_schedule else []),
+        *([mailgun_ingest_schedule] if mailgun_ingest_schedule else []),
+        *hubspot_ingest_schedules,
+        *([zendesk_ingest_schedule] if zendesk_ingest_schedule else []),
         *qa_first_app_database_schedules,
-        # posthog/s3 is `qa: omit` and edxorg/program_reports is `qa: mirror`,
-        # and both read production's landing zone, which QA cannot list.
-        # Leaving them out of QA, rather than relying on their STOPPED
-        # default, stops a tick someone started by hand: the PostHog one
-        # failed every hour.
+        # posthog/s3 and canvas/s3 are `qa: omit` and edxorg/program_reports
+        # is `qa: mirror`, and all three read production's landing zone, which
+        # QA cannot list. Leaving them out of QA, rather than relying on their
+        # STOPPED default, stops a tick someone started by hand: the PostHog
+        # one failed every hour.
         *(
-            [posthog_events_ingest_schedule, edxorg_program_reports_ingest_schedule]
+            [
+                posthog_events_ingest_schedule,
+                edxorg_program_reports_ingest_schedule,
+                canvas_content_ingest_schedule,
+            ]
             if DAGSTER_ENV != "qa"
             else []
         ),
         course_xml_blocks_ingest_schedule,
         *tracking_logs_ingest_schedules.values(),
         ocw_content_ingest_schedule,
-        canvas_content_ingest_schedule,
     ],
 )

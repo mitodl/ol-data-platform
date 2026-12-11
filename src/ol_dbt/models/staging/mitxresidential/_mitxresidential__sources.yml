@@ -13,16 +13,41 @@ sources:
     - name: id
       description: int, sequential ID representing a user on Residential MITx open
         edX platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: username
       description: str, unique username on the open edX platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: password
       description: str, hashed password
     - name: first_name
       description: str, user's first name
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: last_name
       description: str, user's last name
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: email
       description: str, user's email associated with their account
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: is_active
       description: boolean, used to soft delete users
     - name: is_staff
@@ -46,6 +71,11 @@ sources:
         courses) or org/course/run (for old-type courses)
     - name: user_id
       description: int, user ID on Residential MITx open edx platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: org
       description: str, course organization e.g. MITx
     - name: role
@@ -183,6 +213,11 @@ sources:
         courses) or org/course/run (for old-type courses)
     - name: user_id
       description: int, user ID on Residential MITx open edx platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: mode
       description: str, enrollment mode e.g. honor or audit
     - name: is_active
@@ -532,24 +567,64 @@ sources:
     columns:
     - name: phone_number
       description: str, the phone number of the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: mailing_address
       description: str, the mailing address of the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: location
       description: str, the location of the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: bio
       description: str, the description of the user
     - name: name
       description: str, the name of the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: user_id
       description: int, unique ID for each user on the MITx platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: language
       description: string, the language the user uses
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: profile_image_uploaded_at
       description: timestamp, the datetime when the user profile image was uploaded
     - name: gender
       description: str, the gender of the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: level_of_education
       description: str, the highest level of education of the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: id
       description: int, the auto-incremented ID for this table
     - name: meta
@@ -560,13 +635,33 @@ sources:
       description: str, the courseware the user is using
     - name: country
       description: str, the country the user is located in
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: year_of_birth
       description: int, the year the user was born
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: city
       description: str, the city the user is located in
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: state
       description: str, the state the user is located in
 
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
   - name: raw__mitx__openedx__mysql__course_groups_cohortmembership
     description: MITx open edX course group cohort memberships
     columns:
@@ -710,6 +805,11 @@ sources:
       description: int, the id representing the role of the user
     - name: user_id
       description: int, unique ID for each user on the MITx platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
 
   - name: raw__mitx__openedx__mysql__django_comment_client_role
     description: MITx open edX comment client role data
@@ -762,8 +862,18 @@ sources:
       description: boolean, whether the certificate has a distinction
     - name: user_id
       description: int, unique ID for each user on the MITx platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: name
       description: string, the name of the certificate
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: verify_uuid
       description: str, the unique identifier for certificate verification
     - name: course_id
@@ -847,6 +957,11 @@ sources:
         Some events are recorded with a blank username. This can occur when a user
         logs out, or the login session times out, while a browser window remains open.
         EdX recommends to ignore these events.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: context
       description: object, it includes member fields that provide contextual information.
         Common fields apply to all events are course_id, org_id, path, user_id. Other
@@ -870,6 +985,11 @@ sources:
         events do not include a session value.
     - name: ip
       description: str, IP address of the user who triggered the event
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: host
       description: str, the site visited by the user, e.g., lms.mitx.mit.edu
     - name: time
@@ -896,6 +1016,11 @@ sources:
       description: str, primary key in courseware_studentmodule
     - name: student_id
       description: str, reference user id in auth_user from open edX
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: course_id
       description: str, Open edX Course ID in the format course-v1:{org}+{course code}+{run_tag}
     - name: module_id
@@ -1078,11 +1203,26 @@ sources:
       description: int, the auto-incremented ID for this table
     - name: author_id
       description: int, foreign key to auth_user for the thread author
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: author_username
       description: str, username of the thread author
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: retired_username
       description: str, placeholder username left behind when the author has been
         retired
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: course_id
       description: str, Open edX Course ID in the format course-v1:{org}+{course code}+{run_tag}
     - name: title
@@ -1101,6 +1241,11 @@ sources:
       description: boolean, whether the thread has been closed to further replies
     - name: closed_by_id
       description: int, foreign key to auth_user for whoever closed the thread
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: close_reason_code
       description: str, reason code recorded when the thread was closed
     - name: pinned
@@ -1134,11 +1279,26 @@ sources:
         replies to. Null for a top-level response to the thread
     - name: author_id
       description: int, foreign key to auth_user for the comment author
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: author_username
       description: str, username of the comment author
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: retired_username
       description: str, placeholder username left behind when the author has been
         retired
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: course_id
       description: str, Open edX Course ID in the format course-v1:{org}+{course code}+{run_tag}
     - name: body
@@ -1174,6 +1334,11 @@ sources:
       description: int, the auto-incremented ID for this table
     - name: user_id
       description: int, foreign key to auth_user for the voter
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: vote
       description: int, +1 for an upvote and -1 for a downvote. Only upvotes occur
         in practice, since the Open edX forum UI does not offer a downvote
@@ -1213,6 +1378,11 @@ sources:
       description: int, the auto-incremented ID for this table
     - name: user_id
       description: int, foreign key to auth_user for whoever raised the flag
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: flagged_at
       description: timestamp, when the content was flagged
     - name: content_type_id
@@ -1232,6 +1402,11 @@ sources:
       description: int, the auto-incremented ID for this table
     - name: user_id
       description: int, foreign key to auth_user for whoever raised the flag
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: flagged_at
       description: timestamp, when the content was flagged
     - name: content_type_id

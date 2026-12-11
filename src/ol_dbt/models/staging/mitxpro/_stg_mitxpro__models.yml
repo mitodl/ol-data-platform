@@ -73,8 +73,18 @@ models:
     description: str, authorization code from cybersource payment
   - name: b2breceipt_bill_to_address_state
     description: str, address state from cybersource payment
+    config:
+      meta:
+        openmetadata:
+          tags:
+          - PII.NonSensitive
   - name: b2breceipt_bill_to_address_country
     description: str, address country from cybersource payment
+    config:
+      meta:
+        openmetadata:
+          tags:
+          - PII.NonSensitive
 
 - name: stg__mitxpro__app__postgres__b2becommerce_b2borderaudit
   columns:
@@ -1599,6 +1609,11 @@ models:
       context field.
     tests:
     - not_null
+    config:
+      meta:
+        openmetadata:
+          tags:
+          - PII.Sensitive
   - name: courserun_readable_id
     description: str, Open edX Course ID formatted as course-v1:{org}+{course number}+{run_tag}.
       Extracted from various fields - context.course_id, context.path, event_type
@@ -1973,6 +1988,94 @@ models:
     description: str, tsubheading for the page
   - name: cms_facultymemberspage_faculty
     description: json, json of the course or program faculty, contains name and description
+    tests:
+    - not_null
+    - json_array
+
+- name: stg__mitxpro__app__postgres__cms_courseoverviewpage
+  description: The overview section of a course or program page
+  columns:
+  - name: wagtail_page_id
+    description: int, wagtailcore_page record corresponding to the course overview
+      page
+    tests:
+    - not_null
+    - unique
+  - name: cms_courseoverviewpage_heading
+    description: str, heading of the section
+  - name: cms_courseoverviewpage_overview
+    description: str, rich text HTML of the overview. Blank means the page shows its
+      parent product page's description instead.
+
+- name: stg__mitxpro__app__postgres__cms_learningoutcomespage
+  description: The "what you will learn" section of a course or program page
+  columns:
+  - name: wagtail_page_id
+    description: int, wagtailcore_page record corresponding to the learning outcomes
+      page
+    tests:
+    - not_null
+    - unique
+  - name: cms_learningoutcomespage_heading
+    description: str, heading of the section
+  - name: cms_learningoutcomespage_subheading
+    description: str, rich text HTML shown above the outcomes
+  - name: cms_learningoutcomespage_outcomes
+    description: json, Wagtail StreamField of outcome blocks, each with the outcome's
+      text as value
+    tests:
+    - not_null
+    - json_array
+
+- name: stg__mitxpro__app__postgres__cms_whoshouldenrollpage
+  description: The "who should enroll" section of a course or program page
+  columns:
+  - name: wagtail_page_id
+    description: int, wagtailcore_page record corresponding to the who should enroll
+      page
+    tests:
+    - not_null
+    - unique
+  - name: cms_whoshouldenrollpage_heading
+    description: str, heading of the section
+  - name: cms_whoshouldenrollpage_items
+    description: json, Wagtail StreamField of item blocks, each with rich text HTML
+      as value
+    tests:
+    - not_null
+    - json_array
+
+- name: stg__mitxpro__app__postgres__cms_learningtechniquespage
+  description: The "how you will learn" section of a course or program page
+  columns:
+  - name: wagtail_page_id
+    description: int, wagtailcore_page record corresponding to the learning techniques
+      page
+    tests:
+    - not_null
+    - unique
+  - name: cms_learningtechniquespage_techniques
+    description: json, Wagtail StreamField of technique blocks, each with a heading,
+      a sub_heading and an image id in its value
+    tests:
+    - not_null
+    - json_array
+
+- name: stg__mitxpro__app__postgres__cms_usertestimonialspage
+  description: The learner testimonials section of a course or program page
+  columns:
+  - name: wagtail_page_id
+    description: int, wagtailcore_page record corresponding to the testimonials page
+    tests:
+    - not_null
+    - unique
+  - name: cms_usertestimonialspage_heading
+    description: str, heading of the section
+  - name: cms_usertestimonialspage_subhead
+    description: str, subheading of the section
+  - name: cms_usertestimonialspage_testimonials
+    description: json, Wagtail StreamField of testimonial blocks, each with the learner's
+      name and title, a quote and an image id in its value
     tests:
     - not_null
     - json_array
@@ -2787,6 +2890,37 @@ models:
       arguments:
         column_list: ["courserun_readable_id", "organization_id"]
 
+- name: stg__mitxpro__app__postgres__cms_wagtailcore_revision
+  description: Wagtail page revisions in the xPRO CMS
+  columns:
+  - name: wagtailcore_revision_id
+    description: int, primary key for wagtailcore_revision
+    tests:
+    - unique
+    - not_null
+  - name: wagtailcore_revision_content
+    description: str, content of the revision stored as a JSON string
+    tests:
+    - not_null
+  - name: user_id
+    description: int, foreign key to users_user representing the user who made the
+      revision
+  - name: wagtail_page_id
+    description: int, foreign key to wagtailcore_page representing the page being
+      revised
+    tests:
+    - not_null
+  - name: wagtail_page_title
+    description: str, title of the page being revised
+  - name: contenttype_id
+    description: int, foreign key to django_contenttype representing the type of page
+      being revised
+  - name: base_contenttype_id
+    description: int, foreign key to django_contenttype representing the base type
+      of page being revised
+  - name: wagtailcore_revision_created_on
+    description: str, ISO 8601 timestamp of when the revision was created
+
 unit_tests:
 - name: test_stg__mitxpro__openedx__api__course_structure_keeps_a_block_restored_by_a_later_retrieval
   description: >
@@ -2867,3 +3001,79 @@ unit_tests:
       coursestructure_content_hash: B, coursestructure_retrieved_at: '2026-10-03T00:00:00.000000Z'}
     - {courserun_readable_id: course-v1:xPRO+DSx+R1, coursestructure_block_id: b2,
       coursestructure_content_hash: B, coursestructure_retrieved_at: '2026-10-03T00:00:00.000000Z'}
+- name: test_stg__emeritus__api__bigquery__user_enrollments_keeps_the_latest_sync
+  description: >
+    a@ changed run with no new last-modified date. b@ has a newer last-modified
+    date in its older sync, which must not win. c@ replaced a name and the old
+    row stopped being sent. d@ has two names sent together, so both stay. Rows
+    with a blank email are told apart by first and last name, so one leaving the
+    export keeps its row, including two splits of one name (Ann Marie / Lee and
+    Ann / Marie Lee) and two rows with no last name.
+    e@ is sent twice by one sync, and the newer last-modified date wins.
+  model: stg__emeritus__api__bigquery__user_enrollments
+  given:
+  - input: source('ol_warehouse_raw_data', 'raw__emeritus__bigquery__api_enrollments')
+    rows:
+    - {_airbyte_extracted_at: 1, batch_id: B-1, email: a@x.test, first_name: Ann,
+      last_name: Lee, wrike_run_code: OLD, opportunity_last_modified_date: '2026-01-01
+        00:00:00'}
+    - {_airbyte_extracted_at: 2, batch_id: B-1, email: a@x.test, first_name: Ann,
+      last_name: Lee, wrike_run_code: NEW, opportunity_last_modified_date: '2026-01-01
+        00:00:00'}
+    - {_airbyte_extracted_at: 1, batch_id: B-1, email: b@x.test, first_name: Bo, last_name: Lee,
+      wrike_run_code: OLD, opportunity_last_modified_date: '2026-02-01 00:00:00'}
+    - {_airbyte_extracted_at: 2, batch_id: B-1, email: b@x.test, first_name: Bo, last_name: Lee,
+      wrike_run_code: NEW, opportunity_last_modified_date: '2026-01-01 00:00:00'}
+    - {_airbyte_extracted_at: 1, batch_id: B-1, email: c@x.test, first_name: Cy, last_name: Old,
+      wrike_run_code: NEW, opportunity_last_modified_date: '2026-01-01 00:00:00'}
+    - {_airbyte_extracted_at: 2, batch_id: B-1, email: C@x.test, first_name: Cy, last_name: New,
+      wrike_run_code: NEW, opportunity_last_modified_date: '2026-01-01 00:00:00'}
+    - {_airbyte_extracted_at: 2, batch_id: B-1, email: d@x.test, first_name: Di, last_name: One,
+      wrike_run_code: NEW, opportunity_last_modified_date: '2026-01-01 00:00:00'}
+    - {_airbyte_extracted_at: 2, batch_id: B-1, email: d@x.test, first_name: Di, last_name: Two,
+      wrike_run_code: NEW, opportunity_last_modified_date: '2026-01-01 00:00:00'}
+    - {_airbyte_extracted_at: 1, batch_id: B-1, email: (blank), first_name: Ed, last_name: Gone,
+      wrike_run_code: NEW, opportunity_last_modified_date: '2026-01-01 00:00:00'}
+    - {_airbyte_extracted_at: 2, batch_id: B-1, email: (blank), first_name: Flo, last_name: Sent,
+      wrike_run_code: NEW, opportunity_last_modified_date: '2026-01-01 00:00:00'}
+    - {_airbyte_extracted_at: 1, batch_id: B-1, email: (blank), first_name: Ann Marie,
+      last_name: Lee, wrike_run_code: NEW, opportunity_last_modified_date: '2026-01-01
+        00:00:00'}
+    - {_airbyte_extracted_at: 2, batch_id: B-1, email: (blank), first_name: Ann, last_name: Marie
+        Lee, wrike_run_code: NEW, opportunity_last_modified_date: '2026-01-01 00:00:00'}
+    - {_airbyte_extracted_at: 1, batch_id: B-1, email: (blank), first_name: Gus, last_name: null,
+      wrike_run_code: NEW, opportunity_last_modified_date: '2026-01-01 00:00:00'}
+    - {_airbyte_extracted_at: 2, batch_id: B-1, email: (blank), first_name: Hal, last_name: null,
+      wrike_run_code: NEW, opportunity_last_modified_date: '2026-01-01 00:00:00'}
+    - {_airbyte_extracted_at: 2, batch_id: B-1, email: e@x.test, first_name: Eve,
+      last_name: Lee, wrike_run_code: NEW, opportunity_last_modified_date: '2026-01-01
+        00:00:00', enrollment_type: older}
+    - {_airbyte_extracted_at: 2, batch_id: B-1, email: e@x.test, first_name: Eve,
+      last_name: Lee, wrike_run_code: NEW, opportunity_last_modified_date: '2026-02-01
+        00:00:00', enrollment_type: newer}
+  expect:
+    rows:
+    - {user_email: a@x.test, user_first_name: Ann, user_last_name: Lee, courserun_external_readable_id: NEW,
+      enrollment_type: null}
+    - {user_email: b@x.test, user_first_name: Bo, user_last_name: Lee, courserun_external_readable_id: NEW,
+      enrollment_type: null}
+    - {user_email: C@x.test, user_first_name: Cy, user_last_name: New, courserun_external_readable_id: NEW,
+      enrollment_type: null}
+    - {user_email: d@x.test, user_first_name: Di, user_last_name: One, courserun_external_readable_id: NEW,
+      enrollment_type: null}
+    - {user_email: d@x.test, user_first_name: Di, user_last_name: Two, courserun_external_readable_id: NEW,
+      enrollment_type: null}
+    - {user_email: null, user_first_name: Ed, user_last_name: Gone, courserun_external_readable_id: NEW,
+      enrollment_type: null}
+    - {user_email: null, user_first_name: Flo, user_last_name: Sent, courserun_external_readable_id: NEW,
+      enrollment_type: null}
+    - {user_email: null, user_first_name: Ann Marie, user_last_name: Lee, courserun_external_readable_id: NEW,
+      enrollment_type: null}
+    - {user_email: null, user_first_name: Ann, user_last_name: Marie Lee, courserun_external_readable_id: NEW,
+      enrollment_type: null}
+    - {user_email: null, user_first_name: Gus, user_last_name: null, courserun_external_readable_id: NEW,
+      enrollment_type: null}
+    - {user_email: null, user_first_name: Hal, user_last_name: null, courserun_external_readable_id: NEW,
+      enrollment_type: null}
+    - {user_email: e@x.test, user_first_name: Eve, user_last_name: Lee, courserun_external_readable_id: NEW,
+      enrollment_type: newer}

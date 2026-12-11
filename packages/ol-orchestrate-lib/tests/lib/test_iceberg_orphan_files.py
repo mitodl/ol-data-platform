@@ -92,18 +92,20 @@ def catalog(tmp_path: Path) -> SqlCatalog:
     return catalog
 
 
-def _expired_table(catalog: SqlCatalog, name: str = TABLE) -> Table:
+def _expired_table(
+    catalog: SqlCatalog, name: str = TABLE, database: str = DATABASE
+) -> Table:
     """Return a table overwritten three times with all but its head expired.
 
     Each overwrite replaces the data file, so after expiry the earlier data
     files, manifests and manifest lists are on disk and in no metadata.
     """
-    table = catalog.create_table(f"{DATABASE}.{name}", ROWS.schema)
+    table = catalog.create_table(f"{database}.{name}", ROWS.schema)
     for _ in range(3):
         table.overwrite(ROWS)
     table.overwrite(LATEST)
     table.maintenance.expire_snapshots().older_than(datetime.now(tz=UTC)).commit()
-    return catalog.load_table(f"{DATABASE}.{name}")
+    return catalog.load_table(f"{database}.{name}")
 
 
 def _run(catalog: SqlCatalog, store: LocalStore, **overrides: Any):
@@ -617,9 +619,18 @@ def _glue_table(table: Table, name: str) -> dict[str, Any]:
 
 
 class TestRemoveDatabaseOrphanFiles:
-    def _run(self, glue: FakeGlue, catalog: SqlCatalog, **overrides: Any):
+    def _run(
+        self,
+        glue: FakeGlue,
+        catalog: SqlCatalog,
+        database: str = DATABASE,
+        **overrides: Any,
+    ):
+        [result] = self._run_all(glue, catalog, databases=(database,), **overrides)
+        return result
+
+    def _run_all(self, glue: FakeGlue, catalog: SqlCatalog, **overrides: Any):
         kwargs: dict[str, Any] = {
-            "database": DATABASE,
             "min_age_days": MIN_AGE_DAYS,
             "now": NOW,
             "delete": False,
@@ -629,6 +640,47 @@ class TestRemoveDatabaseOrphanFiles:
         return remove_database_orphan_files(
             glue, lambda: catalog, LocalStore(), **(kwargs | overrides)
         )
+
+    def test_several_databases_share_one_glue_listing(
+        self, catalog: SqlCatalog
+    ) -> None:
+        catalog.create_namespace("staging")
+        raw = _expired_table(catalog)
+        staging = _expired_table(catalog, "stg__users", database="staging")
+        glue = FakeGlue(
+            {
+                DATABASE: [_glue_table(raw, TABLE)],
+                "staging": [_glue_table(staging, "stg__users")],
+                "mart": [],
+            }
+        )
+
+        results = self._run_all(
+            glue, catalog, databases=("staging", DATABASE, "mart"), delete=True
+        )
+
+        assert glue.fetches == 1
+        assert [r.database for r in results] == ["staging", DATABASE, "mart"]
+        assert [[t.table for t in r.examined] for r in results] == [
+            ["stg__users"],
+            [TABLE],
+            [],
+        ]
+        assert all(t.deleted_objects for r in results for t in r.examined)
+
+    def test_a_history_database_among_several_refuses_the_delete(
+        self, catalog: SqlCatalog
+    ) -> None:
+        glue = FakeGlue({DATABASE: [], "ol_warehouse_qa_history": []})
+
+        with pytest.raises(ValueError, match="history layer"):
+            self._run_all(
+                glue,
+                catalog,
+                databases=(DATABASE, "ol_warehouse_qa_history"),
+                delete=True,
+            )
+        assert glue.fetches == 0
 
     def test_a_delete_run_over_a_history_database_is_refused(
         self, catalog: SqlCatalog

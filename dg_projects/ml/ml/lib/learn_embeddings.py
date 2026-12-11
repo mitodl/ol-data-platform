@@ -13,11 +13,12 @@ to a model.
 
 import logging
 import uuid
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from functools import cache
 from pathlib import Path
+from typing import Any
 
 import polars as pl
 from ml.lib.learn_parity import QDRANT_BATCH_SIZE, LearnPoint
@@ -79,6 +80,22 @@ class ContentFileSource:
     waiting_runs_relation: str | None = None
 
     @property
+    def relations(self) -> tuple[str, ...]:
+        """Every integrations model the source is read from.
+
+        :rtype: tuple[str, ...]
+        """
+        return tuple(
+            relation
+            for relation in (
+                self.files_relation,
+                self.runs_relation,
+                self.waiting_runs_relation,
+            )
+            if relation is not None
+        )
+
+    @property
     def file_columns(self) -> tuple[str, ...]:
         """The files model's columns a document is built from.
 
@@ -109,14 +126,52 @@ CONTENT_FILE_COLUMNS = (
     "content",
     "file_type",
     "file_extension",
+    "extraction_status",
 )
+# The chunk payload fields every content-file model has a column for, named as
+# Learn's ContentFileSerializer names them. Learn writes every payload field,
+# null when the file has none, so these are written null too.
+CONTENT_FILE_PAYLOAD_COLUMNS = (
+    "edx_module_id",
+    "title",
+    "description",
+    "url",
+    "content_type",
+    "checksum",
+)
+
+
+def content_file_payload(row: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the payload fields of a content file from its files-model row.
+
+    ``platform`` is the serializer's object, with only its ``code`` here: Learn's
+    content-file search filters on ``platform.code``.
+
+    :param row: a files-model row joined to its run's ``platform_code``
+    :rtype: dict[str, Any]
+    """
+    return {
+        **{name: row[name] for name in CONTENT_FILE_PAYLOAD_COLUMNS},
+        "platform": {"code": row["platform_code"]},
+    }
+
+
+# A file whose text extraction failed: every content-file model keeps its row,
+# with null content, so a scoped prune does not unpublish it (Learn's failed_keys).
+FAILED_EXTRACTION = "failed"
 # The etl_sources the content-file models carry. Learn's platform code is the
 # PlatformType name its ETL sets (learning_resources/constants.py): one per source,
 # except xPRO, whose ETL maps each course's platform (XPRO_PLATFORM_TRANSFORM).
-# An Open edX file's source path is its path in the course export. An OCW file's
-# key is already its source's: the S3 prefix of its data.json in the live bucket,
-# and the OCW model has no source_path.
+# An Open edX or Canvas file's source path is its path in the course export. An
+# OCW file's key is already its source's: the S3 prefix of its data.json in the
+# live bucket, and the OCW model has no source_path.
 CONTENT_FILE_SOURCES = {
+    "canvas": ContentFileSource(
+        platform_code="canvas",
+        files_relation="integrations__learn__canvas_content_files",
+        runs_relation="integrations__learn__canvas_courses",
+        source_path_column="source_path",
+    ),
     "mitxonline": ContentFileSource(
         platform_code="mitxonline",
         files_relation="integrations__learn__content_files",
@@ -129,6 +184,13 @@ CONTENT_FILE_SOURCES = {
         files_relation="integrations__learn__ocw_content_files",
         runs_relation="integrations__learn__ocw_courses",
         source_path_column="key",
+    ),
+    "oll": ContentFileSource(
+        platform_code="oll",
+        files_relation="integrations__learn__content_files",
+        runs_relation="integrations__learn__oll_courses",
+        source_path_column="source_path",
+        waiting_runs_relation="integrations__learn__content_file_waiting_runs",
     ),
     "xpro": ContentFileSource(
         platform_code=None,
@@ -285,7 +347,11 @@ def strategies_for_run(
 
 
 def content_file_documents(
-    etl_source: str, files: pl.DataFrame, runs: pl.DataFrame
+    etl_source: str,
+    files: pl.DataFrame,
+    runs: pl.DataFrame,
+    *,
+    with_payload: bool = False,
 ) -> tuple[list[Document], int]:
     """Return content files as documents keyed by their path in the source.
 
@@ -298,9 +364,12 @@ def content_file_documents(
 
     :param etl_source: the source the files are from
     :param files: rows of the source's content-file model, with its
-        :attr:`ContentFileSource.file_columns`
+        :attr:`ContentFileSource.file_columns`, and
+        ``CONTENT_FILE_PAYLOAD_COLUMNS`` when ``with_payload`` is set
     :param runs: ``run_id``, ``readable_id`` (the run's resource) and
         ``platform_code`` rows, from :meth:`ContentFileSource.run_resources`
+    :param with_payload: put the payload fields the files model has in each
+        document's metadata, for the Qdrant projection
     :returns: the documents, and how many files had no resource
     :rtype: tuple[list[Document], int]
     :raises ValueError: when a run has more than one resource
@@ -327,6 +396,7 @@ def content_file_documents(
             platform_code=row["platform_code"],
             file_type=row["file_type"],
             file_extension=row["file_extension"],
+            payload=content_file_payload(row) if with_payload else {},
         ).to_document()
         for row in matched.iter_rows(named=True)
     ]
@@ -395,6 +465,40 @@ def chunk_frame(
         for document, row in chunk_documents(documents, chunker)
     ]
     return pl.DataFrame(rows, schema=CHUNK_SCHEMA)
+
+
+def carried_chunks(
+    failed: Sequence[Document],
+    stored: pl.DataFrame | None,
+    chunker_ids: Collection[str],
+) -> pl.DataFrame:
+    """Return the stored chunks of files whose text extraction failed.
+
+    A failed extraction says nothing about a file's text, so its chunks stay as
+    the last extraction left them, as Learn keeps a failed file's ContentFile and
+    its points. Without this, a rebuild drops the file's chunks and vectors while
+    Learn still serves it. The point id is computed again from the file's current
+    document, so it follows the file's resource and key. A chunker no longer
+    active keeps no chunks.
+
+    :param failed: the documents of the files whose extraction failed
+    :param stored: the partition's rows of the chunk table, ``None`` before it
+        exists
+    :param chunker_ids: the active chunkers' ids
+    :returns: the stored chunk rows of the failed files, in ``CHUNK_SCHEMA``
+    :rtype: pl.DataFrame
+    """
+    by_key = {document.doc_key: document for document in failed}
+    if stored is None or not by_key:
+        return pl.DataFrame(schema=CHUNK_SCHEMA)
+    kept = stored.filter(
+        pl.col("doc_key").is_in(list(by_key))
+        & pl.col("chunker_id").is_in(list(chunker_ids))
+    )
+    point_ids = [point_id(by_key[row.doc_key], row) for _, row in stored_chunks(kept)]
+    return kept.with_columns(pl.Series("point_id", point_ids, pl.String)).select(
+        CHUNK_SCHEMA.names()
+    )
 
 
 def sibling_runs(runs: pl.DataFrame, run: str) -> list[str]:

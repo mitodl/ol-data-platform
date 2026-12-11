@@ -16,19 +16,19 @@ with source as (
             as courserun_instructors
         , case
             when lower(course_start) = 'null' then null
-            else {{ cast_timestamp_to_iso8601('course_start') }}
+            else {{ cast_timestamp_to_iso8601('course_start', null_when="lower({}) = 'null'") }}
         end as courserun_start_on
         , case
             when lower(course_end) = 'null' then null
-            else {{ cast_timestamp_to_iso8601('course_end') }}
+            else {{ cast_timestamp_to_iso8601('course_end', null_when="lower({}) = 'null'") }}
         end as courserun_end_on
         , case
             when lower(enrollment_start) = 'null' then null
-            else {{ cast_timestamp_to_iso8601('enrollment_start') }}
+            else {{ cast_timestamp_to_iso8601('enrollment_start', null_when="lower({}) = 'null'") }}
         end as courserun_enrollment_start_on
         , case
             when lower(enrollment_end) = 'null' then null
-            else {{ cast_timestamp_to_iso8601('enrollment_end') }}
+            else {{ cast_timestamp_to_iso8601('enrollment_end', null_when="lower({}) = 'null'") }}
         end as courserun_enrollment_end_on
     from most_recent_source
 )

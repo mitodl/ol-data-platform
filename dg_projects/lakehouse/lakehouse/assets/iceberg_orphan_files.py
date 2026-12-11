@@ -18,9 +18,9 @@ what the table's metadata can still reach (see
   ``incremental`` model keeps its directory, so its expired snapshots' files
   stay inside it (14.2 TB eligible in production staging, measured
   2026-11-16). It deletes where
-  :data:`ICEBERG_DBT_LAYER_ORPHAN_FILES_DELETE_ENVIRONMENTS` says so, and that
-  set is empty until a person has read an in-cluster report. The staging bucket
-  is versioned with a 30-day noncurrent expiry.
+  :data:`ICEBERG_DBT_LAYER_ORPHAN_FILES_DELETE_ENVIRONMENTS` says so (QA and
+  production). Every bucket holding a dbt-layer table is versioned with a
+  30-day noncurrent expiry.
 
 Both report everywhere they run. An environment is added to a delete set after
 a person has read a report for it.
@@ -68,6 +68,7 @@ DBT_LAYERS = (
     "external",
     "integrations",
     "migration",
+    "platform_usage",
 )
 DBT_LAYER_GLUE_DATABASES = tuple(
     f"ol_warehouse_{WAREHOUSE_ENV}_{layer}" for layer in DBT_LAYERS
@@ -78,7 +79,12 @@ DBT_LAYER_GLUE_DATABASES = tuple(
 ICEBERG_ORPHAN_FILES_DELETE_ENVIRONMENTS: frozenset[str] = frozenset(
     {"qa", "production"}
 )
-ICEBERG_DBT_LAYER_ORPHAN_FILES_DELETE_ENVIRONMENTS: frozenset[str] = frozenset()
+# QA from 2026-11-23, after its 2026-11-22 report (run 1c67ce16) and production's
+# (run 31da8636) were read. Production after QA's 2026-11-29 delete run
+# (16c986c3) came back with error count 0 on every database.
+ICEBERG_DBT_LAYER_ORPHAN_FILES_DELETE_ENVIRONMENTS: frozenset[str] = frozenset(
+    {"qa", "production"}
+)
 
 # The floor has to exceed the longest time a writer holds a file before the
 # commit that references it. A delete run refuses to start unless the Dagster
@@ -228,22 +234,20 @@ def _orphan_file_pass(
         if config.delete
         else None
     )
-    results: list[DatabaseOrphanFiles] = []
-    for database in databases:
-        result = remove_database_orphan_files(
-            glue,
-            get_glue_catalog,
-            S3ObjectStore(s3),
-            database=database,
-            min_age_days=config.min_age_days,
-            now=datetime.now(UTC),
-            delete=config.delete,
-            workers=ICEBERG_ORPHAN_FILES_WORKERS,
-            record_deletion=manifests,
-            logger=context.log,
-        )
+    results = remove_database_orphan_files(
+        glue,
+        get_glue_catalog,
+        S3ObjectStore(s3),
+        databases=databases,
+        min_age_days=config.min_age_days,
+        now=datetime.now(UTC),
+        delete=config.delete,
+        workers=ICEBERG_ORPHAN_FILES_WORKERS,
+        record_deletion=manifests,
+        logger=context.log,
+    )
+    for result in results:
         _log_summary(context, result, manifests)
-        results.append(result)
 
     named = ", ".join(databases)
     examined = [t for result in results for t in result.examined]

@@ -11,6 +11,7 @@ from dagster import (
     AssetExecutionContext,
     AssetSpec,
     AutomationCondition,
+    Config,
     OpExecutionContext,
     build_column_schema_change_checks,
     job,
@@ -27,6 +28,7 @@ from dagster_dbt import (
 from dagster_dbt.asset_utils import DAGSTER_DBT_UNIQUE_ID_METADATA_KEY
 from ol_orchestrate.lib.automation_policies import dbt_upstream_or_code_changes
 from ol_orchestrate.lib.constants import DAGSTER_ENV
+from pydantic import Field
 
 from lakehouse.lib.dbt_environment import (
     DATA_LAKE_ENV,
@@ -34,9 +36,11 @@ from lakehouse.lib.dbt_environment import (
     DBT_TARGET,
     SKIP_UNIT_TESTS_ARGS,
     STARROCKS_IS_LOCAL,
+    dbt_cli_vars,
     dbt_manifest_target_path,
     dbt_target_reads_vault_login,
 )
+from lakehouse.lib.history_load_guard import allowed_delete_snapshots
 from lakehouse.lib.keyset_snapshots import (
     dbt_automation_condition,
     snapshot_keyset_key,
@@ -100,14 +104,26 @@ def dbt_credentials(starrocks: StarRocksResource) -> AbstractContextManager[None
     )
 
 
-def dbt_dev_vars() -> list[str]:
-    """Return the ``--vars`` that point a dev invocation at the developer's schemas.
+def dbt_vars(**extra: Any) -> list[str]:
+    """Return the ``--vars`` for an invocation in this environment (`dbt_cli_vars`)."""
+    return dbt_cli_vars(extra, DAGSTER_ENV, os.getenv("DBT_SCHEMA_SUFFIX", "dev"))
 
-    Empty outside dev, where the target's own schemas are the real ones.
-    """
-    if DAGSTER_ENV != "dev":
-        return []
-    return ["--vars", f"schema_suffix: {os.getenv('DBT_SCHEMA_SUFFIX', 'dev')}"]
+
+class DbtBuildConfig(Config):
+    """Run config for one dbt build, never a default."""
+
+    raw_history_allow_deletes: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Raw history snapshots (or their raw tables) whose delete guard this "
+            "run lets through, for a deliberate mass delete such as a loader "
+            "cutover. Each has to be a delete-recording snapshot the run builds. "
+            "Compare the guard's logged count with the expected deletes first. "
+            "Run this before rerunning the load check with allow_short: a "
+            "passing check starts an automation run without this config, which "
+            "the guard fails."
+        ),
+    )
 
 
 # Built once and reused rather than reconstructed for every dbt node. None
@@ -177,6 +193,16 @@ def _surrogate_key_drift(
     return detect_drift(manifest, previous)
 
 
+def _selected_unique_ids(context: AssetExecutionContext) -> set[str]:
+    """Return the dbt unique ids of the nodes this run selects."""
+    return {
+        context.assets_def.get_asset_spec(key).metadata[
+            DAGSTER_DBT_UNIQUE_ID_METADATA_KEY
+        ]
+        for key in context.selected_asset_keys
+    }
+
+
 def _stale_descendant_test_args(context: AssetExecutionContext) -> list[str]:
     """``--exclude`` the tests this run would hold against tables it is not building.
 
@@ -192,12 +218,7 @@ def _stale_descendant_test_args(context: AssetExecutionContext) -> list[str]:
     """
     if not context.is_subset:
         return []
-    selected = {
-        context.assets_def.get_asset_spec(key).metadata[
-            DAGSTER_DBT_UNIQUE_ID_METADATA_KEY
-        ]
-        for key in context.selected_asset_keys
-    }
+    selected = _selected_unique_ids(context)
     test_names = (
         stale_descendant_test_names
         if DBT_AUTOMATION_ENABLED
@@ -216,6 +237,28 @@ def _stale_descendant_test_args(context: AssetExecutionContext) -> list[str]:
         ", ".join(tests),
     )
     return ["--exclude", " ".join(tests)]
+
+
+def _allow_deletes_vars(
+    context: AssetExecutionContext, config: DbtBuildConfig
+) -> dict[str, list[str]]:
+    """Return the ``raw_history_allow_deletes`` var for this run, or nothing.
+
+    Resolved against the snapshots the run selects, so a name that would allow
+    nothing fails the run before dbt starts.
+    """
+    if not config.raw_history_allow_deletes:
+        return {}
+    nodes = json.loads(dbt_project.manifest_path.read_text())["nodes"]
+    snapshots = allowed_delete_snapshots(
+        config.raw_history_allow_deletes,
+        [nodes[unique_id] for unique_id in _selected_unique_ids(context)],
+    )
+    context.log.warning(
+        "Letting raw_history_delete_guard pass this run's deletes for: %s",
+        ", ".join(snapshots),
+    )
+    return {"raw_history_allow_deletes": snapshots}
 
 
 def _models_built_by(invocation: DbtCliInvocation) -> set[str]:
@@ -256,8 +299,15 @@ def _repair_surrogate_key_drift(  # noqa: PLR0913
     Invoked without a Dagster context so it emits no second materialization for
     assets the main build already reported, and so its explicit ``--select``
     is not merged with the context's own selection.
+
+    Without automation the repair refreshes only models the main build built,
+    so it excludes the same tests the main build did:
+    otherwise dbt's eager test selection runs relationships tests attached to
+    models no job builds there, e.g. tfact_enrollment_order's test on
+    tfact_enrollment. With automation it refreshes facts outside the run, whose
+    own tests that exclusion would drop, so it runs them all.
     """
-    models, complete = drift.resolved_against(built)
+    models, complete = drift.resolved_against(built, automated=DBT_AUTOMATION_ENABLED)
     if models:
         context.log.info(
             "Surrogate-key drift since the last build -- rebuilding the affected "
@@ -267,15 +317,31 @@ def _repair_surrogate_key_drift(  # noqa: PLR0913
         )
         with dbt_credentials(starrocks):
             repair = dbt.cli(
-                full_refresh_build_args(models, build_vars), raise_on_error=True
+                [
+                    *full_refresh_build_args(models, build_vars),
+                    *(
+                        []
+                        if DBT_AUTOMATION_ENABLED
+                        else _stale_descendant_test_args(context)
+                    ),
+                ],
+                raise_on_error=True,
             )
         repair.wait()
+    unbuilt = sorted(set(drift.models) - set(models))
+    if complete and unbuilt:
+        context.log.warning(
+            "Surrogate-key drift left unrepaired in models this job does not build, "
+            "recorded as handled because no automation will build them: %s. "
+            "Build them with --full-refresh, not incrementally.",
+            ", ".join(unbuilt),
+        )
     if not complete:
         context.log.warning(
             "This run did not build every model the surrogate-key drift touches, so "
             "the key state is not being recorded -- the next run will re-detect and "
-            "finish the repair. Outstanding: %s",
-            ", ".join(sorted(set(drift.models) - built)) or "the re-keyed model itself",
+            "finish the repair. Re-keyed models it did not build: %s",
+            ", ".join(sorted({f.ancestor for f in drift.findings} - built)),
         )
     return complete
 
@@ -392,11 +458,12 @@ def upload_build_artifacts_best_effort(
 )
 def full_dbt_project(
     context: AssetExecutionContext,
+    config: DbtBuildConfig,
     dbt: DbtCliResource,
     dbt_s3_artifacts: DbtS3ArtifactsResource,
     starrocks: StarRocksResource,
 ):
-    build_vars = dbt_dev_vars()
+    build_vars = dbt_vars(**_allow_deletes_vars(context, config))
 
     drift = _surrogate_key_drift(context, dbt_s3_artifacts)
 

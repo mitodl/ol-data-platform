@@ -15,6 +15,10 @@ table_prefix: raw__mitxonline__openedx__mysql__
 dlt:
   source_module: ol_dlt.sources.edxapp
   write_disposition: replace
+  # Airbyte syncs it more often than daily, so staging is built after each
+  # load (dlt_staging_automation_sensor) once the unit is `loader: dlt`.
+  # Until then its Airbyte sync_and_stage job builds staging.
+  staging: after_load
 airbyte:
   source_kind: source-mysql
   replication_method: cursor
@@ -58,6 +62,7 @@ airbyte:
     - django_content_type
     - edxval_coursevideo
     - edxval_video
+    - external_user_ids_externalid
     - forum_abuseflagger
     - forum_comment
     - forum_commentthread
@@ -357,6 +362,17 @@ tables:
   primary_key:
   - - id
   modeled: true
+# Selected on the connection since 2026-11-30 (Glue created the table then).
+# Maps learners to the external ids Open edX issues per id type. Nothing models
+# it, so the dlt source does not load it and the cutover leaves the Airbyte
+# table in place.
+- name: external_user_ids_externalid
+  raw_table: raw__mitxonline__openedx__mysql__external_user_ids_externalid
+  sync_mode: full_refresh_overwrite
+  namespace: edxapp
+  primary_key:
+  - - id
+  modeled: false
 - name: forum_abuseflagger
   raw_table: raw__mitxonline__openedx__mysql__forum_abuseflagger
   sync_mode: full_refresh_overwrite

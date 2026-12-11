@@ -36,9 +36,13 @@ from ol_dlt.sources import (
     edxapp,
     edxorg_program_reports,
     edxorg_s3,
+    ga4_api,
+    ga4_events,
     google_ads,
+    hubspot,
     keycloak,
     learn_ai_app,
+    mailgun,
     medium,
     micromasters_app,
     mit_climate,
@@ -50,12 +54,17 @@ from ol_dlt.sources import (
     ocw_studio_app,
     oll,
     openlearning,
+    ovs_app,
     podcast_rss,
     posthog_events,
+    search_console,
+    search_console_api,
     see,
+    superset_app,
     tracking_logs,
     xpro_app,
     youtube,
+    zendesk,
 )
 from ol_dlt.sources.google_ads import history as google_ads_history
 from ol_orchestrate.lib.constants import DAGSTER_ENV, EDXORG_DB_TABLES
@@ -63,10 +72,45 @@ from ol_orchestrate.lib.failures import with_failure_hooks
 
 from data_loading.defs.ingestion.translators import (
     EdxorgDltTranslator,
-    KeysetDltTranslator,
     RawDataDltTranslator,
 )
-from ol_dlt import keyset
+
+# A run tagged ol/dlt_refresh=<loader name> (e.g. podcast_rss_ingest) drops the
+# tables that loader loads in the run, with their dlt schema and state, before
+# loading them again. That's how a table changes its primary key: dlt keeps the
+# old key columns' hints in its stored schema, so the next load fails on them.
+# Raw history should have run on the table first, since the drop loses the rows
+# the source no longer returns. The tag names the loader, and the run may select
+# nothing but that loader's assets: each step checks the whole run before it
+# drops anything, so a mixed run fails in every tagged step whatever order the
+# steps run in. Only build_ingest_assets loaders read the tag.
+DLT_REFRESH_TAG = "ol/dlt_refresh"
+
+
+def dlt_refresh(context: AssetExecutionContext, loader: str) -> dict[str, str]:
+    """Return the ``refresh`` argument a run's tag asks dlt for, if any.
+
+    :param loader: The name of the loader running in this step.
+    :raises ValueError: The tag names a different loader, or the run selects
+        assets outside this loader.
+    """
+    value = context.run.tags.get(DLT_REFRESH_TAG)
+    if value is None:
+        return {}
+    if value != loader:
+        msg = f"{DLT_REFRESH_TAG}={value!r} names another loader, not {loader!r}"
+        raise ValueError(msg)
+    others = (
+        set(context.job_def.asset_layer.executable_asset_keys) - context.assets_def.keys
+    )
+    if others:
+        names = sorted(key.to_user_string() for key in others)
+        msg = f"{DLT_REFRESH_TAG}={value!r} run also selects {names}"
+        raise ValueError(msg)
+    context.log.warning(
+        "%s=%s: dropping this run's tables first", DLT_REFRESH_TAG, value
+    )
+    return {"refresh": "drop_resources"}
 
 
 def build_ingest_assets(
@@ -88,7 +132,9 @@ def build_ingest_assets(
     def _assets(
         context: AssetExecutionContext, dlt: DagsterDltResource
     ) -> Iterable[Any]:
-        yield from dlt.run(context=context, dlt_source=source)
+        yield from dlt.run(
+            context=context, dlt_source=source, **dlt_refresh(context, name)
+        )
 
     return _assets
 
@@ -243,26 +289,34 @@ keycloak_assets = build_ingest_assets(
     source=keycloak.build_source(),
     pipeline=keycloak.keycloak_pipeline,
 )
-# Environments where dlt owns the MITx Online app-database load.
+# Environments that read their own Superset's metadata database. The source
+# reads SUPERSET_APP_DB_HOST when the code location loads, and a deployed profile
+# raises without it, so ol-infrastructure sets the host (the Dagster stack's
+# data_loading_superset_stack) before an image with this source deploys. `dev` is
+# absent because local-dev runs no Superset.
+SUPERSET_APP_DLT_ENVIRONMENTS = frozenset({"ci", "qa", "production"})
+
+superset_app_assets = (
+    build_ingest_assets(
+        name="superset_app_ingest",
+        source=superset_app.build_source(),
+        pipeline=superset_app.superset_app_pipeline,
+    )
+    if DAGSTER_ENV in SUPERSET_APP_DLT_ENVIRONMENTS
+    else None
+)
+# Environments where dlt owns the MITx Online app-database load: all of them
+# since the production cutover (INGESTION_INVENTORY_SPEC.md "10.5 The per-unit
+# cutover recipe"). Production joined only after the Airbyte connection "MITx
+# Online Production App DB → S3 Data Lake" was paused and the lakehouse pods
+# restarted. Lakehouse builds an asset for every active connection whose
+# name ends in "S3 Data Lake", keyed exactly as these dlt assets are, so while
+# the connection was active the two would have claimed one asset key and written
+# one Iceberg table.
 #
-# Production is deliberately absent, and it is not a preference. The Airbyte
-# connection "MITx Online Production App DB → S3 Data Lake" still loads that
-# unit there, and the lakehouse code location builds one asset per stream keyed
-# ol_warehouse_raw_data/raw__mitxonline__app__postgres__<table> -- byte-for-byte
-# the keys these dlt assets produce (definitions.py:182, and dagster_airbyte
-# keys on stream_prefix + stream_name). Registering both is a duplicate asset
-# key across two code locations, and two loaders writing one Iceberg table.
-#
-# QA has nothing to collide with: per the 2026-08-28 Airbyte snapshot its
-# connection is named "MITx Online QA Application DB → OL S3 Glue Data Lake -
-# QA", which the lakehouse selector (endswith "s3 data lake") drops, and it
-# still points at the legacy Glue destination that was never migrated to
-# Iceberg. That is why QA raw for this unit is frozen at 2025-01-19 despite the
-# connection being enabled, and it is what RFC 12711 step 8 exists to fix.
-#
-# Add "production" here in the SAME change that disables the Airbyte connection
-# and flips the inventory unit to `loader: dlt`. Never before.
-MITXONLINE_APP_DLT_ENVIRONMENTS = frozenset({"dev", "ci", "qa"})
+# Production reads the MITx Online RDS read replica: ol-infrastructure's Dagster
+# stack sets MITXONLINE_APP_DB_HOST to the app stack's rds_replica_host there.
+MITXONLINE_APP_DLT_ENVIRONMENTS = frozenset({"dev", "ci", "qa", "production"})
 
 mitxonline_app_assets = (
     build_ingest_assets(
@@ -273,20 +327,14 @@ mitxonline_app_assets = (
     if DAGSTER_ENV in MITXONLINE_APP_DLT_ENVIRONMENTS
     else None
 )
-# Environments where dlt owns the xPro app-database load. Production is absent
-# for the reason MITXONLINE_APP_DLT_ENVIRONMENTS gives: the Airbyte connection
-# "xPro Production App DB → S3 Data Lake" still loads the unit there under the
-# same asset keys.
+# Environments where dlt owns the xPro app-database load: all of them since the
+# production cutover, which joined only after the Airbyte connection "xPro
+# Production App DB → S3 Data Lake" was paused and the lakehouse pods restarted,
+# for the reason MITXONLINE_APP_DLT_ENVIRONMENTS gives.
 #
-# QA is different from MITx Online in one respect. QA_DATA_TOPOLOGY_SPEC.md §7
-# measured the QA xPro connection on 2026-09-17 as active on the Iceberg
-# destination with no jobs, so the lakehouse selector (endswith "s3 data lake")
-# may match it. That connection has to be deleted in QA Airbyte before this
-# deploys there, or the lakehouse code location claims the same keys.
-#
-# Add "production" in the SAME change that disables the Airbyte connection and
-# flips the inventory unit to `loader: dlt`.
-XPRO_APP_DLT_ENVIRONMENTS = frozenset({"dev", "ci", "qa"})
+# Production reads the xPro RDS read replica: ol-infrastructure's Dagster stack
+# sets XPRO_APP_DB_HOST to the app stack's rds_replica_host there.
+XPRO_APP_DLT_ENVIRONMENTS = frozenset({"dev", "ci", "qa", "production"})
 
 xpro_app_assets = (
     build_ingest_assets(
@@ -327,6 +375,7 @@ QA_FIRST_APP_DATABASES: dict[str, tuple[Callable[[], Any], Any]] = {
         micromasters_app.build_source,
         micromasters_app.micromasters_app_pipeline,
     ),
+    "ovs_app": (ovs_app.build_source, ovs_app.ovs_app_pipeline),
     **{
         spec.name: (
             edxapp.source_builder(deployment),
@@ -346,41 +395,56 @@ qa_first_app_database_assets: dict[str, AssetsDefinition] = (
     if DAGSTER_ENV in QA_FIRST_APP_DATABASE_ENVIRONMENTS
     else {}
 )
-# Keys-only reads of the MITx Online app database (ol_dlt.keyset), for the
-# history snapshots and staging to tell deleted keys from live ones. Each keyset
-# runs after every load of its raw table where MITXONLINE_APP_KEYSET_AUTOMATED
-# (keyset_automation.py), and by hand elsewhere.
-#
-# Production reads the MITx Online RDS read replica: ol-infrastructure's Dagster
-# stack sets MITXONLINE_APP_DB_HOST to the app stack's rds_replica_host there.
-# The keyset tables have no Airbyte counterpart, so unlike mitxonline_app_assets
-# these keys do not collide with the lakehouse location's. Staging and the
-# history snapshots read a production keyset only once the unit's
-# history.keyset_lakes names production.
-MITXONLINE_APP_KEYSET_ENVIRONMENTS = frozenset({"dev", "ci", "qa", "production"})
-MITXONLINE_APP_KEYSET_UNIT = "mitxonline/app_postgres"
-# Where the keysets run after every load and carry a freshness policy at the
-# unit's stale-keyset age. In production a raw table's load is its Airbyte sync
-# in the lakehouse location. The first production sweep on the replica read all
-# 29 tables in 39 s (run 6f864f0b, 2026-11-18), against a 6 h load interval.
-MITXONLINE_APP_KEYSET_AUTOMATION_ENVIRONMENTS = frozenset({"qa", "production"})
-MITXONLINE_APP_KEYSET_AUTOMATED = (
-    DAGSTER_ENV in MITXONLINE_APP_KEYSET_AUTOMATION_ENVIRONMENTS
-)
+# Environments where dlt loads the Mailgun account (inventory unit mailgun/api).
+# Production joined at the cutover, after the Airbyte connection "Mailgun → S3
+# Data Lake" was archived and deleted. QA is absent because the unit is
+# `qa: omit`, and `dev` because it is `strategies.local: fixture`.
+MAILGUN_DLT_ENVIRONMENTS = frozenset({"ci", "production"})
 
-mitxonline_app_keyset_assets = (
+mailgun_assets = (
     build_ingest_assets(
-        name="mitxonline_app_keyset",
-        source=keyset.build_unit_keyset_source(MITXONLINE_APP_KEYSET_UNIT),
-        pipeline=keyset.unit_keyset_pipeline(MITXONLINE_APP_KEYSET_UNIT),
-        translator=KeysetDltTranslator(
-            max_age_hours=keyset.inventory_keyset_max_age_hours(
-                MITXONLINE_APP_KEYSET_UNIT
-            ),
-            automated=MITXONLINE_APP_KEYSET_AUTOMATED,
-        ),
+        name="mailgun_ingest",
+        source=mailgun.build_source(),
+        pipeline=mailgun.mailgun_pipeline,
     )
-    if DAGSTER_ENV in MITXONLINE_APP_KEYSET_ENVIRONMENTS
+    if DAGSTER_ENV in MAILGUN_DLT_ENVIRONMENTS
+    else None
+)
+# Environments where dlt loads the HubSpot portals (inventory units
+# mitxonline/hubspot and xpro/hubspot). Production reads each portal's private
+# app token from Vault (secret-data/pipelines/hubspot, written by
+# ol-infrastructure's dagster stack). The dlt tables have names of their own, so
+# unlike Mailgun nothing here collides with the Airbyte connections' assets, and
+# the Airbyte tables that hold rows stay frozen as the archive (retired.yml).
+# QA is absent because both units are `qa: omit`, and `dev` because they are
+# `strategies.local: fixture`.
+HUBSPOT_DLT_ENVIRONMENTS = frozenset({"ci", "production"})
+
+hubspot_assets = (
+    {
+        deployment: build_ingest_assets(
+            name=f"hubspot_{deployment}_ingest",
+            source=hubspot.build_source(deployment),
+            pipeline=pipeline,
+        )
+        for deployment, pipeline in hubspot.HUBSPOT_PIPELINES.items()
+    }
+    if DAGSTER_ENV in HUBSPOT_DLT_ENVIRONMENTS
+    else {}
+)
+# Environments where dlt loads Zendesk Support (inventory unit zendesk/api).
+# Production since its cutover from the Airbyte connection "Zendesk Support → S3
+# Data Lake", which is paused. QA mirrors production (`qa: mirror`), and `dev` is
+# `strategies.local: fixture`.
+ZENDESK_DLT_ENVIRONMENTS = frozenset({"ci", "production"})
+
+zendesk_assets = (
+    build_ingest_assets(
+        name="zendesk_ingest",
+        source=zendesk.build_source(),
+        pipeline=zendesk.zendesk_pipeline,
+    )
+    if DAGSTER_ENV in ZENDESK_DLT_ENVIRONMENTS
     else None
 )
 see_assets = build_ingest_assets(
@@ -610,6 +674,60 @@ def drain(
         )
 
 
+# Carried by the sweep and by every course load. The run coordinator's
+# tag_concurrency_limits in ol-infrastructure (dagster_instance.yaml) caps runs
+# with this key at one, so a load requested while another is starting waits in
+# the queue. Loads no longer lose each other's state, so the cap is now what
+# keeps them from contending to commit to one Iceberg table. The in-flight checks
+# in schedules only keep the sensor and schedule from requesting runs that would sit
+# there.
+OCW_CONTENT_RUN_TAGS = {"ocw/content_load": "true"}
+
+# A run tag that reads courses again whether or not they changed, e.g. after an
+# extraction setting changed. On ocw_course_content_load it is "true" and forces
+# the run's partitions. On canvas_content_ingest it lists course ids, separated
+# by commas, and the run reads only those. A forced run reads each course once:
+# the source takes it out of the set it was given once it is read. A forced OCW
+# run without the OCW_CONTENT_RUN_TAGS queue tag fails.
+FORCE_REREAD_TAG = "ol/force_reread"
+
+
+def forced_canvas_courses(context: AssetExecutionContext) -> set[str] | None:
+    """Return the Canvas course ids a run's tag forces, or None.
+
+    :raises ValueError: The tag names no course.
+    """
+    value = context.run.tags.get(FORCE_REREAD_TAG)
+    if value is None:
+        return None
+    courses = {course_id.strip() for course_id in value.split(",") if course_id.strip()}
+    if not courses:
+        msg = f"{FORCE_REREAD_TAG} names no Canvas course ids: {value!r}"
+        raise ValueError(msg)
+    context.log.info("Forcing %s Canvas courses: %s", len(courses), sorted(courses))
+    return courses
+
+
+def forced_ocw_courses(
+    context: AssetExecutionContext, courses: list[str]
+) -> set[str] | None:
+    """Return the OCW courses a run's tag forces: all of its partitions, or None.
+
+    :raises ValueError: The tag is not "true", or the run lacks the queue tag.
+    """
+    value = context.run.tags.get(FORCE_REREAD_TAG)
+    if value is None:
+        return None
+    if value.lower() != "true":
+        msg = f"{FORCE_REREAD_TAG} on an OCW course load is 'true', not {value!r}"
+        raise ValueError(msg)
+    if not OCW_CONTENT_RUN_TAGS.items() <= context.run.tags.items():
+        # Without it the run skips the queue and commits beside another load.
+        msg = f"A forced OCW course load needs the run tags {OCW_CONTENT_RUN_TAGS}"
+        raise ValueError(msg)
+    return set(courses)
+
+
 def sources_for_run(
     build_source: Callable[..., Any], *, list_once: bool
 ) -> Callable[[], Any]:
@@ -632,13 +750,15 @@ def build_batched_assets(  # noqa: PLR0913
     translator: RawDataDltTranslator,
     pool: str | None = None,
     list_once: bool = False,
+    run_kwargs: Callable[[AssetExecutionContext], dict[str, Any]] | None = None,
 ) -> AssetsDefinition:
     """Wrap a one-table budgeted source as an ``@dlt_assets`` op that drains it.
 
     ``build_source`` is called once for the asset definition, once per run for
     the table's name and once per batch (see ``drain``). Its single resource
     names the table. With ``list_once`` it also takes a ``listing`` keyword,
-    one per run (see ``sources_for_run``).
+    one per run (see ``sources_for_run``). ``run_kwargs`` builds keywords from
+    the run, once per run, that every batch's source gets.
     """
 
     @dlt_assets(
@@ -652,10 +772,13 @@ def build_batched_assets(  # noqa: PLR0913
     def _asset(
         context: AssetExecutionContext, dlt: DagsterDltResource
     ) -> Iterable[Any]:
+        extra = run_kwargs(context) if run_kwargs else {}
         yield from drain(
             context=context,
             dlt=dlt,
-            build_source=sources_for_run(build_source, list_once=list_once),
+            build_source=sources_for_run(
+                partial(build_source, **extra), list_once=list_once
+            ),
             pipeline=pipeline,
         )
 
@@ -748,14 +871,18 @@ tracking_logs_assets = {
 }
 
 
-# Canvas course files and text for MIT Learn's ContentFiles. One load covers at
-# most canvas_content.BUDGET_BYTES of archive members, and the first run extracts
-# every course (~9,100 files through Tika).
+# Canvas course files and text for MIT Learn's ContentFiles, and the tutor problem
+# files. One load covers at most canvas_content.BUDGET_BYTES of archive members,
+# and the first run extracts every course (~9,900 files through Tika on
+# 2026-11-30). The tutor files land in a second table,
+# raw__canvas__s3__tutor_problem_file, which has no asset of its own: dagster-dlt
+# materializes one asset per resource.
 canvas_content_assets = build_batched_assets(
     name="canvas_content_ingest",
     build_source=canvas_content.build_source,
     pipeline=canvas_content.canvas_content_pipeline,
     translator=RawDataDltTranslator(),
+    run_kwargs=lambda context: {"force": forced_canvas_courses(context)},
 )
 
 
@@ -775,6 +902,47 @@ posthog_events_assets = build_batched_assets(
     pipeline=posthog_events.posthog_events_pipeline,
     translator=RawDataDltTranslator(),
 )
+
+
+# The GA4 and Search Console exports in mitol01's BigQuery, read as
+# dagster-loading-<tier>@mitol01 through the federated credential
+# ol-infrastructure mounts into this code location. Each load reads a bounded
+# number of days and saves which it read, so a run drains the backlog a load at
+# a time (the first run after a link reads every day exported so far).
+ga4_events_assets = build_batched_assets(
+    name="ga4_events_ingest",
+    build_source=ga4_events.build_source,
+    pipeline=ga4_events.ga4_events_pipeline,
+    translator=RawDataDltTranslator(),
+)
+search_console_assets = [
+    build_batched_assets(
+        name=f"search_console_{table}_ingest",
+        build_source=partial(search_console.build_source, table),
+        pipeline=search_console.search_console_pipeline_for(table),
+        translator=RawDataDltTranslator(),
+    )
+    for table in search_console.EXPORT_TABLES
+]
+# The days before the bulk export started, read once from the Search Analytics
+# API and launched by hand: it has no schedule.
+search_console_api_assets = build_batched_assets(
+    name="search_console_api_ingest",
+    build_source=search_console_api.build_source,
+    pipeline=search_console_api.search_console_api_pipeline,
+    translator=RawDataDltTranslator(),
+)
+# Each GA4 property's days before its BigQuery export, read once from the Data
+# API and launched by hand: they have no schedule.
+ga4_api_assets = [
+    build_batched_assets(
+        name=f"ga4_api_{property_name}_ingest",
+        build_source=partial(ga4_api.build_source, property_name),
+        pipeline=ga4_api.ga4_api_pipeline_for(property_name),
+        translator=RawDataDltTranslator(),
+    )
+    for property_name in ga4_api.PROPERTIES
+]
 
 
 # One load covers at most ocw_content.BUDGET_BYTES of course files, and each
@@ -869,15 +1037,25 @@ def report_raw_table(
 def ocw_course_load_assets(
     context: AssetExecutionContext, dlt: DagsterDltResource
 ) -> Iterable[Any]:
-    """Load the courses of the run's partitions, each only if it changed."""
+    """Load the courses of the run's partitions, each only if it changed.
+
+    With the ``FORCE_REREAD_TAG`` run tag set to "true", each is read once
+    whether or not it changed.
+    """
     courses = list(context.partition_keys)
-    context.log.info("Loading %s OCW courses: %s", len(courses), courses)
+    force = forced_ocw_courses(context, courses)
+    context.log.info(
+        "Loading %s OCW courses%s: %s",
+        len(courses),
+        " (forced)" if force else "",
+        courses,
+    )
     yield from report_raw_table(
         context,
         drain(
             context=context,
             dlt=dlt,
-            build_source=partial(ocw_content.build_source, courses),
+            build_source=partial(ocw_content.build_source, courses, force=force),
             pipeline=ocw_content.ocw_course_pipeline,
         ),
         courses,
@@ -895,15 +1073,22 @@ defs = Definitions(
             mit_edx_programs_assets,
             podcast_rss_assets,
             keycloak_assets,
+            *([superset_app_assets] if superset_app_assets else []),
             *([mitxonline_app_assets] if mitxonline_app_assets else []),
-            *([mitxonline_app_keyset_assets] if mitxonline_app_keyset_assets else []),
             *([xpro_app_assets] if xpro_app_assets else []),
             *qa_first_app_database_assets.values(),
+            *([mailgun_assets] if mailgun_assets else []),
+            *hubspot_assets.values(),
+            *([zendesk_assets] if zendesk_assets else []),
             youtube_assets,
             see_assets,
             openlearning_assets,
             medium_assets,
             posthog_events_assets,
+            ga4_events_assets,
+            *search_console_assets,
+            search_console_api_assets,
+            *ga4_api_assets,
             ocw_content_assets,
             canvas_content_assets,
             ocw_course_load_assets,

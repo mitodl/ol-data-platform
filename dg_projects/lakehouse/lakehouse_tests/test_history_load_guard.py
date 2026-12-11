@@ -6,26 +6,39 @@ import sys
 import types
 from collections.abc import Iterator
 from contextlib import nullcontext
+from pathlib import Path
 from typing import Any
 
 import pytest
 from dagster import (
+    AssetCheckEvaluation,
     AssetCheckKey,
     AssetCheckSeverity,
     AssetKey,
+    AssetMaterialization,
     AssetSelection,
     AssetSpec,
+    AutomationCondition,
+    DagsterInstance,
     Definitions,
     ExecuteInProcessResult,
+    asset,
     define_asset_job,
+    evaluate_automation_conditions,
+    multi_asset,
 )
+from lakehouse.lib.automation_targets import sync_and_stage_target
 from lakehouse.lib.history_load_guard import (
     CHECK_NAME,
     LOG_PREFIX,
     GuardedTable,
+    allowed_delete_snapshots,
     guarded_tables,
+    non_airbyte_load_groups,
     parse_load_counts,
 )
+from ol_dbt_cli.lib.inventory import Unit
+from ol_orchestrate.lib.automation_policies import raw_load_check_passed
 
 SOURCE = "source.open_learning.ol_warehouse_raw_data."
 DBT_MODULE = "lakehouse.assets.lakehouse.dbt"
@@ -36,7 +49,7 @@ ASSET_MODULE = "lakehouse.assets.history_load_guard"
 def asset_module() -> Iterator[types.ModuleType]:
     """Import the check module without a dbt manifest.
 
-    It imports dbt_credentials and dbt_dev_vars from the dbt asset module,
+    It imports dbt_credentials and dbt_vars from the dbt asset module,
     which reads target/manifest.json at import, and the pytest job has none.
     Running a check calls both, so they are stood in for: no credentials to
     inject, and no dev vars.
@@ -48,7 +61,7 @@ def asset_module() -> Iterator[types.ModuleType]:
             sys.modules,
             DBT_MODULE,
             types.SimpleNamespace(
-                dbt_credentials=lambda _starrocks: nullcontext(), dbt_dev_vars=list
+                dbt_credentials=lambda _starrocks: nullcontext(), dbt_vars=list
             ),
         )
         patch.delitem(sys.modules, ASSET_MODULE, raising=False)
@@ -154,6 +167,34 @@ def test_a_snapshot_reading_two_raw_tables_is_refused() -> None:
 
     with pytest.raises(ValueError, match="expected exactly one"):
         guarded_tables(manifest)
+
+
+def test_the_allow_list_takes_snapshot_or_raw_table_names() -> None:
+    selected = [
+        _snapshot("snapshot_raw__x__a", ["raw__x__a"]),
+        _snapshot("snapshot_raw__x__b", ["raw__x__b"]),
+        {**_snapshot("model_c", ["raw__x__c"]), "resource_type": "model"},
+    ]
+
+    assert allowed_delete_snapshots(
+        ["raw__x__b", "snapshot_raw__x__a", "snapshot_raw__x__b"], selected
+    ) == ["snapshot_raw__x__a", "snapshot_raw__x__b"]
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["raw__x__z", "snapshot_raw__x__aged", "raw__x__aged"],
+    ids=["not-selected", "aged-out-snapshot", "aged-out-raw-table"],
+)
+def test_an_allow_list_entry_that_would_allow_nothing_is_refused(name: str) -> None:
+    """A run that names the wrong table must fail, not let the guard trip anyway."""
+    selected = [
+        _snapshot("snapshot_raw__x__a", ["raw__x__a"]),
+        _snapshot("snapshot_raw__x__aged", ["raw__x__aged"], absence="aged_out"),
+    ]
+
+    with pytest.raises(ValueError, match=name):
+        allowed_delete_snapshots(["raw__x__a", name], selected)
 
 
 def _line(**overrides: Any) -> str:
@@ -362,3 +403,223 @@ def test_an_incomplete_answer_records_no_result_for_any_table(
 
     assert not result.success
     assert _evaluations(result) == {}
+
+
+def _unit(deployment: str, layer: str, loader: str, *raw_tables: str) -> Unit:
+    return Unit(
+        path=Path(f"{deployment}__{layer}.yml"),
+        data={
+            "deployment": deployment,
+            "layer": layer,
+            "loader": loader,
+            "tables": [{"name": t, "raw_table": t} for t in raw_tables],
+        },
+    )
+
+
+def test_tables_another_location_loads_are_grouped_by_unit() -> None:
+    groups = non_airbyte_load_groups(
+        [
+            _unit("x", "app_postgres", "dlt", "raw__x__a", "raw__x__b"),
+            _unit("y", "api", "dagster", "raw__y__c"),
+            # Airbyte tables are grouped by their connection instead.
+            _unit("z", "app_postgres", "airbyte", "raw__z__d"),
+        ]
+    )
+
+    assert groups == {
+        AssetKey(["ol_warehouse_raw_data", "raw__x__a"]): "x__app_postgres",
+        AssetKey(["ol_warehouse_raw_data", "raw__x__b"]): "x__app_postgres",
+        AssetKey(["ol_warehouse_raw_data", "raw__y__c"]): "y__api",
+    }
+
+
+class _UnitGuard:
+    """A unit's check, its sensor and one snapshot on an ephemeral instance.
+
+    The load runs in data_loading, so lakehouse sees only its materialization,
+    reported here as a runless event.
+    """
+
+    def __init__(self, asset_module: types.ModuleType) -> None:
+        table = GUARDED[0]
+        self.raw_key = table.raw_key
+        self.check_key = AssetCheckKey(table.raw_key, CHECK_NAME)
+        self.snapshot_key = AssetKey(table.snapshot)
+        (check,), sensors = asset_module.build_unit_history_load_guards(
+            [table], {table.raw_key: "x__app_postgres"}, automated=True
+        )
+
+        @asset(
+            key=self.snapshot_key,
+            deps=[table.raw_key],
+            automation_condition=AutomationCondition.eager()
+            & raw_load_check_passed(self.check_key),
+        )
+        def snapshot() -> None: ...
+
+        self.defs = Definitions(
+            assets=[snapshot],
+            asset_checks=[check],
+            sensors=sensors,
+            resources={"dbt": FakeDbt([]), "starrocks": object()},
+        )
+        self.instance = DagsterInstance.ephemeral()
+        self.cursor: Any = None
+
+    def tick(self) -> set[Any]:
+        result = evaluate_automation_conditions(
+            defs=self.defs, instance=self.instance, cursor=self.cursor
+        )
+        self.cursor = result.cursor
+        # get_num_requested counts asset keys only, so a check's request is
+        # read from its result.
+        return {r.key for r in result.results if r.true_subset.size}
+
+    def load(self) -> None:
+        self.instance.report_runless_asset_event(AssetMaterialization(self.raw_key))
+
+    def check_result(self, *, passed: bool) -> None:
+        self.instance.report_runless_asset_event(
+            AssetCheckEvaluation(
+                asset_key=self.raw_key, check_name=CHECK_NAME, passed=passed
+            )
+        )
+
+
+def test_a_dlt_load_requests_its_check_and_a_short_one_holds_the_snapshot(
+    asset_module: types.ModuleType,
+) -> None:
+    guard = _UnitGuard(asset_module)
+
+    assert guard.tick() == set()
+
+    guard.load()
+    assert guard.tick() == {guard.check_key}
+
+    guard.check_result(passed=False)
+    assert guard.tick() == set()
+
+    guard.load()
+    assert guard.tick() == {guard.check_key}
+
+    guard.check_result(passed=True)
+    assert guard.tick() == {guard.snapshot_key}
+
+
+def test_a_load_before_the_sensors_first_tick_is_checked(
+    asset_module: types.ModuleType,
+) -> None:
+    """The cutover's first dlt load can finish before the new sensor ticks."""
+    guard = _UnitGuard(asset_module)
+
+    guard.load()
+    assert guard.tick() == {guard.check_key}
+    assert guard.tick() == set()
+
+
+def test_a_load_checked_before_the_sensors_first_tick_is_not_checked_again(
+    asset_module: types.ModuleType,
+) -> None:
+    """The last Airbyte sync before a cutover ran this check in its own job."""
+    guard = _UnitGuard(asset_module)
+
+    guard.load()
+    guard.check_result(passed=True)
+    assert guard.check_key not in guard.tick()
+
+
+def test_unit_checks_get_a_condition_and_a_sensor_only_where_automated(
+    asset_module: types.ModuleType,
+) -> None:
+    groups = {table.raw_key: "x__app_postgres" for table in GUARDED}
+
+    checks, sensors = asset_module.build_unit_history_load_guards(
+        GUARDED, groups, automated=True
+    )
+    (sensor,) = sensors
+    assert sensor.name == "history_load_guard_automation_sensor"
+    keys = {spec.key for check in checks for spec in check.check_specs}
+    assert (
+        sensor.asset_selection.resolve_checks(
+            Definitions(
+                asset_checks=checks,
+                resources={"dbt": FakeDbt([]), "starrocks": object()},
+            ).resolve_asset_graph()
+        )
+        == keys
+    )
+    assert all(
+        spec.automation_condition is not None
+        for check in checks
+        for spec in check.check_specs
+    )
+
+    checks, sensors = asset_module.build_unit_history_load_guards(
+        GUARDED, groups, automated=False
+    )
+    assert sensors == []
+    assert all(
+        spec.automation_condition is None
+        for check in checks
+        for spec in check.check_specs
+    )
+
+
+def test_no_unit_check_means_no_sensor(asset_module: types.ModuleType) -> None:
+    """Today every guarded table loads by Airbyte, so nothing is registered."""
+    assert asset_module.build_unit_history_load_guards(GUARDED, {}, automated=True) == (
+        [],
+        [],
+    )
+
+
+def test_a_paused_connections_job_leaves_out_the_units_check(
+    asset_module: types.ModuleType,
+) -> None:
+    """A cut-over table its paused Airbyte connection still declares.
+
+    The job would run the unit's check; a failed sync would then leave the
+    check unexecuted against the latest dlt load and hold the snapshot.
+    """
+    airbyte_table, cut_over = GUARDED
+    group = "x_s3_data_lake"
+
+    @multi_asset(
+        specs=[
+            AssetSpec(airbyte_table.raw_key, group_name=group),
+            AssetSpec(cut_over.raw_key, group_name=group),
+        ]
+    )
+    def sync(): ...
+
+    @asset(group_name="staging", deps=[cut_over.raw_key])
+    def stg() -> None: ...
+
+    @asset(
+        key=AssetKey(cut_over.snapshot), group_name="history", deps=[cut_over.raw_key]
+    )
+    def snapshot() -> None: ...
+
+    airbyte_checks = asset_module.build_history_load_guard_checks(
+        [airbyte_table], {airbyte_table.raw_key: group}
+    )
+    unit_checks, _ = asset_module.build_unit_history_load_guards(
+        [cut_over], {cut_over.raw_key: "x__app_postgres"}, automated=True
+    )
+    defs = Definitions(
+        assets=[sync, stg, snapshot],
+        asset_checks=[*airbyte_checks, *unit_checks],
+        resources={"dbt": FakeDbt([]), "starrocks": object()},
+    )
+    graph = defs.resolve_asset_graph()
+    selection = sync_and_stage_target(group, unit_checks)
+
+    assert selection.resolve(graph) == {
+        airbyte_table.raw_key,
+        cut_over.raw_key,
+        AssetKey("stg"),
+    }
+    assert selection.resolve_checks(graph) == {
+        AssetCheckKey(airbyte_table.raw_key, CHECK_NAME)
+    }

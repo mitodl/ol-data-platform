@@ -1,7 +1,3 @@
-{{ config(
-    unique_key='time_key'
-) }}
-
 with minutes_of_day as (
     {{ dbt_utils.generate_series(1440) }}
 )

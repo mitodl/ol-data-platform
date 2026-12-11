@@ -38,7 +38,10 @@ from ol_orchestrate.resources.api_client_factory import ApiClientFactory
 from ol_orchestrate.resources.trino_maintenance import TrinoMaintenanceResource
 
 from lakehouse.assets.airbyte_drift import airbyte_inventory_drift
-from lakehouse.assets.history_load_guard import build_history_load_guard_checks
+from lakehouse.assets.history_load_guard import (
+    build_history_load_guard_checks,
+    build_unit_history_load_guards,
+)
 from lakehouse.assets.iceberg_maintenance import (
     WAREHOUSE_ENV,
     iceberg_dbt_layer_maintenance,
@@ -68,6 +71,7 @@ from lakehouse.assets.lakehouse.dbt import (
     full_dbt_project,
 )
 from lakehouse.assets.lakehouse.dbt_starrocks import (
+    UNBUILDABLE_VIEW_KEYS,
     starrocks_dbt_assets,
     starrocks_dbt_cli,
 )
@@ -89,10 +93,13 @@ from lakehouse.lib.automation_targets import (
     dbt_job_target,
     learn_integrations_qa_target,
     ocw_learn_target,
+    staging_after_load_target,
+    sync_and_stage_target,
 )
 from lakehouse.lib.contract_freshness import (
     contract_freshness_bounds,
     dbt_model_key_lookup,
+    default_policy_keys,
     find_contracts_dir,
     with_freshness_policies,
 )
@@ -103,14 +110,16 @@ from lakehouse.lib.dbt_environment import (
     STARROCKS_IS_LOCAL,
 )
 from lakehouse.lib.executor import executor_for_environment
-from lakehouse.lib.history_load_guard import guarded_tables
+from lakehouse.lib.history_load_guard import guarded_tables, non_airbyte_load_groups
 from lakehouse.lib.inventory import INVENTORY_DIR
 from lakehouse.lib.non_airbyte_staging import (
     non_airbyte_raw_tables,
+    staged_after_load_raw_tables,
     staging_models_reading,
 )
 from lakehouse.lib.openmetadata_asset_checks import (
-    TRINO_SERVICE,
+    DEFAULT_LAKE_DATABASE,
+    DEFAULT_LAKE_SERVICE,
     table_fqns_by_asset_key,
 )
 from lakehouse.lib.scheduled_automation import schedules_for_environment
@@ -309,9 +318,10 @@ for assets_def in airbyte_assets:
 # group missing here falls through to the 24-hour default below with no error,
 # which is why this is generated rather than typed: the hand-kept literal it
 # replaces had to match connection-derived names character for character.
+inventory_units = load_units(INVENTORY_DIR)
 group_name_to_interval: dict[str, int] = {}
 if DAGSTER_ENV == "production":
-    group_name_to_interval = render_dagster_intervals(load_units(INVENTORY_DIR))
+    group_name_to_interval = render_dagster_intervals(inventory_units)
     if not group_name_to_interval:
         # An empty render means the inventory was not found or holds no
         # production connection. Carrying on would drop every 6- and 12-hour
@@ -331,9 +341,26 @@ if DAGSTER_ENV == "production":
             stacklevel=2,
         )
 
-# The dbt schema, and so the Dagster group, of the raw history snapshots
-# (`snapshots: raw_history: +schema` in dbt_project.yml).
-RAW_HISTORY_GROUP = "history"
+# The load-side raw history guard (lakehouse.lib.history_load_guard) on the
+# guarded raw tables another code location loads (dlt, in data_loading): one
+# check per inventory unit, which history_load_guard_automation_sensor requests
+# after each load, since no job here runs that load. Where dbt automation is off
+# the snapshots do not run on their own, so neither do these checks (they can
+# still be run by hand).
+#
+# A paused Airbyte connection can still declare one of these tables, and a
+# sync_and_stage_* job selects the checks on its group's assets. The jobs below
+# leave these checks out, or a failed run of that job would leave the check
+# unexecuted against the latest load and hold the snapshot.
+guarded = guarded_tables(
+    get_manifest_and_translator_from_dbt_assets([full_dbt_project])[0]
+)
+non_airbyte_load_group_by_key = non_airbyte_load_groups(inventory_units)
+unit_history_load_guard_checks, unit_history_load_guard_sensors = (
+    build_unit_history_load_guards(
+        guarded, non_airbyte_load_group_by_key, automated=DBT_AUTOMATION_ENABLED
+    )
+)
 
 airbyte_asset_jobs = []
 airbyte_update_schedules = []
@@ -341,15 +368,7 @@ group_count = len(group_names)
 for group_name in group_names:
     job = define_asset_job(
         name=f"sync_and_stage_{group_name}",
-        # The raw history snapshots read the raw tables directly, so depth 1
-        # reaches them as it does staging. They are left to dbt_automation_sensor
-        # instead: it runs them once per change to raw whichever loader made it,
-        # and a run from this job would not clear the sensor's pending upstream
-        # change, so each sync would snapshot twice.
-        selection=(
-            AssetSelection.groups(group_name).downstream(depth=1, include_self=True)
-            - AssetSelection.groups(RAW_HISTORY_GROUP)
-        ).required_multi_asset_neighbors(),
+        selection=sync_and_stage_target(group_name, unit_history_load_guard_checks),
     )
     interval = group_name_to_interval.get(group_name, 24)  # default to 24 hours
     # No offset needed - K8s autoscaling handles concurrent syncs
@@ -375,12 +394,19 @@ dbt_models_for_superset_datasets = {
     "reporting",
     "dimensional",
 }  # relevant dbt models to sync with superset
+# The dimensional layer is what reporting models are built on, not an end-user
+# surface, and its facts carry user keys and free text with no RLS. Published by
+# default, tfact_feedback reached Superset and ad-hoc charts read it. Dropping a
+# table from this set only stops refreshing its dataset; deleting the dataset in
+# Superset is a separate, manual step.
+superset_opt_in_layers = {"dimensional"}
 
 # Freshness policies on the layers the business actually reads. Deliberately not
 # applied to every dbt asset: staging and intermediate models are refreshed on
 # their own cadences and would generate far more noise than signal. The
 # FreshnessDaemon evaluates them; freshness_failure_sensor (delivery) posts each
-# asset that turns FAIL to Slack.
+# asset that turns FAIL to Slack. default_policy_keys leaves out the tables in
+# these groups that are not rebuilt on a schedule.
 FRESHNESS_POLICY_GROUPS = {"mart", "reporting", "dimensional"}
 
 # 26 hours against the 24-hour default sync cadence: a nightly build that runs a
@@ -395,9 +421,11 @@ dbt_contract_bounds = contract_freshness_bounds(
 )
 full_dbt_project = with_freshness_policies(
     full_dbt_project,
-    default_keys=[
-        key for key in full_dbt_project.keys if key.path[0] in FRESHNESS_POLICY_GROUPS
-    ],
+    default_keys=default_policy_keys(
+        full_dbt_project.keys,
+        *get_manifest_and_translator_from_dbt_assets([full_dbt_project])[:2],
+        groups=FRESHNESS_POLICY_GROUPS,
+    ),
     default_policy=LAYER_FRESHNESS_POLICY,
     contract_bounds=dbt_contract_bounds,
 )
@@ -423,6 +451,7 @@ superset_model_keys = superset_dataset_keys(
     dbt_model_keys,
     *get_manifest_and_translator_from_dbt_assets([full_dbt_project])[:2],
     layers=dbt_models_for_superset_datasets,
+    opt_in_layers=superset_opt_in_layers,
 )
 superset_assets = build_superset_dataset_assets(
     superset_model_keys,
@@ -522,8 +551,8 @@ iceberg_raw_orphan_files_schedule = ScheduleDefinition(
 
 # The same pass over the dbt-layer databases, after the raw one (its production
 # delete runs took up to two hours) and that night's 02:00 dbt-layer snapshot
-# expiry. Reports only until an environment is named in
-# ICEBERG_DBT_LAYER_ORPHAN_FILES_DELETE_ENVIRONMENTS.
+# expiry. Deletes only in ICEBERG_DBT_LAYER_ORPHAN_FILES_DELETE_ENVIRONMENTS and
+# reports elsewhere.
 iceberg_dbt_layer_orphan_files_schedule = ScheduleDefinition(
     name="iceberg_dbt_layer_orphan_files_weekly",
     job=define_asset_job(
@@ -546,28 +575,35 @@ iceberg_dbt_layer_orphan_files_schedule = ScheduleDefinition(
 
 # Regenerate dbt docs artifacts (manifest.json + catalog.json) for OpenMetadata
 # once daily. Decoupled from model materialization because catalog generation
-# recompiles the whole project and queries every relation. Default STOPPED; enable
-# in production via the Dagster UI or Terraform after verifying the first run.
+# recompiles the whole project and queries every relation. Default RUNNING so it
+# starts on its first deploy to an environment that registers it (QA); production
+# keeps the state it was switched on with.
 dbt_docs_artifacts_schedule = ScheduleDefinition(
     name="dbt_docs_artifacts_daily",
     job=dbt_docs_artifacts_job,
     cron_schedule="0 4 * * *",
     execution_timezone="UTC",
-    default_status=DefaultScheduleStatus.STOPPED,
+    default_status=DefaultScheduleStatus.RUNNING,
 )
 
 # Builds the tag:starrocks dbt models against StarRocks, then refreshes their
-# downstream manual-refresh MVs. STOPPED by default -- enable in production via
-# the Dagster UI after verifying the first manual run succeeds.
+# downstream manual-refresh MVs. STOPPED by default -- enable it in the Dagster
+# UI after verifying the first manual run succeeds. Leaves out the views this
+# environment's lake cannot build (STARROCKS_ABSENT_SOURCES).
+#
+# QA ticks at 07:00: learn_integrations_qa_daily starts at 05:30 and builds the
+# dimensional tables these views read, and its full build took 43 minutes
+# (run a59c0acd, 2026-11-23). At 06:00 the views would read tables mid-rebuild.
 b2b_analytics_starrocks_schedule = ScheduleDefinition(
     name="b2b_analytics_starrocks_nightly",
     job=define_asset_job(
         name="b2b_analytics_starrocks_job",
         selection=AssetSelection.assets(starrocks_dbt_assets).downstream(
             include_self=True
-        ),
+        )
+        - AssetSelection.assets(*UNBUILDABLE_VIEW_KEYS),
     ),
-    cron_schedule="0 6 * * *",
+    cron_schedule="0 7 * * *" if DAGSTER_ENV == "qa" else "0 6 * * *",
     execution_timezone="UTC",
     default_status=DefaultScheduleStatus.STOPPED,
 )
@@ -655,21 +691,29 @@ qa_observation_drift_schedules = (
     else []
 )
 
-# The PostHog staging model is fed by a dlt source rather than an Airbyte
-# connection, so no `sync_and_stage_*` job covers it (see non_airbyte_staging).
-# It gets its own hourly schedule because the source lands an hour at a time;
+# The PostHog staging models are fed by a dlt source rather than an Airbyte
+# connection, so no `sync_and_stage_*` job covers them (see non_airbyte_staging).
+# They get their own hourly schedule because the source lands an hour at a time;
 # the rest of that class is built daily below.
 #
 # data_loading lands the closed hour at :20 (see its posthog_events_ingest
 # schedule for the measured export lag); :35 leaves the load room to finish.
-POSTHOG_STAGING_MODEL = "stg__posthog__learn__s3__search_update_events"
+POSTHOG_STAGING_MODELS = (
+    "stg__posthog__learn__s3__search_update_events",
+    "stg__posthog__learn__s3__learning_resource_events",
+)
 posthog_staging_schedule = ScheduleDefinition(
     name="posthog_staging_hourly",
     job=define_asset_job(
         name="posthog_staging_job",
+        # Staging only: dbt_automation_sensor targets their children, so
+        # selecting those here would build them twice.
         selection=AssetSelection.keys(
-            get_asset_key_for_model([full_dbt_project], POSTHOG_STAGING_MODEL)
-        ).downstream(depth=1, include_self=True),
+            *(
+                get_asset_key_for_model([full_dbt_project], model)
+                for model in POSTHOG_STAGING_MODELS
+            )
+        ),
     ),
     cron_schedule="35 * * * *",
     execution_timezone="UTC",
@@ -687,25 +731,37 @@ posthog_staging_schedule = ScheduleDefinition(
 # hand dbt an empty selector, which selects the whole project. The image copies
 # the inventory in, and airbyte_inventory_drift already fails naming the path
 # when it is missing.
-#
-# Left out until its raw table exists: raw__edxorg__discovery__api__programs has
-# never been created, because edX.org lists no active non-MicroMasters MIT
-# program (checked 2026-09-22: 23 retired, 2 unpublished) and dlt creates no
-# table from an empty load. Building it would fail the whole job every day.
-AWAITING_RAW_TABLE = {
-    "stg__edxorg__discovery__api__programs",
-}
 
-non_airbyte_tables = non_airbyte_raw_tables(load_units(INVENTORY_DIR))
+dbt_manifest = json.loads(dbt_project.manifest_path.read_text())
+# The staging of a dlt unit that sets `dlt.staging: after_load`, which
+# dlt_staging_automation_sensor builds on the tick after each of its loads. An
+# Airbyte unit's sync_and_stage job does the same after each sync, so without
+# this a unit that moves to dlt drops from its load cadence to daily (MITx
+# Online's app database loads every 6 hours).
+staged_after_load_models = sorted(
+    staging_models_reading(
+        dbt_manifest,
+        staged_after_load_raw_tables(inventory_units),
+        excluded={*POSTHOG_STAGING_MODELS, *OCW_LEARN_MODELS},
+    )
+)
+non_airbyte_tables = non_airbyte_raw_tables(inventory_units)
 non_airbyte_staging_models = sorted(
     staging_models_reading(
-        json.loads(dbt_project.manifest_path.read_text()), non_airbyte_tables
+        dbt_manifest,
+        non_airbyte_tables,
+        excluded={
+            *POSTHOG_STAGING_MODELS,
+            # Where ocw_learn_automation_sensor or dlt_staging_automation_sensor
+            # builds one, a daily build here would rebuild it a second time for
+            # the same load.
+            *(
+                (*OCW_LEARN_MODELS, *staged_after_load_models)
+                if DBT_AUTOMATION_ENABLED
+                else ()
+            ),
+        },
     )
-    - {POSTHOG_STAGING_MODEL}
-    - AWAITING_RAW_TABLE
-    # Where ocw_learn_automation_sensor builds it, a daily build here would
-    # rebuild staging and the Learn views a second time for the same load.
-    - (set(OCW_LEARN_MODELS) if DBT_AUTOMATION_ENABLED else set())
 )
 non_airbyte_staging_schedules = (
     [
@@ -738,11 +794,17 @@ non_airbyte_staging_schedules = (
 # before its cutover. Production builds them through dbt_automation_sensor (the
 # OCW ones through ocw_learn_automation_sensor); QA
 # has no automation, so without this ol_warehouse_qa_integrations stays empty.
+# The same holds for the dimensional tables the b2b StarRocks views read, so the
+# job builds those too.
 #
-# Selects the models tagged qa_scheduled (the Learn views whose every QA raw
-# input exists) with their upstream staging and intermediate models. `ol-dbt
-# validate`'s qa_branch_contract check fails a tagged model that reads more than
-# one ingestion unit unless it declares every one of them in qa_branches and the
+# Selects the models tagged qa_scheduled with their upstream models: the Learn
+# views whose every QA raw input exists, the dimensional tables the b2b
+# StarRocks views read (_b2b_analytics__sources.yml), which have no other QA
+# build, and ocw_external_resource_link_report. QA loads OCW Studio with dlt
+# while the inventory's loader is Airbyte, so non_airbyte_staging_daily skips
+# that unit and only the tag gets its staging built in QA. `ol-dbt validate`'s
+# qa_branch_contract check fails a tagged model that reads more than one
+# ingestion unit unless it declares every one of them in qa_branches and the
 # committed QA observation shows them held, so a QA build is complete relative
 # to QA's apps rather than a silently partial union. The
 # YouTube, podcast, mitpe, mit_climate and oll views read public sources that
@@ -838,16 +900,17 @@ resources_dict = {
 if not SKIP_AIRBYTE:
     resources_dict["airbyte"] = airbyte_workspace
 
-# OpenMetadata catalogs production's Trino relations. The sensors and schedule
-# these feed are registered in production only, and other environments' manifests
-# name other relations (QA's StarRocks nodes have no database, which fails the
-# mapping). Gated on the environment, not DBT_TARGET, so moving production off
-# Trino fails here at load instead of leaving the sensors with no tables.
+# The sensors and schedule these feed are registered in production only, so no
+# other environment reads the mapping, and the default database names
+# production's lake. The service and database are set per deployment so the
+# mapping can follow the lake to its new OpenMetadata service; the database fills
+# in for a StarRocks manifest, whose lake nodes name none.
 openmetadata_table_fqns = (
     table_fqns_by_asset_key(
         *get_manifest_and_translator_from_dbt_assets([full_dbt_project])[:2],
         asset_keys=set(full_dbt_project.keys),
-        service=TRINO_SERVICE,
+        service=os.environ.get("OPENMETADATA_LAKE_SERVICE", DEFAULT_LAKE_SERVICE),
+        database=os.environ.get("OPENMETADATA_LAKE_DATABASE", DEFAULT_LAKE_DATABASE),
     )
     if DAGSTER_ENV == "production"
     else {}
@@ -858,15 +921,15 @@ openmetadata_table_fqns = (
 # after every scheduled sync, and the snapshot waits for it to pass.
 #
 # A table the inventory gives another loader is left out even when a paused
-# Airbyte connection still declares it. Its loads come from data_loading, which
-# would never run the check, so the snapshot would wait on it forever.
+# Airbyte connection still declares it: it has its unit's check instead
+# (unit_history_load_guard_checks, built before the jobs).
 history_load_guard_checks = build_history_load_guard_checks(
-    guarded_tables(get_manifest_and_translator_from_dbt_assets([full_dbt_project])[0]),
+    guarded,
     {
         key: group
         for assets_def in airbyte_assets
         for key, group in assets_def.group_names_by_key.items()
-        if key.path[-1] not in non_airbyte_tables
+        if key not in non_airbyte_load_group_by_key
     },
 )
 
@@ -907,6 +970,7 @@ defs = Definitions(
         *with_failure_hooks(qa_mirror_checks),
         # Runs dbt, so a failed invocation raises and needs the hook too.
         *with_failure_hooks(history_load_guard_checks),
+        *with_failure_hooks(unit_history_load_guard_checks),
     ],
     resources=resources_dict,
     executor=executor_for_environment(
@@ -950,6 +1014,34 @@ defs = Definitions(
             ),
             target=ocw_learn_target(full_dbt_project),
         ),
+        *(
+            [
+                AutomationConditionSensorDefinition(
+                    "dlt_staging_automation_sensor",
+                    # Staging's condition fires on the raw table's
+                    # materialization in data_loading, so a 5-minute tick puts
+                    # staging within minutes of each load, as a sync_and_stage
+                    # job does for an Airbyte unit. What reads staging waits for
+                    # dbt_automation_sensor, as it does after a sync.
+                    minimum_interval_seconds=300,
+                    # Registered by the first unit's cutover change, whose
+                    # recipe (INGESTION_INVENTORY_SPEC.md "10.5 The per-unit
+                    # cutover recipe") compares the first dlt load before
+                    # anything builds on it and starts this sensor at its last
+                    # step. Seeded RUNNING it would build that unit's staging
+                    # within minutes of the deploy's first load. Outside
+                    # DBT_AUTOMATION_ENVIRONMENTS staging carries no condition,
+                    # so a started sensor requests nothing there.
+                    default_status=DefaultSensorStatus.STOPPED,
+                    target=staging_after_load_target(
+                        full_dbt_project, staged_after_load_models
+                    ),
+                )
+            ]
+            if staged_after_load_models
+            else []
+        ),
+        *unit_history_load_guard_sensors,
     ],
     jobs=[
         *airbyte_asset_jobs,

@@ -1,12 +1,12 @@
 {
-  "_comment": "RLS policies for the OL data governance framework. Table names should be bare table names (e.g. 'instructor_module_report') when datasets are registered without a schema in Superset, or 'schema.table_name' when a schema is set. The apply_rls_policies.py script indexes datasets by both formats and resolves the policy table names to IDs via the Superset REST API at deploy time. Jinja clauses use current_user_email() which returns the authenticated user's email address. The instructor course-scope subquery uses int__combined__user_course_roles (the canonical cross-platform course roles table) with courseaccess_role IN ('staff', 'instructor') as the signal for course ownership.",
+  "_comment": "RLS policies for the OL data governance framework. Table names should be bare table names (e.g. 'instructor_module_report') when datasets are registered without a schema in Superset, or 'schema.table_name' when a schema is set. `ol-superset apply-rls` (ol_superset/commands/apply_rls.py, with list_datasets_name_to_id in lib/superset_api.py) indexes datasets by both formats and resolves the policy table names to IDs via the Superset REST API at deploy time. Jinja clauses use current_user_email() which returns the authenticated user's email address. Never put it inside quotes in the clause: pass it through Superset's where_in filter ({{ [current_user_email()] | where_in }}), which renders a literal quoted for the dataset's own dialect, so an email containing a quote can't change the filter. The instructor course-scope subquery uses int__combined__user_course_roles (the canonical cross-platform course roles table) with courseaccess_role IN ('staff', 'instructor') as the signal for course ownership.",
   "rls_filters": [
     {
       "name": "instructor_course_scope",
       "description": "Restricts per-learner engagement and reporting datasets to courses the instructor teaches. Course ownership is determined by courseaccess_role IN ('staff', 'instructor') in int__combined__user_course_roles.",
       "filter_type": "Regular",
       "group_key": "course_scope",
-      "clause": "courserun_readable_id IN (SELECT courserun_readable_id FROM ol_data_lake_production.ol_warehouse_production_intermediate.int__combined__user_course_roles WHERE courseaccess_role IN ('staff', 'instructor') AND user_email = '{{ current_user_email() }}')",
+      "clause": "courserun_readable_id IN (SELECT courserun_readable_id FROM ol_data_lake_production.ol_warehouse_production_intermediate.int__combined__user_course_roles WHERE courseaccess_role IN ('staff', 'instructor') AND user_email IN {{ [current_user_email()] | where_in }})",
       "tables": [
         "instructor_module_report",
         "learner_engagement_report",
@@ -16,26 +16,54 @@
         "afact_course_page_engagement",
         "afact_discussion_engagement",
         "afact_problem_engagement",
-        "afact_video_engagement"
+        "afact_video_engagement",
+        "data_detail_problems",
+        "data_detail_nav",
+        "data_detail_video",
+        "discussion_detail_report",
+        "engagement_problem_completion_raw",
+        "page_engagement_views_report",
+        "course_staff_report",
+        "course_feedback_report"
       ],
       "roles": ["ol_instructor"]
     },
     {
       "name": "instructor_enrollment_scope_with_term_expiry",
-      "description": "Restricts enrollment-detail datasets to the instructor's own courses. Course ownership uses int__combined__user_course_roles.",
+      "description": "Restricts enrollment-detail, enrollment-activity, certificate and problem-submission datasets to the instructor's own courses. Course ownership uses int__combined__user_course_roles. The name is historical: the clause has no term expiry, and apply-rls matches filters by name, so renaming it would leave the old filter behind.",
       "filter_type": "Regular",
       "group_key": "course_scope",
-      "clause": "courserun_readable_id IN (SELECT courserun_readable_id FROM ol_data_lake_production.ol_warehouse_production_intermediate.int__combined__user_course_roles WHERE courseaccess_role IN ('staff', 'instructor') AND user_email = '{{ current_user_email() }}')",
+      "clause": "courserun_readable_id IN (SELECT courserun_readable_id FROM ol_data_lake_production.ol_warehouse_production_intermediate.int__combined__user_course_roles WHERE courseaccess_role IN ('staff', 'instructor') AND user_email IN {{ [current_user_email()] | where_in }})",
       "tables": [
         "marts__combined_course_enrollment_detail",
         "enrollment_detail_report",
-        "marts__combined_course_engagements"
+        "marts__combined_course_engagements",
+        "marts__combined_problem_submissions",
+        "marts__mitxonline_course_certificates",
+        "marts__micromasters_course_certificates",
+        "courserun_enrollment_activity_report"
       ],
       "roles": ["ol_instructor"]
     },
     {
+      "name": "Filter by courserun_readable_id",
+      "description": "Base filter: every role not listed is limited to the courses it is staff or instructor on, so a role added later starts scoped rather than open. The listed roles are the same three admin_engineer_analyst_course_scope_bypass exempts. It was made by hand in production Superset on the Trino datasets (exempting Admin and Alpha) and is managed here by its original name, since apply-rls matches filters by name. Table names resolve on both engines, so it also covers the StarRocks copies, where it keeps ol_researcher and ol_business_analyst to their own courses. Widening that is a data owner's call, as for these roles' lake access.",
+      "filter_type": "Base",
+      "group_key": "",
+      "clause": "courserun_readable_id IN (SELECT courserun_readable_id FROM ol_data_lake_production.ol_warehouse_production_intermediate.int__combined__user_course_roles WHERE courseaccess_role IN ('staff', 'instructor') AND user_email IN {{ [current_user_email()] | where_in }})",
+      "tables": [
+        "cheating_detection_report",
+        "marts__combined_course_engagements",
+        "marts__combined_problem_submissions",
+        "marts__micromasters_course_certificates",
+        "marts__mitxonline_course_certificates",
+        "marts__mitxonline_problem_submissions"
+      ],
+      "roles": ["Admin", "ol_data_engineer", "ol_data_analyst"]
+    },
+    {
       "name": "admin_engineer_analyst_course_scope_bypass",
-      "description": "Regular filter that exempts Admin, ol_data_engineer, and ol_data_analyst from all course-scope and term-expiry RLS on per-learner datasets. Engineers and platform admins need unrestricted access for pipeline development, data validation, and support. Data analysts (including education technologists supporting course teams across multiple courses) need unrestricted cross-course and cross-platform visibility for institutional analysis.",
+      "description": "Regular filter in the course_scope group that exempts Admin, ol_data_engineer, and ol_data_analyst from instructor_enrollment_scope_with_term_expiry on per-learner datasets. Filters created by hand in Superset and not listed in this file still apply to these roles. Engineers and platform admins need unrestricted access for pipeline development, data validation, and support. Data analysts (including education technologists supporting course teams across multiple courses) need unrestricted cross-course and cross-platform visibility for institutional analysis.",
       "filter_type": "Regular",
       "group_key": "course_scope",
       "clause": "1 = 1",
@@ -49,9 +77,21 @@
         "afact_discussion_engagement",
         "afact_problem_engagement",
         "afact_video_engagement",
+        "data_detail_problems",
+        "data_detail_nav",
+        "data_detail_video",
+        "discussion_detail_report",
+        "engagement_problem_completion_raw",
+        "page_engagement_views_report",
+        "course_staff_report",
+        "course_feedback_report",
         "marts__combined_course_enrollment_detail",
         "enrollment_detail_report",
-        "marts__combined_course_engagements"
+        "marts__combined_course_engagements",
+        "marts__combined_problem_submissions",
+        "marts__mitxonline_course_certificates",
+        "marts__micromasters_course_certificates",
+        "courserun_enrollment_activity_report"
       ],
       "roles": ["Admin", "ol_data_engineer", "ol_data_analyst"]
     }

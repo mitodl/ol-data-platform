@@ -13,11 +13,14 @@ dependencies = [
     "hvac[parser]>=2.0.0,<3",
     "jinja2>=3.1",
     "jsonschema>=4.0",
+    "markdown-it-py>=3.0",
     "markupsafe>=2.1",
     # Exact: the fixture generator's seeded rows are only the same on one mimesis version.
     "mimesis==22.2.0",
     "mysql-connector-python>=9.1",
     "pydantic>=2.0",
+    # The QA observation counts a table with position deletes by scan.
+    "pyiceberg[pyarrow]>=0.11.1",
     "pyyaml>=6.0",
     "rich>=13.0",
     "ruamel.yaml>=0.18",
@@ -29,7 +32,8 @@ dependencies = [
 [dependency-groups]
 # The scaffold test runs ruff on what `ol-dbt fixtures scaffold` writes, since
 # that file is committed and has to pass the prek hooks unchanged.
-dev = ["ruff"]
+# The QA observation's scan test builds a local Iceberg table on a SQLite catalog.
+dev = ["pyiceberg[sql-sqlite]", "ruff"]
 
 [project.scripts]
 ol-dbt = "ol_dbt_cli.cli:main"

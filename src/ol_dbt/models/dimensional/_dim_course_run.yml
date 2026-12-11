@@ -16,13 +16,19 @@ models:
       - is_current
       where: "is_current = true"
   config:
+    tags: [qa_scheduled]
     meta:
       qa_branches:
+      - edxorg/api
+      - emeritus/bigquery
+      - irx/bigquery
       - micromasters/app_postgres
       - mitx/mysql
       - mitxonline/app_postgres
-      - xpro/app_postgres
+      - mitxonline/course_structure
       - ocw/app_postgres
+      - ocw/s3
+      - xpro/app_postgres
   columns:
   - name: courserun_pk
     description: >
@@ -38,7 +44,11 @@ models:
           glossary:
           - open-learning.course-run
   - name: courserun_readable_id
-    description: Business key - unique identifier for course run
+    description: >
+      Business key - unique identifier for course run. An OCW run (one published
+      OCW site) is keyed by the site's legacy_uid, else its site_uid, without
+      dashes, which is MIT Learn's OCW run id and the key courseware extractions
+      carry. A site with neither uid has no run.
     tests:
     - not_null
     config:
@@ -120,18 +130,20 @@ models:
       bootcamp platforms.
   - name: semester
     description: >
-      Academic term identifier for a MicroMasters proctored exam run (e.g. "2T2022").
-      Populated only for MITxOnline course runs that correspond to a MicroMasters
-      exam
-      run. Null for all other platforms and non-exam MITxOnline course runs.
+      str, academic term of the proctored exam for this course run, e.g., 2T2022.
+      Populated only for MITx Online course runs with a proctored exam, taken from
+      the MicroMasters exam run record where one exists and from the course run tag
+      otherwise. Null for all other platforms and non-proctored runs. Tag-derived
+      values can carry a suffix, e.g., 1T2022a.
   - name: passing_grade
     data_type: double
     description: >
-      Passing score threshold (0.0–1.0) set per MicroMasters proctored exam run.
-      Populated only for MITxOnline course runs that correspond to a MicroMasters
-      exam
-      run. Null for all other platforms and non-exam MITxOnline course runs. Null
-      and 0.0 are distinct values for SCD2 change detection.
+      float, passing score threshold for the proctored exam, from 0.0 to 1.0.
+      Populated only for MITx Online course runs with a matching MicroMasters exam
+      run record. Null for all other platforms and non-proctored runs. Unlike
+      semester, this has no course run tag fallback, so runs with an embedded
+      proctored exam unit are null. Null and 0.0 are distinct
+      values for SCD2 change detection.
   - name: effective_date
     description: >
       Timestamp (UTC) when this SCD Type 2 version became effective. Always set for
@@ -191,6 +203,8 @@ unit_tests:
       courserun_is_live: true
     - *changed_run
   - input: ref('stg__mitxonline__app__postgres__courses_course')
+    rows: []
+  - input: ref('int__mitxonline__course_structure')
     rows: []
   - input: ref('int__mitxpro__course_runs')
     rows: []
@@ -260,6 +274,8 @@ unit_tests:
       courserun_end_on: "2026-12-25T15:00:00.000"
       courserun_is_live: true
   - input: ref('stg__mitxonline__app__postgres__courses_course')
+    rows: []
+  - input: ref('int__mitxonline__course_structure')
     rows: []
   - input: ref('int__mitxpro__course_runs')
     rows: []
@@ -340,6 +356,8 @@ unit_tests:
     - <<: *untracked_copy
       courserun_id: 2683
   - input: ref('stg__mitxonline__app__postgres__courses_course')
+    rows: []
+  - input: ref('int__mitxonline__course_structure')
     rows: []
   - input: ref('int__mitxpro__course_runs')
     rows: []
@@ -426,6 +444,8 @@ unit_tests:
       courserun_id: 2683
   - input: ref('stg__mitxonline__app__postgres__courses_course')
     rows: []
+  - input: ref('int__mitxonline__course_structure')
+    rows: []
   - input: ref('int__mitxpro__course_runs')
     rows: []
   - input: ref('int__mitxpro__courses')
@@ -488,6 +508,8 @@ unit_tests:
       courserun_is_live: true
   - input: ref('stg__mitxonline__app__postgres__courses_course')
     rows: []
+  - input: ref('int__mitxonline__course_structure')
+    rows: []
   - input: ref('int__mitxpro__course_runs')
     rows: []
   - input: ref('int__mitxpro__courses')
@@ -542,6 +564,8 @@ unit_tests:
   - input: ref('int__mitxonline__course_runs')
     rows: []
   - input: ref('stg__mitxonline__app__postgres__courses_course')
+    rows: []
+  - input: ref('int__mitxonline__course_structure')
     rows: []
   - input: ref('int__mitxpro__course_runs')
     rows:
@@ -609,6 +633,8 @@ unit_tests:
     rows: []
   - input: ref('stg__mitxonline__app__postgres__courses_course')
     rows: []
+  - input: ref('int__mitxonline__course_structure')
+    rows: []
   - input: ref('int__mitxpro__course_runs')
     rows:
     - {courserun_readable_id: "course-v1:xPRO+DL+R1", courserun_external_readable_id: "MO-DL-26-09#1",
@@ -670,6 +696,8 @@ unit_tests:
     rows: []
   - input: ref('stg__mitxonline__app__postgres__courses_course')
     rows: []
+  - input: ref('int__mitxonline__course_structure')
+    rows: []
   - input: ref('int__mitxpro__course_runs')
     rows: []
   - input: ref('int__mitxpro__courses')
@@ -725,6 +753,8 @@ unit_tests:
     rows: []
   - input: ref('stg__mitxonline__app__postgres__courses_course')
     rows: []
+  - input: ref('int__mitxonline__course_structure')
+    rows: []
   - input: ref('int__mitxpro__course_runs')
     rows: []
   - input: ref('int__mitxpro__courses')
@@ -778,6 +808,8 @@ unit_tests:
   - input: ref('int__mitxonline__course_runs')
     rows: []
   - input: ref('stg__mitxonline__app__postgres__courses_course')
+    rows: []
+  - input: ref('int__mitxonline__course_structure')
     rows: []
   - input: ref('int__mitxpro__course_runs')
     rows: []

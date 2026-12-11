@@ -27,12 +27,23 @@ sources:
       description: str, the source-native turn id.
       tests:
       - not_null
+    # Sensitive: redaction keeps usernames, user IDs and IP addresses inside URLs
     - name: title_redacted
       description: str, PII-masked ticket subject/title. Null where the source turn's
         title was null.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: text_redacted
       description: str, PII-masked turn body. Null where the source turn's text was
         null.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: redaction_version
       description: str, the masking rules version (REDACTION_VERSION in ml.lib.redact)
         that produced this row. Null on rows redacted before the column existed.
@@ -147,12 +158,21 @@ sources:
     description: One row per conversation (upsert key feedback_conversation_pk), materialized
       by the feedback_summaries Dagster asset. Null conversation_summary/summary_model_version
       for a single-turn/short conversation, which the asset's skip rule never summarizes
-      (§A.1), and for one the model's content filter stopped before it was ever summarized.
-      No column tests here -- see feedback_cluster_run; not_null/unique coverage lives
-      on int__feedback__summary instead.
+      (§A.1), and for one whose summary failed in a way the asset does not retry before
+      it was ever summarized (summary_failure names the error). No column tests here
+      -- see feedback_cluster_run; not_null/unique coverage lives on int__feedback__summary
+      instead.
     columns:
     - name: feedback_conversation_pk
       description: str, surrogate key matching int__feedback__conversation.feedback_conversation_pk.
+    - name: conversation_summary
+      description: str, the LLM-generated summary of the conversation, written from
+        its redacted text. Null for a conversation the asset does not summarize.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: prompt_version
       description: str, the Opik version of the feedback-summary prompt that produced
         this row's summary. Null when the run used the prompt embedded in the code
@@ -166,10 +186,21 @@ sources:
     - name: idempotency_key
       description: str, ol-llm's batch key over the conversation text, prompt template,
         and model. The asset re-summarizes a conversation when its current key differs.
-        For a conversation the content filter stopped, the key of the filtered text,
-        so it is not submitted again until its text, the prompt, or the model changes.
-        Its row keeps any earlier summary, which then misses the filtered turn. Null
-        for any other row with no summary.
+        For a conversation whose summary failed in a way the asset does not retry
+        (see summary_failure), the key of the failed text, so it is not submitted
+        again until its text, the prompt, or the model changes. Its row keeps any
+        earlier summary, which then misses the failed turn. Null for any other row
+        with no summary.
+    - name: summary_failure
+      description: str, the ol-llm error class of the latest summary attempt when
+        it failed in a way the asset records rather than retries under the same idempotency_key.
+        That is LLMInvalidOutput (a summary still blank or cut off after its retry,
+        or thinking that used the whole max_tokens), LLMContentFiltered, LLMBudgetExceeded,
+        or LLMRejected (a 400, 413, or 422 rejection of the row's input, unless every
+        row the run attempted was rejected). Null when the latest recorded attempt
+        succeeded, for a row with no text, and for a row written before the column
+        existed. A failure the asset retries next run is not recorded. A conversation
+        summarized before the failure keeps its earlier summary alongside it.
   - name: feedback_embeddings
     config:
       meta:
@@ -183,13 +214,27 @@ sources:
     columns:
     - name: feedback_conversation_pk
       description: str, surrogate key matching int__feedback__conversation.feedback_conversation_pk.
+    - name: embedding_vector
+      description: array(float), the conversation's embedding. Null on a row recording
+        a rejection (embedding_failure) of a conversation that had no vector of this
+        model and dimension.
     - name: embedded_at
-      description: timestamp, when this row's embedding was generated.
+      description: timestamp, when this row's embedding was generated, or, on a row
+        recording a rejection with no vector, when the rejected attempt was made.
     - name: idempotency_key
       description: str, a hash of the text embedded (the summary or the concatenated
         turns, per embedding_input), the ol-llm model id, and the dimension. The asset
-        re-embeds a conversation when its current key differs. Null for a row embedded
-        before the column existed.
+        re-embeds a conversation when its current key differs. On a row recording
+        a rejection (embedding_failure), the key of the rejected text, which may differ
+        from the text behind a kept earlier vector. Null for a row embedded before
+        the column existed.
+    - name: embedding_failure
+      description: str, the ol-llm error class (e.g. LLMRejected) when the provider
+        rejected the conversation's current text, which is not sent again until the
+        text, the arm, the model, or the dimension changes. A conversation embedded
+        before the rejection keeps its earlier vector alongside it. Null when the
+        latest attempt succeeded, and for a row written before the column existed.
+        A failure the asset retries next run is not recorded.
   - name: feedback_sentiment_assignments
     config:
       meta:

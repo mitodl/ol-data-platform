@@ -1,0 +1,53 @@
+/*
+    See the JupyterLab Developer Guide for useful CSS Patterns:
+
+    https://jupyterlab.readthedocs.io/en/stable/developer/css.html
+*/
+
+/* Styled like a dialog's accept button so it stands out in the marimo tab. */
+.jp-OlNotebook-publishButton.jp-ToolbarButtonComponent {
+  background: var(--jp-accept-color-normal, var(--jp-brand-color1));
+  padding: 0 12px;
+}
+
+.jp-OlNotebook-publishButton.jp-ToolbarButtonComponent:hover {
+  background: var(--jp-accept-color-hover, var(--jp-brand-color0));
+}
+
+.jp-OlNotebook-publishButton.jp-ToolbarButtonComponent
+  .jp-ToolbarButtonComponent-label {
+  color: white;
+  font-weight: 600;
+}
+
+.jp-OlNotebook-about {
+  max-width: 480px;
+}
+
+.jp-OlNotebook-about li {
+  margin-bottom: 6px;
+}
+
+.jp-OlNotebook-publish {
+  max-width: 560px;
+}
+
+.jp-OlNotebook-publish progress {
+  width: 100%;
+}
+
+.jp-OlNotebook-publish pre {
+  max-height: 320px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.jp-OlNotebook-publish-url {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.jp-OlNotebook-publish-url input {
+  flex: 1;
+}

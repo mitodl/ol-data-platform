@@ -27,6 +27,7 @@ def _tables(*, active_clusters: int, run_platforms: str, total_conversations: in
                 "embedding_input": ["summary"] * n,
                 "embedding_model_version": [MODEL] * n,
                 "embedding_dim": [1024] * n,
+                "embedding_vector": [[0.0] * 1024] * n,
             }
         ),
         "int__feedback__conversation": pl.DataFrame(

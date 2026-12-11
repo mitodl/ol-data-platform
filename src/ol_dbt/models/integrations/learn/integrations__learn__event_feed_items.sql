@@ -22,13 +22,16 @@ with ol_events as (
     select * from {{ ref('stg__mitpe__api__events') }}
 )
 
+-- Learn's parse of MIT PE times, defects included, for parity with what Learn
+-- holds. int__news_events__mitpe_event_times is the platform's.
 , mitpe_event_times as (
-    select * from {{ ref('int__news_events__mitpe_event_times') }}
+    select * from {{ ref('int__news_events__mitpe_event_times_learn') }}
 )
 
 , ol_items as (
     select
-        'Open Learning Events' as feed_source_title
+        'ol_events' as feed_name
+        , 'Open Learning Events' as feed_source_title
         , 'https://openlearning.mit.edu/events/' as feed_source_url
         -- Learn's OL_EVENTS_DESCRIPTION constant, typo included.
         , '
@@ -70,7 +73,8 @@ Explore upcoming events below, including webinars, workshops, and more.
 
 , mitpe_items as (
     select
-        'MIT Professional Education Events' as feed_source_title
+        'mitpe_events' as feed_name
+        , 'MIT Professional Education Events' as feed_source_title
         , {{ url_join("'" ~ var("mitpe_url") ~ "'", "'/events'") }} as feed_source_url
         , '
 MIT Professional Education events.
@@ -109,7 +113,8 @@ MIT Professional Education events.
 )
 
 select
-    feed_source_title
+    feed_name
+    , feed_source_title
     , feed_source_url
     , feed_source_description
     , cast(null as varchar) as feed_source_image_url

@@ -4,6 +4,8 @@ import sys
 
 import cyclopts
 
+from ol_dbt_cli.commands.articles import articles_app
+from ol_dbt_cli.commands.ci import ci_app
 from ol_dbt_cli.commands.contracts import contracts_app
 from ol_dbt_cli.commands.diff import diff
 from ol_dbt_cli.commands.exposures import exposures_app
@@ -15,6 +17,7 @@ from ol_dbt_cli.commands.ingest import ingest_app
 from ol_dbt_cli.commands.inventory import inventory_app
 from ol_dbt_cli.commands.local_dev import local_app
 from ol_dbt_cli.commands.metrics import metrics_app
+from ol_dbt_cli.commands.pii import pii_app
 from ol_dbt_cli.commands.run import run_app
 from ol_dbt_cli.commands.starrocks import starrocks_app
 from ol_dbt_cli.commands.unit_test import unit_test
@@ -54,7 +57,7 @@ app = cyclopts.App(
          $ ol-dbt diff --old dim_user_old --new dim_user --primary-key user_pk
 
       7c. Publish OpenMetadata data contracts from contracts/:
-         $ ol-dbt contracts sync --service "Starburst Galaxy" --manifest prod-manifest.json
+         $ ol-dbt contracts sync --service "Data Lake" --manifest prod-manifest.json
 
       7d. Run dbt unit tests without warehouse credentials:
          $ ol-dbt unit-test
@@ -83,10 +86,13 @@ app.command(run_app)
 app.command(starrocks_app)
 app.command(inventory_app)
 app.command(fixtures_app)
+app.command(ci_app)
 app.command(ingest_app)
 app.command(contracts_app)
 app.command(metrics_app)
 app.command(glossary_app)
+app.command(articles_app)
+app.command(pii_app)
 app.command(exposures_app)
 app.command(impact, name="impact")
 app.command(validate, name="validate")

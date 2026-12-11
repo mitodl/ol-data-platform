@@ -61,9 +61,9 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # PINNED, and the pins are load-bearing rather than routine hygiene. The
 # preemption budget ol-infrastructure sets for run workers
 # (dagster_instance.yaml: OTEL_BSP_SCHEDULE_DELAY, OTEL_EXPORTER_OTLP_TIMEOUT)
-# is derived from opentelemetry-sdk 1.45.1 internals, and two of them are not
+# is derived from opentelemetry-sdk 1.46.1 internals, and two of them are not
 # stable API:
-#   - OTEL_BSP_EXPORT_TIMEOUT is inert in 1.45.1 -- BatchProcessor stores
+#   - OTEL_BSP_EXPORT_TIMEOUT is inert in 1.46.1 -- BatchProcessor stores
 #     _export_timeout_millis and never reads it -- so the shutdown drain runs at
 #     a hardcoded 30s join. A release that wires it up changes the budget.
 #   - The Python HTTP exporter reads OTEL_EXPORTER_OTLP_TIMEOUT in SECONDS
@@ -80,14 +80,14 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # because the SDK suppresses instrumentation around each export.
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv pip install --python .venv \
-        opentelemetry-distro==0.66b2 \
-        opentelemetry-sdk==1.45.2 \
-        opentelemetry-exporter-otlp-proto-http==1.45.2 \
-        opentelemetry-instrumentation-sqlalchemy==0.66b2 \
-        opentelemetry-instrumentation-grpc==0.66b2 \
-        opentelemetry-instrumentation-botocore==0.66b2 \
-        opentelemetry-instrumentation-requests==0.66b2 \
-        opentelemetry-instrumentation-urllib3==0.66b2
+        opentelemetry-distro==0.67b1 \
+        opentelemetry-sdk==1.46.1 \
+        opentelemetry-exporter-otlp-proto-http==1.46.1 \
+        opentelemetry-instrumentation-sqlalchemy==0.67b1 \
+        opentelemetry-instrumentation-grpc==0.67b1 \
+        opentelemetry-instrumentation-botocore==0.67b1 \
+        opentelemetry-instrumentation-requests==0.67b1 \
+        opentelemetry-instrumentation-urllib3==0.67b1
 
 # Compile dbt to generate manifest.json (CRITICAL for @dbt_assets)
 WORKDIR /app/src/ol_dbt
@@ -128,7 +128,7 @@ RUN DBT_STARROCKS_HOST=localhost \
         --target starrocks_qa_vault --target-path target/starrocks
 
 # Then, use a final image without uv
-FROM python:3.14-slim-bookworm@sha256:3fe1a0b6c2d6b2ebb572906cdabeca75aeb558c0c17db5ffefbcf8094871c32b
+FROM python:3.14-slim-bookworm@sha256:e60ad028afdcdd14772a3d46decf0eaf616720f9102aeb4397a2045ff6718c3d
 # It is important to use the image that matches the builder, as the path to the
 # Python executable must be the same.
 

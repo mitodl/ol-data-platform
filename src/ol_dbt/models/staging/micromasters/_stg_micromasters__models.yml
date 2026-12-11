@@ -491,14 +491,39 @@ models:
     description: str, authorization code from cybersource payment
   - name: receipt_bill_to_address_state
     description: str, address state from cybersource payment
+    config:
+      meta:
+        openmetadata:
+          tags:
+          - PII.NonSensitive
   - name: receipt_bill_to_address_country
     description: str, address country from cybersource payment
+    config:
+      meta:
+        openmetadata:
+          tags:
+          - PII.NonSensitive
   - name: receipt_payer_name
     description: str, payer name from cybersource payment transaction
+    config:
+      meta:
+        openmetadata:
+          tags:
+          - PII.Sensitive
   - name: receipt_payer_email
     description: str, payer email from cybersource payment transaction
+    config:
+      meta:
+        openmetadata:
+          tags:
+          - PII.Sensitive
   - name: receipt_payer_ip_address
     description: str, payer IP address from cybersource payment transaction
+    config:
+      meta:
+        openmetadata:
+          tags:
+          - PII.Sensitive
   - name: receipt_payment_amount
     description: numeric, total amount for the order - req_amount from cybersource
       payment
@@ -507,6 +532,11 @@ models:
       payment transaction
   - name: receipt_payment_card_number
     description: str, last 4 digits credit card number from cybersource payment transaction
+    config:
+      meta:
+        openmetadata:
+          tags:
+          - PII.NonSensitive
   - name: receipt_payment_card_type
     description: str, name of the card type, card_type_name from cybersource payment
       transaction, e.g., Visa
@@ -1043,6 +1073,37 @@ models:
     description: str, first name on user profile
   - name: user_last_name
     description: str, last name on user profile
+- name: stg__micromasters__app__postgres__roles_role
+  description: Per-program staff and instructor roles in MicroMasters, one row per
+    user, program and role.
+  columns:
+  - name: programrole_id
+    description: int, primary key
+    tests:
+    - not_null
+    - unique
+  - name: user_id
+    description: int, foreign key to auth_user
+    tests:
+    - not_null
+  - name: program_id
+    description: int, foreign key to courses_program
+    tests:
+    - not_null
+  - name: programrole_role
+    description: str, the role on the program, staff or instructor
+    tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values: ['staff', 'instructor']
+  tests:
+  - dbt_expectations.expect_compound_columns_to_be_unique:
+      arguments:
+        column_list:
+        - user_id
+        - program_id
+        - programrole_role
 - name: stg__micromasters__app__postgres__wagtailcore_page
   description: Wagtail CMS page records for the MicroMasters application. Used to
     resolve program page slugs and construct public-facing URLs for programs.

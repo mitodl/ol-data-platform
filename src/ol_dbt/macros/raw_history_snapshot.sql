@@ -40,7 +40,8 @@
     Args:
         raw_table: name of the table in the `ol_warehouse_raw_data` source.
         unique_key: the source table's primary key column(s).
-        absence: 'deleted' or 'aged_out', the unit's history.absence.
+        absence: 'deleted' or 'aged_out', the table's history.absence, or the
+            unit's when the table sets none.
         exclude_columns: columns not stored, on top of the defaults above.
         ignore_columns: columns stored but not compared, so a change to them
             alone writes no new version (strategy raw_history_check).
@@ -126,6 +127,18 @@
                 ~ " matches a secret pattern, so it would be left out"
             ) }}
         {%- endfor -%}
+        {#- An ignored column the snapshot does not store (a typo, an excluded
+            or secret-pattern column) would leave every change to it versioned
+            with nothing to say so. -#}
+        {%- if kept and flags.WHICH in ['snapshot', 'build'] -%}
+            {%- set kept_names = kept | map('lower') | map('replace', '"', '') | map('replace', '`', '') | list -%}
+            {%- for column in ignore_columns if (column | lower) not in kept_names -%}
+                {{ exceptions.raise_compiler_error(
+                    "raw_history_snapshot: " ~ raw_table ~ " ignore_columns names "
+                    ~ column ~ ", which the snapshot does not store"
+                ) }}
+            {%- endfor -%}
+        {%- endif -%}
     {%- endif -%}
     {%- set filtered = live_raw_rows(raw_table, relation) -%}
     {%- set body -%}
@@ -316,7 +329,8 @@
             ~ "deleted, more than " ~ limit ~ " of them (up to " ~ floor
             ~ " pass while fewer than half). Nothing was written. "
             ~ "If the raw table is complete, rerun with --vars "
-            ~ "'{raw_history_allow_deletes: [" ~ this.identifier ~ "]}'."
+            ~ "'{raw_history_allow_deletes: [" ~ this.identifier ~ "]}' "
+            ~ "(in Dagster, the dbt asset's raw_history_allow_deletes run config)."
         ) }}
     {%- endif -%}
 {% endmacro %}

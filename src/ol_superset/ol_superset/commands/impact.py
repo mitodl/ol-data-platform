@@ -56,8 +56,10 @@ class _ReverseIndex:
 def _build_reverse_index(index: AssetIndex) -> _ReverseIndex:
     ri = _ReverseIndex()
     for ds in index.datasets.values():
-        if not ds.sql:  # physical dataset — key is the dbt model name
-            ri.model_to_datasets[ds.table_name].append(ds.uuid)
+        # Physical dataset: key is the dbt model name, lowercased because Glue
+        # lowercases table names and StarRocks reports them that way.
+        if not ds.sql:
+            ri.model_to_datasets[ds.table_name.lower()].append(ds.uuid)
     for chart in index.charts.values():
         if chart.dataset_uuid:
             ri.dataset_to_charts[chart.dataset_uuid].append(chart.uuid)
@@ -246,7 +248,7 @@ def _trace_impact(
 
     # dbt model → datasets
     for model_name in changed.dbt_models:
-        for ds_uuid in ri.model_to_datasets.get(model_name, []):
+        for ds_uuid in ri.model_to_datasets.get(model_name.lower(), []):
             affected_ds.add(ds_uuid)
 
     # directly changed datasets (absorb transitive from dbt too)
@@ -441,7 +443,7 @@ def _print_impact_detail(
             m: DbtModel | None = dbt_registry.get_model(model_name)
             layer = f"  [{m.layer}]" if m else "  [unknown]"
         print(f"\n🧱 dbt model: {model_name}{layer}")
-        ds_uuids = sorted(ri.model_to_datasets.get(model_name, []))
+        ds_uuids = sorted(ri.model_to_datasets.get(model_name.lower(), []))
         if not ds_uuids:
             print("   (no datasets backed by this model)")
         for ds_uuid in ds_uuids:

@@ -92,8 +92,18 @@ sources:
     - name: user_id
       description: int, Numerical user ID of a learner on a specific edX platform
         - MITx Online/xPro open edx or edx.org
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: username
       description: str, username of a learner on the edX platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: registered
       description: boolean, indicating that the user registered in the course (obsolete
         - should always be true)
@@ -110,15 +120,35 @@ sources:
         "jhs", "el" "p_se", "p_oth", blank or null. blank means User did not specify
         level of education. Null means this student signed up before this information
         was collected
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: yob
       description: int, user's Year of birth
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: gender
       description: str, gender, one of "m", "f", "o", blank or NULL. blank means User
         did not specify a gender. Null means this student signed up before this information
         was collected
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: profile_country
       description: str, two-letter country code as specified by user in their profile
         (only available after ~mid-2014)
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: start_time
       description: timestamp, timestamp of user's enrollment in the course
     - name: verified_enroll_time
@@ -148,22 +178,57 @@ sources:
     - name: ip
       description: str, Modal value of the IP address from which this user connected,
         from tracking logs
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: postalcode
       description: str, Postal code corresponding to modal IP address
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: cc_by_ip
       description: str, Two-letter country code corresponding to the modal IP address
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: countrylabel
       description: str, Full name of country corresponding to modal IP address
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: continent
       description: str, Full name of continent corresponding to modal IP address
     - name: city
       description: str, Full name of city corresponding to modal IP address
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: region
       description: str, Two-Letter code of region or U.S. State corresponding to modal
         IP address
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: subdivision
       description: str, Full name of region/subdivision or U.S. State corresponding
         to modal IP address
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: un_major_region
       description: str, UN defined sub-continent major geographic regions corresponding
         to modal IP address
@@ -178,8 +243,18 @@ sources:
         and the Caribbean, Sub-Saharan-Africa)
     - name: latitude
       description: str, Latitude of city corresponding to modal IP address
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: longitude
       description: str, Longitude of city corresponding to modal IP address
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: modal_agent
       description: str, Most frequently used method of accessing course materials
         (mobile or desktop)
@@ -230,6 +305,11 @@ sources:
     - name: email_domain
       description: str, domain of the email address of the user, i.e. what appears
         after the '@'
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: language
       description: str, modal transcript language
     - name: language_download
@@ -321,11 +401,26 @@ sources:
       data_type: bigint
       description: int, Numerical user ID of a learner on a specific edX platform
         - MITx Online/xPro open edx or edx.org
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: username
       description: str, The username of the learner on the edX platform (not unique)
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: email
       data_type: varchar
       description: str, The email address of the learner on the edX platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: id_map_hash_id
       description: str, A hashed ID mapping learner user ID's to external systems
     - name: is_staff
@@ -343,10 +438,25 @@ sources:
         prototype course given in the Spring of 2012. edX stopped collecting this
         column after MITx transitioned to edX, so it is only available for the first
         batch of students.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: profile_name
       description: str, The full name of the user on the edX platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: profile_mailing_address
       description: str, Mailing address provided by the learner on their profile
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: profile_allow_certificate
       description: int, Whether or not the profile allows certificate (No longer used)
         History - Prior to 10 Feb 2014, this field was set to 0 (false) if log analysis
@@ -356,14 +466,34 @@ sources:
       description: str, The intended goals of the learner provided on their profile
     - name: profile_gender
       description: str, Gender selected by the user on their profile
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: profile_country
       description: str, Country selected by the learner on their profile
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: profile_level_of_education
       description: str, user's Level of education- blank means User did not specify
         level of education. Null means this student signed up before this information
         was collected
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: profile_year_of_birth
       description: int, A year of birth provided by the learner on their profile
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: profile_meta
       description: str, extra metadata on learner's profile. JSON data in text field
     - name: profile_courseware
@@ -374,6 +504,11 @@ sources:
     - name: profile_city
       description: str, City selected the learner on their profile (Not currently
         used) History - Added in Jan 2014, not yet implemented.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: date_joined
       description: timestamp, timestamp that the account was created.
     - name: last_login
@@ -396,6 +531,11 @@ sources:
         format as org/number/semester
     - name: certificate_user_id
       description: int, The user ID tied to the certificate
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: certificate_mode
       description: str, The enrollment mode associated with the certificate
     - name: certificate_distinction
@@ -408,6 +548,11 @@ sources:
         modified
     - name: certificate_name
       description: str, The name of the user that is listed on the certificate
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: certificate_key
       description: str, A random string that is used to match server requests to responses
         sent to the LMS. Used internally only
@@ -447,12 +592,32 @@ sources:
     - name: user_id
       description: int, Numerical user ID of a learner on a specific edX platform
         - MITx Online/xPro open edx or edx.org
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: username
       description: str, username of a learner on the edX platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: email
       description: str, The email address of the learner on the edX platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: full_name
       description: str, The full name of the user on the edX platform
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: is_opted_in_for_email
       description: boolean, indicating if the learner has opted to receive marketing
         emails
@@ -566,6 +731,9 @@ sources:
       description: timestamp, last-modified time of the report file when it was loaded.
         It does not follow the report date across the backlog, which was copied into
         the landing zone in bulk (1,580 reports on 2024-02-19)
+    - name: _dlt_load_id
+      description: str, dlt load id of the row, the load's unix timestamp as text.
+        stg__edxorg__s3__program_learner_report reads the loads since its last build
 
 
   - name: raw__edxorg__s3__tracking_logs
@@ -582,6 +750,11 @@ sources:
         Some events are recorded with a blank username. This can occur when a user
         logs out, or the login session times out, while a browser window remains open.
         EdX recommends to ignore these events.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: context
       description: object, it includes member fields that provide contextual information.
         Common fields apply to all events are course_id, org_id, path, user_id. Other
@@ -606,6 +779,11 @@ sources:
     - name: ip
       description: str, IP address of the user who triggered the event. Empty for
         mobile events.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: host
       description: str, the site visited by the user. e.g. courses.edx.org
     - name: time
@@ -679,6 +857,11 @@ sources:
     - name: email
       data_type: varchar
       description: email address of the learner who purchased the program bundle
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: entitlements
       data_type: varchar
       description: number of courses in the program that the learner has access to
@@ -689,9 +872,19 @@ sources:
     - name: first name
       data_type: varchar
       description: first name of the learner who purchased the program bundle
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: last name
       data_type: varchar
       description: last name of the learner who purchased the program bundle
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: partner key
       data_type: varchar
       description: the organization that offers the program. e.g., MITx
@@ -715,9 +908,19 @@ sources:
     - name: user id
       data_type: varchar
       description: user ID on edX.org
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: username
       data_type: varchar
       description: username of the learner on edX.org
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
 - name: ol_warehouse_raw_data
   loader: dlt
   database: '{{ target.database | default(none) }}'
@@ -732,6 +935,11 @@ sources:
       description: str, open edX Course Key formatted as course-v1:org+course_number+run.
     - name: user_id
       description: str, user ID on edX.org
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: mode
       description: str, indicating what kind of enrollment it is. Possible values
         are honor, audit, credit, verified, unpaid-executive-education, professional,
@@ -810,17 +1018,42 @@ sources:
     columns:
     - name: id
       description: str, primary key for this user table
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: username
       description: str, the unique username for a user on edX.org.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: first_name
       description: str, not used; a user’s full name is stored in auth_userprofile.name
         instead.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: last_name
       description: str, not used; a user’s full name is stored in auth_userprofile.name
         instead.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: email
       description: str, the user’s email address, which is the primary mechanism users
         use to log in.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: password
       description: str, the hashed version of the user’s password
     - name: is_staff
@@ -860,6 +1093,11 @@ sources:
         a discussion forum package that is no longer part of the system. Only users
         who were part of the prototype 6.002x course run in Spring 2012 may have any
         information in these columns.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: show_country
       description: str, obsolete column that was added by an application called Askbot,
         a discussion forum package that is no longer part of the system. Only users
@@ -870,6 +1108,11 @@ sources:
         a discussion forum package that is no longer part of the system. Only users
         who were part of the prototype 6.002x course run in Spring 2012 may have any
         information in these columns.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: interesting_tags
       description: str, obsolete column that was added by an application called Askbot,
         a discussion forum package that is no longer part of the system. Only users
@@ -906,23 +1149,53 @@ sources:
       description: str, primary key for user profile table
     - name: user_id
       description: str, foreign key to auth_user.id
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: name
       description: str, a user’s full name. Name changes are logged in the meta field.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: meta
       description: str, freeform text field that stores arbitrary JSON metadata e.g.
         old_names, old_emails for the user
     - name: gender
       description: str, possible values are m, f, o, t, b, blank, or NULL
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: level_of_education
       description: str, learner's Level of education in one or two letters.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: year_of_birth
       description: str, learner's birth year.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: goals
       description: text, collected during registration to answer question "Tell us
         why you’re interested in edX"
     - name: country
       description: str, two digit country code. Null for user profiles created before
         18 Sep 2014.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: bio
       description: text, one or more paragraphs of biographical information that the
         learner enters as profile information. Added 22 Apr 2015.
@@ -932,15 +1205,30 @@ sources:
     - name: city
       description: str, not currently used. NULL for all user profiles except a few
         rows that may have incomplete or bad data
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: language
       description: str, no longer used. User’s preferred language, asked during the
         sign up process for the 6.002x prototype course given in Spring 2012. EdX
         stopped collecting this data after MITx transitioned to edX
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: location
       description: str, no longer used. User’s location, asked during the sign up
         process for the 6.002x prototype course given in Spring 2012. Like language,
         edX stopped collecting this column after MITx transitioned to edX, so it is
         only available for the first batch of learners.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.NonSensitive
     - name: courseware
       description: str, no longer used. This column was added for use with an A/B
         testing feature, but it has not been used for anything meaningful since the
@@ -950,6 +1238,11 @@ sources:
         register after 17 May 2016 as well as for learners who registered accounts
         for the prototype course.
 
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
   - name: raw__edxorg__s3__tables__certificates_generatedcertificate
     description: edx.org course runs certificate data
     columns:
@@ -957,6 +1250,11 @@ sources:
       description: str, primary key for certificates_generatedcertificate table
     - name: user_id
       description: str, foreign key to auth_user.id
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: course_id
       description: str, open edX Course ID formatted as {org}/{course number}/{run}
         for older runs prior to 3T2015, and course-v1:{org}+{course}+{run} for newer
@@ -988,6 +1286,11 @@ sources:
     - name: name
       description: str, the name of the learner that was set at the time the certificate
         was generated.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: key
       description: str, used internally only.
     - name: created_date
@@ -1012,6 +1315,11 @@ sources:
         ccx_coach, limited_staff, sales_admin, beta_testers, finance_admin
     - name: user_id
       description: str, foreign key to auth_user.id
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
 
   - name: raw__edxorg__s3__tables__courseware_studentmodule
     columns:
@@ -1019,6 +1327,11 @@ sources:
       description: str, primary key in courseware_studentmodule
     - name: student_id
       description: str, reference user id in auth_user from open edX
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: course_id
       description: str, Open edX Course ID in the format course-v1:{org}+{course code}+{run_tag}
     - name: module_id
@@ -1045,6 +1358,13 @@ sources:
     - name: modified
       description: timestamp, datetime when this row was last updated. A change in
         this field implies that there was a state change.
+    - name: _file_modified_at
+      description: timestamp, last-modified time of the export file the row was loaded
+        from. stg__edxorg__s3__courseware_studentmodule keeps the row from the newest
+        file per course, learner and block
+    - name: _dlt_load_id
+      description: str, dlt load id of the row, the load's unix timestamp as text.
+        stg__edxorg__s3__courseware_studentmodule reads the loads since its last build
 
 - name: ol_warehouse_raw_data
   loader: dagster

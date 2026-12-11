@@ -3,13 +3,18 @@ version: 2
 
 sources:
 - name: reporting
-  loader: airbyte
+  loader: dagster
   database: '{{ target.database | default(none) }}'
   schema: '{{ target.schema }}_reporting'
   tables:
   - name: student_risk_probability
-    description: Student risk probability scores produced by a logistic regression
-      model with pre-trained weights and materialized via a dagster pipeline.
+    description: >-
+      Student risk probability scores produced by a logistic regression model with
+      pre-trained weights. The student_risk_probability asset in the ml code location
+      (dg_projects/ml/ml/assets/risk_probability.py) reads the dbt model
+      cheating_detection_report, scores it and overwrites this table, and the dbt
+      model student_risk_probability_report reads it back. The dbt to Dagster to dbt
+      path is intentional, not a circular dependency: the scoring runs in Python.
     columns:
     - name: courserun_readable_id
       description: str, open edX course ID formatted as course-v1:{org}+{course code}+{run_tag}

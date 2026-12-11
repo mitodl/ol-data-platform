@@ -11,114 +11,36 @@ strategies:
   # (`ol-dbt ingest local`). The fixture of the same name fills the tables when
   # the app is not running.
   local: ingest
-loader: airbyte
-# Production loads this unit with Airbyte and QA with dlt
-# (MITXONLINE_APP_DLT_ENVIRONMENTS) until the production cutover, so the two
-# environments carry different metadata columns: `_airbyte_extracted_at` vs.
-# `_dlt_load_id`. Neither loader leaves more than one row per primary key.
-# Airbyte's Iceberg destination merges the deduped streams with equality deletes
-# and overwrites the rest, and the dlt source replaces every table. Measured
-# 2026-10-01 through Athena: 0 duplicate keys on all 65 production tables and
-# the 64 tables QA holds. With nothing to deduplicate, staging passes rows through,
-# which compiles against either loader and stays correct after the cutover.
+loader: dlt
+# Every environment loads this unit with dlt (MITXONLINE_APP_DLT_ENVIRONMENTS)
+# since the production cutover. The Airbyte connection that loaded production
+# before it was deleted after its tables were archived into
+# ol_warehouse_production_history (`airbyte_archive` marker below). dlt replaces
+# every table, so raw has one row per primary key and staging passes rows
+# through, as it did on Airbyte's deduped tables, without reading either
+# loader's metadata columns.
 raw_metadata_column:
 table_prefix: raw__mitxonline__app__postgres__
-# The mitxonline_app_keyset assets (data_loading) write the keysets after every
-# load in QA and production (production reads the RDS read replica). A lake listed
-# here turns on the delete filter in its staging and history snapshots, and the
-# first build there drops every delete accrued in raw. Production joins by owner
-# decision once its history for this unit goes live. Local is left out until a
-# local keyset run is confirmed.
+# A replace load drops a key deleted at the source from raw, so the history
+# snapshots record the delete without a keyset. The mitxonline_app_keyset assets
+# and keyset_lakes retired with the cutover.
 history:
   live: true
-  keyset_lakes: [qa]
-# Loads QA and the local lake. Production is still the Airbyte connection below.
+  markers:
+  - at: 2026-12-02T21:09Z
+    kind: airbyte_archive
+    note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt cutover.
+  # The archive's time: the Airbyte connection was paused before it and the first
+  # dlt load runs after it, so every version from here on is dlt's.
+  - at: 2026-12-02T21:09Z
+    kind: loader_cutover
+    note: Production loads move from the Airbyte connection to the dlt source.
 dlt:
   source_module: ol_dlt.sources.mitxonline_app
   write_disposition: replace
-airbyte:
-  source_kind: source-postgres
-  replication_method: xmin
-  connections:
-  - environment: production
-    name: MITx Online Production App DB → S3 Data Lake
-    status: active
-    sync_interval_hours: 6
-    streams:
-    - b2b_contractpage
-    - b2b_contractprogramitem
-    - b2b_discountcontractattachmentredemption
-    - b2b_organizationindexpage
-    - b2b_organizationonboarding
-    - b2b_organizationpage
-    - b2b_organizationprovisioningaudit
-    - b2b_userb2bcontract
-    - b2b_userorganization
-    - cms_certificatepage
-    - cms_courseindexpage
-    - cms_coursepage
-    - cms_coursepage_topics
-    - cms_instructorpage
-    - cms_instructorpagelink
-    - cms_productpagefaq
-    - cms_programpage
-    - cms_signatoryindexpage
-    - cms_signatorypage
-    - courses_blockedcountry
-    - courses_course
-    - courses_course_departments
-    - courses_courserun
-    - courses_courserun_b2b_contracts
-    - courses_courserun_enrollment_modes
-    - courses_courseruncertificate
-    - courses_courserunenrollment
-    - courses_courserunenrollmentaudit
-    - courses_courserungrade
-    - courses_courserungradeaudit
-    - courses_coursestopic
-    - courses_department
-    - courses_enrollmentmode
-    - courses_learnerprogramrecordshare
-    - courses_paidcourserun
-    - courses_partnerschool
-    - courses_program
-    - courses_program_departments
-    - courses_program_enrollment_modes
-    - courses_programcertificate
-    - courses_programenrollment
-    - courses_programenrollmentaudit
-    - courses_programrequirement
-    - courses_programrun
-    - courses_relatedprogram
-    - django_content_type
-    - ecommerce_basket
-    - ecommerce_basketdiscount
-    - ecommerce_basketitem
-    - ecommerce_discount
-    - ecommerce_discountproduct
-    - ecommerce_discountredemption
-    - ecommerce_line
-    - ecommerce_order
-    - ecommerce_product
-    - ecommerce_transaction
-    - ecommerce_userdiscount
-    - flexiblepricing_countryincomethreshold
-    - flexiblepricing_currencyexchangerate
-    - flexiblepricing_flexibleprice
-    - flexiblepricing_flexiblepricetier
-    - flexiblepricing_flexiblepricingrequestsubmission
-    - openedx_openedxuser
-    - reversion_revision
-    - reversion_version
-    - users_legaladdress
-    - users_user
-    - users_user_b2b_contracts
-    - users_userprofile
-    - variants_supportedvariant
-    - wagtailcore_page
-    - wagtailcore_revision
-    - wagtailimages_image
-    - wagtailusers_userprofile
+  # Loads every 6 hours (mitxonline_app_ingest_schedule), so staging is built
+  # after each load (dlt_staging_automation_sensor).
+  staging: after_load
 tables:
 - name: b2b_contractpage
   raw_table: raw__mitxonline__app__postgres__b2b_contractpage
@@ -150,7 +72,7 @@ tables:
   modeled: false
 - name: b2b_organizationonboarding
   raw_table: raw__mitxonline__app__postgres__b2b_organizationonboarding
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
@@ -164,14 +86,14 @@ tables:
   modeled: true
 - name: b2b_organizationprovisioningaudit
   raw_table: raw__mitxonline__app__postgres__b2b_organizationprovisioningaudit
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
   modeled: false
 - name: b2b_userb2bcontract
   raw_table: raw__mitxonline__app__postgres__b2b_userb2bcontract
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
@@ -255,7 +177,7 @@ tables:
   modeled: true
 - name: courses_blockedcountry
   raw_table: raw__mitxonline__app__postgres__courses_blockedcountry
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
@@ -281,18 +203,13 @@ tables:
   primary_key:
   - - id
   modeled: true
-# xmin incremental, so a run taken out of a contract keeps its row in production
-# raw until the dlt cutover. It stays under that contract in
-# int__mitxonline__b2b_contract_to_courseruns, bridge_organization_courserun and
-# the bridge's readers (mv_b2b_contract_courserun, mv_b2b_program_funnel,
-# organization_administration_report). On 2026-10-23 no row pointed at a run or
-# contract gone from the full-refresh courses_courserun or b2b_contractpage. A
-# removal that leaves both in place cannot be seen from raw, unless the run is
-# added back: the new row fails the staging (courserun_id, b2b_contract_id)
-# uniqueness test.
+# Airbyte loaded this by xmin, so a run taken out of a contract kept its row in
+# production raw until the dlt cutover, under that contract in
+# int__mitxonline__b2b_contract_to_courseruns and bridge_organization_courserun.
+# dlt replaces the table, so a removal now leaves raw on the next load.
 - name: courses_courserun_b2b_contracts
   raw_table: raw__mitxonline__app__postgres__courses_courserun_b2b_contracts
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
@@ -306,49 +223,49 @@ tables:
   modeled: true
 - name: courses_courseruncertificate
   raw_table: raw__mitxonline__app__postgres__courses_courseruncertificate
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
   modeled: true
 - name: courses_courserunenrollment
   raw_table: raw__mitxonline__app__postgres__courses_courserunenrollment
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
   modeled: true
 - name: courses_courserunenrollmentaudit
   raw_table: raw__mitxonline__app__postgres__courses_courserunenrollmentaudit
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
   modeled: true
 - name: courses_courserungrade
   raw_table: raw__mitxonline__app__postgres__courses_courserungrade
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
   modeled: true
 - name: courses_courserungradeaudit
   raw_table: raw__mitxonline__app__postgres__courses_courserungradeaudit
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
   modeled: false
 - name: courses_coursestopic
   raw_table: raw__mitxonline__app__postgres__courses_coursestopic
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
   modeled: true
 - name: courses_department
   raw_table: raw__mitxonline__app__postgres__courses_department
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
@@ -362,21 +279,21 @@ tables:
   modeled: true
 - name: courses_learnerprogramrecordshare
   raw_table: raw__mitxonline__app__postgres__courses_learnerprogramrecordshare
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - share_uuid
   modeled: false
 - name: courses_paidcourserun
   raw_table: raw__mitxonline__app__postgres__courses_paidcourserun
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
   modeled: true
 - name: courses_partnerschool
   raw_table: raw__mitxonline__app__postgres__courses_partnerschool
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
@@ -404,21 +321,21 @@ tables:
   modeled: true
 - name: courses_programcertificate
   raw_table: raw__mitxonline__app__postgres__courses_programcertificate
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
   modeled: true
 - name: courses_programenrollment
   raw_table: raw__mitxonline__app__postgres__courses_programenrollment
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
   modeled: true
 - name: courses_programenrollmentaudit
   raw_table: raw__mitxonline__app__postgres__courses_programenrollmentaudit
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
@@ -439,56 +356,56 @@ tables:
   modeled: true
 - name: courses_relatedprogram
   raw_table: raw__mitxonline__app__postgres__courses_relatedprogram
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
   modeled: false
 - name: django_content_type
   raw_table: raw__mitxonline__app__postgres__django_content_type
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
   modeled: true
 - name: ecommerce_basket
   raw_table: raw__mitxonline__app__postgres__ecommerce_basket
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
   modeled: true
 - name: ecommerce_basketdiscount
   raw_table: raw__mitxonline__app__postgres__ecommerce_basketdiscount
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
   modeled: true
 - name: ecommerce_basketitem
   raw_table: raw__mitxonline__app__postgres__ecommerce_basketitem
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
   modeled: true
 - name: ecommerce_discount
   raw_table: raw__mitxonline__app__postgres__ecommerce_discount
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
   modeled: true
 - name: ecommerce_discountproduct
   raw_table: raw__mitxonline__app__postgres__ecommerce_discountproduct
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
   modeled: true
 - name: ecommerce_discountredemption
   raw_table: raw__mitxonline__app__postgres__ecommerce_discountredemption
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
@@ -507,14 +424,13 @@ tables:
   primary_key:
   - - id
   modeled: true
-# xmin incremental, so a product deleted in MITx Online stays in production raw
-# until the dlt cutover (replace). Accepted 2026-10-21: the Learn views take
-# prices from the CMS pages, not this table. On 2026-10-21, 183 rows pointed at
-# course runs gone from courses_courserun (upGrad UAI_SOURCE variants). They
-# reach int__mitxonline__ecommerce_product, dim_product and the order models.
+# Airbyte loaded this by xmin, so a product deleted in MITx Online stayed in
+# production raw until the dlt cutover (on 2026-10-21, 183 rows pointed at course
+# runs gone from courses_courserun). dlt replaces the table, so a deleted product
+# now leaves raw on the next load.
 - name: ecommerce_product
   raw_table: raw__mitxonline__app__postgres__ecommerce_product
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
@@ -535,18 +451,24 @@ tables:
   modeled: true
 - name: flexiblepricing_countryincomethreshold
   raw_table: raw__mitxonline__app__postgres__flexiblepricing_countryincomethreshold
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
   modeled: true
 - name: flexiblepricing_currencyexchangerate
   raw_table: raw__mitxonline__app__postgres__flexiblepricing_currencyexchangerate
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
   modeled: true
+  # MITx Online deletes every rate daily at 03:00 UTC and inserts the new set
+  # under new ids (167 rows, measured 2026-12-02). An id is never reused, so a
+  # vanished id was superseded, not deleted. As `deleted`, each replacement
+  # makes every current key go missing, which the delete guard always refuses.
+  history:
+    absence: aged_out
 - name: flexiblepricing_flexibleprice
   raw_table: raw__mitxonline__app__postgres__flexiblepricing_flexibleprice
   sync_mode: full_refresh_overwrite
@@ -556,35 +478,35 @@ tables:
   modeled: true
 - name: flexiblepricing_flexiblepricetier
   raw_table: raw__mitxonline__app__postgres__flexiblepricing_flexiblepricetier
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
   modeled: true
 - name: flexiblepricing_flexiblepricingrequestsubmission
   raw_table: raw__mitxonline__app__postgres__flexiblepricing_flexiblepricingrequestsubmission
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
   modeled: false
 - name: openedx_openedxuser
   raw_table: raw__mitxonline__app__postgres__openedx_openedxuser
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
   modeled: true
 - name: reversion_revision
   raw_table: raw__mitxonline__app__postgres__reversion_revision
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
   modeled: true
 - name: reversion_version
   raw_table: raw__mitxonline__app__postgres__reversion_version
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
@@ -602,10 +524,24 @@ tables:
   namespace: public
   primary_key:
   - - id
+  # A Django password hash; MITXONLINE_APP_SPEC does not load it.
+  excluded_columns:
+  - password
   modeled: true
+  # last_login changed in 15,622 of 161,623 versions written 2026-11-21..30;
+  # its history is not worth a version per login (owner decision 2026-11-30).
+  # The HubSpot sync rewrites hubspot_sync_datetime and updated_on on rows it
+  # touches: after last_login was ignored, 5,614 of 5,619 new versions changed
+  # nothing else. A version is a change to another column (owner decision
+  # 2026-12-01).
+  history:
+    ignore_columns:
+    - last_login
+    - updated_on
+    - hubspot_sync_datetime
 - name: users_user_b2b_contracts
   raw_table: raw__mitxonline__app__postgres__users_user_b2b_contracts
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
@@ -624,13 +560,13 @@ tables:
   primary_key:
   - - id
   modeled: true
-# xmin incremental, so a deleted page stays in production raw until the dlt
-# cutover. Accepted 2026-10-21: int__mitxonline__catalog_pages inner-joins it to
-# the full-refresh cms_coursepage and cms_programpage, so a deleted catalog page
-# never reaches the Learn views. Join from a full-refresh table, not this one.
+# Airbyte loaded this by xmin, so a deleted page stayed in production raw until
+# the dlt cutover; int__mitxonline__catalog_pages inner-joins it to cms_coursepage
+# and cms_programpage, which kept deleted catalog pages out of the Learn views.
+# dlt replaces the table, so a deleted page now leaves raw on the next load.
 - name: wagtailcore_page
   raw_table: raw__mitxonline__app__postgres__wagtailcore_page
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
@@ -644,14 +580,14 @@ tables:
   modeled: true
 - name: wagtailimages_image
   raw_table: raw__mitxonline__app__postgres__wagtailimages_image
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id
   modeled: true
 - name: wagtailusers_userprofile
   raw_table: raw__mitxonline__app__postgres__wagtailusers_userprofile
-  sync_mode: incremental_deduped_history
+  sync_mode: full_refresh_overwrite
   namespace: public
   primary_key:
   - - id

@@ -269,6 +269,15 @@ def test_indirect_selection_absent_by_default(tmp_path: Path) -> None:
     assert "--indirect-selection" not in _dbt_command_from_run(tmp_path)
 
 
+def test_exclude_reaches_dbt(tmp_path: Path) -> None:
+    cmd = _dbt_command_from_run(tmp_path, exclude="slow_model+")
+    assert cmd[cmd.index("--exclude") + 1] == "slow_model+"
+
+
+def test_exclude_absent_by_default(tmp_path: Path) -> None:
+    assert "--exclude" not in _dbt_command_from_run(tmp_path)
+
+
 # ---------------------------------------------------------------------------
 # Which lake the default target reads
 # ---------------------------------------------------------------------------

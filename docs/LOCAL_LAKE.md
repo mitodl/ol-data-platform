@@ -151,6 +151,18 @@ Keycloak picks; its admin API ignores an id in the request), and `contract_id` i
 id of a contract MITx Online holds under that organization. A run without them lists
 what the file needs.
 
+The same file seeds the CI lake, where the views read
+`ol_data_lake_ci.ol_warehouse_ci_dimensional` and never QA's tables. `--env ci` writes
+there with a vault-ci login, as `ol-dbt fixtures load --env ci` does for raw (add
+`--port-forward` from a laptop). Nothing in CI checks the ids against another system, so
+any values build the views:
+
+```bash
+ol-dbt fixtures load-dimensional b2b_organization --env ci \
+    --set sso_organization_id=ci-organization --set contract_id=1
+ol-dbt starrocks build --env ci --select tag:starrocks
+```
+
 `src/ol_dbt/fixtures/dimensional/b2b_organization.yml` holds one organization, one
 contract, two course runs in one program and eight learners: enough that every
 per-run and per-month cohort the dashboard shows is at or above ol-analytics-api's

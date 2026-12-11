@@ -183,7 +183,7 @@ select
             and forum_thread.user_retired_username is null
             then {{ dbt.concat(["forum_thread.forumthread_title", codepoint_char(10), codepoint_char(10), "numbered_turns.post_body"]) }}
         else numbered_turns.post_body
-    end as text
+    end as {{ adapter.quote('text') }}
     -- Other learners' replies stay, without the retired author's title over them
     , case
         when

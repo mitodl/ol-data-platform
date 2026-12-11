@@ -103,23 +103,25 @@
         session timezone, causing "Illegal instant due to time zone offset transition" for
         timestamps in DST gap hours (e.g. 2:xx AM on spring-forward day in America/New_York).
 
-      Behavior of this wrapper:
-      * Strings that already carry a timezone marker at the end
-        (ending in 'Z', 'z', '+HH:MM', or '-HH:MM') are passed through unchanged.
-      * Plain dates in 'YYYY-MM-DD' format are treated as midnight UTC by
-        appending 'T00:00:00Z'.
-      * All other strings (naive datetimes with no explicit zone) have 'Z'
-        appended so Trino parses them as UTC, avoiding DST-gap issues.
+        iso8601_with_utc_default makes a zone-less string UTC, so this cannot happen.
     #}
-    from_iso8601_timestamp(
-        case
-            when regexp_like({{ timestamp_str }}, '.*([Zz]|[+-][0-9]{2}:[0-9]{2})$')
-              then {{ timestamp_str }}
-            when regexp_like({{ timestamp_str }}, '^[0-9]{4}-[0-9]{2}-[0-9]{2}$') then
-                {{ timestamp_str }} || 'T00:00:00Z'
-            else {{ timestamp_str }} || 'Z'
-        end
-    )
+    from_iso8601_timestamp({{ iso8601_with_utc_default(timestamp_str) }})
+{%- endmacro %}
+
+{#
+    iso8601_with_utc_default: an ISO 8601 date-time ('T' or space between date and time) with
+    no zone gets 'Z', and a bare date gets 'T00:00:00Z'. Anything else, e.g. a string with a
+    zone, is unchanged.
+    Nested regexp_replace keeps the argument (often itself a regexp_replace over a
+    billion-row column) to a single evaluation.
+#}
+{% macro iso8601_with_utc_default(timestamp_str) -%}
+    {{ regexp_replace_with_backreferences(
+        regexp_replace_with_backreferences(
+            timestamp_str, "'([T ][0-9]{2}(:[0-9]{2}(:[0-9]{2}([.,][0-9]+)?)?)?)$'", "'$1Z'"
+        ),
+        "'^([0-9]{4}-[0-9]{2}-[0-9]{2})$'", "'$1T00:00:00Z'"
+    ) }}
 {%- endmacro %}
 
 {% macro duckdb__from_iso8601_timestamp(timestamp_str) -%}
@@ -128,19 +130,68 @@
 {%- endmacro %}
 
 {% macro starrocks__from_iso8601_timestamp(timestamp_str) -%}
-    {#
-        StarRocks: DATETIME is zone-less, and a bare cast() returns NULL for strings with
-        a trailing 'Z' or '+HH:MM'/'-HH:MM' offset. Strip any such suffix and the 'T'
-        separator before casting. Truncate to 26 chars to keep at most microsecond
-        precision (and avoid cast() failures on nanosecond-precision inputs). Non-UTC
-        offsets are dropped rather than applied, which is acceptable since this project's
-        source data is UTC/naive.
-    #}
-    cast(
-        substr(
-            replace(regexp_replace({{ timestamp_str }}, '([Zz]|[+-][0-9]{2}:?[0-9]{2})$', ''), 'T', ' ')
-            , 1, 26
-        ) as datetime
+    {{ starrocks_iso8601_to_utc_datetime(timestamp_str) }}
+{%- endmacro %}
+
+{#
+    iso8601_local_date: the day an ISO 8601 string is written in, i.e. Trino's
+    date(from_iso8601_timestamp(x)), which keeps the string's own zone. StarRocks'
+    from_iso8601_timestamp returns UTC, so its date() would move a '22:30-04:00' event to
+    the next day; staging text written by Trino keeps such offsets.
+#}
+{% macro iso8601_local_date(timestamp_str) -%}
+    {{ adapter.dispatch('iso8601_local_date', 'open_learning')(timestamp_str) }}
+{%- endmacro %}
+
+{% macro default__iso8601_local_date(timestamp_str) -%}
+    date({{ from_iso8601_timestamp(timestamp_str) }})
+{%- endmacro %}
+
+{% macro starrocks__iso8601_local_date(timestamp_str) -%}
+    cast(substr({{ timestamp_str }}, 1, 10) as date)
+{%- endmacro %}
+
+{#
+    starrocks_iso8601_to_utc_datetime: an ISO 8601 string as a DATETIME holding UTC
+    wall-clock time, StarRocks' stand-in for Trino's timestamp with time zone (StarRocks
+    has no zone-aware type, so tables it builds store Iceberg `timestamp`, not
+    `timestamptz`). A '+HH:MM', '+HHMM' or '-HH:MM' offset is applied, so
+    '2024-01-15T10:00:00-05:00' is 15:00, the instant Trino keeps. 'Z' and a string with
+    no zone are UTC. A bare cast() of a column reads a string with an offset as its local
+    time and drops the offset (measured on 4.1.7; a literal is folded at plan time and
+    keeps it), so the zone and the 'T' are cut off first and the offset applied with
+    convert_tz, and the result is cut to 26 characters (microseconds, the most DATETIME
+    holds). An hour-only offset ('-05') is not read, and is dropped. StarRocks evaluates timestamp_str once however often it appears
+    here (EXPLAIN lists it under "common expressions").
+
+    date() of the result is the UTC day, where Trino's date() of a timestamp with time
+    zone is the day in the string's own zone. They agree for UTC input.
+#}
+{% macro starrocks_iso8601_to_utc_datetime(timestamp_str) -%}
+    convert_tz(
+        cast(
+            substr(
+                replace(regexp_replace({{ timestamp_str }}, '([Zz]|[+-][0-9]{2}:?[0-9]{2})$', ''), 'T', ' ')
+                , 1, 26
+            ) as datetime
+        )
+        , coalesce({{ starrocks_iso8601_offset(timestamp_str) }}, '+00:00')
+        , '+00:00'
+    )
+{%- endmacro %}
+
+{# starrocks_iso8601_offset: the trailing UTC offset of an ISO 8601 string as '+HH:MM', or
+   NULL when it has none ('Z' or no zone). #}
+{% macro starrocks_iso8601_offset(timestamp_str) -%}
+    {%- set offset_pattern = "'([+-][0-9]{2}):?([0-9]{2})$'" -%}
+    if(
+        ({{ timestamp_str }}) regexp {{ offset_pattern }}
+        , concat(
+            regexp_extract({{ timestamp_str }}, {{ offset_pattern }}, 1)
+            , ':'
+            , regexp_extract({{ timestamp_str }}, {{ offset_pattern }}, 2)
+        )
+        , null
     )
 {%- endmacro %}
 
@@ -149,19 +200,24 @@
     {{ adapter.dispatch('from_iso8601_timestamp_nanos', 'open_learning')(timestamp_str) }}
 {%- endmacro %}
 
+{#
+    Open edX logs times in UTC, and some tracking-log sources write them with no zone.
+    Trino and DuckDB parse a zone-less string in the session time zone, so a build from an
+    America/New_York client labelled UTC wall-clock times -04:00/-05:00 (about 1.9B
+    production staging rows). Treat a zone-less string as UTC, as StarRocks does.
+    StarRocks keeps microseconds (3.3.5+), so the 7th-9th fractional digits are cut.
+#}
 {% macro default__from_iso8601_timestamp_nanos(timestamp_str) -%}
-    {# Trino: native nanosecond-precision timestamp parser #}
-    from_iso8601_timestamp_nanos({{ timestamp_str }})
+    from_iso8601_timestamp_nanos({{ iso8601_with_utc_default(timestamp_str) }})
 {%- endmacro %}
 
 {% macro duckdb__from_iso8601_timestamp_nanos(timestamp_str) -%}
     {# DuckDB: max precision is microseconds; cast ISO 8601 string as timestamptz #}
-    try_cast({{ timestamp_str }} as timestamptz)
+    try_cast({{ iso8601_with_utc_default(timestamp_str) }} as timestamptz)
 {%- endmacro %}
 
 {% macro starrocks__from_iso8601_timestamp_nanos(timestamp_str) -%}
-    {# StarRocks: max precision is microseconds (v3.3.5+); strip timezone marker and truncate to 6 fractional digits #}
-    cast(substr(replace(regexp_replace({{ timestamp_str }}, '([Zz]|[+-][0-9]{2}:?[0-9]{2})$', ''), 'T', ' '), 1, 26) as datetime)
+    {{ starrocks_iso8601_to_utc_datetime(timestamp_str) }}
 {%- endmacro %}
 
 
@@ -173,9 +229,13 @@
     zone the source ISO 8601 string gave ('-04:00' stays '-04:00'; 'Z' and '+00:00' are UTC).
     StarRocks' datetime casts to '2026-11-19 00:08:16.156297', so the same event hashed to a
     different key. iso8601_expr is the staged ISO 8601 string, for its zone; a string with
-    no zone (e.g. a studentmodule row's, built from a UTC timestamp) is UTC. Only rows Trino
-    staged carry a -04:00/-05:00 label: StarRocks staging always writes Z, so a raw row
-    staged by both engines would still hash differently.
+    no zone (e.g. a studentmodule row's, built from a UTC timestamp) is UTC. Both engines
+    now stage a zone-less raw time as Z, so the -04:00/-05:00 labels came only from Trino
+    builds run in an Eastern session before from_iso8601_timestamp_nanos defaulted to UTC.
+
+    StarRocks' timestamp_expr holds UTC (starrocks_iso8601_to_utc_datetime), so for a
+    string with an offset it is moved back to that offset before formatting, as Trino
+    prints the local time next to the offset.
 
     StarRocks keeps microseconds, so its text matches Trino's only while the 7th-9th
     fractional digits are 000. They were 000 on all 617,084 tfact_problem_events rows of
@@ -190,13 +250,20 @@
 {%- endmacro %}
 
 {% macro starrocks__surrogate_key_timestamptz(timestamp_expr, iso8601_expr) -%}
+    {%- set zone -%}
+        if(
+            coalesce({{ starrocks_iso8601_offset(iso8601_expr) }}, '+00:00') in ('+00:00', '-00:00')
+            , 'UTC'
+            , {{ starrocks_iso8601_offset(iso8601_expr) }}
+        )
+    {%- endset -%}
     concat(
-        date_format({{ timestamp_expr }}, '%Y-%m-%d %H:%i:%s.%f'), '000 '
-        , case
-            when regexp({{ iso8601_expr }}, '[+-][0-9]{2}:[0-9]{2}$') and right({{ iso8601_expr }}, 6) != '+00:00'
-                then right({{ iso8601_expr }}, 6)
-            else 'UTC'
-        end
+        date_format(
+            if({{ zone }} = 'UTC', {{ timestamp_expr }}, convert_tz({{ timestamp_expr }}, '+00:00', {{ zone }}))
+            , '%Y-%m-%d %H:%i:%s.%f'
+        )
+        , '000 '
+        , {{ zone }}
     )
 {%- endmacro %}
 
@@ -246,6 +313,28 @@
 {% macro starrocks__regexp_like(string_expr, pattern) -%}
     {# StarRocks: regexp #}
     {{ string_expr }} regexp {{ starrocks_string_literal(pattern) }}
+{%- endmacro %}
+
+
+{#
+    trim_characters: strip any of `characters` (a SQL string literal) from both
+    ends of string_expr. StarRocks rejects the standard `trim(both x from y)`
+    form, and Trino documents no `trim(y, x)` form.
+#}
+{% macro trim_characters(string_expr, characters) -%}
+    {{ adapter.dispatch('trim_characters', 'open_learning')(string_expr, characters) }}
+{%- endmacro %}
+
+{% macro default__trim_characters(string_expr, characters) -%}
+    trim(both {{ characters }} from {{ string_expr }})
+{%- endmacro %}
+
+{% macro duckdb__trim_characters(string_expr, characters) -%}
+    trim({{ string_expr }}, {{ characters }})
+{%- endmacro %}
+
+{% macro starrocks__trim_characters(string_expr, characters) -%}
+    trim({{ string_expr }}, {{ characters }})
 {%- endmacro %}
 
 
@@ -400,6 +489,25 @@
 
 
 {#
+    iso_week: ISO 8601 week of the year (1-53, weeks start Monday, week 1 holds the
+    year's first Thursday), consistent with Trino week().
+#}
+{% macro iso_week(date_expr) -%}
+    {{ adapter.dispatch('iso_week', 'open_learning')(date_expr) }}
+{%- endmacro %}
+
+{% macro default__iso_week(date_expr) -%}
+    {# Trino and DuckDB: week() is the ISO week #}
+    week({{ date_expr }})
+{%- endmacro %}
+
+{% macro starrocks__iso_week(date_expr) -%}
+    {# StarRocks: week() is MySQL mode 0 (Sunday start, weeks 0-53), so use week_iso #}
+    week_iso({{ date_expr }})
+{%- endmacro %}
+
+
+{#
     iso8601_to_date_key: Convert an ISO8601 varchar date/datetime field to an integer YYYYMMDD date key.
     Handles both 'YYYY-MM-DD' (10 chars) and 'YYYY-MM-DDTHH:MM:SS...' (>=19 chars) formats.
     Returns NULL if input is NULL.
@@ -481,12 +589,16 @@
 {%- endmacro %}
 
 {% macro starrocks__iso8601_to_time_key(varchar_field) -%}
-    {# StarRocks: identical string-based extraction #}
+    {# StarRocks: identical string-based extraction. INT * INT is BIGINT on StarRocks, so
+       the sum is cast back to Trino's INTEGER. #}
     CASE
         WHEN {{ varchar_field }} IS NULL THEN NULL
         WHEN LENGTH({{ varchar_field }}) >= 16 THEN
-            CAST(SUBSTR({{ varchar_field }}, 12, 2) AS INTEGER) * 100
-            + CAST(SUBSTR({{ varchar_field }}, 15, 2) AS INTEGER)
+            CAST(
+                CAST(SUBSTR({{ varchar_field }}, 12, 2) AS INTEGER) * 100
+                + CAST(SUBSTR({{ varchar_field }}, 15, 2) AS INTEGER)
+                AS INTEGER
+            )
         ELSE NULL
     END
 {%- endmacro %}
@@ -986,8 +1098,10 @@
 {%- endmacro %}
 
 {% macro starrocks__unnest_sequence(length_expr, alias, col_name) -%}
-    {# array_generate needs its step spelled out when the bound is a column. #}
-    unnest(array_generate(1, {{ length_expr }}, 1)) as {{ alias }} ({{ col_name }})
+    {# array_generate needs its step spelled out when the bound is a column. Its element
+       type follows the bounds (TINYINT for literals, INT for array_length), so the bounds
+       are BIGINT to match Trino's sequence(). #}
+    unnest(array_generate(cast(1 as bigint), cast({{ length_expr }} as bigint), 1)) as {{ alias }} ({{ col_name }})
 {%- endmacro %}
 
 
@@ -1262,6 +1376,27 @@
 
 {% macro starrocks__timestamptz_at_utc(timestamp_expr) -%}
     {{ timestamp_expr }}
+{%- endmacro %}
+
+
+{#
+    timestamptz_to_local_date: the calendar date of an instant in the zone that
+    `zone_expr` evaluates to.
+#}
+{% macro timestamptz_to_local_date(timestamp_expr, zone_expr) -%}
+    {{ adapter.dispatch('timestamptz_to_local_date', 'open_learning')(timestamp_expr, zone_expr) }}
+{%- endmacro %}
+
+{% macro default__timestamptz_to_local_date(timestamp_expr, zone_expr) -%}
+    cast(at_timezone({{ timestamp_expr }}, {{ zone_expr }}) as date)
+{%- endmacro %}
+
+{% macro duckdb__timestamptz_to_local_date(timestamp_expr, zone_expr) -%}
+    cast(timezone({{ zone_expr }}, {{ timestamp_expr }}) as date)
+{%- endmacro %}
+
+{% macro starrocks__timestamptz_to_local_date(timestamp_expr, zone_expr) -%}
+    cast(convert_tz({{ timestamp_expr }}, 'UTC', {{ zone_expr }}) as date)
 {%- endmacro %}
 
 
@@ -1650,6 +1785,21 @@
     cast(to_json({{ array_expr }}) as varchar)
 {%- endmacro %}
 
+{% macro starrocks__array_to_json_string(array_expr) -%}
+    {# StarRocks cannot cast an array to JSON (4.1.8: "Invalid type cast from
+       array<varchar> to json"), so each element is encoded by json_object, from a
+       one-key object whose wrapper is stripped as in starrocks__json_object_from_pairs,
+       and the array is assembled as a string. json_object writes ": " after each key of
+       an object element, which starrocks_compact_json_text drops. A number element, or one
+       inside an object element, is written by StarRocks' JSON serializer, which formats
+       some numbers unlike Trino (see starrocks__json_to_varchar). #}
+    {{ starrocks_compact_json_text(
+        "concat('[', array_join(array_map(_element -> regexp_extract(cast(json_object('v', _element) as varchar), "
+        ~ starrocks_string_literal("'^\\{\"v\": (.*)\\}$'")
+        ~ ", 1), " ~ array_expr ~ "), ','), ']')"
+    ) }}
+{%- endmacro %}
+
 
 {#
     json_object_pair: a native JSON object with one key, for intra-query composition
@@ -1664,6 +1814,10 @@
 {%- endmacro %}
 
 {% macro duckdb__json_object_pair(key_expr, value_expr) -%}
+    json_object({{ key_expr }}, {{ value_expr }})
+{%- endmacro %}
+
+{% macro starrocks__json_object_pair(key_expr, value_expr) -%}
     json_object({{ key_expr }}, {{ value_expr }})
 {%- endmacro %}
 
@@ -1821,6 +1975,24 @@
 
 {% macro starrocks__approx_percentile(expr, percentage) -%}
     percentile_approx({{ expr }}, {{ percentage }})
+{%- endmacro %}
+
+
+{#
+    char_length: the number of characters in `string_expr`. Trino's and DuckDB's length()
+    count characters; StarRocks' counts UTF-8 bytes (mitxpro problem answers summed 437,985
+    bytes vs 423,312 characters, 2026-11-23), and its substr() counts characters.
+#}
+{% macro char_length(string_expr) -%}
+    {{ adapter.dispatch('char_length', 'open_learning')(string_expr) }}
+{%- endmacro %}
+
+{% macro default__char_length(string_expr) -%}
+    length({{ string_expr }})
+{%- endmacro %}
+
+{% macro starrocks__char_length(string_expr) -%}
+    char_length({{ string_expr }})
 {%- endmacro %}
 
 

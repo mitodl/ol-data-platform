@@ -78,7 +78,10 @@ def _returning(
 
     def fake_pass(_glue: str, _catalog_factory: Any, _store: Any, **kwargs: Any):
         calls.append(kwargs)
-        return result(kwargs["database"]) if callable(result) else result
+        return [
+            result(database) if callable(result) else result
+            for database in kwargs["databases"]
+        ]
 
     monkeypatch.setattr(module, "remove_database_orphan_files", fake_pass)
     return calls
@@ -186,7 +189,7 @@ def test_report_run_says_delete_did_not_run(monkeypatch: pytest.MonkeyPatch):
 
     metadata = _metadata(IcebergOrphanFilesConfig(min_age_days=MIN_AGE_DAYS))
 
-    assert calls[0]["database"] == DATABASE
+    assert list(calls[0]["databases"]) == [DATABASE]
     assert calls[0]["delete"] is False
     assert calls[0]["min_age_days"] == MIN_AGE_DAYS
     assert calls[0]["logger"] is not None
@@ -362,8 +365,11 @@ def _dbt_table(database: str, table: str, eligible_bytes: int) -> TableOrphanFil
     )
 
 
-def test_dbt_layer_pass_deletes_nowhere_yet():
-    assert frozenset() == module.ICEBERG_DBT_LAYER_ORPHAN_FILES_DELETE_ENVIRONMENTS
+def test_dbt_layer_pass_deletes_in_qa_and_production_only():
+    assert (
+        frozenset({"qa", "production"})
+        == module.ICEBERG_DBT_LAYER_ORPHAN_FILES_DELETE_ENVIRONMENTS
+    )
 
 
 def test_dbt_layer_pass_covers_the_dbt_layers_of_its_own_warehouse():
@@ -406,6 +412,9 @@ def test_dbt_layers_match_the_dbt_project_schemas():
 def test_dbt_layer_delete_is_refused_where_it_is_not_enabled(
     monkeypatch: pytest.MonkeyPatch,
 ):
+    monkeypatch.setattr(
+        module, "ICEBERG_DBT_LAYER_ORPHAN_FILES_DELETE_ENVIRONMENTS", frozenset()
+    )
     calls = _by_database(monkeypatch, {})
 
     with pytest.raises(ValueError, match="Deletion is not enabled"):
@@ -447,8 +456,10 @@ def test_dbt_layer_pass_totals_every_database(
     )
     metadata = {key: value.value for key, value in output.metadata.items()}
 
-    assert [call["database"] for call in calls] == list(module.DBT_LAYER_GLUE_DATABASES)
-    assert all(call["delete"] is False for call in calls)
+    # One call, so Glue is listed once for every database.
+    assert len(calls) == 1
+    assert list(calls[0]["databases"]) == list(module.DBT_LAYER_GLUE_DATABASES)
+    assert calls[0]["delete"] is False
     assert metadata["tables_examined"] == 21
     assert metadata["eligible_bytes"] == 7_000
     assert metadata["failure_count"] == 1

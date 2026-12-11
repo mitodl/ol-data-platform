@@ -147,7 +147,7 @@ def feedback_sentiment_eval(
             "embedding_model_version": embedding_model.model_version,
             "embedding_dim": embedding_model.dim,
         },
-    )
+    ).filter(pl.col("embedding_vector").is_not_null())  # recorded rejections
     conversation_df = load_rows_by_key(
         intermediate_database_name,
         "int__feedback__conversation",

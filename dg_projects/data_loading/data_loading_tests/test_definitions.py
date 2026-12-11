@@ -20,22 +20,26 @@ import pytest
 import yaml
 from data_loading.definitions import defs
 from data_loading.defs.ingestion.assets import (
+    HUBSPOT_DLT_ENVIRONMENTS,
+    MAILGUN_DLT_ENVIRONMENTS,
     MITXONLINE_APP_DLT_ENVIRONMENTS,
-    MITXONLINE_APP_KEYSET_AUTOMATION_ENVIRONMENTS,
-    MITXONLINE_APP_KEYSET_ENVIRONMENTS,
-    MITXONLINE_APP_KEYSET_UNIT,
     QA_FIRST_APP_DATABASE_ENVIRONMENTS,
     QA_FIRST_APP_DATABASES,
     XPRO_APP_DLT_ENVIRONMENTS,
+    ZENDESK_DLT_ENVIRONMENTS,
 )
 from ol_dlt.sources import (
     edxapp,
+    hubspot,
     learn_ai_app,
+    mailgun,
     micromasters_app,
     mitlearn_app,
     mitxonline_app,
     ocw_studio_app,
+    ovs_app,
     xpro_app,
+    zendesk,
 )
 from sqlalchemy.engine import URL
 
@@ -73,10 +77,7 @@ _B2B_PILOT_ASSET_KEYS = (
 
 
 def _is_mitxonline_app_table(key: str) -> bool:
-    """Return True for a MITx Online app raw table, and not its keyset."""
-    return "raw__mitxonline__app__postgres__" in key and not key.endswith(
-        keyset.KEYSET_SUFFIX
-    )
+    return "raw__mitxonline__app__postgres__" in key
 
 
 @contextmanager
@@ -141,7 +142,6 @@ def test_code_location_builds() -> None:
     for expected in (
         "ol_warehouse_raw_data/raw__oll__google_sheets__courses",
         "ol_warehouse_raw_data/raw__edxorg__s3__tables__auth_user",
-        "ol_warehouse_raw_data/raw__edxorg__discovery__api__programs",
         "ol_warehouse_raw_data/raw__edxorg__discovery__api__program",
         "ol_warehouse_raw_data/raw__edxorg__discovery__api__program_course",
         "ol_warehouse_raw_data/raw__edxorg__discovery__api__mitx_course",
@@ -227,6 +227,18 @@ def test_canvas_instigators_start_running_in_production_only(environment: str) -
         } == {expected}
 
 
+@pytest.mark.parametrize("environment", ["dev", "ci", "production"])
+def test_canvas_content_ingest_runs_in_production_only(environment: str) -> None:
+    """RUNNING in production so the warehouse keeps up with Learn; STOPPED elsewhere.
+
+    QA has no such schedule at all (see the landing-zone test below).
+    """
+    expected = "RUNNING" if environment == "production" else "STOPPED"
+    with _repository_for(environment) as repo:
+        schedule = repo.get_schedule_def("canvas_content_ingest_daily_schedule")
+        assert schedule.default_status.value == expected
+
+
 def test_canvas_sheet_sensor_requests_only_local_assets() -> None:
     """The webhook asset is in delivery, and a sensor cannot launch it from here.
 
@@ -268,31 +280,10 @@ def test_mitxonline_app_assets_load_where_dlt_owns_the_unit(environment: str) ->
             for key in repo.get_job(schedule.job_name).asset_layer.selected_asset_keys
         }
         assert scheduled == {key for key in asset_keys if _is_mitxonline_app_table(key)}
-
-
-def test_mitxonline_app_dlt_does_not_run_in_production() -> None:
-    """Production still loads this unit through Airbyte, and the keys collide.
-
-    The lakehouse code location prefixes every Airbyte stream asset with
-    ``ol_warehouse_raw_data`` and keys it on the connection prefix plus the
-    stream name -- exactly the keys these dlt assets produce. Two code
-    locations claiming one asset key, and two loaders writing one Iceberg
-    table. Adding ``production`` to the gate is only correct in the same change
-    that disables the Airbyte connection.
-
-    Builds the code location under ``production`` rather than inspecting the
-    gate's constant: dropping the conditional the constant guards is the
-    regression this exists to catch, and a constant-only assertion would not
-    notice.
-    """
-    with _repository_for("production") as repo:
-        asset_keys = {key.to_user_string() for key in repo.assets_defs_by_key}
-        assert asset_keys, "code location exposed no assets under production"
-        # The keyset tables are not Airbyte streams, so they collide with nothing.
-        assert not [key for key in asset_keys if _is_mitxonline_app_table(key)]
-        assert "mitxonline_app_ingest_schedule" not in {
-            s.name for s in repo.schedule_defs
-        }
+        # The production cutover loads the unit by hand first and compares it
+        # with the Airbyte archive before the schedule starts (cutover recipe,
+        # steps 6 to 10), so the schedule deploys stopped.
+        assert schedule.default_status == dg.DefaultScheduleStatus.STOPPED
 
 
 _QA_FIRST_SPECS = {
@@ -300,6 +291,7 @@ _QA_FIRST_SPECS = {
     "learn_ai_app": learn_ai_app.LEARN_AI_APP_SPEC,
     "ocw_studio_app": ocw_studio_app.OCW_STUDIO_APP_SPEC,
     "micromasters_app": micromasters_app.MICROMASTERS_APP_SPEC,
+    "ovs_app": ovs_app.OVS_APP_SPEC,
     **{spec.name: spec for spec in edxapp.EDXAPP_SPECS.values()},
 }
 
@@ -356,29 +348,6 @@ def test_qa_first_app_databases_do_not_run_outside_their_environments(
         )
 
 
-@pytest.mark.parametrize("environment", sorted(MITXONLINE_APP_KEYSET_ENVIRONMENTS))
-def test_mitxonline_app_keysets_load_unscheduled(environment: str) -> None:
-    """One keyset asset per rendered table, and no schedule runs them.
-
-    The run after every load belongs to the keyset automation, which has to
-    order it after the load and before the snapshots.
-    """
-    with _repository_for(environment) as repo:
-        keyset_keys = {
-            key.to_user_string()
-            for key in repo.assets_defs_by_key
-            if key.to_user_string().endswith(keyset.KEYSET_SUFFIX)
-        }
-        assert keyset_keys == {
-            "ol_warehouse_raw_data/raw__mitxonline__app__postgres__"
-            f"{table.name}{keyset.KEYSET_SUFFIX}"
-            for table in keyset.inventory_keyset_tables()[MITXONLINE_APP_KEYSET_UNIT]
-        }
-        for schedule in repo.schedule_defs:
-            selected = repo.get_job(schedule.job_name).asset_layer.selected_asset_keys
-            assert not {key.to_user_string() for key in selected} & keyset_keys
-
-
 @pytest.mark.parametrize("environment", sorted(XPRO_APP_DLT_ENVIRONMENTS))
 def test_xpro_app_assets_load_where_dlt_owns_the_unit(environment: str) -> None:
     with _repository_for(environment) as repo:
@@ -396,15 +365,105 @@ def test_xpro_app_assets_load_where_dlt_owns_the_unit(environment: str) -> None:
         assert scheduled == {
             key for key in asset_keys if "raw__xpro__app__postgres__" in key
         }
+        # The production cutover loads the unit by hand first and compares it
+        # with the Airbyte archive before the schedule starts (cutover recipe,
+        # steps 6 to 10), so the schedule deploys stopped.
+        assert schedule.default_status == dg.DefaultScheduleStatus.STOPPED
 
 
-def test_xpro_app_dlt_does_not_run_in_production() -> None:
-    """Production still loads this unit through Airbyte under the same keys."""
-    with _repository_for("production") as repo:
+_MAILGUN_ASSET_KEYS = {
+    f"ol_warehouse_raw_data/{table}"
+    for table in (mailgun.DOMAINS_TABLE, mailgun.EVENTS_TABLE)
+}
+
+
+@pytest.mark.parametrize("environment", sorted(MAILGUN_DLT_ENVIRONMENTS))
+def test_mailgun_assets_load_where_dlt_owns_the_unit(environment: str) -> None:
+    with _repository_for(environment) as repo:
         asset_keys = {key.to_user_string() for key in repo.assets_defs_by_key}
-        assert asset_keys, "code location exposed no assets under production"
-        assert not [key for key in asset_keys if "raw__xpro__app__postgres__" in key]
-        assert "xpro_app_ingest_schedule" not in {s.name for s in repo.schedule_defs}
+        assert asset_keys >= _MAILGUN_ASSET_KEYS
+        schedule = repo.get_schedule_def("mailgun_ingest_schedule")
+        scheduled = {
+            key.to_user_string()
+            for key in repo.get_job(schedule.job_name).asset_layer.selected_asset_keys
+        }
+        assert scheduled == _MAILGUN_ASSET_KEYS
+        # Daily like the Airbyte connection, and stopped until the cutover.
+        assert schedule.cron_schedule == "40 5 * * *"
+        assert schedule.default_status == dg.DefaultScheduleStatus.STOPPED
+
+
+@pytest.mark.parametrize("environment", ["dev", "qa"])
+def test_mailgun_dlt_does_not_run_outside_its_environments(environment: str) -> None:
+    """The unit is `qa: omit` and `local: fixture`."""
+    with _repository_for(environment) as repo:
+        asset_keys = {key.to_user_string() for key in repo.assets_defs_by_key}
+        assert asset_keys, f"code location exposed no assets under {environment}"
+        assert not asset_keys & _MAILGUN_ASSET_KEYS
+        assert "mailgun_ingest_schedule" not in {s.name for s in repo.schedule_defs}
+
+
+def _hubspot_asset_keys(deployment: str) -> set[str]:
+    source = hubspot.hubspot_source(deployment)
+    return {f"ol_warehouse_raw_data/{name}" for name in source.resources}
+
+
+@pytest.mark.parametrize("environment", sorted(HUBSPOT_DLT_ENVIRONMENTS))
+@pytest.mark.parametrize("deployment", sorted(hubspot.PORTAL_IDS))
+def test_hubspot_assets_load_and_are_scheduled_per_portal(
+    environment: str, deployment: str
+) -> None:
+    expected = _hubspot_asset_keys(deployment)
+    assert len(expected) == len(hubspot.CRM_OBJECTS) + 6
+    with _repository_for(environment) as repo:
+        asset_keys = {key.to_user_string() for key in repo.assets_defs_by_key}
+        assert asset_keys >= expected
+        schedule = repo.get_schedule_def(f"hubspot_{deployment}_ingest_schedule")
+        scheduled = {
+            key.to_user_string()
+            for key in repo.get_job(schedule.job_name).asset_layer.selected_asset_keys
+        }
+        assert scheduled == expected
+        assert schedule.default_status == dg.DefaultScheduleStatus.STOPPED
+
+
+@pytest.mark.parametrize("environment", ["dev", "qa"])
+def test_hubspot_dlt_does_not_run_outside_its_environments(environment: str) -> None:
+    """Both units are `qa: omit` and `local: fixture`."""
+    with _repository_for(environment) as repo:
+        asset_keys = {key.to_user_string() for key in repo.assets_defs_by_key}
+        assert asset_keys, f"code location exposed no assets under {environment}"
+        assert not [key for key in asset_keys if "__hubspot__api__" in key]
+        assert not [s.name for s in repo.schedule_defs if s.name.startswith("hubspot_")]
+
+
+_ZENDESK_ASSET_KEYS = {f"ol_warehouse_raw_data/{table}" for table in zendesk.SCHEMAS}
+
+
+@pytest.mark.parametrize("environment", sorted(ZENDESK_DLT_ENVIRONMENTS))
+def test_zendesk_assets_load_where_dlt_owns_the_unit(environment: str) -> None:
+    with _repository_for(environment) as repo:
+        asset_keys = {key.to_user_string() for key in repo.assets_defs_by_key}
+        assert asset_keys >= _ZENDESK_ASSET_KEYS
+        schedule = repo.get_schedule_def("zendesk_ingest_schedule")
+        scheduled = {
+            key.to_user_string()
+            for key in repo.get_job(schedule.job_name).asset_layer.selected_asset_keys
+        }
+        assert scheduled == _ZENDESK_ASSET_KEYS
+        # Daily like the Airbyte connection, and stopped until the cutover.
+        assert schedule.cron_schedule == "50 5 * * *"
+        assert schedule.default_status == dg.DefaultScheduleStatus.STOPPED
+
+
+@pytest.mark.parametrize("environment", ["dev", "qa"])
+def test_zendesk_dlt_does_not_run_outside_its_environments(environment: str) -> None:
+    """The unit is `qa: mirror` and `local: fixture`."""
+    with _repository_for(environment) as repo:
+        asset_keys = {key.to_user_string() for key in repo.assets_defs_by_key}
+        assert asset_keys, f"code location exposed no assets under {environment}"
+        assert not asset_keys & _ZENDESK_ASSET_KEYS
+        assert "zendesk_ingest_schedule" not in {s.name for s in repo.schedule_defs}
 
 
 class _FakeInstance:
@@ -612,77 +671,44 @@ def test_code_location_builds_under_the_qa_profile(
     [
         "posthog_events_ingest_hourly_schedule",
         "edxorg_program_reports_ingest_daily_schedule",
+        "canvas_content_ingest_daily_schedule",
     ],
 )
 @pytest.mark.parametrize("environment", ["dev", "qa", "production"])
 def test_production_landing_zone_schedules_are_not_defined_in_qa(
     environment: str, schedule_name: str
 ) -> None:
-    """posthog/s3 is `qa: omit` and edxorg/program_reports `qa: mirror`; both
-    read production's landing zone, and a hand-started QA PostHog schedule
-    failed hourly.
+    """posthog/s3 and canvas/s3 are `qa: omit` and edxorg/program_reports
+    `qa: mirror`; all read production's landing zone, and a hand-started QA
+    PostHog schedule failed hourly.
     """
     with _repository_for(environment) as repo:
         names = {schedule.name for schedule in repo.schedule_defs}
     assert (schedule_name in names) == (environment != "qa")
 
 
-KEYSET_SENSOR = "mitxonline_app_keyset_automation_sensor"
 _INVENTORY_UNITS = Path(__file__).parents[3] / "ingestion" / "inventory" / "units"
 
 
-def _keyset_specs(repo: Any) -> dict[str, dg.AssetSpec]:
-    return {
-        key.to_user_string(): assets_def.get_asset_spec(key)
-        for key, assets_def in repo.assets_defs_by_key.items()
-        if key.to_user_string().endswith(keyset.KEYSET_SUFFIX)
-    }
+@pytest.mark.parametrize("environment", ["dev", "ci", "qa", "production"])
+def test_no_keyset_assets_load(environment: str) -> None:
+    """MITx Online's keysets retired with its dlt cutover, and no unit has any.
 
-
-@pytest.mark.parametrize("environment", sorted(MITXONLINE_APP_KEYSET_ENVIRONMENTS))
-def test_each_keyset_depends_on_its_raw_table(environment: str) -> None:
-    """A keyset runs after the load of its own raw table, from either location."""
-    with _repository_for(environment) as repo:
-        specs = _keyset_specs(repo)
-    assert specs
-    for key, spec in specs.items():
-        raw_key = key.removesuffix(keyset.KEYSET_SUFFIX)
-        assert {dep.asset_key.to_user_string() for dep in spec.deps} == {raw_key}
-
-
-@pytest.mark.parametrize("environment", sorted(MITXONLINE_APP_KEYSET_ENVIRONMENTS))
-def test_keysets_are_automated_only_where_declared(environment: str) -> None:
-    """Condition, freshness policy and sensor come together, or not at all.
-
-    A condition with no declared sensor would be picked up by Dagster's
-    synthesized default sensor, and a freshness policy where keysets run by
-    hand would read FAIL between hand runs.
+    A unit that adds keysets again adds their assets, their automation sensor
+    and the tests that held them, which this change removed.
     """
-    automated = environment in MITXONLINE_APP_KEYSET_AUTOMATION_ENVIRONMENTS
     with _repository_for(environment) as repo:
-        specs = _keyset_specs(repo)
-        sensors = {sensor.name for sensor in repo.sensor_defs}
-    for spec in specs.values():
-        assert (spec.automation_condition is not None) == automated
-        assert (spec.freshness_policy is not None) == automated
-    assert (KEYSET_SENSOR in sensors) == automated
-    assert "default_automation_condition_sensor" not in sensors
+        keys = {key.to_user_string() for key in repo.assets_defs_by_key}
+    assert not {key for key in keys if key.endswith(keyset.KEYSET_SUFFIX)}
 
 
-def test_keysets_run_after_each_load_in_qa_and_production() -> None:
-    """Production joined after its first sweep on the replica took 39 s."""
-    assert {"qa", "production"} == MITXONLINE_APP_KEYSET_AUTOMATION_ENVIRONMENTS
-
-
-def test_every_keyset_lake_runs_its_keysets_after_each_load() -> None:
-    """A lake in any unit's keyset_lakes needs automated keysets and their policy.
+def test_no_unit_declares_keyset_lakes() -> None:
+    """A lake in a unit's keyset_lakes needs keyset assets this location runs.
 
     The lakehouse location starts that lake's history snapshots from the
-    keyset, and from raw changes only while the keyset's freshness policy reads
-    FAIL. With hand-run keysets and no policy, history would move only when
-    someone ran a keyset, and a unit whose keyset assets this location does not
-    define would leave its snapshots depending on assets nothing materializes.
-    The local lake has no Dagster deployment.
+    keyset, and staging's delete filter fails the build on a missing one, so a
+    unit naming a lake whose keysets nothing materializes would stop both. The
+    local lake has no Dagster deployment.
     """
     declared: dict[str, set[str]] = {}
     for path in sorted(_INVENTORY_UNITS.glob("*.yml")):
@@ -691,6 +717,4 @@ def test_every_keyset_lake_runs_its_keysets_after_each_load() -> None:
         lakes = set((unit.get("history") or {}).get("keyset_lakes", [])) - {"local"}
         if lakes:
             declared[f"{unit['deployment']}/{unit['layer']}"] = lakes
-    assert set(declared) <= {MITXONLINE_APP_KEYSET_UNIT}
-    for lakes in declared.values():
-        assert lakes <= MITXONLINE_APP_KEYSET_AUTOMATION_ENVIRONMENTS
+    assert not declared

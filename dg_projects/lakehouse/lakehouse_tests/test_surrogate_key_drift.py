@@ -10,7 +10,9 @@ repairing, or a state file written when the repair failed.
 """
 
 import ast
+import copy
 import io
+from typing import Any
 
 import pytest
 from botocore.exceptions import ClientError
@@ -110,10 +112,11 @@ def test_a_run_that_built_both_sides_repairs_and_records():
     assert complete is True
 
 
-def test_a_run_that_skipped_the_re_keyed_dimension_repairs_nothing():
+@pytest.mark.parametrize("automated", [True, False])
+def test_a_run_that_skipped_the_re_keyed_dimension_repairs_nothing(automated):
     """Refreshing the fact now would just re-copy the old keys and call it fixed."""
     models, complete = detect_drift(MANIFEST, PRIOR_STATE).resolved_against(
-        {"fact_thing"}
+        {"fact_thing"}, automated=automated
     )
     assert models == []
     assert complete is False
@@ -134,6 +137,81 @@ def test_the_ancestor_alone_is_enough_to_repair():
     )
     assert models == ["fact_thing"]
     assert complete is True
+
+
+def test_without_automation_the_repair_skips_facts_the_job_does_not_build():
+    """QA's job never builds some facts, nor their upstreams, so refreshing
+    them failed every run. Nothing else will build them either, so the drift
+    counts as handled rather than repeating the repair forever.
+    """
+    models, complete = detect_drift(MANIFEST, PRIOR_STATE).resolved_against(
+        {"dim_thing"}, automated=False
+    )
+    assert models == []
+    assert complete is True
+
+
+def test_without_automation_the_repair_still_refreshes_facts_the_job_built():
+    models, complete = detect_drift(MANIFEST, PRIOR_STATE).resolved_against(
+        BOTH_BUILT, automated=False
+    )
+    assert models == ["fact_thing"]
+    assert complete is True
+
+
+def test_without_automation_only_the_built_one_of_two_facts_is_refreshed():
+    manifest: dict[str, Any] = copy.deepcopy(MANIFEST)
+    nodes = manifest["nodes"]
+    for kind in ("model", "test"):
+        name = "fact_thing" if kind == "model" else "relationships_fact_thing"
+        other = copy.deepcopy(nodes[f"{kind}.pkg.{name}"])
+        other_name = name.replace("fact_thing", "fact_other")
+        other["unique_id"] = f"{kind}.pkg.{other_name}"
+        other["name"] = other_name
+        if kind == "test":
+            other["attached_node"] = "model.pkg.fact_other"
+        nodes[other["unique_id"]] = other
+
+    drift = detect_drift(manifest, PRIOR_STATE)
+    assert drift.models == ["fact_other", "fact_thing"]
+    models, complete = drift.resolved_against(
+        {"dim_thing", "fact_other"}, automated=False
+    )
+    assert models == ["fact_other"]
+    assert complete is True
+
+
+def test_without_automation_the_repair_excludes_the_main_builds_stale_tests(
+    dbt_asset_module,
+):
+    """Eager test selection would otherwise run relationships tests attached to
+    models no QA job builds, and fail the repair on their missing tables.
+    """
+    repair = _function(dbt_asset_module, "_repair_surrogate_key_drift")
+    [cli] = [
+        node
+        for node in ast.walk(repair)
+        if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "cli"
+    ]
+    args = ast.unparse(cli)
+    assert "full_refresh_build_args" in args
+    assert (
+        "[] if DBT_AUTOMATION_ENABLED else _stale_descendant_test_args(context)"
+    ) in args
+
+
+def test_the_repair_follows_the_automation_setting(dbt_asset_module):
+    repair = _function(dbt_asset_module, "_repair_surrogate_key_drift")
+    call = next(
+        node
+        for node in ast.walk(repair)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "resolved_against"
+    )
+    automated = next(kw.value for kw in call.keywords if kw.arg == "automated")
+    assert isinstance(automated, ast.Name)
+    assert automated.id == "DBT_AUTOMATION_ENABLED"
 
 
 def test_a_clean_run_records_the_baseline_whatever_it_built():

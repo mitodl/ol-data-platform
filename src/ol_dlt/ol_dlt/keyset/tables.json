@@ -169,124 +169,6 @@
         "key": "id"
       }
     ],
-    "mitxonline/app_postgres": [
-      {
-        "table": "b2b_userb2bcontract",
-        "key": "id"
-      },
-      {
-        "table": "courses_blockedcountry",
-        "key": "id"
-      },
-      {
-        "table": "courses_courserun_b2b_contracts",
-        "key": "id"
-      },
-      {
-        "table": "courses_courseruncertificate",
-        "key": "id"
-      },
-      {
-        "table": "courses_courserunenrollment",
-        "key": "id"
-      },
-      {
-        "table": "courses_courserunenrollmentaudit",
-        "key": "id"
-      },
-      {
-        "table": "courses_courserungrade",
-        "key": "id"
-      },
-      {
-        "table": "courses_coursestopic",
-        "key": "id"
-      },
-      {
-        "table": "courses_department",
-        "key": "id"
-      },
-      {
-        "table": "courses_paidcourserun",
-        "key": "id"
-      },
-      {
-        "table": "courses_programcertificate",
-        "key": "id"
-      },
-      {
-        "table": "courses_programenrollment",
-        "key": "id"
-      },
-      {
-        "table": "courses_programenrollmentaudit",
-        "key": "id"
-      },
-      {
-        "table": "django_content_type",
-        "key": "id"
-      },
-      {
-        "table": "ecommerce_basket",
-        "key": "id"
-      },
-      {
-        "table": "ecommerce_basketdiscount",
-        "key": "id"
-      },
-      {
-        "table": "ecommerce_basketitem",
-        "key": "id"
-      },
-      {
-        "table": "ecommerce_discount",
-        "key": "id"
-      },
-      {
-        "table": "ecommerce_discountproduct",
-        "key": "id"
-      },
-      {
-        "table": "ecommerce_discountredemption",
-        "key": "id"
-      },
-      {
-        "table": "ecommerce_product",
-        "key": "id"
-      },
-      {
-        "table": "flexiblepricing_countryincomethreshold",
-        "key": "id"
-      },
-      {
-        "table": "flexiblepricing_currencyexchangerate",
-        "key": "id"
-      },
-      {
-        "table": "flexiblepricing_flexiblepricetier",
-        "key": "id"
-      },
-      {
-        "table": "openedx_openedxuser",
-        "key": "id"
-      },
-      {
-        "table": "reversion_revision",
-        "key": "id"
-      },
-      {
-        "table": "reversion_version",
-        "key": "id"
-      },
-      {
-        "table": "wagtailcore_page",
-        "key": "id"
-      },
-      {
-        "table": "wagtailimages_image",
-        "key": "id"
-      }
-    ],
     "mitxonline/mysql": [
       {
         "table": "grades_persistentcoursegrade",
@@ -306,6 +188,10 @@
       }
     ],
     "ocw/app_postgres": [
+      {
+        "table": "external_resources_externalresourcestate",
+        "key": "id"
+      },
       {
         "table": "gdrive_sync_drivefile",
         "key": "file_id"
@@ -334,164 +220,6 @@
       },
       {
         "table": "ui_video",
-        "key": "id"
-      }
-    ],
-    "xpro/app_postgres": [
-      {
-        "table": "b2b_ecommerce_b2bcoupon",
-        "key": "id"
-      },
-      {
-        "table": "b2b_ecommerce_b2bcouponaudit",
-        "key": "id"
-      },
-      {
-        "table": "b2b_ecommerce_b2bcouponredemption",
-        "key": "id"
-      },
-      {
-        "table": "b2b_ecommerce_b2border",
-        "key": "id"
-      },
-      {
-        "table": "b2b_ecommerce_b2borderaudit",
-        "key": "id"
-      },
-      {
-        "table": "b2b_ecommerce_b2breceipt",
-        "key": "id"
-      },
-      {
-        "table": "cms_externalprogrampage",
-        "key": "page_ptr_id"
-      },
-      {
-        "table": "cms_programpage",
-        "key": "page_ptr_id"
-      },
-      {
-        "table": "cms_signatorypage",
-        "key": "page_ptr_id"
-      },
-      {
-        "table": "courses_course",
-        "key": "id"
-      },
-      {
-        "table": "courses_courseruncertificate",
-        "key": "id"
-      },
-      {
-        "table": "courses_courserunenrollment",
-        "key": "id"
-      },
-      {
-        "table": "courses_courserungrade",
-        "key": "id"
-      },
-      {
-        "table": "courses_platform",
-        "key": "id"
-      },
-      {
-        "table": "courses_program",
-        "key": "id"
-      },
-      {
-        "table": "courses_programcertificate",
-        "key": "id"
-      },
-      {
-        "table": "courses_programenrollment",
-        "key": "id"
-      },
-      {
-        "table": "courses_programrun",
-        "key": "id"
-      },
-      {
-        "table": "django_content_type",
-        "key": "id"
-      },
-      {
-        "table": "ecommerce_basket",
-        "key": "id"
-      },
-      {
-        "table": "ecommerce_basketitem",
-        "key": "id"
-      },
-      {
-        "table": "ecommerce_bulkcouponassignment",
-        "key": "id"
-      },
-      {
-        "table": "ecommerce_company",
-        "key": "id"
-      },
-      {
-        "table": "ecommerce_coupon",
-        "key": "id"
-      },
-      {
-        "table": "ecommerce_couponeligibility",
-        "key": "id"
-      },
-      {
-        "table": "ecommerce_couponpayment",
-        "key": "id"
-      },
-      {
-        "table": "ecommerce_couponpaymentversion",
-        "key": "id"
-      },
-      {
-        "table": "ecommerce_couponredemption",
-        "key": "id"
-      },
-      {
-        "table": "ecommerce_couponselection",
-        "key": "id"
-      },
-      {
-        "table": "ecommerce_couponversion",
-        "key": "id"
-      },
-      {
-        "table": "ecommerce_line",
-        "key": "id"
-      },
-      {
-        "table": "ecommerce_linerunselection",
-        "key": "id"
-      },
-      {
-        "table": "ecommerce_order",
-        "key": "id"
-      },
-      {
-        "table": "ecommerce_orderaudit",
-        "key": "id"
-      },
-      {
-        "table": "ecommerce_productcouponassignment",
-        "key": "id"
-      },
-      {
-        "table": "ecommerce_programrunline",
-        "key": "id"
-      },
-      {
-        "table": "ecommerce_receipt",
-        "key": "id"
-      },
-      {
-        "table": "ecommerce_taxrate",
-        "key": "id"
-      },
-      {
-        "table": "wagtailimages_image",
         "key": "id"
       }
     ],
@@ -527,11 +255,9 @@
     "micromasters/app_postgres": 48,
     "mitlearn/app_postgres": 48,
     "mitx/mysql": 24,
-    "mitxonline/app_postgres": 12,
     "mitxonline/mysql": 24,
     "ocw/app_postgres": 12,
     "ovs/app_postgres": 12,
-    "xpro/app_postgres": 12,
     "xpro/mysql": 48
   }
 }

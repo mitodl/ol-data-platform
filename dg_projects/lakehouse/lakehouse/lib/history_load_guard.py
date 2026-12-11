@@ -6,7 +6,10 @@ snapshot-side guard (``raw_history_delete_guard``) fails such a snapshot run.
 This is the load-side half: a ``history_load_not_short`` check on each raw table
 a live, ``absence: deleted`` snapshot reads, and the snapshot's automation
 condition waits for that check to pass against the latest load
-(``raw_load_check_passed``).
+(``raw_load_check_passed``). The check is defined here for every loader, so it
+runs on the snapshot's engine through dbt: in the ``sync_and_stage_*`` run for
+an Airbyte table, and in a run of its own after the load for a table another
+code location loads (dlt, in data_loading), which has no dbt.
 
 The counting is the dbt macro ``raw_history_load_guard``, so it reads the same
 relations on the same engine as the snapshot, and trips on the same rule and
@@ -22,6 +25,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from dagster import AssetCheckKey, AssetKey
+from ol_dbt_cli.lib.inventory import Unit
+
+from lakehouse.lib.non_airbyte_staging import AIRBYTE_LOADER
 
 # The dbt source name of the raw tables, and so the first part of their keys.
 RAW_DATA_SOURCE = "ol_warehouse_raw_data"
@@ -108,11 +114,31 @@ def snapshot_raw_table(dbt_resource_props: Mapping[str, Any]) -> str:
     return raw[0]
 
 
+def non_airbyte_load_groups(units: Iterable[Unit]) -> dict[AssetKey, str]:
+    """Group the raw tables of every unit not loaded by Airbyte by their unit.
+
+    Their checks run in lakehouse, after the other code location's load,
+    one check per unit.
+
+    :param units: Parsed inventory units.
+    :returns: each raw table's asset key, mapped to ``<deployment>__<layer>``.
+    :rtype: dict[AssetKey, str]
+    """
+    return {
+        AssetKey([RAW_DATA_SOURCE, table["raw_table"]]): (
+            f"{unit.data['deployment']}__{unit.data['layer']}"
+        )
+        for unit in units
+        if unit.data["loader"] != AIRBYTE_LOADER
+        for table in unit.tables
+    }
+
+
 def load_check_key(dbt_resource_props: Mapping[str, Any]) -> AssetCheckKey:
     """Return the guard check a raw history snapshot waits on.
 
-    The key exists only where lakehouse loads the raw table (Airbyte). The
-    snapshot's gate passes for a key with no check behind it.
+    The snapshot's gate passes for a key with no check behind it, which is
+    a raw table no inventory unit or Airbyte group covers.
 
     :param dbt_resource_props: the manifest node of a raw history snapshot.
     :returns: the ``history_load_not_short`` check key on its raw table.
@@ -150,6 +176,36 @@ def guarded_tables(manifest: Mapping[str, Any]) -> list[GuardedTable]:
             )
         )
     return sorted(tables, key=lambda table: table.snapshot)
+
+
+def allowed_delete_snapshots(
+    allow: Iterable[str], selected_nodes: Iterable[Mapping[str, Any]]
+) -> list[str]:
+    """Resolve a run's ``raw_history_allow_deletes`` to the snapshots it names.
+
+    An entry is a guarded snapshot's name or its raw table's, so the name given
+    to the load check's ``allow_short`` works here too. An entry that names no
+    guarded snapshot in the run raises rather than being dropped: the operator
+    would otherwise think the deletes were allowed while the guard still fails.
+
+    :param allow: the run config's snapshot or raw table names.
+    :param selected_nodes: the manifest nodes the run builds.
+    :returns: the snapshot names, sorted, for the dbt var.
+    :rtype: list[str]
+    :raises ValueError: for an entry that names no guarded snapshot in the run.
+    """
+    snapshot_by_name = {}
+    for node in selected_nodes:
+        if is_guarded_snapshot(node):
+            snapshot_by_name[node["name"]] = node["name"]
+            snapshot_by_name[snapshot_raw_table(node)] = node["name"]
+    if unknown := sorted(set(allow) - snapshot_by_name.keys()):
+        msg = (
+            "raw_history_allow_deletes names no raw history snapshot that records "
+            f"deletes in this run: {', '.join(unknown)}"
+        )
+        raise ValueError(msg)
+    return sorted({snapshot_by_name[name] for name in allow})
 
 
 @dataclass(frozen=True)

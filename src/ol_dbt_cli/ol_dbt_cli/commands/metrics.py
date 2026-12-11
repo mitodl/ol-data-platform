@@ -21,6 +21,7 @@ from cyclopts import App, Parameter
 from rich.console import Console
 from rich.markup import escape
 
+from ol_dbt_cli.commands._openmetadata_output import DatabaseOption
 from ol_dbt_cli.lib.git_utils import get_repo_root
 from ol_dbt_cli.lib.manifest import ManifestRegistry
 from ol_dbt_cli.lib.metric_registry import (
@@ -45,6 +46,7 @@ from ol_dbt_cli.lib.metric_sync import (
     create_body,
     display_name_conflict,
     drift,
+    dropped_related_metrics,
     last_synced_version,
     lineage_edge,
     lineage_sources,
@@ -86,7 +88,7 @@ def refresh_schema(
 
     Run this after the server is upgraded and commit the result, so the change
     in what a metric file may contain is reviewed. The server publishes its
-    OpenAPI document without authentication, so no token is needed.
+    OpenAPI document and version without authentication, so no token is needed.
     """
     api_root = (server_url or os.environ["OM_SERVER_URL"]).rstrip("/")
     # The OpenAPI document is served beside the API root, not under it.
@@ -94,15 +96,17 @@ def refresh_schema(
     if not url.startswith("https://"):
         msg = f"--server-url must be an https URL, got {api_root!r}"
         raise ValueError(msg)
+    with urllib.request.urlopen(f"{api_root}/v1/system/version", timeout=HTTP_TIMEOUT_SECONDS) as resp:  # noqa: S310
+        version = json.load(resp)["version"]
     with urllib.request.urlopen(url, timeout=HTTP_TIMEOUT_SECONDS) as resp:  # noqa: S310
-        snapshot = build_schema_snapshot(json.load(resp))
+        snapshot = build_schema_snapshot(json.load(resp), version)
     SCHEMA_SNAPSHOT.write_text(json.dumps(snapshot, indent=2) + "\n")
     console.print(f"Wrote {SCHEMA_SNAPSHOT} from OpenMetadata {snapshot[SCHEMA_VERSION_KEY]} ({url})")
 
 
 _SERVICE = Parameter(
     name=["--service"],
-    help='OpenMetadata database service that dbt relations live under, e.g. "Starburst Galaxy".',
+    help='OpenMetadata database service that dbt relations live under, e.g. "Data Lake".',
 )
 _STARROCKS_SERVICE = Parameter(
     name=["--starrocks-service"],
@@ -111,7 +115,11 @@ _STARROCKS_SERVICE = Parameter(
 
 
 def _load(
-    dbt_dir_path: str | None, metrics_dir_path: str | None, manifest_path: str | None, names: tuple[str, ...]
+    dbt_dir_path: str | None,
+    metrics_dir_path: str | None,
+    manifest_path: str | None,
+    names: tuple[str, ...],
+    database: str | None,
 ) -> tuple[list[MetricDefinition], ManifestRegistry]:
     repo_root = get_repo_root()
     dbt_dir = Path(dbt_dir_path).resolve() if dbt_dir_path else repo_root / "src" / "ol_dbt"
@@ -126,7 +134,7 @@ def _load(
     manifest = ManifestRegistry()
     if any(i.binding.kind != "fqn" for m in metrics for i in m.implemented_by):
         try:
-            manifest = load_catalog_manifest(dbt_dir, manifest_path)
+            manifest = load_catalog_manifest(dbt_dir, manifest_path, database)
         except ValueError as exc:
             err_console.print(f"[red]Error:[/] {escape(str(exc))}")
             sys.exit(1)
@@ -271,6 +279,14 @@ def _sync_one(
         console.print(f"[bold red]{label.ljust(_LABEL_WIDTH)}[/]{name}: {message}")
         return False
     body = create_body(metric, owner_refs, reviewer_refs, live, bot)
+    dropped = dropped_related_metrics(body, live)
+    if dropped:
+        console.print(
+            f"[bold red]{'related'.ljust(_LABEL_WIDTH)}[/]{name}: the file's relatedMetrics leaves out "
+            f"{escape(', '.join(dropped))}, which OpenMetadata keeps against a bot's change. Remove the relation "
+            "in OpenMetadata or list it in the file; then sync again."
+        )
+        return False
     # Before any write: a PUT records the bot as updatedBy, after which a human
     # edit would no longer show as drift.
     found = drift(metric, body, live, synced)
@@ -357,6 +373,7 @@ def sync(
     *,
     service: Annotated[str, _SERVICE],
     starrocks_service: Annotated[str, _STARROCKS_SERVICE] = "StarRocks",
+    database: DatabaseOption = None,
     dry_run: Annotated[
         bool,
         Parameter(name=["--dry-run"], help="Resolve every file and report what would change; write nothing."),
@@ -408,7 +425,7 @@ def sync(
     added stays. Exits non-zero
     when any metric did not sync or has a stale displayName.
     """
-    metrics, manifest = _load(dbt_dir_path, metrics_dir_path, manifest_path, names)
+    metrics, manifest = _load(dbt_dir_path, metrics_dir_path, manifest_path, names, database)
     client = OpenMetadataClient.from_env()
     _check_server_version(client)
     caller = client.request("GET", "/v1/users/loggedInUser")

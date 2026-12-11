@@ -3,9 +3,11 @@
 import os
 from collections.abc import Mapping, Sequence
 from functools import reduce
+from typing import Any
 
 import polars as pl
 from dagster import Failure
+from ml.lib.iceberg_helpers import table_exists
 from ol_orchestrate.lib.constants import DAGSTER_ENV
 from ol_orchestrate.lib.failures import permanent_failure
 from ol_orchestrate.lib.glue_helper import (
@@ -14,9 +16,11 @@ from ol_orchestrate.lib.glue_helper import (
     get_dbt_model_as_dataframe,
     load_dbt_model_table,
 )
+from pyiceberg.catalog import Catalog
 from pyiceberg.exceptions import NoSuchTableError
 from pyiceberg.expressions import And, EqualTo, In
 from pyiceberg.io.pyarrow import ArrowScan
+from pyiceberg.table import Table
 
 
 def warehouse_database(layer: str) -> str:
@@ -177,6 +181,68 @@ def load_rows_by_key(  # noqa: PLR0913
             .collect()
         )
     table = load_dbt_model_table(database_name, table_name)
+    return scan_rows_by_key(table, columns, key_column, keys, equals=equals)
+
+
+def stored_checkpoint_rows(  # noqa: PLR0913
+    catalog: Catalog,
+    table_identifier: str,
+    columns: Sequence[str],
+    pks: Sequence[str],
+    *,
+    present: str,
+    equals: Mapping[str, str | int] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Return each pk's stored checkpoint row that has ``present`` set, by pk.
+
+    For a checkpoint asset that rewrites a stored row in place, e.g. to record a
+    failure beside an earlier summary or vector. Reads a file at a time
+    (scan_rows_by_key). A table from before a column was added lacks it, and
+    the caller's row keeps it null.
+
+    :param catalog: the catalog holding the table
+    :param table_identifier: "database.table"
+    :param columns: the checkpoint's columns, in its order
+    :param pks: the feedback_conversation_pk values to read
+    :param present: a column the returned rows must have non-null
+    :param equals: column values every returned row also has
+    :returns: the rows, by feedback_conversation_pk; empty when the table does
+        not exist yet
+    :rtype: dict[str, dict[str, Any]]
+    """
+    if not pks or not table_exists(catalog, table_identifier):
+        return {}
+    table = catalog.load_table(table_identifier)
+    stored_columns = {field.name for field in table.schema().fields}
+    rows = scan_rows_by_key(
+        table,
+        [column for column in columns if column in stored_columns],
+        "feedback_conversation_pk",
+        pks,
+        equals=equals,
+    ).filter(pl.col(present).is_not_null())
+    return {row["feedback_conversation_pk"]: row for row in rows.to_dicts()}
+
+
+def scan_rows_by_key(
+    table: Table,
+    columns: Sequence[str],
+    key_column: str,
+    keys: Sequence[str],
+    *,
+    equals: Mapping[str, str | int] | None = None,
+) -> pl.DataFrame:
+    """Read an Iceberg table's rows whose key is one of the given keys, a file at a
+    time, as load_rows_by_key does for a dbt model.
+
+    :param table: the table
+    :param columns: the columns to read
+    :param key_column: the column to match
+    :param keys: the keys to keep
+    :param equals: column values every returned row also has
+    :returns: the matching rows, with ``columns`` in the order given
+    :rtype: pl.DataFrame
+    """
     row_filter = reduce(
         And,
         (EqualTo(column, value) for column, value in (equals or {}).items()),

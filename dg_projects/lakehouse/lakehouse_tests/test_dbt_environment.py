@@ -8,6 +8,7 @@ exhaustiveness rather than about specific target names.
 """
 
 import importlib
+import json
 import re
 from pathlib import Path
 
@@ -20,10 +21,12 @@ from lakehouse.lib.dbt_environment import (
     DBT_AUTOMATION_ENVIRONMENTS,
     DBT_TARGET_MAP,
     ICEBERG_MAINTENANCE_ENGINE_MAP,
+    STARROCKS_ABSENT_SOURCES_MAP,
     STARROCKS_DBT_TARGET_MAP,
     STARROCKS_HOST_MAP,
     STARROCKS_LOCAL_TARGET,
     STARROCKS_LOCAL_TARGETS,
+    dbt_cli_vars,
     dbt_manifest_target_path,
     dbt_target_reads_vault_login,
     iceberg_maintenance_engine,
@@ -169,7 +172,12 @@ def test_an_override_cannot_cross_between_local_and_vault(target, environment):
 
 def test_data_lake_env_values_are_real_catalogs():
     """Values are interpolated into `ol_data_lake_<env>`, so typos are silent."""
-    assert set(DATA_LAKE_ENV_MAP.values()) <= {"local", "qa", "production"}
+    assert set(DATA_LAKE_ENV_MAP.values()) <= {"local", "ci", "qa", "production"}
+
+
+def test_ci_reads_its_own_lake():
+    """vault-ci has no QA logins, and a CI build must not read QA's changing data."""
+    assert DATA_LAKE_ENV_MAP["ci"] == "ci"
 
 
 @ALL_MAPS
@@ -271,7 +279,7 @@ def test_iceberg_maintenance_engine_per_environment():
     """
     assert ICEBERG_MAINTENANCE_ENGINE_MAP == {
         "dev": "trino",
-        "ci": "trino",
+        "ci": "starrocks",
         "qa": "starrocks",
         "production": "trino",
     }
@@ -378,3 +386,52 @@ def test_dev_parses_its_own_manifest():
 def test_an_unbaked_deployed_target_raises():
     with pytest.raises(KeyError, match="no_such_target"):
         dbt_manifest_target_path("no_such_target", "qa")
+
+
+B2B_SOURCES_PATH = (
+    Path(__file__).parents[3]
+    / "src/ol_dbt/models/b2b_analytics/_b2b_analytics__sources.yml"
+)
+
+
+def test_every_lake_declares_its_absent_sources():
+    """A lake missing here would fail the code location's import."""
+    assert set(STARROCKS_ABSENT_SOURCES_MAP) == set(DATA_LAKE_ENV_MAP.values())
+
+
+@pytest.mark.parametrize(("lake", "absent"), STARROCKS_ABSENT_SOURCES_MAP.items())
+def test_absent_sources_name_sources_the_views_read(lake, absent):
+    """views_reading raises on an unknown name, which would fail the deploy.
+
+    Checked here against the sources YAML because CI never imports the code
+    location (it needs a parsed manifest).
+    """
+    declared = {
+        f"{source['name']}.{table['name']}"
+        for source in yaml.safe_load(B2B_SOURCES_PATH.read_text())["sources"]
+        for table in source["tables"]
+    }
+    assert absent <= declared, lake
+
+
+def test_dbt_cli_vars_merge_into_one_flag_with_the_dev_suffix():
+    """Dbt takes one --vars, so a second flag would drop the schema suffix."""
+    args = dbt_cli_vars({"raw_history_allow_deletes": ["snapshot_x"]}, "dev", "me")
+
+    assert args.count("--vars") == 1
+    assert json.loads(args[args.index("--vars") + 1]) == {
+        "raw_history_allow_deletes": ["snapshot_x"],
+        "schema_suffix": "me",
+    }
+
+
+@pytest.mark.parametrize("environment", ["ci", "qa", "production"])
+def test_dbt_cli_vars_outside_dev_carry_no_suffix(environment):
+    assert dbt_cli_vars({}, environment, "me") == []
+    assert json.loads(dbt_cli_vars({"a": 1}, environment, "me")[1]) == {"a": 1}
+
+
+def test_a_blank_dev_suffix_is_refused():
+    """dev_production would build ol_warehouse_production__<layer> in the real lake."""
+    with pytest.raises(ValueError, match="DBT_SCHEMA_SUFFIX"):
+        dbt_cli_vars({}, "dev", "")

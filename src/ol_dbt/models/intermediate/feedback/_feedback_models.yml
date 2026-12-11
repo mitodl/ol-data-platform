@@ -223,6 +223,7 @@ models:
   - name: updated_at
     description: str, ISO8601 timestamp the feedback record was last updated.
   - name: text
+    quote: true
     description: str, the learner's raw comment. The only text this source populates.
       Masking happens downstream, in the feedback_redacted Dagster asset.
     tests:
@@ -313,6 +314,7 @@ models:
     description: str, ISO8601 timestamp of the latest update to any post in the thread,
       staff posts included, so a new reply re-enters the whole thread.
   - name: text
+    quote: true
     description: str, the post body as plain text, with HTML tags removed and common
       entities decoded. The first kept turn starts with the thread title, unless a
       retired learner wrote it. Masking happens downstream, in the feedback_redacted
@@ -514,12 +516,14 @@ models:
     - unique
   - name: conversation_summary
     description: str, the LLM-generated summary. Null for a single-turn/short conversation
-      (skipped by design, §A.1), for one the model's content filter stopped before
-      it was ever summarized, or if the table doesn't exist yet. A summary whose conversation
-      later had a filtered turn is kept and misses that turn.
+      (skipped by design, §A.1), for one whose summary failed in a way the asset does
+      not retry before it was ever summarized (summary_failure names the error), or
+      if the table doesn't exist yet. A summary whose conversation later had a turn
+      that failed that way is kept and misses that turn.
   - name: summary_model_version
     description: str, which model produced conversation_summary, in ol-llm's provider:model
-      form. Null under the same conditions as conversation_summary.
+      form. Null under the same conditions as conversation_summary, so null means
+      not summarized, and summary_failure says whether a failure is why.
   - name: prompt_version
     description: str, the Opik version of the feedback-summary prompt that produced
       conversation_summary. Null under the same conditions as conversation_summary,
@@ -528,6 +532,12 @@ models:
   - name: summarized_at
     description: ISO8601 varchar, when conversation_summary was generated. Null under
       the same conditions as conversation_summary.
+  - name: summary_failure
+    description: str, the ol-llm error class of the latest summary attempt when it
+      failed in a way the asset does not retry until the conversation's text, the
+      prompt, or the model changes, e.g. LLMInvalidOutput, LLMContentFiltered, or
+      LLMRejected. Null when the latest recorded attempt succeeded or none was recorded.
+      A failure the asset retries next run is not recorded.
 
 - name: int__feedback__embedding
   description: feedback_embeddings' output, one row per conversation -- empty until

@@ -2,7 +2,7 @@
 unit_tests:
 - name: test_integrations__learn__content_files_applies_learns_rules
   description: >
-    Of an MITx Online or xPRO run's files, Learn loads those of a run its
+    Of an MITx Online, xPRO or OLL run's files, Learn loads those of a run its
     export's exclusions check covered, less the excluded ones, of its text file
     types, outside a draft directory and the asset manifests, and with text or a
     failed extraction. Of files that share a key it keeps one: a file with text
@@ -109,6 +109,16 @@ unit_tests:
       file_extension: .pdf, edx_module_id: "asset-v1:X+Y+R3+type@asset+block@handout.pdf",
       content: Handout, extraction_status: extracted, is_exclusion_checked: true,
       is_text_current: true, is_excluded: false}
+    # An OLL run is Learn's run id, without course-v1:, and its URLs are on OLL.
+    - {courserun_readable_id: "course-v1:MITx+0.501x+2T2019", source_system: oll,
+      source_path: course/static/lecture.pdf, file_extension: .pdf, edx_module_id: "asset-v1:MITx+0.501x+2T2019+type@asset+block@lecture.pdf",
+      content: Lecture, extraction_status: extracted, is_exclusion_checked: true,
+      is_text_current: true, is_excluded: false}
+    - {courserun_readable_id: "course-v1:MITx+0.501x+2T2019", source_system: oll,
+      source_path: course/problem/0123456789abcdef0123456789abcdef.xml, file_extension: .xml,
+      edx_module_id: "block-v1:MITx+0.501x+2T2019+type@problem+block@0123456789abcdef0123456789abcdef",
+      content: Problem, extraction_status: extracted, is_exclusion_checked: true,
+      is_text_current: true, is_excluded: false}
   expect:
     rows:
     - {run_readable_id: "course-v1:X+Y+R1", key: "block-v1:X+Y+R1+type@video+block@0123456789abcdef0123456789abcdef",
@@ -135,4 +145,10 @@ unit_tests:
       release_date: null}
     - {run_readable_id: "course-v1:X+Y+R3", key: "asset-v1:X+Y+R3+type@asset+block@handout.pdf",
       source_path: course/static/handout.pdf, url: "https://courses.mitxonline.mit.edu/asset-v1:X+Y+R3+type@asset+block@handout.pdf",
+      release_date: null}
+    - {run_readable_id: "MITx+0.501x+2T2019", key: "asset-v1:MITx+0.501x+2T2019+type@asset+block@lecture.pdf",
+      source_path: course/static/lecture.pdf, url: "https://openlearninglibrary.mit.edu/asset-v1:MITx+0.501x+2T2019+type@asset+block@lecture.pdf",
+      release_date: null}
+    - {run_readable_id: "MITx+0.501x+2T2019", key: "block-v1:MITx+0.501x+2T2019+type@problem+block@0123456789abcdef0123456789abcdef",
+      source_path: course/problem/0123456789abcdef0123456789abcdef.xml, url: "https://openlearninglibrary.mit.edu/courses/course-v1:MITx+0.501x+2T2019/jump_to_id/0123456789abcdef0123456789abcdef",
       release_date: null}
