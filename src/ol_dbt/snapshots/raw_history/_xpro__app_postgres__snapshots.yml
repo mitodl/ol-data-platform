@@ -20,10 +20,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -87,10 +88,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -141,10 +143,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -193,10 +196,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -270,10 +274,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -324,10 +329,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -372,10 +378,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -434,10 +441,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -480,10 +488,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -558,10 +567,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -602,10 +612,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -652,10 +663,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -731,10 +743,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -775,10 +788,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -852,10 +866,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -899,10 +914,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -947,10 +963,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -991,10 +1008,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -1067,10 +1085,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -1116,10 +1135,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -1164,10 +1184,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -1213,10 +1234,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -1274,10 +1296,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -1347,10 +1370,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -1404,10 +1428,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -1468,10 +1493,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -1529,10 +1555,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -1579,10 +1606,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -1620,10 +1648,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -1675,10 +1704,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -1732,10 +1762,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -1794,10 +1825,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -1847,10 +1879,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -1890,10 +1923,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -1935,10 +1969,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -1990,10 +2025,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -2054,10 +2090,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -2101,10 +2138,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -2156,10 +2194,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -2211,10 +2250,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -2259,10 +2299,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -2346,10 +2387,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -2395,10 +2437,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -2444,10 +2487,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -2494,10 +2538,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -2545,10 +2590,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -2597,10 +2643,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -2647,10 +2694,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -2703,10 +2751,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -2756,10 +2805,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -2813,10 +2863,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -2878,10 +2929,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -2936,10 +2988,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -2987,10 +3040,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -3034,10 +3088,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -3091,10 +3146,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -3159,10 +3215,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -3237,10 +3294,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -3295,10 +3353,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -3416,10 +3475,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:
@@ -3476,10 +3536,11 @@ snapshots:
         absence: deleted
         delete_capture: full_read
         markers:
-        - at: 2026-12-11T23:59Z
+        - at: 2026-12-11T17:18Z
           kind: airbyte_archive
-          note: PROVISIONAL
-        - at: 2026-12-11T23:59Z
+          note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T17:18Z
           kind: loader_cutover
           note: Production loads move from the Airbyte connection to the dlt source.
   columns:

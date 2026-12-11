@@ -27,12 +27,12 @@ table_prefix: raw__xpro__app__postgres__
 history:
   live: true
   markers:
-  - at: 2026-12-11T23:59Z
+  - at: 2026-12-11T17:18Z
     kind: airbyte_archive
-    note: PROVISIONAL
+    note: 178 Airbyte raw tables copied to airbyte_archive__* before the dlt cutover.
   # The archive's time: the Airbyte connection was paused before it and the first
   # dlt load runs after it, so every version from here on is dlt's.
-  - at: 2026-12-11T23:59Z
+  - at: 2026-12-11T17:18Z
     kind: loader_cutover
     note: Production loads move from the Airbyte connection to the dlt source.
 dlt:
