@@ -1115,7 +1115,7 @@ Local app is the directory under `ol-infrastructure/local-dev/apps/` that runs t
 | 20 | `irx/bigquery` | none | 144 | 1 | |
 | 21 | `emeritus/bigquery` | none | 59 | 0 | |
 | 22 | `global_alumni/bigquery` | none | 59 | 0 | Retired. Frozen as the final copy, since the vendor feed ended on 2026-05-04 (`retired.yml`) |
-| 23 | `zendesk/api` | none | 17 | 0 | |
+| 23 | `zendesk/api` | none | 17 | 0 | Production on dlt (cutover recipe, §10.5), all 29 tables under their Airbyte names; the Glue entries were removed by hand, since `unregister-airbyte` refuses an api unit |
 | 24 | `mailgun/api` | none | 0 | 0 | No modeled table |
 
 Three units had no active connection and are not in the order: `mitxonline/hubspot`,
@@ -1332,7 +1332,12 @@ The cutover:
    group. Lakehouse builds assets only for `active` connections whose name ends in
    `S3 Data Lake` (`AirbyteOSSClient.get_connections` in `lakehouse/resources/airbyte.py`),
    but it reads the list when the location loads, so a connection paused since the last load
-   is still in its graph. Its assets carry the same keys as the dlt assets in data_loading,
+   is still in its graph. The location is a standalone `dagster api grpc` server, which builds
+   its definitions once when its pod starts, so a reload from the UI or GraphQL does not
+   re-read the list (Zendesk's reload on 2026-12-11 left the group in place). Restart the
+   pods (`kubectl rollout restart deploy/dagster-user-code-dagster-user-deployments-lakehouse`
+   in the `dagster` namespace), or stop the connection's `daily_sync_and_stage_*` schedule and
+   let step 5's deploy restart them. The connection's assets carry the same keys as the dlt assets in data_loading,
    and Dagster only warns about a key materialized in two code locations ("Only one
    MATERIALIZATION node is allowed per asset key") and does not refuse it. The connections
    stay paused rather than deleted, as any retired connection does (§4), so the drift check
@@ -1406,7 +1411,12 @@ The cutover:
    load before step 6. The first `dlt.staging: after_load` unit to flip registers
    `dlt_staging_automation_sensor`, also stopped.
 6. Materialize the unit's dlt assets by hand (the selection of its `<name>_ingest_schedule`)
-   for its first production load.
+   for its first production load. For a `qa: mirror` unit, then materialize its
+   `qa_mirror/<deployment>/<layer>` asset in lakehouse. QA reads the production loader's
+   metadata column (`_raw_metadata_columns.sql` follows the production loader), and the QA
+   copies keep Airbyte's `_airbyte_extracted_at` until the mirror copies the dlt tables, so a
+   QA build of the unit's staging fails until then. The monthly mirror schedule would
+   otherwise leave it failing for up to a month. Zendesk was the first unit this applied to.
 7. Compare: `ol-dbt inventory archive-diff <unit> --target production` (macro
    `diff_airbyte_archive`). It reads only. For each table it reports the row counts, keys
    found in the archive only, keys found in raw only, and columns on one side only. For each
