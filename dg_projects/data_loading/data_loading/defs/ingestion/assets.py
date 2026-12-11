@@ -432,16 +432,11 @@ hubspot_assets = (
     if DAGSTER_ENV in HUBSPOT_DLT_ENVIRONMENTS
     else {}
 )
-# Environments where dlt loads Zendesk Support (inventory unit zendesk/api),
-# limited to ci for the reasons MAILGUN_DLT_ENVIRONMENTS gives: the Airbyte
-# connection "Zendesk Support → S3 Data Lake" still loads the unit in
-# production under the same table names (see ol_dlt.sources.zendesk), the unit
-# is `qa: mirror`, and `dev` is `strategies.local: fixture`.
-#
-# Add "production" in the change that deletes the Airbyte connection and flips
-# the unit to `loader: dlt` (INGESTION_INVENTORY_SPEC.md "10.5 The per-unit
-# cutover recipe").
-ZENDESK_DLT_ENVIRONMENTS = frozenset({"ci"})
+# Environments where dlt loads Zendesk Support (inventory unit zendesk/api).
+# Production since its cutover from the Airbyte connection "Zendesk Support → S3
+# Data Lake", which is paused. QA mirrors production (`qa: mirror`), and `dev` is
+# `strategies.local: fixture`.
+ZENDESK_DLT_ENVIRONMENTS = frozenset({"ci", "production"})
 
 zendesk_assets = (
     build_ingest_assets(
