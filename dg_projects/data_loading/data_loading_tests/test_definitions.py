@@ -365,6 +365,10 @@ def test_xpro_app_assets_load_where_dlt_owns_the_unit(environment: str) -> None:
         assert scheduled == {
             key for key in asset_keys if "raw__xpro__app__postgres__" in key
         }
+        # The production cutover loads the unit by hand first and compares it
+        # with the Airbyte archive before the schedule starts (cutover recipe,
+        # steps 6 to 10), so the schedule deploys stopped.
+        assert schedule.default_status == dg.DefaultScheduleStatus.STOPPED
 
 
 _MAILGUN_ASSET_KEYS = {
