@@ -42,7 +42,8 @@ history:
 # brand's alone). The configuration and list tables are replaced on each load;
 # the ticket, event, audit, identity, activity and search tables append
 # (ol_dlt.sources.zendesk says which and why), and staging keeps each id's row
-# from the newest `_dlt_load_id`. Staging builds after each load
+# from the newest `_dlt_load_id` (tickets and users then break ties within a
+# load on their own raw_metadata_column). Staging builds after each load
 # (`staging: after_load`): the load starts at 05:50 UTC and reads the whole users
 # export at 10 requests a minute, so it can finish after non_airbyte_staging_daily
 # (06:00 UTC), which would leave staging a day behind.
@@ -303,6 +304,12 @@ tables:
   primary_key:
   - - id
   modeled: true
+  # The cursor export returns a ticket changed while it pages again later in
+  # the same load, so every copy shares one _dlt_load_id. generated_timestamp
+  # moves on every change, so it picks the newer copy.
+  raw_metadata_column:
+  - _dlt_load_id
+  - generated_timestamp
   mirror:
     columns:
       _dlt_load_id: copy
@@ -383,6 +390,11 @@ tables:
   primary_key:
   - - id
   modeled: true
+  # Read from the cursor export, which returns a user changed while it pages
+  # again later in the same load; updated_at picks the newer copy.
+  raw_metadata_column:
+  - _dlt_load_id
+  - updated_at
   mirror:
     columns:
       _dlt_load_id: copy

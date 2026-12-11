@@ -471,3 +471,41 @@ models:
     description: timestamp, the time of the last update of the macro
     tests:
     - not_null
+
+unit_tests:
+- name: test_stg__zendesk__ticket_keeps_the_newer_copy_from_one_load
+  description: >
+    The cursor export returns a ticket changed while it pages again, so one
+    load holds both copies, in either order. generated_timestamp picks the newer
+    one, and a newer load still wins over both.
+  model: stg__zendesk__ticket
+  given:
+  - input: source('ol_warehouse_raw_data', 'raw__thirdparty__zendesk_support__tickets')
+    rows:
+    - {id: 1, _dlt_load_id: '1765400000.1', generated_timestamp: 100, status: open}
+    - {id: 1, _dlt_load_id: '1765400000.1', generated_timestamp: 200, status: solved}
+    - {id: 3, _dlt_load_id: '1765400000.1', generated_timestamp: 200, status: solved}
+    - {id: 3, _dlt_load_id: '1765400000.1', generated_timestamp: 100, status: open}
+    - {id: 2, _dlt_load_id: '1765400000.1', generated_timestamp: 300, status: solved}
+    - {id: 2, _dlt_load_id: '1765500000.1', generated_timestamp: 250, status: closed}
+  expect:
+    rows:
+    - {ticket_id: 1, ticket_status: solved}
+    - {ticket_id: 2, ticket_status: closed}
+    - {ticket_id: 3, ticket_status: solved}
+- name: test_stg__zendesk__user_keeps_the_newer_copy_from_one_load
+  description: >
+    The cursor export returns a user changed while it pages again, so one load
+    holds both copies, in either order. updated_at picks the newer one.
+  model: stg__zendesk__user
+  given:
+  - input: source('ol_warehouse_raw_data', 'raw__thirdparty__zendesk_support__users')
+    rows:
+    - {id: 1, _dlt_load_id: '1765400000.1', updated_at: '2026-12-11 10:00:00', name: Old}
+    - {id: 1, _dlt_load_id: '1765400000.1', updated_at: '2026-12-11 10:05:00', name: New}
+    - {id: 2, _dlt_load_id: '1765400000.1', updated_at: '2026-12-11 10:05:00', name: New}
+    - {id: 2, _dlt_load_id: '1765400000.1', updated_at: '2026-12-11 10:00:00', name: Old}
+  expect:
+    rows:
+    - {user_id: 1, user_name: New}
+    - {user_id: 2, user_name: New}

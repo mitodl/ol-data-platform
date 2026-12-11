@@ -131,6 +131,11 @@ sources:
       description: str, the time the ticket was created
     - name: updated_at
       description: str, the time the ticket was last updated
+    - name: _dlt_load_id
+      description: >
+        str, the dlt load that wrote the row. One load can hold a ticket twice
+        (the export returns a ticket changed while it pages again), so
+        generated_timestamp breaks the tie.
 
   - name: raw__thirdparty__zendesk_support__ticket_comments
     description: Comments associated with Zendesk tickets
@@ -309,6 +314,13 @@ sources:
       description: bool, if the user is shared from a different Zendesk Support instance.
     - name: details
       description: str, any details about the user, such as an address
+    - name: notes
+      description: str, any notes about the user
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: verified
       description: bool, any of the user's identities is verified.
     - name: chat_only
@@ -354,6 +366,11 @@ sources:
       description: str, the time the user was created
     - name: updated_at
       description: str, the time the user was last updated
+    - name: _dlt_load_id
+      description: >
+        str, the dlt load that wrote the row. One load can hold a user twice
+        (the export returns a user changed while it pages again), so
+        updated_at breaks the tie.
 
   - name: raw__thirdparty__zendesk_support__groups
     description: Groups in Zendesk system
