@@ -29,6 +29,9 @@ and the units MIT Learn breaks each run into, one row per unit:
         {mitx,mitxonline,xpro}/openedx/processed_data/course_units/
             <deployment>/<course>/<version hash>.jsonl
 
+The same files land for the Open Learning Library under oll/, parsed from
+OLL's course archives rather than a Studio export, into the same tables.
+
 Nothing loaded those files into the warehouse, so the raw tables below did not
 exist and their staging models could not build. This source appends every
 file's rows, stamped with the file they came from, and staging keeps the rows
@@ -313,12 +316,16 @@ EDXORG_STRUCTURE_BLOCKS = XmlBlocksTable(
     pipeline_name="course_structure_blocks__edxorg",
 )
 _OPENEDX_DEPLOYMENTS = ("mitx", "mitxonline", "xpro")
+# The deployments whose files are parsed from a course export. OLL has no LMS,
+# so it has no structure blocks: the openedx code location parses its archives
+# (dg_projects/openedx/openedx/assets/oll.py) and lands the export's files only.
+_OPENEDX_EXPORT_DEPLOYMENTS = (*_OPENEDX_DEPLOYMENTS, "oll")
 OPENEDX = XmlBlocksTable(
     raw_table="raw__openedx__s3__course_xml_blocks",
     pipeline_prefix="openedx",
     file_globs=tuple(
         f"{deployment}/openedx/processed_data/course_xml_blocks/**/*.json"
-        for deployment in _OPENEDX_DEPLOYMENTS
+        for deployment in _OPENEDX_EXPORT_DEPLOYMENTS
     ),
     # The version of the static asset bundle written from the same export,
     # absent from files written before the archive asset recorded it.
@@ -342,7 +349,7 @@ OPENEDX_DOCUMENT_TEXT = XmlBlocksTable(
     pipeline_prefix="openedx",
     file_globs=tuple(
         f"{deployment}/openedx/processed_data/course_document_text/**/*.jsonl"
-        for deployment in _OPENEDX_DEPLOYMENTS
+        for deployment in _OPENEDX_EXPORT_DEPLOYMENTS
     ),
     fields=DOCUMENT_TEXT_FIELDS,
     optional_fields=frozenset(
@@ -356,7 +363,7 @@ OPENEDX_TRANSCRIPT_TEXT = XmlBlocksTable(
     pipeline_prefix="openedx",
     file_globs=tuple(
         f"{deployment}/openedx/processed_data/course_transcript_text/**/*.jsonl"
-        for deployment in _OPENEDX_DEPLOYMENTS
+        for deployment in _OPENEDX_EXPORT_DEPLOYMENTS
     ),
     fields=TRANSCRIPT_TEXT_FIELDS,
     optional_fields=frozenset(
@@ -370,7 +377,7 @@ OPENEDX_FILE_EXCLUSIONS = XmlBlocksTable(
     pipeline_prefix="openedx",
     file_globs=tuple(
         f"{deployment}/openedx/processed_data/course_file_exclusions/**/*.jsonl"
-        for deployment in _OPENEDX_DEPLOYMENTS
+        for deployment in _OPENEDX_EXPORT_DEPLOYMENTS
     ),
     fields=FILE_EXCLUSION_FIELDS,
     optional_fields=frozenset(
@@ -384,7 +391,7 @@ OPENEDX_COURSE_UNITS = XmlBlocksTable(
     pipeline_prefix="openedx",
     file_globs=tuple(
         f"{deployment}/openedx/processed_data/course_units/**/*.jsonl"
-        for deployment in _OPENEDX_DEPLOYMENTS
+        for deployment in _OPENEDX_EXPORT_DEPLOYMENTS
     ),
     fields=COURSE_UNIT_FIELDS,
     integer_fields=frozenset({"unit_order"}),

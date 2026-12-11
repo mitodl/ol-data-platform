@@ -26,6 +26,7 @@ from ol_orchestrate.resources.api_client_factory import ApiClientFactory
 from ol_orchestrate.resources.tika import TikaResource
 
 from openedx.components import OpenEdxDeploymentComponent
+from openedx.components.oll_archives import build_oll_definitions
 from openedx.jobs.normalize_logs import (
     jsonify_tracking_logs,
     normalize_tracking_logs,
@@ -289,6 +290,29 @@ def _create_deployment_repository(
 mitx_openedx = _create_deployment_repository("mitx")
 mitxonline_openedx = _create_deployment_repository("mitxonline")
 xpro_openedx = _create_deployment_repository("xpro")
+
+
+def _create_oll_repository():
+    """Create the repository for OLL's course archives.
+
+    Built in a function so the module holds no Definitions object, which the
+    code server would load in place of the repositories.
+    """
+    oll_defs = build_oll_definitions(
+        landing_bucket=s3_uploads_bucket(dagster_env)["bucket"],
+        shared_resources=shared_resources,
+    )
+    return create_repository_using_definitions_args(
+        name="oll_openedx",
+        assets=with_failure_hooks(oll_defs.assets or []),
+        asset_checks=oll_defs.asset_checks,
+        schedules=oll_defs.schedules,
+        sensors=oll_defs.sensors,
+        resources=oll_defs.resources,
+    )
+
+
+oll_openedx = _create_oll_repository()
 
 # Create a repository for shared jobs
 openedx_shared_jobs = create_repository_using_definitions_args(
