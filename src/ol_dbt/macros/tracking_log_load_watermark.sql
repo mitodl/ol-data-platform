@@ -124,12 +124,12 @@
     {%- if before is not none -%}
         {%- do conditions.append(adapter.quote('time') ~ " < '" ~ before ~ "'") -%}
     {%- endif -%}
+    {%- if var('raw_load_id_from', none) is not none -%}
+        {{ exceptions.raise_compiler_error(
+            "raw_load_id_from does not apply to a tracking-log reprocess range. Set raw_load_id_before alone."
+        ) }}
+    {%- endif -%}
     {%- if load_column is not none and var('raw_load_id_before', none) is not none -%}
-        {%- if var('raw_load_id_from', none) is not none -%}
-            {{ exceptions.raise_compiler_error(
-                "raw_load_id_from does not apply to a tracking-log reprocess range. Set raw_load_id_before alone."
-            ) }}
-        {%- endif -%}
         {%- do conditions.append(dlt_load_id_window(none, load_column)) -%}
     {%- endif -%}
     {%- do return(conditions | join(' and ')) -%}
