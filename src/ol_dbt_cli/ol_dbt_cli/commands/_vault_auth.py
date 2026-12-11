@@ -24,12 +24,13 @@ import atexit
 import http.server
 import json
 import os
+import signal
 import sys
 import threading
 import urllib.parse
 import webbrowser
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import hvac
 
@@ -42,8 +43,19 @@ AWS_AUTH_ROLE_ENV_VAR = "VAULT_AWS_AUTH_ROLE"
 _AWS_AUTH_MOUNT = "aws"
 # Vault address to the token AWS auth issued there, for this process's lifetime.
 _aws_tokens: dict[tuple[str, str], str] = {}
-# (Vault address, token, lease id) of each database credential this process took.
-_db_leases: list[tuple[str, str, str]] = []
+
+
+class _DbLease(NamedTuple):
+    """A database credential this process took, and the token that took it."""
+
+    vault_addr: str
+    token: str
+    lease_id: str
+    # A developer OIDC token may not revoke leases, and doesn't need to.
+    developer: bool
+
+
+_db_leases: list[_DbLease] = []
 
 
 def _vault_client(vault_addr: str, token: str | None = None) -> hvac.Client:
@@ -128,28 +140,50 @@ def revoke_aws_tokens() -> None:
         (vault_addr, _), token = _aws_tokens.popitem()
         _vault_client(vault_addr, token).auth.token.revoke_self()
         # Their leases went with the token.
-        _db_leases[:] = [lease for lease in _db_leases if lease[1] != token]
+        _db_leases[:] = [lease for lease in _db_leases if lease.token != token]
 
 
 def revoke_db_leases() -> None:
     """Revoke the database leases this process took, so Vault drops their users now.
 
     Registered with atexit by :func:`fetch_vault_db_credentials`. A developer
-    token may not revoke leases; its users go with the token in eight hours, so
-    that refusal is silent. Any other failure is reported and leaves the lease
-    to expire; the command's own result stands.
+    OIDC token may not revoke leases; its users go with the token in eight
+    hours, so that refusal is silent. Any other failure is reported and leaves
+    the lease to expire; the command's own result stands.
     """
     while _db_leases:
-        vault_addr, token, lease_id = _db_leases.pop()
+        lease = _db_leases.pop()
         try:
-            _vault_client(vault_addr, token).sys.revoke_lease(lease_id)
-        except hvac.exceptions.Forbidden:
-            pass
-        except (hvac.exceptions.VaultError, OSError) as error:
-            print(  # noqa: T201
-                f"Could not revoke Vault lease {lease_id} ({error}); its database user lasts until the lease expires.",
-                file=sys.stderr,
-            )
+            _vault_client(lease.vault_addr, lease.token).sys.revoke_lease(lease.lease_id)
+        except hvac.exceptions.Forbidden as error:
+            if not lease.developer:
+                _report_unrevoked(lease.lease_id, error)
+        except Exception as error:  # noqa: BLE001 -- one failure must not skip the remaining leases
+            _report_unrevoked(lease.lease_id, error)
+
+
+def _report_unrevoked(lease_id: str, error: Exception) -> None:
+    print(  # noqa: T201
+        f"Could not revoke Vault lease {lease_id} ({error}); its database user lasts until the lease expires.",
+        file=sys.stderr,
+    )
+
+
+def _exit_on_sigterm() -> None:
+    """Make SIGTERM unwind the stack, so the atexit revoke runs.
+
+    Python's default SIGTERM action exits without running atexit handlers. A
+    handler someone already installed (e.g. ``ol-dbt ci``'s) is left alone.
+    """
+    if threading.current_thread() is not threading.main_thread():
+        return
+    if signal.getsignal(signal.SIGTERM) is not signal.SIG_DFL:
+        return
+
+    def handler(_signum: int, _frame: object) -> None:
+        sys.exit(128 + signal.SIGTERM)
+
+    signal.signal(signal.SIGTERM, handler)
 
 
 def load_vault_token(vault_addr: str, env_name: str, oidc_role: str = _VAULT_OIDC_ROLE) -> str:
@@ -228,6 +262,8 @@ def fetch_vault_db_credentials(
         raise RuntimeError(msg)
     if not _db_leases:
         atexit.register(revoke_db_leases)
-    _db_leases.append((vault_addr, token, response["lease_id"]))
+        _exit_on_sigterm()
+    developer = oidc_role == _VAULT_OIDC_ROLE and not os.environ.get(AWS_AUTH_ROLE_ENV_VAR)
+    _db_leases.append(_DbLease(vault_addr, token, response["lease_id"], developer))
     data: dict[str, str] = response["data"]
     return data["username"], data["password"]

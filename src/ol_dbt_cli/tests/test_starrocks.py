@@ -683,6 +683,9 @@ def test_starrocks_auth_revokes_a_vault_login_only_it_used(
 
     monkeypatch.setattr(auth, "_vault_credentials", lambda *_: ("v-user", "pw", revoke))
     monkeypatch.setattr(auth, "atexit", types.SimpleNamespace(register=registered.append))
+    handlers: list[Any] = []
+    monkeypatch.setattr(auth.signal, "getsignal", lambda _: auth.signal.SIG_DFL)
+    monkeypatch.setattr(auth.signal, "signal", lambda _signum, handler: handlers.append(handler))
     for name in ("_output_token", "_output_env", "_output_exec", "_output_mysql"):
         monkeypatch.setattr(auth, name, lambda **_: None)
     monkeypatch.setattr("sys.argv", ["starrocks-auth", "--env", "qa", "--mode", "vault", "--output", output])
@@ -690,6 +693,8 @@ def test_starrocks_auth_revokes_a_vault_login_only_it_used(
     auth.main()
 
     assert registered == ([revoke] if revoked else [])
+    # SIGTERM has to unwind through the atexit revoke too.
+    assert len(handlers) == (1 if revoked else 0)
 
 
 @pytest.mark.parametrize("preferred_username", ["", "@", "z@", "..@"])

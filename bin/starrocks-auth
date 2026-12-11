@@ -121,6 +121,7 @@ import os
 import re
 import secrets
 import shlex
+import signal
 import socket
 import subprocess
 import sys
@@ -725,7 +726,8 @@ def _vault_credentials(
     Returns the username, the password, and a function that revokes the lease,
     which drops the StarRocks user now rather than when the lease or the token
     that took it ends (eight hours for a developer token, a month for admin).
-    A developer token may not revoke; that refusal is silent.
+    A developer token may not revoke, so its refusal is silent; any other
+    failure is reported.
     """
     token = _load_vault_token(vault_addr, env_name, oidc_role)
     client = _vault_client(vault_addr, token)
@@ -740,17 +742,21 @@ def _vault_credentials(
         raise RuntimeError(msg)
     lease_id = response["lease_id"]
 
+    def report(error: Exception) -> None:
+        print(  # noqa: T201
+            f"Could not revoke Vault lease {lease_id} ({error}); "
+            "its StarRocks user lasts until the lease expires.",
+            file=sys.stderr,
+        )
+
     def revoke() -> None:
         try:
             client.sys.revoke_lease(lease_id)
-        except hvac.exceptions.Forbidden:
-            pass
-        except (hvac.exceptions.VaultError, OSError) as error:
-            print(  # noqa: T201
-                f"Could not revoke Vault lease {lease_id} ({error}); "
-                "its StarRocks user lasts until the lease expires.",
-                file=sys.stderr,
-            )
+        except hvac.exceptions.Forbidden as error:
+            if oidc_role != _VAULT_OIDC_ROLE:
+                report(error)
+        except Exception as error:  # noqa: BLE001 -- runs at exit; report rather than raise
+            report(error)
 
     data: dict[str, str] = response["data"]
     return data["username"], data["password"], revoke
@@ -1246,6 +1252,9 @@ def main() -> None:
         # env hand it to a later command, so their lease runs out on its own.
         if args.output in {"exec", "mysql"}:
             atexit.register(revoke)
+            # Python's default SIGTERM action skips atexit handlers.
+            if signal.getsignal(signal.SIGTERM) is signal.SIG_DFL:
+                signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))
 
     cmd = [a for a in args.cmd if a != "--"]
 
