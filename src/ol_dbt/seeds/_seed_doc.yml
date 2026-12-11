@@ -17,6 +17,101 @@ seeds:
   - name: platform
     description: str, MITx Online or edX.org
 
+- name: user_courserun_access_grants
+  description: >
+    Reviewed grants of whole-run access to learner data in Superset for MIT staff
+    whose work is not covered by an Open edX course role or a MicroMasters program
+    role, e.g. a program manager. int__combined__user_courserun_access expands
+    each grant to course runs. Partners get no grants. A grant with no
+    expires_on lasts until its row is deleted; one past its expires_on grants
+    nothing, so renew it by moving the date. The email is
+    stored only as its hash; get it with printf '%s' 'name@mit.edu' | sha256sum,
+    using the email the person signs in to Superset with. A grant whose hash
+    matches no user in int__combined__users fails
+    assert_user_courserun_access_grants_resolve_to_a_user.
+  config:
+    column_types:
+      hashed_user_email: varchar
+      platform: varchar
+      scope_type: varchar
+      scope_id: varchar
+      owner: varchar
+      expires_on: date
+      reason: varchar
+  tests:
+  - dbt_utils.unique_combination_of_columns:
+      arguments:
+        combination_of_columns:
+        - hashed_user_email
+        - platform
+        - scope_type
+        - scope_id
+  columns:
+  - name: hashed_user_email
+    description: str, the user's email hashed in sha256 by generate_hash_id
+    tests:
+    - not_null
+  - name: platform
+    description: >
+      str, the platforms seed id of the platform scope_id belongs to, because the
+      same key can exist on several (course-v1:PRO+AIGE on MITx Online and xPRO,
+      the MITx organization on edX.org and Residential MITx). A program is matched
+      on dim_program's platform_code (micromasters for a MicroMasters program such
+      as program-v1:MITx+DEADOP), and covers the runs of each of its courses on
+      that course's own platform. A course or organization covers runs on this
+      platform only. In both cases a mitxonline course also covers the edX.org
+      runs int__combined__course_runs files under its key. xPRO partner platforms
+      other than Emeritus and Global Alumni have no id, so no course or
+      organization grant reaches their runs.
+    tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values: ['mitxonline', 'edxorg', 'mitxpro', 'residential', 'emeritus', 'global_alumni',
+            'bootcamps', 'micromasters']
+  - name: scope_type
+    description: str, what scope_id names, program, course or organization
+    tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values: ['program', 'course', 'organization']
+  - name: scope_id
+    description: >
+      str, a dim_program program_readable_id (e.g. program-v1:MITx+DEADOP) for a
+      program, which covers every run of its courses (bridge_program_course); a
+      course_readable_id (int__combined__course_runs) for a course, which covers
+      all its runs; or the organization in a run's id (e.g. MITxT in
+      course-v1:MITxT+14.100x+1T2026), matched without case. platform narrows
+      each. Runs added later are covered too.
+    tests:
+    - not_null
+    - relationships:
+        arguments:
+          to: ref('dim_program')
+          field: program_readable_id
+        config:
+          where: "scope_type = 'program'"
+    - relationships:
+        arguments:
+          to: ref('int__combined__course_runs')
+          field: course_readable_id
+        config:
+          where: "scope_type = 'course'"
+  - name: owner
+    description: str, who approved the grant and answers for it
+    tests:
+    - not_null
+  - name: expires_on
+    data_type: date
+    description: >
+      date, the last day the grant applies, e.g. the end of a term for a TA. Empty
+      for a grant with no end date, which lasts until its row is deleted.
+  - name: reason
+    description: str, the work the access is for
+    tests:
+    - not_null
+
 - name: platforms
   description: Platform information about the technical system that a given event
     is executed within the context of.
