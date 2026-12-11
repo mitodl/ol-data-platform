@@ -99,6 +99,7 @@ from lakehouse.lib.automation_targets import (
 from lakehouse.lib.contract_freshness import (
     contract_freshness_bounds,
     dbt_model_key_lookup,
+    default_policy_keys,
     find_contracts_dir,
     with_freshness_policies,
 )
@@ -404,7 +405,8 @@ superset_opt_in_layers = {"dimensional"}
 # applied to every dbt asset: staging and intermediate models are refreshed on
 # their own cadences and would generate far more noise than signal. The
 # FreshnessDaemon evaluates them; freshness_failure_sensor (delivery) posts each
-# asset that turns FAIL to Slack.
+# asset that turns FAIL to Slack. default_policy_keys leaves out the tables in
+# these groups that are not rebuilt on a schedule.
 FRESHNESS_POLICY_GROUPS = {"mart", "reporting", "dimensional"}
 
 # 26 hours against the 24-hour default sync cadence: a nightly build that runs a
@@ -419,9 +421,11 @@ dbt_contract_bounds = contract_freshness_bounds(
 )
 full_dbt_project = with_freshness_policies(
     full_dbt_project,
-    default_keys=[
-        key for key in full_dbt_project.keys if key.path[0] in FRESHNESS_POLICY_GROUPS
-    ],
+    default_keys=default_policy_keys(
+        full_dbt_project.keys,
+        *get_manifest_and_translator_from_dbt_assets([full_dbt_project])[:2],
+        groups=FRESHNESS_POLICY_GROUPS,
+    ),
     default_policy=LAYER_FRESHNESS_POLICY,
     contract_bounds=dbt_contract_bounds,
 )
