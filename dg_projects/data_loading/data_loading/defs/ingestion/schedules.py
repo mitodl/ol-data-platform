@@ -248,7 +248,7 @@ mailgun_ingest_schedule = (
     else None
 )
 # Defined only where the assets are (see HUBSPOT_DLT_ENVIRONMENTS). Daily, the
-# cadence of both paused Airbyte HubSpot connections (sync_interval_hours: 24).
+# cadence the retired Airbyte HubSpot connections ran at.
 # No default_status: each deploys stopped, and is started once its portal's
 # first hand-run load has succeeded.
 HUBSPOT_CRONS = {"mitxonline": "10 6 * * *", "xpro": "40 6 * * *"}
