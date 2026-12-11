@@ -10,18 +10,17 @@
   backfill loads reports in no particular order, so a batch can carry a report
   older than the stored one.
 
-  delete+insert commits the DELETE and the INSERT separately, so a failed
-  INSERT leaves the batch's keys deleted, and the stored rows this merge reads
-  are gone with them. A daily report covers nearly every key, so a retry would
-  rebuild them from the recent reports alone and lose award dates and
-  completions seen only in older ones. After a failed build, rebuild from raw
-  with --full-refresh (chunked with the raw_load_id_* vars, see
-  dlt_load_id_window) rather than retrying.
+  The insert_then_delete strategy writes the batch before deleting the keys'
+  older rows, so a build that fails between the two leaves a key with two
+  stored rows, not none. The merge reads both: the newer row already holds what
+  the older one did, so the newest report still wins and the award date and
+  completion come out the same.
 -#}
 {{ config(
     materialized="incremental",
     unique_key=['user_id', 'program_uuid', 'courserun_readable_id'],
-    incremental_strategy='delete+insert',
+    incremental_strategy='insert_then_delete',
+    build_version_column='learnerreport_build_version',
     on_schema_change='append_new_columns',
     views_enabled=false
 ) }}
@@ -141,6 +140,31 @@ with source as (
 
 )
 
+{%- if stored_load_id is not none %}
+-- A key can have two stored rows after a build that failed between its INSERT and
+-- DELETE, so the stored award date and completion are combined across them.
+, stored_program_certificate as (
+    select
+        stored.user_id
+        , stored.program_uuid
+        , stored.courserun_readable_id
+        , min(stored.program_certificate_awarded_on) as program_certificate_awarded_on
+        , max(
+            case
+                when stored.user_has_completed_program then 1
+                when not stored.user_has_completed_program then 0
+            end
+        ) as completed_program_flag
+    from {{ this }} as stored
+    inner join batch_program_certificate as batch
+        on
+            stored.user_id = batch.user_id
+            and stored.program_uuid = batch.program_uuid
+            and stored.courserun_readable_id = batch.courserun_readable_id
+    group by stored.user_id, stored.program_uuid, stored.courserun_readable_id
+)
+{%- endif %}
+
 , candidates as (
     select {{ row_columns | join(', ') }}
     from cleaned
@@ -174,12 +198,12 @@ with source as (
             else least(stored.program_certificate_awarded_on, batch.earliest_program_cert_award_on)
         end as program_certificate_awarded_on
         , case
-            when stored.user_has_completed_program is null then cast(batch.ever_completed_program as boolean)
-            when batch.ever_completed_program is null then stored.user_has_completed_program
-            else stored.user_has_completed_program or cast(batch.ever_completed_program as boolean)
+            when stored.completed_program_flag is null then cast(batch.ever_completed_program as boolean)
+            when batch.ever_completed_program is null then stored.completed_program_flag = 1
+            else stored.completed_program_flag = 1 or cast(batch.ever_completed_program as boolean)
         end as user_has_completed_program
     from batch_program_certificate as batch
-    left join {{ this }} as stored
+    left join stored_program_certificate as stored
         on
             batch.user_id = stored.user_id
             and batch.program_uuid = stored.program_uuid
@@ -220,6 +244,7 @@ select
     , most_recent_candidates.learnerreport_report_date
     , most_recent_candidates.learnerreport_source_file_modified_at
     , batch_load.batch_load_id as learnerreport_load_id
+    , {{ dbt_build_version() }} as learnerreport_build_version
 from most_recent_candidates
 cross join batch_load
 left join program_certificate
