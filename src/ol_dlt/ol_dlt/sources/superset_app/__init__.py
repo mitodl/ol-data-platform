@@ -22,7 +22,7 @@ run, which also carries deletes.
 What is kept out, because the warehouse copy outlives Superset's own retention:
 
     logs.json         Kept only as an allow-list of scalar keys (event name,
-                      chart, dashboard, dataset, download format, timings), and
+                      chart, dashboard, dataset, export format, timings), and
                       a string only up to LOG_JSON_MAX_STRING_LENGTH. Superset
                       logs URL arguments under whatever key the client sends,
                       so an allow-listed key can still carry text.
@@ -110,6 +110,10 @@ LOG_JSON_KEYS = frozenset(
         "pk",
         "result_format",
         "result_type",
+        # GET /api/v1/chart/<pk>/data/ takes its result format and type as URL
+        # arguments, so a scripted CSV or Excel export is logged with these.
+        "format",
+        "type",
         "force",
         "datasource_id",
         "datasource_type",

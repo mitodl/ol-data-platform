@@ -57,6 +57,26 @@ def test_chart_data_keeps_the_chart_dataset_and_format_only() -> None:
     }
 
 
+def test_chart_data_by_id_keeps_its_url_format() -> None:
+    document = {
+        "path": "/api/v1/chart/12/data/",
+        "url_rule": "/api/v1/chart/<int:pk>/data/",
+        "object_ref": "ChartDataRestApi.data",
+        "pk": 12,
+        "format": "csv",
+        "type": "full",
+        "form_data": {"adhoc_filters": [{"comparator": "learner@example.com"}]},
+    }
+    kept = json.loads(superset_app.sanitize_log_json(json.dumps(document)) or "")
+    assert kept == {
+        "url_rule": "/api/v1/chart/<int:pk>/data/",
+        "object_ref": "ChartDataRestApi.data",
+        "pk": 12,
+        "format": "csv",
+        "type": "full",
+    }
+
+
 def test_frontend_event_keeps_its_name_and_drops_payloads() -> None:
     event = {
         "event_name": "change_dashboard_filter",
