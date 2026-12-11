@@ -1338,6 +1338,27 @@ def test_a_failed_file_that_extracts_again_takes_its_new_text(tables):
     assert not content_file_text_versions("mitxonline", RUN).equals(failed_version)
 
 
+def test_a_failed_file_that_comes_back_empty_loses_its_chunks(tables):
+    """OCW keeps an empty extraction with a null checksum, as it keeps a failed one."""
+    load_source(tables, "ocw", content_files(**{"block-v1:a": "Old text."}))
+    assert build_source_chunks(tables, "ocw").success
+    load_source(
+        tables, "ocw", failed(content_files(**{"block-v1:a": ""}), "block-v1:a")
+    )
+    assert build_source_chunks(tables, "ocw").success
+    run = SOURCE_RUNS["ocw"][0]
+    failed_version = content_file_text_versions("ocw", run)
+
+    empty = failed(content_files(**{"block-v1:a": ""}), "block-v1:a").with_columns(
+        pl.lit("empty").alias("extraction_status")
+    )
+    load_source(tables, "ocw", empty)
+
+    assert not content_file_text_versions("ocw", run).equals(failed_version)
+    assert build_source_chunks(tables, "ocw").success
+    assert tables[CONTENT_FILE_CHUNKS_KEY.path[-1]].is_empty()
+
+
 def test_a_failed_file_with_no_chunks_gets_none(tables):
     load_source(tables, "mitxonline", failed(content_files(a="text"), "a"))
 

@@ -237,7 +237,8 @@ def content_file_text_versions(
 
     The digest covers what a chunk, its document key or its point id depends on:
     the run's resource and platform code, each file's key, source path and
-    checksum, and the two fields that pick the markdown splitter. A registered
+    checksum (or that its extraction failed, which keeps its chunks), and the
+    two fields that pick the markdown splitter. A registered
     run that is still in the runs model but has no files left, or no platform
     code, gets ``EMPTY_TEXT_VERSION``, so its partition is rebuilt with no rows
     rather than keeping the chunks of files that are gone or that Learn has no
@@ -274,8 +275,20 @@ def content_file_text_versions(
             ]
         )
     )
+    # A failed file's chunks are carried while an empty or missing one's are not,
+    # and both have a null checksum, so a failed file digests as FAILED_EXTRACTION.
+    # Every other file's digest is unchanged.
     versions = (
-        files.select("run_readable_id", *file_fields)
+        files.with_columns(
+            pl.when(
+                (pl.col("extraction_status") == FAILED_EXTRACTION)
+                & pl.col("checksum").is_null()
+            )
+            .then(pl.lit(FAILED_EXTRACTION))
+            .otherwise(pl.col("checksum"))
+            .alias("checksum")
+        )
+        .select("run_readable_id", *file_fields)
         .join(
             runs.filter(pl.col("platform_code").is_not_null()),
             on="run_readable_id",
