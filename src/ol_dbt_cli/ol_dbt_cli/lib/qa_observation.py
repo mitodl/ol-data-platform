@@ -232,11 +232,16 @@ def observe_glue(tables: set[str], database: str = QA_GLUE_DATABASE, region: str
         location = params["metadata_location"]
         try:
             snapshot = _current_snapshot(_read_metadata(s3, location))
-            if snapshot is None:
-                return TableState(present=True, iceberg=True)
-            rows = _live_rows(snapshot, lambda: _scan_row_count(location, region))
         except ValueError as error:
             return TableState(present=True, iceberg=True, error=str(error))
+        if snapshot is None:
+            return TableState(present=True, iceberg=True)
+        # A scan failure still knows the snapshot's time, so a stale mirror
+        # copy is caught even when its rows can't be counted.
+        try:
+            rows = _live_rows(snapshot, lambda: _scan_row_count(location, region))
+        except ValueError as error:
+            return TableState(present=True, iceberg=True, snapshot_at=snapshot.taken_at, error=str(error))
         return TableState(present=True, iceberg=True, rows=rows, snapshot_at=snapshot.taken_at)
 
     names = sorted(tables)

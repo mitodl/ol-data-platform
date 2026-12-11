@@ -14,13 +14,13 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 import yaml
-from pyiceberg.catalog.sql import SqlCatalog
 from pyiceberg.manifest import DataFile, DataFileContent, FileFormat
 from pyiceberg.schema import Schema
 from pyiceberg.typedef import Record
 from pyiceberg.types import BinaryType, ListType, LongType, NestedField, StringType
 
 from ol_dbt_cli.commands.validate import _check_qa_branch_contract, _update_qa_baseline
+from ol_dbt_cli.lib import qa_observation
 from ol_dbt_cli.lib.dimensional_layering import load_baseline
 from ol_dbt_cli.lib.inventory import Unit
 from ol_dbt_cli.lib.manifest import ManifestModel, ManifestRegistry, registry_from_manifest
@@ -434,7 +434,7 @@ class TestQaScheduled:
         report = ValidationReport()
         check_qa_scheduled(registry, UNITS, _observation(**tables), report)
         assert [(i.model, i.message) for i in report.issues] == [
-            ("dim_user", f"is tagged {QA_SCHEDULED_TAG} but reads 1 table(s) QA does not hold")
+            ("dim_user", f"is tagged {QA_SCHEDULED_TAG} but reads 1 table(s) QA does not hold or could not count")
         ]
         assert report.issues[0].detail.startswith(detail)
 
@@ -443,6 +443,7 @@ class TestQaScheduled:
         [
             TableState(present=True, iceberg=True),
             TableState(present=True, iceberg=True, rows=0, snapshot_at=OBSERVED_AT),
+            TableState(present=True, iceberg=True, error="has equality deletes"),
         ],
     )
     def test_declared_partial_table_passes(self, state: TableState) -> None:
@@ -468,7 +469,7 @@ class TestQaScheduled:
         registry.nodes["model.pkg.dim_user"].tags = [QA_SCHEDULED_TAG]
         check_qa_scheduled(registry, UNITS, observation, report)
         assert [(i.model, i.message) for i in report.issues] == [
-            ("dim_user", f"is tagged {QA_SCHEDULED_TAG} but reads 1 table(s) QA does not hold")
+            ("dim_user", f"is tagged {QA_SCHEDULED_TAG} but reads 1 table(s) QA does not hold or could not count")
         ]
         assert report.issues[0].detail.startswith(f"xpro/app_postgres raw__xpro__app__postgres__auth_user ({reason}")
 
@@ -476,7 +477,7 @@ class TestQaScheduled:
         stale = TableState(present=True, iceberg=True, rows=5, snapshot_at=OBSERVED_AT - timedelta(days=91))
         meta = DECLARED | {"qa_partial_tables": ["raw__emeritus__bigquery__api_enrollments"]}
         assert _scheduled(meta, _observation(raw__emeritus__bigquery__api_enrollments=stale)) == [
-            ("dim_user", f"is tagged {QA_SCHEDULED_TAG} but reads 1 table(s) QA does not hold")
+            ("dim_user", f"is tagged {QA_SCHEDULED_TAG} but reads 1 table(s) QA does not hold or could not count")
         ]
 
     def test_partial_table_does_not_excuse_another_of_its_branch(self) -> None:
@@ -498,7 +499,7 @@ class TestQaScheduled:
         check_qa_scheduled(registry, units, observation, report)
         assert [(i.message, i.detail.split(".")[0]) for i in report.issues] == [
             (
-                f"is tagged {QA_SCHEDULED_TAG} but reads 1 table(s) QA does not hold",
+                f"is tagged {QA_SCHEDULED_TAG} but reads 1 table(s) QA does not hold or could not count",
                 "xpro/app_postgres raw__xpro__app__postgres__ecommerce_order (no current snapshot)",
             )
         ]
@@ -845,6 +846,10 @@ def _table_with_position_deletes(tmp_path: Path) -> str:
     pyiceberg only deletes copy-on-write, so the delete file is written and
     committed by hand, as a Trino merge-on-read update would leave it.
     """
+    # Imported here so an environment without the dev group's sqlalchemy fails
+    # only the tests that build a table.
+    from pyiceberg.catalog.sql import SqlCatalog  # noqa: PLC0415
+
     catalog = SqlCatalog("test", uri=f"sqlite:///{tmp_path}/catalog.db", warehouse=tmp_path.as_uri())
     catalog.create_namespace("raw")
     rows = pa.table({"id": pa.array(range(10), pa.int64()), "doc": [f"row {i}" for i in range(10)]})
@@ -865,7 +870,13 @@ def _table_with_position_deletes(tmp_path: Path) -> str:
     )
     with table.transaction() as transaction, transaction.update_snapshot().fast_append() as append:
         append.append_data_file(delete_file)
-    return catalog.load_table("raw.t").metadata_location
+    table = catalog.load_table("raw.t")
+    # The delete file rides in a data manifest, which only works because scan
+    # planning sorts entries by their own content. Fail here, not in the code
+    # under test, if pyiceberg stops doing that.
+    (task,) = table.scan().plan_files()
+    assert len(task.delete_files) == 1
+    return table.metadata_location
 
 
 class _FakeGlue:
@@ -896,6 +907,7 @@ class TestObserveGlue:
         snapshot = _current_snapshot(metadata)
         assert snapshot is not None
         assert (snapshot.records, snapshot.position_deletes) == (10, 3)
+        assert _scan_row_count(location, "us-east-1") == 7
         assert _live_rows(snapshot, lambda: _scan_row_count(location, "us-east-1")) == 7
 
     def test_an_uncountable_table_is_recorded_and_the_rest_observed(
@@ -939,6 +951,24 @@ class TestObserveGlue:
             "equality: snapshot 1 of s3://lake/raw/eq has equality deletes, so its row count cannot be read"
         ]
 
+    def test_a_scan_failure_keeps_the_snapshot_time(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        # So a mirror copy that can't be counted is still checked for staleness.
+        location = _table_with_position_deletes(tmp_path)
+        glue = _FakeGlue([{"Name": "t", "Parameters": {"table_type": "ICEBERG", "metadata_location": location}}])
+        s3 = _FakeS3({urlparse(location).path: Path(urlparse(location).path).read_bytes()})
+        monkeypatch.setattr(boto3, "client", lambda service, **_kwargs: {"glue": glue, "s3": s3}[service])
+
+        def no_primitive_column(*_args: Any) -> int:
+            msg = "has no top-level primitive column"
+            raise ValueError(msg)
+
+        monkeypatch.setattr(qa_observation, "_scan_row_count", no_primitive_column)
+
+        state = observe_glue({"t"}).tables["t"]
+
+        assert (state.rows, state.error) == (None, "has no top-level primitive column")
+        assert state.snapshot_at is not None
+
 
 class TestValidateGapWiring:
     def test_missing_observation_skips_only_the_gap_half(self, tmp_path: Path) -> None:
@@ -976,7 +1006,11 @@ class TestValidateGapWiring:
         inventory = self._union_inventory(tmp_path, _observation(**XPRO_ABSENT))
         _check_qa_branch_contract(registry, inventory, report, now=OBSERVED_AT)
         assert [(i.severity, i.model, i.message) for i in report.issues if i.model != "marts_user"] == [
-            (Severity.ERROR, "dim_user", f"is tagged {QA_SCHEDULED_TAG} but reads 1 table(s) QA does not hold"),
+            (
+                Severity.ERROR,
+                "dim_user",
+                f"is tagged {QA_SCHEDULED_TAG} but reads 1 table(s) QA does not hold or could not count",
+            ),
             (Severity.INFO, "(qa baseline)", "1 known QA gap(s) tolerated by baseline"),
         ]
 

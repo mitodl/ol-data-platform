@@ -361,8 +361,10 @@ def check_qa_scheduled(
     without is listed in qa_partial_tables, and an entry there that is no longer
     a gap fails, so a later lapse of that table is caught here again. Partial
     entries are tables, not branches, so a model newly reading another lapsed
-    table of the same branch still fails. They waive only the missing rows: an
-    absent, unobserved, non-Iceberg or stale table fails as any other.
+    table of the same branch still fails. They waive only the missing rows, so
+    an uncounted table (an Iceberg table whose rows the observation could not
+    count) is waived too: an absent, unobserved, non-Iceberg or stale table
+    fails as any other.
     """
     tables_read = upstream_tables(manifest, units)
     owners = tables_by_raw_name(units)
@@ -425,7 +427,7 @@ def check_qa_scheduled(
             gap.table
             for gap in gaps
             if gap.table in partial
-            and gap.condition == "empty"
+            and gap.condition in {"empty", "uncounted"}
             and (state := observation.tables[gap.table]).present
             and state.iceberg
         }
@@ -434,7 +436,7 @@ def check_qa_scheduled(
                 QA_CONTRACT_CHECK,
                 Severity.ERROR,
                 node.name,
-                f"is tagged {QA_SCHEDULED_TAG} but reads {len(lapsed)} table(s) QA does not hold",
+                f"is tagged {QA_SCHEDULED_TAG} but reads {len(lapsed)} table(s) QA does not hold or could not count",
                 f"{'; '.join(f'{gap.branch} {gap.table} ({gap.reason})' for gap in lapsed)}. "
                 f"{BASELINE_FILENAME} does not cover a scheduled model. Restore the branch in QA, list "
                 f"an empty Iceberg table in qa_partial_tables if this model's QA form may go without it, "
@@ -537,9 +539,10 @@ def render_qa_baseline(gaps: list[Gap]) -> str:
         "#",
         "# Each line is a table of a declared QA branch that the committed QA",
         "# observation (qa_observation.json) shows empty, a mirror past its",
-        "# mirror_max_age_days, or a table the observation does not cover yet",
-        "# (unobserved). These are operational lapses, tolerated so QA builds",
-        "# keep running while they are repaired. A gap NOT listed here fails",
+        "# mirror_max_age_days, a table whose rows could not be counted",
+        "# (uncounted, e.g. equality deletes), or a table the observation does",
+        "# not cover yet (unobserved). These are operational lapses, tolerated",
+        "# so QA builds keep running while they are repaired. A gap NOT listed here fails",
         "# `ol-dbt validate`, and so does a line here that is no longer a gap.",
         "# Contradictions between qa_branches and the inventory",
         "# are never baselined. See docs/specs/QA_DATA_TOPOLOGY_SPEC.md §2.",

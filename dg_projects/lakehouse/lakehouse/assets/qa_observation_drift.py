@@ -89,6 +89,9 @@ def qa_observation_drift(context: AssetExecutionContext) -> Output[dict[str, int
         "stale_mirrors": MetadataValue.md(
             "\n".join(f"- {line}" for line in stale) or "No stale mirror copies."
         ),
+        "uncounted": MetadataValue.md(
+            "\n".join(f"- {line}" for line in uncounted) or "Every table was counted."
+        ),
     }
     problems = []
     if findings:
