@@ -97,7 +97,7 @@ with certificates as (
         -- The xPRO login email, not dim_user's email from the newest platform
         , lower(mitxpro_users.user_email) as user_email
         , xpro_programs.program_title
-        , xpro_programs.program_readable_id
+        , {{ xpro_to_mitxonline_readable_id('xpro_programs.program_readable_id') }} as program_readable_id
         , cast(mitxonline_programs.source_id as bigint) as program_id
         , xpro_certificate.certificate_uuid
         , xpro_certificate.certificate_is_revoked
@@ -125,7 +125,7 @@ with certificates as (
             and xpro_programs.platform_code = 'mitxpro'
     left join {{ ref('dim_program') }} as mitxonline_programs
         on
-            xpro_programs.program_readable_id = mitxonline_programs.program_readable_id
+            {{ xpro_to_mitxonline_readable_id('xpro_programs.program_readable_id') }} = mitxonline_programs.program_readable_id
             and mitxonline_programs.platform_code = 'mitxonline'
     left join {{ ref('stg__mitxpro__app__postgres__courses_programcertificate') }} as xpro_certificate_record
         on xpro_certificate.certificate_id = cast(xpro_certificate_record.programcertificate_id as varchar)
