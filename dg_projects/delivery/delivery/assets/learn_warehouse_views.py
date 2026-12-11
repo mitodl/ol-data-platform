@@ -1,9 +1,9 @@
 """Tell MIT Learn when a warehouse view it pulls has been rebuilt.
 
 MIT Learn reads its warehouse-pull sources (OCW, xPRO and MITx Online courses and
-programs, and the news and events feeds) with Celery Sync tasks on a daily beat. A
-view the lakehouse rebuilds after a publish would otherwise wait for the next beat
-tick. This asset POSTs the
+programs, the news and events feeds, and Canvas courses with their content files)
+with Celery Sync tasks on a daily beat. A view the lakehouse rebuilds after a
+publish would otherwise wait for the next beat tick. This asset POSTs the
 names of the rebuilt views to Learn's ``warehouse_views_rebuilt`` webhook, which
 queues the Sync tasks that read them. The daily beat stays as reconciliation, so
 a failed POST costs latency, not data.
@@ -36,7 +36,10 @@ from delivery.lib.learn_webhook import skip_run_retries, webhook_failure
 
 # The views mit-learn's WAREHOUSE_VIEW_SYNCS (learning_resources/tasks.py) maps to
 # a Sync task. A view Learn doesn't map is skipped there, so a view missing here
-# only delays Learn until the beat run.
+# only delays Learn until the beat run. The Canvas views stand in for a per-run
+# extracted_content_files sender (docs/design/contentfile_scoped_pull_contract.md,
+# "Coexistence and retirement"): Learn's Canvas sync writes the courses, then
+# compares each run's fingerprint and loads the files of only the runs that changed.
 LEARN_WAREHOUSE_VIEWS = (
     "integrations__learn__ocw_courses",
     "integrations__learn__xpro_courses",
@@ -48,6 +51,8 @@ LEARN_WAREHOUSE_VIEWS = (
     "integrations__learn__mitxonline_program_children",
     "integrations__learn__news_feed_items",
     "integrations__learn__event_feed_items",
+    "integrations__learn__canvas_courses",
+    "integrations__learn__canvas_content_files",
 )
 VIEW_KEYS = {AssetKey(["integrations", view]): view for view in LEARN_WAREHOUSE_VIEWS}
 

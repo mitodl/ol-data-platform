@@ -105,6 +105,10 @@ rule above (`readable_id` == `ContentFile.run.run_id`) holds for every source an
 needs no per-source branch to translate it. Sending the resource-level id would make the §4 prune
 match no Canvas files at all.
 
+**Superseded 2026-12-01 for Canvas** (see §7): no Canvas sender posts this payload. The same id is
+the views' `run_readable_id` / `run_id`, built by the `canvas_run_readable_id` dbt macro, and Learn's
+Canvas sync reads it from there.
+
 ## 3. Receiver behaviour
 
 For each entry, enqueue a **scoped** pull rather than doing work in the request:
@@ -221,6 +225,15 @@ mode above; the cost of being strict is that pruning stalls on any catalog-timin
 than unpublishing the same run's missing files, so a lingering-stale-file backlog needs some other
 cleanup path (not designed here) rather than relying on this guard to eventually catch up.
 
+**Where the count comes from, as built (2026-12-01).** Learn's content-file syncs
+(`learning_resources/etl/warehouse_content_files.py`) read one aggregate row per run from the view
+and pass its `row_count` to the run's load as the expected count, so for a sync-queued load both
+numbers normally come from the same view build (a rebuild can land while a load waits on its run's
+lock, and a mismatch then skips the prune): the check catches a read that comes back short of the
+aggregate, not a build that dropped files. A same-size or shrinking build is caught instead by
+the load's per-run key check (more than 10% of the run's published files, or 10 files for a run
+under 100, by key) from mit-learn#4222. This is how open question 3 was settled.
+
 **Still open:** a course legitimately going to zero files has no explicit override path — as
 written, the strict-mismatch guard above also blocks that case (0 read vs. non-zero
 `content_file_count` is the largest possible "mismatch"), so a real empty-course prune needs its
@@ -253,6 +266,11 @@ wrong.
 
 Existing pattern to build on: `_DBT_AUTOMATION_CONDITION = upstream_or_code_changes()` in
 `dg_projects/lakehouse/lakehouse/assets/lakehouse/dbt.py:39`.
+
+**Canvas, decided 2026-12-01:** the cadence is per view build, not per sending asset. The Canvas
+export asset fires before the export reaches the warehouse, so it is the wrong trigger (§7). The
+batching the rule above asks for comes from `warehouse_views_rebuilt`, which sends one POST per set
+of rebuilt views.
 
 ## 6. Deletes
 
@@ -294,6 +312,36 @@ Both paths run simultaneously; each sender moves independently.
 
 Because Canvas migrates, the `ETLSource.canvas` branch in the current handler is transitional, not
 permanent.
+
+**Decided 2026-12-01: Canvas has no per-run sender, and keeps `content_files/`.**
+
+- The trigger is the view rebuild, not the export. `delivery`'s `canvas/course_content_metadata`
+  asset runs right after the Canvas export, before `canvas_content` loads it and before
+  `integrations__learn__canvas_content_files` is rebuilt. A POST from there would make Learn pull
+  the previous build, and the asset has no warehouse count to send. Instead
+  `warehouse_views_rebuilt` (`dg_projects/delivery/delivery/assets/learn_warehouse_views.py`) names
+  `integrations__learn__canvas_courses` and `integrations__learn__canvas_content_files` when they
+  rebuild, and Learn maps them to `SyncCanvasContentFilesTask`. That sync reads the course view
+  and one aggregate row per run from the content-file view (two warehouse queries), writes every
+  course, sweeps the removed ones, and queues a load only for the runs whose fingerprint changed.
+  Its daily beat stays as reconciliation.
+- `content_files/` stays live for Canvas after the flip, for tutor problem files. They hold
+  solutions, so no warehouse view carries them until there is a restricted layer for them, and we
+  decided on 2026-12-01 that Learn keeps reading them from the archive until then. That needs a mit-learn
+  change (branch `tmacey/canvas-tutor-files-stay-legacy`, not merged as of 2026-12-01) giving them
+  their own ownership key, `canvas`/`tutor_problem_file`, which stays `legacy`, and making
+  `ingest_canvas_course` load only the archive's tutor problem files once the course and content
+  files move. Until it lands, `ingest_canvas_course` skips Canvas entirely after the flip and tutor
+  problem files stop updating, so the Canvas flip waits for it. The export asset keeps calling
+  `notify_course_export` either way. Step 3's retirement of the `ETLSource.canvas` branch waits for
+  the restricted layer.
+- Latency is the same as the per-run sender would have had: Learn sees a change after the daily
+  `canvas_content` load and the view rebuild, up to a day after the export, where the legacy path
+  takes minutes. Once the tutor-file change above lands, a new course's tutor problem files wait
+  longer: at export time the warehouse has not written its run yet, so they load at the next
+  export or the weekly `sync_canvas_courses`.
+- `extracted_content_files/` has no Canvas sender. Whether OCW and Open edX use it or the same
+  view-rebuild trigger is open.
 
 **Self-healing after cutover.** This design is purely event-driven — nothing else re-triggers a
 pull. mit-learn's `import_all_*_files` Celery beat sweeps currently provide a backstop against a
@@ -452,9 +500,9 @@ row's own key. Name it `run_readable_id` to keep the two unambiguous.
    aborts.
 2. **Batch size ceiling** for the N-element form. Unbounded lists make one failed POST lose a whole
    sweep; a cap turns it into partial progress.
-3. **Does `expected_count` belong in the task signature or re-read from the view?** In the payload
-   it is a cross-check between two systems; re-read from the view it only catches read failures,
-   not publish failures.
+3. ~~Does `expected_count` belong in the task signature or re-read from the view?~~ — decided
+   2026-12-01 (§4, "Where the count comes from, as built"): the syncs re-read it from the view, and
+   the per-run key check covers a build that drops files.
 4. **Explicit override for a legitimate zero-file course** (§4). The strict count-mismatch guard
    has no way to distinguish "real content lost" from "this course now legitimately has zero
    files," so a genuine empty-course prune needs its own signal — not designed here.
