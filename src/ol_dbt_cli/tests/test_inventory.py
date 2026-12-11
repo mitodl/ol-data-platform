@@ -793,13 +793,13 @@ class TestKeysetTables:
         """The keyset assets' freshness window, as the delete filter's stale bound."""
         rendered = json.loads(render_keyset_tables(load_units(REAL_INVENTORY)))
         assert rendered["max_age_hours"].keys() == rendered["units"].keys()
-        assert rendered["max_age_hours"]["xpro/app_postgres"] == 12  # noqa: PLR2004
+        assert rendered["max_age_hours"]["ovs/app_postgres"] == 12  # noqa: PLR2004
 
     def test_the_real_inventory_selects_bucket_1(self) -> None:
         """The 124 tables the 826b18 decision doc measured, plus courses_paidcourserun.
 
-        Less mitxonline/app_postgres's 29, which retired with its dlt cutover. Plus xpro
-        wagtailcore_revision once it was modeled, and its five product page section tables.
+        Less mitxonline/app_postgres's 29 and xpro/app_postgres's, which retired with their
+        dlt cutovers.
         """
         selected = keyset_tables(load_units(REAL_INVENTORY))
         assert sorted(selected) == [
@@ -810,10 +810,9 @@ class TestKeysetTables:
             "mitxonline/mysql",
             "ocw/app_postgres",
             "ovs/app_postgres",
-            "xpro/app_postgres",
             "xpro/mysql",
         ]
-        assert sum(len(rows) for rows in selected.values()) == 103  # noqa: PLR2004
+        assert sum(len(rows) for rows in selected.values()) == 58  # noqa: PLR2004
 
     def test_learner_activity_tables_get_no_keyset(self) -> None:
         units = load_units(REAL_INVENTORY)
