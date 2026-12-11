@@ -21,7 +21,13 @@ history:
   markers:
   - at: 2026-12-10T18:41Z
     kind: airbyte_archive
-    note: 2 Airbyte raw tables copied to airbyte_archive__* before the dlt cutover.
+    note: >-
+      2 Airbyte raw tables copied to airbyte_archive__* before the dlt cutover.
+      The events archive is a truncated sample, not full history. It holds
+      142,500 rows but 72,408 distinct ids, a median of 100 events a day over
+      564 days (2025-03-04 to 2026-12-10), where dlt loaded 17,043 events for
+      2026-12-09 and 80,542 for 2026-12-10. Don't read it as a count of past
+      events.
   # The archive's time: the Airbyte connection was paused before it and the first
   # dlt load runs after it, so every row from here on is dlt's.
   - at: 2026-12-10T18:41Z
