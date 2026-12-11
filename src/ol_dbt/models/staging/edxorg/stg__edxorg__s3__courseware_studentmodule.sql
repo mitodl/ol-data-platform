@@ -11,17 +11,16 @@
   batch's load id even when every batch row loses, so the next build does not
   read that load again.
 
-  delete+insert commits the DELETE and the INSERT separately, so a failed
-  INSERT leaves the batch's keys deleted, and the stored rows this merge reads
-  are gone with them. A retry rewrites the batch rows, which loses any stored
-  row that came from a newer export. After a failed build, rebuild from raw with
-  --full-refresh (chunked with the raw_load_id_* vars where one query is too
-  large, see dlt_load_id_window) rather than retrying.
+  The insert_then_delete strategy writes the batch before deleting the keys'
+  older rows, so a build that fails between the two leaves a key with two
+  stored rows, not none, and the merge reads the one with the newest build
+  version.
 -#}
 {{ config(
     materialized="incremental",
     unique_key=['courserun_readable_id', 'user_id', 'coursestructure_block_id'],
-    incremental_strategy='delete+insert',
+    incremental_strategy='insert_then_delete',
+    build_version_column='studentmodule_build_version',
     on_schema_change='append_new_columns',
     views_enabled=false
 ) }}
@@ -66,6 +65,7 @@ with source as (
     select
         cleaned.*
         , batch_load.batch_load_id as studentmodule_load_id
+        , {{ dbt_build_version() }} as studentmodule_build_version
     from cleaned
     cross join batch_load
 )
@@ -89,6 +89,15 @@ with source as (
         {%- for column in row_columns %}
         , stored.{{ column }} as stored_{{ column }}
         {%- endfor %}
+        -- A build that failed after its INSERT leaves a key two stored rows; the newer
+        -- build's row already merged the older one.
+        , row_number() over (
+            partition by
+                cleaned_with_load.courserun_readable_id
+                , cleaned_with_load.user_id
+                , cleaned_with_load.coursestructure_block_id
+            order by stored.studentmodule_build_version desc nulls last
+        ) as stored_rank
     from cleaned_with_load
     left join {{ this }} as stored
         on
@@ -102,7 +111,9 @@ select
     {{ ',' if not loop.first }} case when batch_row_wins then {{ column }} else stored_{{ column }} end as {{ column }}
     {%- endfor %}
     , studentmodule_load_id
+    , studentmodule_build_version
 from compared
+where stored_rank = 1
 {% else %}
 select * from cleaned_with_load
 {% endif %}

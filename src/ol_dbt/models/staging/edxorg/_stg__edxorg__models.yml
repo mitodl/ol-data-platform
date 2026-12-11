@@ -361,6 +361,10 @@ models:
   - name: learnerreport_load_id
     description: str, newest dlt load id (_dlt_load_id) the build that wrote the row
       had read, the load's unix timestamp as text. The incremental watermark
+  - name: learnerreport_build_version
+    description: str, start time of the dbt invocation that wrote the row, ISO 8601
+      UTC. Tells a key's newer row from its older one after a build that failed between
+      its INSERT and DELETE (insert_then_delete strategy)
   - name: user_id
     description: int, the edX learner ID in the LMS in a user's course run enrollment
       record.
@@ -1092,6 +1096,10 @@ models:
   - name: studentmodule_load_id
     description: str, newest dlt load id (_dlt_load_id) the build that wrote the row
       had read, the load's unix timestamp as text. The incremental watermark
+  - name: studentmodule_build_version
+    description: str, start time of the dbt invocation that wrote the row, ISO 8601
+      UTC. Tells a key's newer row from its older one after a build that failed between
+      its INSERT and DELETE (insert_then_delete strategy)
   tests:
   - dbt_expectations.expect_compound_columns_to_be_unique:
       arguments:
@@ -1568,3 +1576,72 @@ unit_tests:
       program_certificate_awarded_on: null, learnerreport_report_date: '2026-12-09'}
     - {user_id: 2, courserun_readable_id: k, course_title: new m, user_has_completed_program: false,
       program_certificate_awarded_on: null, learnerreport_report_date: '2026-12-09'}
+- name: test_stg__edxorg__s3__program_learner_report_incremental_after_a_failed_build
+  description: >
+    A build that failed between its INSERT and DELETE left k two stored rows: the
+    one it wrote (newer build version, with the award date and completion) and
+    the one it was to replace. The batch's newer report replaces the row, and the
+    award date and completion survive from the newer stored row. k comes out once.
+  model: stg__edxorg__s3__program_learner_report
+  overrides:
+    macros:
+      is_incremental: true
+      stored_dlt_load_id: "1796700000.000000"
+  given:
+  - input: source('ol_warehouse_raw_data', 'raw__edxorg__s3__program_learner_report')
+    rows:
+    - {user_id: '1', program_uuid: p1, course_run_key: k, course_title: new k, completed_program: 'False',
+      date_program_certificate_awarded: 'null', _source_file: 'reports_v2/MITx/p1/learner_report__2026-12-09.csv',
+      _file_modified_at: '2026-12-09 00:00:00', _dlt_load_id: '1796833000.000000'}
+  - input: this
+    rows:
+    - {user_id: 1, program_uuid: p1, courserun_readable_id: k, course_title: older
+        k, user_has_completed_course: false, courserunenrollment_is_active: true,
+      user_has_purchased_as_bundle: false, user_has_completed_program: false, program_certificate_awarded_on: null,
+      learnerreport_report_date: '2026-12-01', learnerreport_source_file_modified_at: '2026-12-01
+        00:00:00', learnerreport_load_id: '1796142000.000000', learnerreport_build_version: '2026-12-01T06:00:00.000000Z'}
+    - {user_id: 1, program_uuid: p1, courserun_readable_id: k, course_title: newer
+        k, user_has_completed_course: false, courserunenrollment_is_active: true,
+      user_has_purchased_as_bundle: false, user_has_completed_program: true, program_certificate_awarded_on: '2026-11-30T00:00:00.000000Z',
+      learnerreport_report_date: '2026-12-08', learnerreport_source_file_modified_at: '2026-12-08
+        00:00:00', learnerreport_load_id: '1796747000.000000', learnerreport_build_version: '2026-12-08T06:00:00.000000Z'}
+  expect:
+    rows:
+    - {user_id: 1, courserun_readable_id: k, course_title: new k, user_has_completed_program: true,
+      program_certificate_awarded_on: '2026-11-30T00:00:00.000000Z', learnerreport_report_date: '2026-12-09'}
+- name: test_stg__edxorg__s3__courseware_studentmodule_incremental_after_a_failed_build
+  description: >
+    A build that failed between its INSERT and DELETE left a two stored rows; the
+    one with the newer build version merged the other. The batch row's export is
+    older than both, so the newer stored row is written back, once. c has one
+    stored row from before the build version column existed, and the batch's
+    newer export replaces it.
+  model: stg__edxorg__s3__courseware_studentmodule
+  overrides:
+    macros:
+      is_incremental: true
+      stored_dlt_load_id: "1791300000.000000"
+  given:
+  - input: source('ol_warehouse_raw_data', 'raw__edxorg__s3__tables__courseware_studentmodule')
+    rows:
+    - {id: '1', student_id: '10', course_id: MITx/6.002x/1T2026, module_id: a, module_type: problem,
+      state: '{}', created: '2026-01-01 00:00:00', modified: '2026-09-01 00:00:00',
+      _file_modified_at: '2026-09-01 00:00:00', _dlt_load_id: '1791305000.000000'}
+    - {id: '3', student_id: '10', course_id: MITx/6.002x/1T2026, module_id: c, module_type: problem,
+      state: '{}', created: '2026-01-01 00:00:00', modified: '2026-09-30 00:00:00',
+      _file_modified_at: '2026-09-30 00:00:00', _dlt_load_id: '1791305000.000000'}
+  - input: this
+    rows:
+    - {studentmodule_id: 81, courserun_readable_id: MITx/6.002x/1T2026, user_id: 10,
+      coursestructure_block_id: a, studentmodule_source_file_modified_at: '2026-09-10
+        00:00:00', studentmodule_build_version: '2026-09-11T06:00:00.000000Z'}
+    - {studentmodule_id: 91, courserun_readable_id: MITx/6.002x/1T2026, user_id: 10,
+      coursestructure_block_id: a, studentmodule_source_file_modified_at: '2026-09-20
+        00:00:00', studentmodule_build_version: '2026-09-21T06:00:00.000000Z'}
+    - {studentmodule_id: 93, courserun_readable_id: MITx/6.002x/1T2026, user_id: 10,
+      coursestructure_block_id: c, studentmodule_source_file_modified_at: '2026-09-20
+        00:00:00'}
+  expect:
+    rows:
+    - {studentmodule_id: 91, coursestructure_block_id: a, studentmodule_load_id: '1791305000.000000'}
+    - {studentmodule_id: 3, coursestructure_block_id: c, studentmodule_load_id: '1791305000.000000'}
