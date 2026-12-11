@@ -424,6 +424,17 @@ def test_files_without_a_resource_are_not_chunked(tables):
     assert CALLS == []
 
 
+def build_chunks(tables, etl_source: str, run: str) -> Any:
+    dagster_instance = DagsterInstance.ephemeral()
+    dagster_instance.add_dynamic_partitions("learn_content_file_run", [run])
+    return materialize(
+        [content_file_embedding_chunks],
+        partition_key=MultiPartitionKey({"etl_source": etl_source, "run": run}),
+        instance=dagster_instance,
+        resources={"learn_embeddings_io_manager": Warehouse(tables)},
+    )
+
+
 def test_ocw_chunks_take_the_course_as_resource(tables):
     run = "3a6b5c0f1e2d4c5b8a7f6e5d4c3b2a10"  # pragma: allowlist secret
     course = "18.01+fall_2006"
@@ -439,15 +450,7 @@ def test_ocw_chunks_take_the_course_as_resource(tables):
     tables["integrations__learn__ocw_courses"] = pl.DataFrame(
         [{"readable_id": course, "run_id": run}]
     )
-    dagster_instance = DagsterInstance.ephemeral()
-    dagster_instance.add_dynamic_partitions("learn_content_file_run", [run])
-
-    result = materialize(
-        [content_file_embedding_chunks],
-        partition_key=MultiPartitionKey({"etl_source": "ocw", "run": run}),
-        instance=dagster_instance,
-        resources={"learn_embeddings_io_manager": Warehouse(tables)},
-    )
+    result = build_chunks(tables, "ocw", run)
 
     assert result.success
     row = tables[CONTENT_FILE_CHUNKS_KEY.path[-1]].row(0, named=True)
@@ -473,15 +476,7 @@ def test_canvas_chunks_take_the_course_as_resource(tables):
     tables["integrations__learn__canvas_courses"] = pl.DataFrame(
         [{"readable_id": course, "run_id": run}]
     )
-    dagster_instance = DagsterInstance.ephemeral()
-    dagster_instance.add_dynamic_partitions("learn_content_file_run", [run])
-
-    result = materialize(
-        [content_file_embedding_chunks],
-        partition_key=MultiPartitionKey({"etl_source": "canvas", "run": run}),
-        instance=dagster_instance,
-        resources={"learn_embeddings_io_manager": Warehouse(tables)},
-    )
+    result = build_chunks(tables, "canvas", run)
 
     assert result.success
     row = tables[CONTENT_FILE_CHUNKS_KEY.path[-1]].row(0, named=True)
@@ -519,14 +514,7 @@ def load_xpro(tables: dict[str, pl.DataFrame], platform_code: str | None) -> Non
 
 
 def build_xpro_chunks(tables) -> Any:
-    dagster_instance = DagsterInstance.ephemeral()
-    dagster_instance.add_dynamic_partitions("learn_content_file_run", [XPRO_RUN])
-    return materialize(
-        [content_file_embedding_chunks],
-        partition_key=XPRO_PARTITION,
-        instance=dagster_instance,
-        resources={"learn_embeddings_io_manager": Warehouse(tables)},
-    )
+    return build_chunks(tables, "xpro", XPRO_RUN)
 
 
 def test_xpro_chunks_take_the_runs_platform_code(tables):
@@ -1259,15 +1247,7 @@ def load_source(
 
 
 def build_source_chunks(tables, etl_source: str) -> Any:
-    run = SOURCE_RUNS[etl_source][0]
-    dagster_instance = DagsterInstance.ephemeral()
-    dagster_instance.add_dynamic_partitions("learn_content_file_run", [run])
-    return materialize(
-        [content_file_embedding_chunks],
-        partition_key=MultiPartitionKey({"etl_source": etl_source, "run": run}),
-        instance=dagster_instance,
-        resources={"learn_embeddings_io_manager": Warehouse(tables)},
-    )
+    return build_chunks(tables, etl_source, SOURCE_RUNS[etl_source][0])
 
 
 @pytest.mark.parametrize("etl_source", sorted(CONTENT_FILE_SOURCES))
