@@ -3164,6 +3164,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "pyiceberg", extra = ["sql-sqlite"] },
     { name = "ruff" },
 ]
 
@@ -3190,7 +3191,10 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
-dev = [{ name = "ruff" }]
+dev = [
+    { name = "pyiceberg", extras = ["sql-sqlite"] },
+    { name = "ruff" },
+]
 
 [[package]]
 name = "ol-llm"
@@ -4094,6 +4098,9 @@ polars = [
 ]
 pyarrow = [
     { name = "pyarrow" },
+]
+sql-sqlite = [
+    { name = "sqlalchemy" },
 ]
 
 [[package]]
