@@ -683,33 +683,6 @@ models:
   - dbt_expectations.expect_table_row_count_to_equal_other_table:
       arguments:
         compare_model: ref('stg__mitxpro__app__postgres__ecommerce_basketrunselection')
-- name: int__mitxpro__ecommerce_basketitem
-  description: The ecommerce_products that the user has in their basket but has not
-    purchased yet
-  columns:
-  - name: basketitem_id
-    description: int, primary key representing a item in a user's basket
-  - name: basketitem_created_on
-    description: timestamp, specifying when the basket item was initially created
-  - name: basketitem_updated_on
-    description: timestamp, specifying when the basket item was most recently updated
-  - name: basketitem_quantity
-    description: int, quantitiy of the item. Always 1
-  - name: basket_id
-    description: int, foreign key referencing ecommerce_basket
-  - name: product_id
-    description: int, foreign key referencing ecommerce_product
-  - name: programrun_id
-    description: int, foreign key referencing courses_programrun, present if the product
-      is a program
-  - name: user_id
-    description: int, foreign key to the users_user table
-    tests:
-    - not_null
-  tests:
-  - dbt_expectations.expect_table_row_count_to_equal_other_table:
-      arguments:
-        compare_model: ref('stg__mitxpro__app__postgres__ecommerce_basketitem')
 - name: int__mitxpro__ecommerce_basket
   description: Checkout basket that contains courseware that a users wants to purchase
     but has not purchased yet
