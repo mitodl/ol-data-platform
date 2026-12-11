@@ -29,7 +29,7 @@ tables:
   - id
   primary_key:
   - - id
-  modeled: false
+  modeled: true
 - name: slices
   raw_table: raw__superset__app__postgres__slices
   namespace: public
@@ -39,7 +39,7 @@ tables:
   excluded_columns:
   - params
   - query_context
-  modeled: false
+  modeled: true
 - name: dashboards
   raw_table: raw__superset__app__postgres__dashboards
   namespace: public
@@ -50,7 +50,7 @@ tables:
   - json_metadata
   - position_json
   - css
-  modeled: false
+  modeled: true
 - name: dashboard_slices
   raw_table: raw__superset__app__postgres__dashboard_slices
   namespace: public
@@ -91,7 +91,7 @@ tables:
   - extra
   - template_params
   - fetch_values_predicate
-  modeled: false
+  modeled: true
 - name: dbs
   raw_table: raw__superset__app__postgres__dbs
   namespace: public
@@ -104,7 +104,7 @@ tables:
   - extra
   - encrypted_extra
   - server_cert
-  modeled: false
+  modeled: true
 - name: ab_user
   raw_table: raw__superset__app__postgres__ab_user
   namespace: public
@@ -113,7 +113,7 @@ tables:
   - - id
   excluded_columns:
   - password
-  modeled: false
+  modeled: true
 - name: ab_role
   raw_table: raw__superset__app__postgres__ab_role
   namespace: public

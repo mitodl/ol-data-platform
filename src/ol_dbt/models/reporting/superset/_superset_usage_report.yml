@@ -1,0 +1,92 @@
+---
+version: 2
+
+models:
+- name: superset_usage_report
+  description: Production Superset usage, one row per user, UTC day, dashboard and
+    chart, with counts of views, filter changes, Explore opens, SQL Lab queries, downloads
+    and SQL Lab CSV exports. dashboard_id is null for activity outside a dashboard
+    and chart_id for dashboard-level events (a dashboard view, a filter change, a
+    dashboard PDF); see tfact_superset_event for how a dashboard is assigned. It names
+    Superset's own staff users, so it is built into the platform_usage schema, which
+    no analyst role is granted (see the superset folders in dbt_project.yml). It gets
+    no Superset dataset until the platform team's dashboard has a role scoped to it.
+  config:
+    meta:
+      superset_dataset: false
+  tests:
+  - dbt_utils.unique_combination_of_columns:
+      arguments:
+        combination_of_columns:
+        - usage_date
+        - superset_user_id
+        - dashboard_id
+        - chart_id
+  columns:
+  - name: usage_date
+    description: date, the UTC day of the activity.
+    tests:
+    - not_null
+  - name: superset_user_id
+    description: int, the user's id in Superset. Null for activity with no logged-in
+      user. Kept for a user deleted since, whose username is then null.
+  - name: superset_username
+    description: str, the user's login name. Often their email address.
+  - name: dashboard_id
+    description: int, the dashboard's id in Superset. Null for activity outside a
+      dashboard. Kept for a dashboard deleted since.
+  - name: dashboard_title
+    description: str, dashboard title. Null for a dashboard deleted since.
+  - name: chart_id
+    description: int, the chart's id in Superset. Null for dashboard-level events
+      and SQL Lab. Kept for a chart deleted since.
+  - name: chart_name
+    description: str, chart title. Null for a chart deleted since.
+  - name: chart_viz_type
+    description: str, chart type, e.g. table.
+  - name: dataset_schema
+    description: str, the schema of the table the chart's dataset reads.
+  - name: dataset_table_name
+    description: str, the table or view the chart's dataset reads.
+  - name: database_name
+    description: str, the database connection the chart's dataset is on.
+  - name: dashboard_views
+    description: int, times the user opened the dashboard that day.
+    tests:
+    - not_null
+  - name: chart_views
+    description: int, times the chart loaded for the user that day.
+    tests:
+    - not_null
+  - name: filter_changes
+    description: int, times the user changed a dashboard filter that day.
+    tests:
+    - not_null
+  - name: explore_opens
+    description: int, times the user opened the chart in Explore that day.
+    tests:
+    - not_null
+  - name: sql_lab_queries
+    description: int, SQL Lab queries the user ran that day.
+    tests:
+    - not_null
+  - name: downloads
+    description: int, downloads of any format (CSV, Excel, image, PDF, JSON) the browser
+      reported that day. A scripted export is in api_exports instead (see tfact_superset_event).
+    tests:
+    - not_null
+  - name: api_exports
+    description: int, calls to SQL Lab's CSV export endpoint and chart-data API requests
+      for CSV or Excel that day. A download from SQL Lab in the browser calls the
+      SQL Lab endpoint, so it counts here and in downloads; a scripted export counts
+      only here.
+    tests:
+    - not_null
+  - name: csv_downloads
+    description: int, CSV downloads the browser reported that day.
+    tests:
+    - not_null
+  - name: xlsx_downloads
+    description: int, Excel downloads the browser reported that day.
+    tests:
+    - not_null

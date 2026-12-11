@@ -2311,8 +2311,12 @@ models:
     description: timestamp, when the page was first published
   - name: page_last_published_on
     description: timestamp, when the page was last published
+  - name: page_title
+    description: str, the page's title, which the page shows as its heading
   - name: page_description
     description: str, the page's description, as HTML
+  - name: page_subhead
+    description: str, the subheading under the page's title
   - name: page_duration
     description: str, free-text duration
   - name: page_format
