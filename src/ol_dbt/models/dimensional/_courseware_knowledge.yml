@@ -196,6 +196,11 @@ models:
     against the source text and its character span there.
   config:
     meta:
+      # Part of the concept resolution proof of concept, which is paused, so nothing
+      # rebuilds it and a time-window freshness policy would only report that
+      # (default_policy_keys in the lakehouse code location). The same holds for
+      # dim_concept and dim_concept_alias. Remove all three when that work resumes.
+      freshness_policy: false
       # Same as dim_courseware_extraction: no QA form until the Dagster assets exist.
       qa_buildable: false
   columns:
@@ -242,6 +247,7 @@ models:
     and adds the registry's split_from_concept_id.
   config:
     meta:
+      freshness_policy: false
       # Same as dim_courseware_extraction: no QA form until the Dagster assets exist.
       qa_buildable: false
   columns:
@@ -324,6 +330,7 @@ models:
     A label can name several concepts, so the label alone does not identify one.
   config:
     meta:
+      freshness_policy: false
       # Same as dim_courseware_extraction: no QA form until the Dagster assets exist.
       qa_buildable: false
   columns:

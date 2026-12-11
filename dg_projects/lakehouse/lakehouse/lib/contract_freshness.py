@@ -25,8 +25,9 @@ from lakehouse.lib.repo_paths import find_upward
 # dg_projects/lakehouse/Dockerfile copies contracts/ here.
 CONTRACTS_FALLBACK = Path("/app/contracts")
 
-# dbt meta key. `freshness_policy: false` marks a model or snapshot that is
-# rebuilt only when its input changes, so no time window fits it.
+# dbt meta key. `freshness_policy: false` marks a model or snapshot that is not
+# rebuilt on a schedule (only when its input changes, or not while its work is
+# paused), so no time window fits it.
 FRESHNESS_POLICY_META = "freshness_policy"
 
 
@@ -58,9 +59,9 @@ def default_policy_keys(
       ``dim_date``, or one built only from seeds. Nothing upstream ever changes,
       so the automation sensor never rebuilds it, and a time window fails a day
       after each deploy and stays failed.
-    - One whose meta sets ``freshness_policy: false``, because it is rebuilt
-      only when its input changes (e.g. the courseware knowledge graph tables:
-      the ml graph asset skips a run when its input is unchanged).
+    - One whose meta sets ``freshness_policy: false``, because it is not
+      rebuilt on a schedule (e.g. the courseware knowledge graph tables: the
+      ml graph asset skips a run when its input is unchanged).
 
     A data contract's SLA still gives either one a policy, in
     ``with_freshness_policies``.
