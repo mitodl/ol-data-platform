@@ -141,7 +141,10 @@ metadata:
     id: NATIVE_FILTER-8oumTP2yOnwCPqE8K6RBP
     name: Section Title
     scope:
-      excluded: []
+      excluded:
+      - 900301
+      - 900302
+      - 900303
       rootPath:
       - ROOT_ID
     tabsInScope:
@@ -175,7 +178,10 @@ metadata:
     id: NATIVE_FILTER-0NRCdSA35E-Y1AdqZuRsq
     name: Subsection Title
     scope:
-      excluded: []
+      excluded:
+      - 900301
+      - 900302
+      - 900303
       rootPath:
       - ROOT_ID
     tabsInScope:
@@ -210,7 +216,10 @@ metadata:
     id: NATIVE_FILTER-agnQHRl2qGODt2NHyda-5
     name: User Email
     scope:
-      excluded: []
+      excluded:
+      - 900301
+      - 900302
+      - 900303
       rootPath:
       - ROOT_ID
     tabsInScope:
@@ -237,7 +246,10 @@ metadata:
     id: NATIVE_FILTER-ufrWyh1Tux13TlSrgi2US
     name: Organization Name
     scope:
-      excluded: []
+      excluded:
+      - 900301
+      - 900302
+      - 900303
       rootPath:
       - ROOT_ID
     sortMetric: null
@@ -540,10 +552,10 @@ position:
     id: MARKDOWN-feedbackintro
     meta:
       code: |-
-        Learner feedback about the course runs you teach: **AskTIM** chats, **Content Feedback** left with the feedback button on course pages, and **Course Discussion Forum** threads. The **Course Run Readable ID** filter applies here too; the section, subsection, user and organization filters do not.
+        Learner feedback about the course runs you teach: **AskTIM** chats, **Content Feedback** left with the feedback button on course pages, and **Course Discussion Forum** threads. The **Course Run Readable ID** filter applies here too.
 
         - No learner is named, and the conversation text is redacted.
-        - **Feedback Rating** is the like, dislike or idea the learner chose. Most conversations have none.
+        - **Feedback Rating** is the rating the learner gave: positive, negative or idea on content feedback, like or dislike on an AskTIM chat. Most conversations have none, and forum threads never do.
         - **Category** and **Summary** are assigned by a model; about half of the conversations have a category.
       height: 40
       width: 12

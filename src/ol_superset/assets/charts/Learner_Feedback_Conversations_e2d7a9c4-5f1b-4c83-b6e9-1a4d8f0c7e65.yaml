@@ -29,10 +29,10 @@ params:
   groupby: []
   order_by_cols:
   - '["conversation_date", false]'
+  page_length: 25
   percent_metrics: []
   query_mode: raw
   row_limit: 5000
-  server_page_length: 25
   show_cell_bars: false
   table_timestamp_format: '%Y-%m-%d'
   temporal_columns_lookup:
