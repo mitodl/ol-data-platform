@@ -91,10 +91,22 @@ def test_url_format_and_type_are_dropped_outside_chart_data() -> None:
     }
 
 
-def test_url_format_is_dropped_on_the_post_chart_data_route() -> None:
-    document = {**CHART_DATA, "format": "learner@example.com"}
+def test_url_format_and_type_are_dropped_on_the_post_chart_data_route() -> None:
+    document = {**CHART_DATA, "format": "csv", "type": "full"}
     kept = json.loads(superset_app.sanitize_log_json(json.dumps(document)) or "")
     assert "format" not in kept
+    assert "type" not in kept
+
+
+def test_a_url_format_or_type_superset_does_not_accept_is_dropped() -> None:
+    document = {
+        "object_ref": "ChartDataRestApi.get_data",
+        "pk": 12,
+        "format": "learner@example.com",
+        "type": ["full"],
+    }
+    kept = json.loads(superset_app.sanitize_log_json(json.dumps(document)) or "")
+    assert kept == {"object_ref": "ChartDataRestApi.get_data", "pk": 12}
 
 
 def test_frontend_event_keeps_its_name_and_drops_payloads() -> None:
