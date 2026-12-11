@@ -68,6 +68,7 @@ DBT_LAYERS = (
     "external",
     "integrations",
     "migration",
+    "platform_usage",
 )
 DBT_LAYER_GLUE_DATABASES = tuple(
     f"ol_warehouse_{WAREHOUSE_ENV}_{layer}" for layer in DBT_LAYERS
