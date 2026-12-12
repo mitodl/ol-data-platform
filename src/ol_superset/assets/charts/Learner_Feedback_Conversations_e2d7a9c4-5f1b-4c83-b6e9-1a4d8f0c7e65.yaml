@@ -1,0 +1,44 @@
+cache_timeout: null
+certification_details: null
+certified_by: null
+dataset_uuid: ca54a210-c438-4e12-bf66-541b6c94091b  # course_feedback_report
+description: One row per conversation, newest first. The text is redacted and no learner
+  is named.
+params:
+  adhoc_filters:
+  - clause: WHERE
+    comparator: No filter
+    expressionType: SIMPLE
+    operator: TEMPORAL_RANGE
+    subject: conversation_date
+  all_columns:
+  - conversation_date
+  - courserun_readable_id
+  - source
+  - chat_agent
+  - explicit_rating
+  - category_label
+  - turn_count
+  - content_url
+  - conversation_summary
+  - conversation_text
+  allow_render_html: false
+  annotation_layers: []
+  color_pn: false
+  extra_form_data: {}
+  groupby: []
+  order_by_cols:
+  - '["conversation_date", false]'
+  page_length: 25
+  percent_metrics: []
+  query_mode: raw
+  row_limit: 5000
+  show_cell_bars: false
+  table_timestamp_format: '%Y-%m-%d'
+  temporal_columns_lookup:
+    conversation_date: true
+  viz_type: table
+slice_name: Learner Feedback Conversations
+uuid: e2d7a9c4-5f1b-4c83-b6e9-1a4d8f0c7e65
+version: 1.0.0
+viz_type: table

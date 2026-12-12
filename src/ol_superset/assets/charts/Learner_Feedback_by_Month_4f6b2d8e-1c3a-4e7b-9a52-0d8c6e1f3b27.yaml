@@ -1,0 +1,50 @@
+cache_timeout: null
+certification_details: null
+certified_by: null
+dataset_uuid: ca54a210-c438-4e12-bf66-541b6c94091b  # course_feedback_report
+description: AskTIM chats, content feedback and forum threads about the selected course
+  runs, per month and source.
+params:
+  adhoc_filters:
+  - clause: WHERE
+    comparator: No filter
+    expressionType: SIMPLE
+    operator: TEMPORAL_RANGE
+    subject: conversation_date
+  annotation_layers: []
+  color_scheme: supersetColors
+  comparison_type: values
+  extra_form_data: {}
+  forecastEnabled: false
+  groupby:
+  - source
+  legendOrientation: top
+  legendType: scroll
+  logAxis: false
+  metrics:
+  - conversations
+  order_desc: true
+  orientation: vertical
+  rich_tooltip: true
+  row_limit: 10000
+  show_legend: true
+  show_value: false
+  stack: Stack
+  time_grain_sqla: P1M
+  truncateYAxis: false
+  truncate_metric: true
+  viz_type: echarts_timeseries_bar
+  xAxisLabelRotation: 0
+  x_axis: conversation_date
+  x_axis_sort_asc: true
+  x_axis_title: ''
+  y_axis_bounds:
+  - null
+  - null
+  y_axis_format: SMART_NUMBER
+  y_axis_title: ''
+  zoomable: false
+slice_name: Learner Feedback by Month
+uuid: 4f6b2d8e-1c3a-4e7b-9a52-0d8c6e1f3b27
+version: 1.0.0
+viz_type: echarts_timeseries_bar
