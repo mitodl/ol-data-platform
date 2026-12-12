@@ -26,6 +26,6 @@ from (
             dim_course_run.course_fk = dim_course.course_pk
             and dim_course.is_current = true
     where dim_course_run.is_current = true
-)
+) as ranked_course_titles
 where _row_num = 1
 {% endmacro %}

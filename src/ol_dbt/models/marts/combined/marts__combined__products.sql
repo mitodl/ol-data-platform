@@ -260,9 +260,12 @@ with mitxonline_product as (
 
 )
 
+-- StarRocks types a union's columns NOT NULL when the first branch selects a literal, then
+-- rejects the xPRO rows whose product_platform or delivery coalesce to NULL; nullif() makes
+-- the first branch's literal nullable.
 select
     '{{ var("mitxonline") }}' as platform
-    , '{{ var("mitxonline") }}' as product_platform
+    , nullif('{{ var("mitxonline") }}', '') as product_platform
     , product_readable_id
     , product_name
     , product_id
@@ -281,7 +284,7 @@ select
     , duration
     , time_commitment
     , certification_type
-    , 'Online' as delivery
+    , nullif('Online', '') as delivery
     , null as continuing_education_credits
     , topics
     , instructors

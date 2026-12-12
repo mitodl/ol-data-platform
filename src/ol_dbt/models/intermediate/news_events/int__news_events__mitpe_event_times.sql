@@ -31,7 +31,9 @@
     end_before_start.
 #}
 
-{%- set to_24 = "(case when {h} = 0 then 0 when {s} = 'am' and {h} = 12 then 0 when {s} = 'pm' and {h} < 12 then {h} + 12 else {h} end)" -%}
+{#- {s} appears once: a suffix is itself a large CASE, and StarRocks inlines every
+    reference into one expression with at most 10,000 nodes. -#}
+{%- set to_24 = "(case {s} when 'am' then (case when {h} = 12 then 0 else {h} end) when 'pm' then (case when {h} between 1 and 11 then {h} + 12 else {h} end) else {h} end)" -%}
 {%- set opposite = "(case {s} when 'am' then 'pm' when 'pm' then 'am' end)" -%}
 
 with parts as (
