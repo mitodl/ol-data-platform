@@ -33,9 +33,9 @@ writes. HubSpot gives no bound on that lag, so the next window starts
 by the load after. The first load has no window at all, so it reads every
 record, including one whose last-modified property is empty. Each record keeps
 its non-sensitive properties as one JSON column, since a portal has hundreds of
-them and adds more without notice. Rows repeat across loads, and staging takes
-the latest row per ``id``. The search API does not return archived (deleted)
-records, so a delete never reaches raw.
+them and adds more without notice, and leaves out the ones with no value. Rows
+repeat across loads, and staging takes the latest row per ``id``. The search API
+does not return archived (deleted) records, so a delete never reaches raw.
 
 Form submissions append the submissions made since the previous load, per form,
 with the same settle window and overlap, so staging dedups them too. The other
@@ -243,7 +243,22 @@ def _batch_read(
         json={"properties": properties, "inputs": [{"id": i} for i in ids]},
     )
     response.raise_for_status()
-    return response.json()["results"]
+    # HubSpot returns every requested property, set or not, and dlt's Iceberg
+    # writer holds a table's whole load in memory. A median xPRO contact had 85
+    # of 660 properties set in December 2026, with a properties JSON of 23.7 KB
+    # (4.4 KB without the nulls), and its first contacts load was killed at a
+    # 16 GiB limit. An absent key reads as null in staging, as a null one does.
+    return [
+        {
+            **record,
+            "properties": {
+                name: value
+                for name, value in record["properties"].items()
+                if value is not None
+            },
+        }
+        for record in response.json()["results"]
+    ]
 
 
 def _deal_associations(client: RESTClient) -> list[dict[str, Any]]:
