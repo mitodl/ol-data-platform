@@ -7,7 +7,7 @@ from typing import Any
 
 import polars as pl
 from dagster import Failure
-from ml.lib.iceberg_helpers import table_exists
+from ml.lib.iceberg_helpers import PruneResult, delete_absent_keys, table_exists
 from ol_orchestrate.lib.constants import DAGSTER_ENV
 from ol_orchestrate.lib.failures import permanent_failure
 from ol_orchestrate.lib.glue_helper import (
@@ -43,16 +43,20 @@ def warehouse_database(layer: str) -> str:
     return f"ol_warehouse_{DAGSTER_ENV}_{layer}"
 
 
+def _dev_redirects() -> list[str]:
+    return [
+        variable
+        for variable in (FIXTURE_DIR_VARIABLE, LOCAL_LAKE_VARIABLE)
+        if DAGSTER_ENV == "dev" and os.environ.get(variable)
+    ]
+
+
 def _refuse_dev_redirects() -> None:
     # These redirect the read to fixtures or the local lake, while the assets that
     # use this always write to Glue. Each reads its own earlier output to know what
     # is stored, so a redirected read finds nothing and pays for the whole corpus
     # again.
-    redirects = [
-        variable
-        for variable in (FIXTURE_DIR_VARIABLE, LOCAL_LAKE_VARIABLE)
-        if DAGSTER_ENV == "dev" and os.environ.get(variable)
-    ]
+    redirects = _dev_redirects()
     if redirects:
         msg = (
             f"Unset {' and '.join(redirects)}: these assets write to Glue and must "
@@ -166,9 +170,7 @@ def load_rows_by_key(  # noqa: PLR0913
     :returns: the matching rows, with ``columns`` in the order given
     :rtype: pl.DataFrame
     """
-    if DAGSTER_ENV == "dev" and (
-        os.environ.get(FIXTURE_DIR_VARIABLE) or os.environ.get(LOCAL_LAKE_VARIABLE)
-    ):
+    if _dev_redirects():
         return (
             get_dbt_model_as_dataframe(
                 database_name=database_name, table_name=table_name
@@ -336,3 +338,115 @@ def require_rows(
         msg = f"{warehouse_database(layer)}.{table} has not been built yet"
         raise Failure(msg)
     return rows
+
+
+CONVERSATION_KEY = "feedback_conversation_pk"
+TURN_PKS = "turn_pks"
+
+
+def with_turn_pks(frame: pl.DataFrame) -> pl.DataFrame:
+    """Add a null turn_pks to a stored frame from before the column existed.
+
+    :param frame: rows read from feedback_summaries or feedback_embeddings.
+    :returns: frame with turn_pks.
+    :rtype: pl.DataFrame
+    """
+    if TURN_PKS in frame.columns:
+        return frame
+    return frame.with_columns(pl.lit(None, dtype=pl.String).alias(TURN_PKS))
+
+
+def conversations_that_lost_turns(
+    stored: pl.DataFrame, upstream: pl.DataFrame
+) -> pl.DataFrame:
+    """Return the conversations still upstream whose stored row has a turn they lost.
+
+    A row with turn_pks is checked turn by turn, so a retired learner's removed
+    reply is caught even when a new reply keeps turn_count the same. A row stored
+    before turn_pks existed has it null and is checked by turn_count alone, which
+    misses that case until the row is rebuilt.
+
+    :param stored: feedback_conversation_pk, turn_count and turn_pks, any number
+        of rows per conversation.
+    :param upstream: int__feedback__conversation's feedback_conversation_pk,
+        turn_count and turn_pks.
+    :returns: one feedback_conversation_pk column, one row per conversation.
+    :rtype: pl.DataFrame
+    """
+    on_upstream = stored.join(
+        upstream.select(
+            CONVERSATION_KEY,
+            pl.col("turn_count").alias("_upstream_turn_count"),
+            pl.col(TURN_PKS).alias("_upstream_turn_pks"),
+        ),
+        on=CONVERSATION_KEY,
+    )
+    by_count = on_upstream.filter(
+        pl.col(TURN_PKS).is_null()
+        & (pl.col("_upstream_turn_count") < pl.col("turn_count"))
+    )
+    tracked = on_upstream.filter(pl.col(TURN_PKS).is_not_null())
+
+    def turns(column: str) -> pl.DataFrame:
+        return (
+            tracked.select(
+                CONVERSATION_KEY, pl.col(column).str.split(",").alias("_turn")
+            )
+            .explode("_turn")
+            .unique()
+        )
+
+    by_turns = turns(TURN_PKS).join(
+        turns("_upstream_turn_pks"), on=[CONVERSATION_KEY, "_turn"], how="anti"
+    )
+    return pl.concat(
+        [by_count.select(CONVERSATION_KEY), by_turns.select(CONVERSATION_KEY)]
+    ).unique()
+
+
+def delete_conversations_gone_upstream(
+    catalog: Catalog, table: str, *, unbounded: bool = False
+) -> PruneResult:
+    """Delete a conversation-keyed table's rows for conversations a learner left.
+
+    int__feedback__conversation drops a retired learner's conversations, and drops
+    their turns from conversations others replied to. The assets keyed on it only
+    add or redo rows, and skip a conversation their filters no longer select (e.g.
+    one now under its source's minimum length), so without this the summary or
+    vector built from that learner's text stays. A conversation that lost a turn
+    the row was built from (conversations_that_lost_turns) is deleted too; one
+    still in scope is rebuilt this run.
+
+    :param catalog: the Iceberg catalog.
+    :param table: an intermediate table with feedback_conversation_pk, source_slug,
+        turn_count and, once written since turn_pks existed, turn_pks.
+    :param unbounded: delete past delete_absent_keys' per-source bound.
+    :returns: what was deleted and held back; nothing when either table is missing,
+        or in dev with a fixture or local lake redirect, which Glue is not checked
+        against.
+    :rtype: PruneResult
+    """
+    if _dev_redirects():
+        return PruneResult(deleted=0)
+    stored = read_table("intermediate", table)
+    upstream = read_table("intermediate", "int__feedback__conversation")
+    if stored is None or upstream is None:
+        return PruneResult(deleted=0)
+    columns = [CONVERSATION_KEY, "source_slug", "turn_count"]
+    stored_columns = stored.collect_schema().names()
+    stored_df = with_turn_pks(
+        stored.select(
+            *columns, *([TURN_PKS] if TURN_PKS in stored_columns else [])
+        ).collect()
+    )
+    upstream_df = upstream.select(*columns, TURN_PKS).collect()
+    return delete_absent_keys(
+        catalog,
+        f"{warehouse_database('intermediate')}.{table}",
+        stored_df,
+        upstream_df,
+        [CONVERSATION_KEY],
+        scope_col="source_slug",
+        stale_keys=conversations_that_lost_turns(stored_df, upstream_df),
+        unbounded=unbounded,
+    )

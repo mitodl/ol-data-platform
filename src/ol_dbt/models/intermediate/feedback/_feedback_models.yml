@@ -489,6 +489,12 @@ models:
     - dbt_expectations.expect_column_values_to_be_between:
         arguments:
           min_value: 1
+  - name: turn_pks
+    description: str, the kept turns' tfact_feedback feedback_pk values, sorted and
+      comma-joined. feedback_summaries and feedback_embeddings store it with each
+      row and delete a row once any of its turns is gone upstream.
+    tests:
+    - not_null
   - name: conversation_text_chars
     description: int, summed pre-redaction length of the kept turns.
   - name: explicit_rating

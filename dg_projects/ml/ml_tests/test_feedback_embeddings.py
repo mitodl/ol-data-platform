@@ -1,6 +1,6 @@
 """Tests for the feedback_embeddings asset's run accounting."""
 
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import polars as pl
 import pytest
@@ -11,6 +11,7 @@ from ml.assets.feedback_embeddings import (
     feedback_embeddings,
 )
 from ml.lib import embed
+from ml.lib.iceberg_helpers import PruneResult
 from ol_llm.testing import override_embedding_models
 from pydantic_ai.embeddings import TestEmbeddingModel
 from pydantic_ai.exceptions import ModelHTTPError
@@ -51,6 +52,8 @@ def _upstream(stored: pl.DataFrame | None = None):
         return pl.DataFrame(
             {
                 "feedback_conversation_pk": [f"pk-{ref}" for ref in refs],
+                "turn_count": [3] * 5,
+                "turn_pks": [f"{ref}-1,{ref}-2,{ref}-3" for ref in refs],
                 "conversation_text": ["turns"] * 5,
             }
         ).lazy()
@@ -69,6 +72,7 @@ def _materialize(
     config: FeedbackEmbeddingsConfig,
     catalog: SqlCatalog,
     stored: pl.DataFrame | None = None,
+    prune: Mock | None = None,
 ):
     with (
         patch(
@@ -76,6 +80,10 @@ def _materialize(
             side_effect=_upstream(stored),
         ),
         patch("ml.assets.feedback_embeddings.get_glue_catalog", return_value=catalog),
+        patch(
+            "ml.assets.feedback_embeddings.delete_conversations_gone_upstream",
+            prune or Mock(return_value=PruneResult(deleted=0)),
+        ),
         # The TestEmbeddingModel override is a context variable, which
         # process_batch's worker threads would not see.
         override_embedding_models(TestEmbeddingModel()),
@@ -176,12 +184,13 @@ def test_a_table_without_idempotency_key_reembeds_only_changed_conversations(
                     "turn_count": turn_count,
                     "embedding_input": "summary",
                     "idempotency_key": None,
+                    "turn_pks": None,
                 },
                 [0.0] * 3,
             )
             for ref, turn_count in (("1", 3), ("5", 2))
         ],
-    ).drop("idempotency_key")
+    ).drop("idempotency_key", "turn_pks")
     identifier = f"{database_name}.feedback_embeddings"
     catalog.create_table(identifier, schema=old_rows.to_arrow().schema).append(
         old_rows.to_arrow()
@@ -216,6 +225,10 @@ def test_a_run_that_stops_raises_failure(catalog: SqlCatalog) -> None:
             side_effect=_upstream(),
         ),
         patch("ml.assets.feedback_embeddings.get_glue_catalog", return_value=catalog),
+        patch(
+            "ml.assets.feedback_embeddings.delete_conversations_gone_upstream",
+            return_value=PruneResult(deleted=0),
+        ),
         override_embedding_models(_Denied()),
         pytest.raises(Failure, match="stopped with model"),
     ):
@@ -235,3 +248,21 @@ def test_a_run_that_stops_raises_failure(catalog: SqlCatalog) -> None:
                 }
             },
         )
+
+
+def test_a_sample_run_does_not_prune(catalog: SqlCatalog) -> None:
+    prune = Mock(return_value=PruneResult(deleted=0))
+    config = FeedbackEmbeddingsConfig(
+        full_refresh=True, embedding_model=MODEL, embedding_dim=3, max_concurrency=1
+    )
+
+    _materialize(
+        _CapturingIOManager(),
+        config.model_copy(update={"sample_limit": 2}),
+        catalog,
+        prune=prune,
+    )
+    prune.assert_not_called()
+
+    _materialize(_CapturingIOManager(), config, catalog, prune=prune)
+    prune.assert_called_once()
