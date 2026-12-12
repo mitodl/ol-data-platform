@@ -9,6 +9,8 @@ import json
 import os
 import re
 import socket
+import subprocess
+import sys
 import time
 import types
 from pathlib import Path
@@ -884,24 +886,27 @@ def test_port_is_free_false_when_bound() -> None:
 _KUBECTL_ENV = {"eks_context": "ctx", "k8s_namespace": "starrocks", "fe_service": "fe"}
 
 
-def _fake_kubectl(script: str) -> tuple[list[list[str]], Any]:
+class _FakeKubectl:
     """Popen stand-in that records kubectl's argv and runs ``script`` in its place."""
-    import subprocess  # noqa: PLC0415
-    import sys  # noqa: PLC0415
 
-    argv: list[list[str]] = []
-    children: list[subprocess.Popen[bytes]] = []
-    # Captured now: the patch replaces subprocess.Popen itself, not a module-local name.
-    real_popen = subprocess.Popen
+    def __init__(self, script: str) -> None:
+        self._script = script
+        self.argv: list[list[str]] = []
+        # Popen[Any]: the child's stream type follows whatever kwargs the caller passes.
+        self.children: list[subprocess.Popen[Any]] = []
+        # Captured now: the patch replaces subprocess.Popen itself, not a module-local name.
+        self._real_popen = subprocess.Popen
 
-    def popen(args: list[str], **kwargs: Any) -> subprocess.Popen[bytes]:
-        argv.append(args)
-        child = real_popen([sys.executable, "-c", script], **kwargs)  # noqa: S603
-        children.append(child)
+    def __call__(self, args: list[str], **kwargs: Any) -> subprocess.Popen[Any]:
+        self.argv.append(args)
+        child = self._real_popen([sys.executable, "-c", self._script], **kwargs)  # noqa: S603
+        self.children.append(child)
         return child
 
-    popen.children = children  # type: ignore[attr-defined]
-    return argv, popen
+
+def _fake_kubectl(script: str) -> tuple[list[list[str]], _FakeKubectl]:
+    popen = _FakeKubectl(script)
+    return popen.argv, popen
 
 
 def test_port_forward_is_ready_when_kubectl_says_it_bound_the_port() -> None:

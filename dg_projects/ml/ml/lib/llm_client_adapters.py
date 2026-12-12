@@ -12,7 +12,6 @@ from typing import Protocol, TypeVar
 from anthropic import Anthropic, AnthropicBedrock
 from anthropic.types import Message
 from ml.lib.courseware.extract import Effort
-from ml.resources.llm import LLMClientFactory
 from ml.resources.opik_auth import attach_llm_usage, infer_llm_provider
 from openai import OpenAI
 from openai.types.chat import ChatCompletion
@@ -106,8 +105,17 @@ AnthropicClientT_co = TypeVar("AnthropicClientT_co", covariant=True)
 OpenAIClientT_co = TypeVar("OpenAIClientT_co", covariant=True)
 
 
+class LLMClientSource(Protocol):
+    """The part of LLMClientFactory the builders read, so tests can pass a fake."""
+
+    @property
+    def client_class(self) -> str: ...
+
+    def get_client(self) -> Anthropic | OpenAI | AnthropicBedrock: ...
+
+
 class _AnthropicClientCtor(Protocol[AnthropicClientT_co]):
-    """type[X] alone can't tell mypy an arbitrary class is callable this way."""
+    """type[X] alone can't tell a type checker a class is callable this way."""
 
     def __call__(
         self, client: Anthropic | AnthropicBedrock, model_version: str
@@ -121,7 +129,7 @@ class _OpenAIClientCtor(Protocol[OpenAIClientT_co]):
 
 
 def build_llm_client(  # noqa: PLR0913, UP047
-    llm: LLMClientFactory,
+    llm: LLMClientSource,
     *,
     anthropic_client_cls: _AnthropicClientCtor[AnthropicClientT_co],
     openai_client_cls: _OpenAIClientCtor[OpenAIClientT_co],

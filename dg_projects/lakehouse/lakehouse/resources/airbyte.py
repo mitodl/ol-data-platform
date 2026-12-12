@@ -309,7 +309,7 @@ class AirbyteOSSWorkspace(AirbyteWorkspace):
         "", description="The full URL of the Airbyte configuration API"
     )
 
-    _client: AirbyteOSSClient = PrivateAttr(default=None)  # type: ignore[assignment]
+    _client: AirbyteOSSClient | None = PrivateAttr(default=None)
 
     @cached_method
     def get_client(self) -> AirbyteOSSClient:

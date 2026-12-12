@@ -616,8 +616,10 @@ def test_caption_clients_find_each_tokens_channel():
         "odd": KeyError("id"),
     }
 
-    class _Client:
-        def __init__(self, _credentials, label):
+    class _Client(youtube.CaptionsClient):
+        def __init__(
+            self, _credentials: youtube.CaptionCredentials, label: str
+        ) -> None:
             self.label = label
 
         def channel_id(self):
@@ -1041,13 +1043,15 @@ def test_captions_client_refreshes_its_access_token_when_it_expires(monkeypatch)
     grants: list[dict[str, str]] = []
     gets: list[tuple[str, dict[str, Any], str]] = []
 
-    def _fake_post(url, data=None, **_kwargs):
+    def _fake_post(url: str, data: Any = None, **_kwargs: Any) -> FakeResponse:
         grants.append(data)
         return FakeResponse(
             json_data={"access_token": f"token-{len(grants)}", "expires_in": 3599}
         )
 
-    def _fake_get(url, params=None, headers=None, **_kwargs):
+    def _fake_get(
+        url: str, params: Any = None, headers: Any = None, **_kwargs: Any
+    ) -> FakeResponse:
         gets.append((url, params, headers["Authorization"]))
         if url.endswith("/captions"):
             return FakeResponse(json_data={"items": [_item("c1", "en")]})

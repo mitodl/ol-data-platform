@@ -1,4 +1,3 @@
-# mypy: disable-error-code="call-overload,union-attr,misc"
 from collections.abc import Generator
 from contextlib import contextmanager
 from http import HTTPStatus
@@ -16,10 +15,9 @@ from ol_orchestrate.resources.secrets.vault import Vault
 def next_page_params(next_page: Any) -> dict[str, list[str]]:
     """Extract the query parameters from a paginated API's ``next`` URL.
 
-    Typed ``Any`` because it is handed a value straight out of a JSON body, and
-    ``fetch_with_auth`` is declared as returning a union that keeps mypy from
-    narrowing it. ``urlparse`` accepts anything str-like and a non-string here
-    would be a server contract change, not something to branch on.
+    Typed ``Any`` because it is handed a value straight out of a JSON body.
+    ``urlparse`` accepts anything str-like and a non-string here would be a
+    server contract change, not something to branch on.
 
     ``next`` is an absolute URL, and ``parse_qs`` applied to one of those parses
     the whole thing as a single ``key=value`` pair: everything up to the first
@@ -121,9 +119,9 @@ class OpenEdxApiClient(OAuthApiClient):
 
     def check_course_export_status(
         self, course_id: str, task_id: str
-    ) -> dict[str, str]:
+    ) -> dict[str, Any]:
         request_url = f"{self.studio_url}/api/courses/v0/export/{course_id}/"
-        return self.fetch_with_auth(request_url, extra_params={"task_id": task_id})  # type: ignore[return-value]
+        return self.fetch_with_auth(request_url, extra_params={"task_id": task_id})
 
     def course_content_versions_available(self) -> bool:
         """Whether this Studio serves the versions endpoint, asked without side effects.

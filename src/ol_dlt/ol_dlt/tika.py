@@ -21,7 +21,7 @@ import os
 import socket
 import sys
 import threading
-from typing import Any
+from typing import Any, Protocol
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -89,6 +89,16 @@ class _KeepaliveAdapter(HTTPAdapter):
 def _is_pdf(body: bytes) -> bool:
     # The PDF header may follow up to 1 KB of leading junk.
     return b"%PDF-" in body[:1024]
+
+
+class TextExtractor(Protocol):
+    """The part of TikaClient the content sources call, so tests can pass a fake."""
+
+    # body is positional-only: every caller passes it that way, and some test
+    # fakes name it _body.
+    def extract_text(
+        self, body: bytes, /, timeout: float = ..., content_type: str | None = None
+    ) -> str | None: ...
 
 
 class TikaClient:

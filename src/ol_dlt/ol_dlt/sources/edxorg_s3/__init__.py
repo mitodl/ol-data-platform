@@ -129,7 +129,7 @@ class EdxorgTSVUnreadableError(Exception):
 
 
 @contextmanager
-def _local_copy(item: FileItemDict) -> Iterator[Path]:
+def _local_copy(item: FileItemDict) -> Generator[Path]:
     """Download ``item`` to a temporary file so DuckDB can read it by path.
 
     Handing ``from_csv_auto`` a Python file object makes DuckDB call
@@ -501,7 +501,7 @@ def edxorg_files(
     again.
     """
     cursor_value = modification_date.last_value
-    globs = file_globs(cursor_value) if callable(file_globs) else file_globs
+    globs = file_globs if isinstance(file_globs, Sequence) else file_globs(cursor_value)
     horizon = None
     if listing is None:
         listed = list_files(credentials, bucket_url, globs)

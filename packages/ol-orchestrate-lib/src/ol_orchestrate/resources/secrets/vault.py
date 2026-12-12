@@ -2,6 +2,7 @@ import contextlib
 import json
 import os
 from pathlib import Path
+from typing import cast
 
 import boto3
 import hvac
@@ -251,7 +252,8 @@ window.onload = function load() {
         class AuthHandler(BaseHTTPRequestHandler):
             def do_GET(self):
                 params = urllib.parse.parse_qs(self.path.split("?")[1])
-                self.server.code = params["code"][0]  # type: ignore[attr-defined]
+                # HttpServ below is the only server this handler is given.
+                cast("HttpServ", self.server).code = params["code"][0]
                 self.send_response(200)
                 self.end_headers()
                 self.wfile.write(SELF_CLOSING_PAGE.encode())

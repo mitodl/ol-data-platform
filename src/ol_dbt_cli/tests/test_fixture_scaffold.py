@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import factory
 import pytest
@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
     from ol_dbt_cli.lib.fixture_scaffold import Scaffold
     from ol_dbt_cli.lib.inventory import Unit
-    from ol_dbt_cli.lib.raw_fixtures import UnitFixture
+    from ol_dbt_cli.lib.raw_fixtures import UnitFactories, UnitFixture
 
 PREFIX = "raw__demo__app__postgres__"
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -363,7 +363,11 @@ def test_nullable_unique_and_case_rules(scaffolded: str) -> None:
 
 @pytest.mark.parametrize(
     "provider",
-    sorted(({provider for _, provider in _NAME_PROVIDERS} | set(_FIELD_PROVIDERS.values())) - {None}),
+    sorted(
+        provider
+        for provider in {provider for _, provider in _NAME_PROVIDERS} | set(_FIELD_PROVIDERS.values())
+        if provider is not None
+    ),
 )
 def test_every_rule_names_a_provider_value_takes(provider: str) -> None:
     # A refused provider would make the scaffolded module fail to import.
@@ -563,7 +567,8 @@ def test_the_starter_package_adds_no_rows(tmp_path: Path, monkeypatch: pytest.Mo
     (package / "__init__.py").write_text(starter_package(unit))
     monkeypatch.syspath_prepend(str(tmp_path / "starter"))
 
-    starter = importlib.import_module("demo__app_postgres")
+    # As raw_fixtures.unit_factories does: a module can't be checked against a Protocol.
+    starter = cast("UnitFactories", importlib.import_module("demo__app_postgres"))
 
     assert generate_rows(fixture, unit, starter).generated == {}
     assert starter_package(unit) == starter_package(unit)

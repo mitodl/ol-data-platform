@@ -221,7 +221,7 @@ class FakeEmbeddings(EmbeddingsResource):
     def setup_for_execution(self, context) -> None:
         pass
 
-    def embedder(self, strategy: EmbeddingStrategy) -> FakeEmbedder:  # type: ignore[override,unused-ignore]
+    def embedder(self, strategy: EmbeddingStrategy) -> FakeEmbedder:
         return FakeEmbedder(strategy.model, CALLS, FAILING, REJECTED)
 
 

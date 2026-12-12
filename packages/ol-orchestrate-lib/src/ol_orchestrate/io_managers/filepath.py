@@ -174,20 +174,24 @@ class FileObjectIOManager(ConfigurableIOManager):
         return LocalFileSystem()
 
     def vault_read_token(self) -> str:
+        if self.vault is None or self.vault_gcs_token_path is None:
+            msg = (
+                "Reading the GCS token from Vault needs vault and vault_gcs_token_path"
+            )
+            raise ValueError(msg)
+        vault = self.vault
         kv_version = 1
-        vault_mount, vault_path = self.vault_gcs_token_path.split("/", 1)  # type: ignore[union-attr]
-        mount_config = self.vault.client.sys.read_mount_configuration(vault_mount)[  # type: ignore[union-attr]
-            "data"
-        ]
+        vault_mount, vault_path = self.vault_gcs_token_path.split("/", 1)
+        mount_config = vault.client.sys.read_mount_configuration(vault_mount)["data"]
         if mount_version := mount_config.get("options", {}).get("version", None):
             kv_version = int(mount_version)
-        self.vault.client.secrets.kv.default_kv_version = kv_version  # type: ignore[union-attr]
+        vault.client.secrets.kv.default_kv_version = kv_version
         if kv_version == 1:
-            return self.vault.client.secrets.kv.v1.read_secret(  # type: ignore[union-attr]
+            return vault.client.secrets.kv.v1.read_secret(
                 mount_point=vault_mount, path=vault_path
             )["data"]
         else:
-            return self.vault.client.secrets.kv.v2.read_secret(  # type: ignore[union-attr]
+            return vault.client.secrets.kv.v2.read_secret(
                 mount_point=vault_mount, path=vault_path
             )["data"]["data"]
 

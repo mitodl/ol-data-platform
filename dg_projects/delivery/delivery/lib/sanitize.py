@@ -8,6 +8,8 @@ performed has to be performed here instead, or the migration to webhook
 delivery silently starts persisting raw upstream HTML.
 """
 
+from typing import overload
+
 import nh3
 
 # Mirrors ALLOWED_HTML_TAGS / ALLOWED_HTML_ATTRIBUTES in mit-learn's
@@ -46,6 +48,10 @@ ALLOWED_HTML_TAGS = {
 ALLOWED_HTML_ATTRIBUTES: dict[str, set[str]] = {}
 
 
+@overload
+def clean_html(value: str) -> str: ...
+@overload
+def clean_html(value: None) -> None: ...
 def clean_html(value: str | None) -> str | None:
     """Strip disallowed HTML, mirroring mit-learn's ``main.utils.clean_data``.
 

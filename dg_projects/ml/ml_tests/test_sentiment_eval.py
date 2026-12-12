@@ -12,18 +12,8 @@ from ml.lib import sentiment_eval
 from ml.lib.embed import resolve_embedding_model
 from ml.resources.opik_auth import PromptLabelMissingError
 from ml_tests.fake_anthropic import FakeAnthropicClient, FakeMessage
+from ml_tests.fake_llm import FakeLLM
 from openai import OpenAI
-
-
-class _FakeLLM:
-    """Stands in for LLMClientFactory: a real one needs a Vault resource to build."""
-
-    def __init__(self, client: object, client_class: str = "openai") -> None:
-        self._client = client
-        self.client_class = client_class
-
-    def get_client(self) -> object:
-        return self._client
 
 
 def test_labeled_sentiment_sample_maps_every_verdict_and_drops_the_rest() -> None:
@@ -208,7 +198,7 @@ def test_score_predictions_leaves_precision_unset_with_no_negative_prediction() 
 
 def test_build_sentiment_client_uses_default_model_for_anthropic() -> None:
     client = sentiment_eval.build_sentiment_client(
-        _FakeLLM(Anthropic(api_key="sk-ant-test"))  # pragma: allowlist secret
+        FakeLLM(Anthropic(api_key="sk-ant-test"))  # pragma: allowlist secret
     )
 
     assert isinstance(client, sentiment_eval.AnthropicSentimentClient)
@@ -217,7 +207,7 @@ def test_build_sentiment_client_uses_default_model_for_anthropic() -> None:
 
 def test_build_sentiment_client_uses_bedrock_default_for_bedrock() -> None:
     client = sentiment_eval.build_sentiment_client(
-        _FakeLLM(AnthropicBedrock(aws_region="us-east-1"))
+        FakeLLM(AnthropicBedrock(aws_region="us-east-1"))
     )
 
     assert isinstance(client, sentiment_eval.AnthropicSentimentClient)
@@ -235,7 +225,7 @@ def test_build_sentiment_client_fails_when_production_has_no_prompt_label(
 
     with pytest.raises(PromptLabelMissingError):
         sentiment_eval.build_sentiment_client(
-            _FakeLLM(Anthropic(api_key="sk-ant-test"))  # pragma: allowlist secret
+            FakeLLM(Anthropic(api_key="sk-ant-test"))  # pragma: allowlist secret
         )
 
 
@@ -252,7 +242,7 @@ def test_fetch_sentiment_prompt_rejects_a_template_without_the_placeholder(
 
 def test_build_sentiment_client_dispatches_to_openai() -> None:
     client = sentiment_eval.build_sentiment_client(
-        _FakeLLM(OpenAI(api_key="sk-test")),  # pragma: allowlist secret
+        FakeLLM(OpenAI(api_key="sk-test")),  # pragma: allowlist secret
         model_version="gpt-4o-mini",
     )
 
@@ -263,7 +253,7 @@ def test_build_sentiment_client_dispatches_to_openai() -> None:
 def test_build_sentiment_client_rejects_claude_model_for_real_openai() -> None:
     with pytest.raises(ValueError, match="looks like an Anthropic model id"):
         sentiment_eval.build_sentiment_client(
-            _FakeLLM(
+            FakeLLM(
                 OpenAI(api_key="sk-test"),  # pragma: allowlist secret
                 client_class="openai",
             ),
@@ -273,7 +263,7 @@ def test_build_sentiment_client_rejects_claude_model_for_real_openai() -> None:
 
 def test_build_sentiment_client_allows_claude_model_for_openai_compatible() -> None:
     client = sentiment_eval.build_sentiment_client(
-        _FakeLLM(
+        FakeLLM(
             OpenAI(
                 api_key="sk-test",  # pragma: allowlist secret
                 base_url="https://parley.example.com",

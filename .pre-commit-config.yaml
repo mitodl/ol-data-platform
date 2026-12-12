@@ -72,22 +72,22 @@ repos:
   - id: ruff-format
   - id: ruff-check
     args: [--extend-ignore=D1, --fix]
-- repo: https://github.com/pre-commit/mirrors-mypy
-  rev: v2.4.1
+- repo: local
   hooks:
-  - id: mypy
-    args:
-    - --explicit-package-bases
-    - --namespace-packages
-    - --scripts-are-modules
-    - --config-file=pyproject.toml
-    - --warn-unused-configs
+  - id: ty
+    name: ty
+    entry: ty check
+    language: python
     additional_dependencies:
+    - ty==1.1.0
     - pydantic
     - types-PyYAML
     - types-pytz
     - types-pymysql
     - types-requests
+    types_or: [python, pyi]
+    pass_filenames: false
+    require_serial: true
 - repo: local
   hooks:
   - id: sqlfluff-fix

@@ -9,7 +9,7 @@ poll_previous_running_sync on the workspace set a field the client never read.
 
 from datetime import datetime
 from http import HTTPStatus
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from dagster import Failure
@@ -21,6 +21,7 @@ from lakehouse.resources.airbyte import (
     AirbyteOSSClient,
     AirbyteOSSWorkspace,
 )
+from requests import Response
 from requests.exceptions import ConnectionError as RequestsConnectionError
 from requests.exceptions import HTTPError
 
@@ -252,7 +253,7 @@ class _Response:
     def raise_for_status(self) -> None:
         if self.status_code >= HTTPStatus.BAD_REQUEST:
             msg = f"{self.status_code} Error"
-            raise HTTPError(msg, response=self)  # type: ignore[arg-type]
+            raise HTTPError(msg, response=cast("Response", self))
 
     def json(self) -> dict[str, Any]:
         return {"jobId": 1}
@@ -327,6 +328,9 @@ class TestRequestRetries:
 
 class TestOverlappingPages:
     """Airbyte offset paging can repeat one record and skip another."""
+
+    # The last request the patched _paginated_request saw.
+    request: dict[str, Any]
 
     OVERLAPPED = (
         # Same row count as the clean read, one connection in it twice: what

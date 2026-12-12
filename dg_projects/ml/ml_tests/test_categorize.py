@@ -8,18 +8,8 @@ from anthropic import Anthropic, AnthropicBedrock
 from anthropic.types import TextBlock, ThinkingBlock
 from ml.lib import categorize
 from ml_tests.fake_anthropic import FakeAnthropicClient, FakeMessage
+from ml_tests.fake_llm import FakeLLM
 from openai import OpenAI
-
-
-class _FakeLLM:
-    """Stands in for LLMClientFactory: a real one needs a Vault resource to build."""
-
-    def __init__(self, client: object, client_class: str = "openai") -> None:
-        self._client = client
-        self.client_class = client_class
-
-    def get_client(self) -> object:
-        return self._client
 
 
 def test_new_category_slug_matches_slugify_sql_shape() -> None:
@@ -54,7 +44,7 @@ def test_parse_category_response_strips_a_code_fence() -> None:
 
 def test_build_category_label_client_uses_default_model_for_anthropic() -> None:
     client = categorize.build_category_label_client(
-        _FakeLLM(Anthropic(api_key="sk-ant-test"))  # pragma: allowlist secret
+        FakeLLM(Anthropic(api_key="sk-ant-test"))  # pragma: allowlist secret
     )
 
     assert isinstance(client, categorize.AnthropicCategoryLabelClient)
@@ -63,7 +53,7 @@ def test_build_category_label_client_uses_default_model_for_anthropic() -> None:
 
 def test_build_category_label_client_uses_bedrock_default_for_bedrock() -> None:
     client = categorize.build_category_label_client(
-        _FakeLLM(AnthropicBedrock(aws_region="us-east-1"))
+        FakeLLM(AnthropicBedrock(aws_region="us-east-1"))
     )
 
     assert isinstance(client, categorize.AnthropicCategoryLabelClient)
@@ -72,7 +62,7 @@ def test_build_category_label_client_uses_bedrock_default_for_bedrock() -> None:
 
 def test_build_category_label_client_dispatches_to_openai() -> None:
     client = categorize.build_category_label_client(
-        _FakeLLM(OpenAI(api_key="sk-test")),  # pragma: allowlist secret
+        FakeLLM(OpenAI(api_key="sk-test")),  # pragma: allowlist secret
         model_version="gpt-4o-mini",
     )
 
@@ -83,7 +73,7 @@ def test_build_category_label_client_dispatches_to_openai() -> None:
 def test_build_category_label_client_rejects_claude_model_for_real_openai() -> None:
     with pytest.raises(ValueError, match="looks like an Anthropic model id"):
         categorize.build_category_label_client(
-            _FakeLLM(
+            FakeLLM(
                 OpenAI(api_key="sk-test"),  # pragma: allowlist secret
                 client_class="openai",
             ),
@@ -95,7 +85,7 @@ def test_build_category_label_client_allows_claude_model_for_openai_compatible()
     None
 ):
     client = categorize.build_category_label_client(
-        _FakeLLM(
+        FakeLLM(
             OpenAI(
                 api_key="sk-test",  # pragma: allowlist secret
                 base_url="https://parley.example.com",
