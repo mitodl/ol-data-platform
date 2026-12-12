@@ -52,7 +52,7 @@ models:
     description: str, the file's text; null for a failed or empty extraction
   - name: extraction_status
     description: str, extracted, empty, failed, skipped_unsupported or skipped_too_large
-      (text over 20M characters, dropped) for a static file; extracted for a block
+      (text over 32 MiB, dropped) for a static file; extracted for a block
     tests:
     - not_null
   - name: extracted_at

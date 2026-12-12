@@ -2103,3 +2103,24 @@
             {%- else %}{{ kept }}{% endif %}
     end
 {%- endmacro %}
+
+
+{#
+    byte_length: the length of a string in UTF-8 bytes. Trino's and DuckDB's length()
+    count characters; StarRocks' counts bytes.
+#}
+{% macro byte_length(string_expr) -%}
+    {{ adapter.dispatch('byte_length', 'open_learning')(string_expr) }}
+{%- endmacro %}
+
+{% macro default__byte_length(string_expr) -%}
+    length(to_utf8({{ string_expr }}))
+{%- endmacro %}
+
+{% macro duckdb__byte_length(string_expr) -%}
+    strlen({{ string_expr }})
+{%- endmacro %}
+
+{% macro starrocks__byte_length(string_expr) -%}
+    length({{ string_expr }})
+{%- endmacro %}

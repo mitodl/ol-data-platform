@@ -98,7 +98,7 @@ models:
   - name: content_file_extraction_status
     description: str, extracted, empty or failed; skipped_unsupported for a file whose
       type the platform does not read (ol_file_types); skipped_too_large for text
-      over 20M characters, whose text is dropped
+      over 32 MiB, whose text is dropped
     tests:
     - accepted_values:
         arguments:
@@ -144,7 +144,7 @@ models:
     description: str, transcript text without cue timings; null when empty or failed
   - name: content_file_extraction_status
     description: str, extracted, empty or failed; skipped_too_large for text over
-      20M characters, whose text is dropped
+      32 MiB, whose text is dropped
     tests:
     - accepted_values:
         arguments:
@@ -197,7 +197,7 @@ models:
     description: str, the extracted text; null when extraction was empty or failed
   - name: content_file_extraction_status
     description: str, extracted, empty, failed, skipped_unsupported or skipped_too_large
-      (text over 20M characters, dropped); null on a marker row
+      (text over 32 MiB, dropped); null on a marker row
     tests:
     - accepted_values:
         arguments:
