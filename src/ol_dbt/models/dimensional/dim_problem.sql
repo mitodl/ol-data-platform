@@ -1,3 +1,9 @@
+{#- StarRocks can't apply DISTINCT to a JSON value, so there the submission travels as
+    JSON text; its unnest_json_map parses text. -#}
+{%- set submission_json = json_extract_json('useractivity_event_object', "'$.submission'") -%}
+{%- if target.type == 'starrocks' -%}
+    {%- set submission_json = 'cast(' ~ submission_json ~ ' as varchar)' -%}
+{%- endif -%}
 with problems as (
     select
         content_block_pk
@@ -27,7 +33,7 @@ with problems as (
         courserun_readable_id
         , {{ json_query_string('useractivity_event_object', "'$.problem_id'") }} as problem_block_id
         , {{ json_query_string('useractivity_context_object', "'$.module.display_name'") }} as problem_name
-        , {{ json_extract_json('useractivity_event_object', "'$.submission'") }} as submission
+        , {{ submission_json }} as submission
     from (
         select
             courserun_readable_id
@@ -48,7 +54,7 @@ with problems as (
         courserun_readable_id
         , {{ json_query_string('useractivity_event_object', "'$.problem_id'") }} as problem_block_id
         , {{ json_query_string('useractivity_context_object', "'$.module.display_name'") }} as problem_name
-        , {{ json_extract_json('useractivity_event_object', "'$.submission'") }} as submission
+        , {{ submission_json }} as submission
     from (
         select
             courserun_readable_id
@@ -69,7 +75,7 @@ with problems as (
         courserun_readable_id
         , {{ json_query_string('useractivity_event_object', "'$.problem_id'") }} as problem_block_id
         , {{ json_query_string('useractivity_context_object', "'$.module.display_name'") }} as problem_name
-        , {{ json_extract_json('useractivity_event_object', "'$.submission'") }} as submission
+        , {{ submission_json }} as submission
     from (
         select
             courserun_readable_id
@@ -90,7 +96,7 @@ with problems as (
         courserun_readable_id
         , {{ json_query_string('useractivity_event_object', "'$.problem_id'") }} as problem_block_id
         , {{ json_query_string('useractivity_context_object', "'$.module.display_name'") }} as problem_name
-        , {{ json_extract_json('useractivity_event_object', "'$.submission'") }} as submission
+        , {{ submission_json }} as submission
     from (
         select
             courserun_readable_id
