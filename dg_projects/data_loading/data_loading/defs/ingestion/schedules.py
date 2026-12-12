@@ -256,7 +256,9 @@ HUBSPOT_CRONS = {"mitxonline": "10 6 * * *", "xpro": "40 6 * * *"}
 # A daily load is a day's changes, but a load whose dlt state is lost reads the
 # whole portal again. xPRO's first load (687,489 contacts) was killed at a 16Gi
 # limit before the source dropped unset properties, and passed at 48Gi. With
-# one load worker, dlt's Iceberg writer holds one table's load at a time.
+# one load worker, dlt's Iceberg writer holds one table's load at a time. A run
+# launched from the UI gets the 8Gi default, so launch a full reload with these
+# tags.
 HUBSPOT_RUN_TAGS = {
     "dagster-k8s/config": json.dumps(
         {
