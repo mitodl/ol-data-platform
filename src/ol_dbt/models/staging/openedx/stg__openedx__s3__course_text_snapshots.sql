@@ -16,14 +16,34 @@
   query without the text column was exact. Broadcasting
   the newest-file pick (one row per course file) keeps the text out of that
   join. assert_course_text_snapshots_keep_every_newest_row checks the result.
+
+  Text longer than max_text_characters is dropped, with status skipped_too_large,
+  where the raw table is read. Trino moves a row between stages in one page of at
+  most 64 MiB, and from 2026-12-10 every production build failed on one 113M
+  character CSV (course-v1:MITx+IDS.S24x+1T2027,
+  static/recitations/data/electricity_demand_timeseries.csv). The largest other
+  text loaded since 2026-12-01 is 16.3M characters.
 #}
 {{ config(pre_hook="{{ trino_session_property('join_distribution_type', 'BROADCAST') }}") }}
+{% set max_text_characters = 20000000 %}
 {% set snapshots = [
     ('document', source('ol_warehouse_raw_data', 'raw__openedx__s3__course_document_text')),
     ('transcript', source('ol_warehouse_raw_data', 'raw__openedx__s3__course_transcript_text')),
 ] %}
 
 {% for text_kind, raw_snapshots in snapshots %}
+    {% set capped_snapshots %}
+        (
+            select
+                {{ dbt_utils.star(raw_snapshots, except=['content', 'extraction_status']) }}
+                , case when length(content) > {{ max_text_characters }} then null else content end as content
+                , case
+                    when length(content) > {{ max_text_characters }} then 'skipped_too_large'
+                    else extraction_status
+                end as extraction_status
+            from {{ raw_snapshots }}
+        )
+    {% endset %}
     {% if not loop.first %}union all{% endif %}
     select
         course_id                               as courserun_readable_id
@@ -43,5 +63,5 @@
             else 'cast(null as varchar)' }}     as content_file_static_references
         , {{ 'static_assets_version' if relation_has_column(raw_snapshots, 'static_assets_version')
             else 'cast(null as varchar)' }}     as content_file_static_assets_version
-    from ({{ newest_course_file_rows(raw_snapshots, extracted_at_column='extracted_at') }}) as newest_rows
+    from ({{ newest_course_file_rows(capped_snapshots, extracted_at_column='extracted_at') }}) as newest_rows
 {% endfor %}
