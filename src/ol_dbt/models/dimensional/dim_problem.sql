@@ -1,8 +1,9 @@
 {#- StarRocks can't apply DISTINCT to a JSON value, so there the submission travels as
     JSON text; its unnest_json_map parses text. -#}
-{%- set submission_json = json_extract_json('useractivity_event_object', "'$.submission'") -%}
 {%- if target.type == 'starrocks' -%}
-    {%- set submission_json = 'cast(' ~ submission_json ~ ' as varchar)' -%}
+    {%- set submission_json = json_extract_value('useractivity_event_object', "'$.submission'") -%}
+{%- else -%}
+    {%- set submission_json = json_extract_json('useractivity_event_object', "'$.submission'") -%}
 {%- endif -%}
 with problems as (
     select
