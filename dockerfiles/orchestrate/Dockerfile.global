@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
-FROM --platform=linux/amd64 ghcr.io/astral-sh/uv:debian-slim@sha256:30ec12669a921f9bc865bac187cd8fe402d9ef79f88a9d1c2caec8ab41af1705 AS dagster-base
+FROM --platform=linux/amd64 ghcr.io/astral-sh/uv:debian-slim@sha256:2f16e3053e49ebb0289451eee8f645979427a6dadeb4e3e50e37257026513363 AS dagster-base
 ENV UV_LINK_MODE=copy
 RUN mkdir -p /opt/dagster/dagster_home /opt/dagster/app && \
     useradd -s /bin/bash -d /opt/dagster/dagster_home/ dagster && \
