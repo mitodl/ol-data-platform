@@ -94,7 +94,8 @@ models:
   - name: content_file_size_bytes
     description: bigint, the file's size in bytes
   - name: content_file_text
-    description: str, the extracted text; null when extraction was empty or failed
+    description: str, the extracted text; null when extraction was empty, failed or
+      skipped_too_large
   - name: content_file_extraction_status
     description: str, extracted, empty or failed; skipped_unsupported for a file whose
       type the platform does not read (ol_file_types); skipped_too_large for text
@@ -141,7 +142,8 @@ models:
   - name: content_file_size_bytes
     description: bigint, the file's size in bytes
   - name: content_file_text
-    description: str, transcript text without cue timings; null when empty or failed
+    description: str, transcript text without cue timings; null when empty, failed
+      or skipped_too_large
   - name: content_file_extraction_status
     description: str, extracted, empty or failed; skipped_too_large for text over
       32 MiB, whose text is dropped
@@ -194,7 +196,8 @@ models:
   - name: content_file_size_bytes
     description: bigint, the file's size in bytes
   - name: content_file_text
-    description: str, the extracted text; null when extraction was empty or failed
+    description: str, the extracted text; null when extraction was empty, failed or
+      skipped_too_large
   - name: content_file_extraction_status
     description: str, extracted, empty, failed, skipped_unsupported or skipped_too_large
       (text over 32 MiB, dropped); null on a marker row
