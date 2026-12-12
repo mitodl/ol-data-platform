@@ -49,10 +49,11 @@ models:
     description: str, for a transcript, the url_name of the video block that names
       it; else null
   - name: content
-    description: str, the file's text; null for a failed or empty extraction
+    description: str, the file's text; null for a failed, empty or skipped_too_large
+      extraction
   - name: extraction_status
-    description: str, extracted, empty, failed or skipped_unsupported for a static
-      file; extracted for a block
+    description: str, extracted, empty, failed, skipped_unsupported or skipped_too_large
+      (text over 32 MiB, dropped) for a static file; extracted for a block
     tests:
     - not_null
   - name: extracted_at
