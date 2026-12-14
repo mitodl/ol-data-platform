@@ -552,7 +552,27 @@ def _local_port(requested: int | None) -> int:
     return port
 
 
-def _watch_port_forward(proc: subprocess.Popen[bytes], port: int) -> tuple[threading.Event, deque[str]]:
+@dataclass
+class _PortForward:
+    """A kubectl port-forward, flagged once it has bound its port, and its recent output."""
+
+    proc: subprocess.Popen[bytes]
+    bound: threading.Event
+    output: deque[str]
+    reader: threading.Thread
+
+    def wait(self) -> deque[str]:
+        """Wait for kubectl to exit and for its last lines to be read, and return its output.
+
+        kubectl can exit before the reader has taken what it printed last, which
+        is where a bind error is.
+        """
+        self.proc.wait()
+        self.reader.join()
+        return self.output
+
+
+def _watch_port_forward(proc: subprocess.Popen[bytes], port: int) -> _PortForward:
     """Drain kubectl's output for the tunnel's lifetime, flagging when it has bound ``port``.
 
     "Forwarding from 127.0.0.1:<port>" is the only proof that this kubectl holds
@@ -574,13 +594,12 @@ def _watch_port_forward(proc: subprocess.Popen[bytes], port: int) -> tuple[threa
             if line.startswith(expected):
                 bound.set()
 
-    threading.Thread(target=drain, daemon=True).start()
-    return bound, recent
+    reader = threading.Thread(target=drain, daemon=True)
+    reader.start()
+    return _PortForward(proc, bound, recent, reader)
 
 
-def _spawn_port_forward(
-    env_cfg: dict[str, Any], port: int
-) -> tuple[subprocess.Popen[bytes], threading.Event, deque[str]]:
+def _spawn_port_forward(env_cfg: dict[str, Any], port: int) -> _PortForward:
     """Start kubectl forwarding local ``port`` to the FE's MySQL port."""
     proc = subprocess.Popen(
         [
@@ -598,18 +617,17 @@ def _spawn_port_forward(
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
     )
-    bound, output = _watch_port_forward(proc, port)
-    return proc, bound, output
+    return _watch_port_forward(proc, port)
 
 
-def _await_port_forward(proc: subprocess.Popen[bytes], bound: threading.Event) -> Literal["bound", "exited", "timeout"]:
+def _await_port_forward(forward: _PortForward) -> Literal["bound", "exited", "timeout"]:
     """Wait for kubectl to bind its port, terminating it if it takes too long."""
     deadline = time.monotonic() + _PORT_FORWARD_TIMEOUT
-    while not bound.wait(0.2):
-        if proc.poll() is not None:
+    while not forward.bound.wait(0.2):
+        if forward.proc.poll() is not None:
             return "exited"
         if time.monotonic() > deadline:
-            proc.terminate()
+            forward.proc.terminate()
             return "timeout"
     return "bound"
 
@@ -619,9 +637,7 @@ def _abandon_run() -> None:
     os.kill(os.getpid(), signal.SIGINT)
 
 
-def _keep_port_forward(
-    env_cfg: dict[str, Any], port: int, proc: subprocess.Popen[bytes], output: deque[str]
-) -> Callable[[], None]:
+def _keep_port_forward(env_cfg: dict[str, Any], port: int, forward: _PortForward) -> Callable[[], None]:
     """Replace the port-forward each time kubectl exits, until the returned stop is called.
 
     kubectl resolves svc/<fe> to one FE pod and exits when that pod goes (a node
@@ -636,13 +652,13 @@ def _keep_port_forward(
     """
     lock = threading.Lock()
     stopping = threading.Event()
-    current = proc
+    current = forward
     fe = f"{env_cfg['fe_service']}:{_STARROCKS_PORT}"
 
     def supervise() -> None:
-        nonlocal current, output
+        nonlocal current
         while True:
-            current.wait()
+            output = current.wait()
             if stopping.is_set():
                 return
             last = output[-1] if output else "no output"
@@ -652,27 +668,25 @@ def _keep_port_forward(
             with lock:
                 if stopping.is_set():
                     return
-                current, bound, output = _spawn_port_forward(env_cfg, port)
-            outcome = _await_port_forward(current, bound)
+                current = _spawn_port_forward(env_cfg, port)
+            outcome = _await_port_forward(current)
             if outcome == "bound":
                 err_console.print(f"[dim]Port-forward active again: localhost:{port} -> {fe}[/]")
             elif outcome == "timeout":
                 err_console.print(f"[yellow]Port-forward to {fe} did not bind within {_PORT_FORWARD_TIMEOUT}s.[/]")
-            else:
-                current.wait()
-                if any("address already in use" in line for line in output):
-                    err_console.print(
-                        f"[red]Something else took localhost:{port} while the port-forward was down[/] "
-                        "-- stopping, so dbt doesn't connect through it."
-                    )
-                    stopping.set()
-                    _abandon_run()
-                    return
+            elif any("address already in use" in line for line in current.wait()):
+                err_console.print(
+                    f"[red]Something else took localhost:{port} while the port-forward was down[/] "
+                    "-- stopping, so dbt doesn't connect through it."
+                )
+                stopping.set()
+                _abandon_run()
+                return
 
     def stop() -> None:
         stopping.set()
         with lock:
-            current.terminate()
+            current.proc.terminate()
 
     threading.Thread(target=supervise, daemon=True).start()
     return stop
@@ -681,10 +695,10 @@ def _keep_port_forward(
 def _start_port_forward(env_cfg: dict[str, Any], local_port: int | None = None) -> int:
     """Forward a local port to the FE's MySQL port, keep it forwarded, and return the local port."""
     port = _local_port(local_port)
-    proc, bound, output = _spawn_port_forward(env_cfg, port)
-    outcome = _await_port_forward(proc, bound)
+    forward = _spawn_port_forward(env_cfg, port)
+    outcome = _await_port_forward(forward)
     if outcome == "exited":
-        err_console.print(f"[red]kubectl port-forward exited early:[/] {' '.join(output)}")
+        err_console.print(f"[red]kubectl port-forward exited early:[/] {' '.join(forward.wait())}")
         sys.exit(1)
     if outcome == "timeout":
         err_console.print(
@@ -694,7 +708,7 @@ def _start_port_forward(env_cfg: dict[str, Any], local_port: int | None = None) 
         sys.exit(1)
 
     err_console.print(f"[dim]Port-forward active: localhost:{port} -> {env_cfg['fe_service']}:{_STARROCKS_PORT}[/]")
-    atexit.register(_keep_port_forward(env_cfg, port, proc, output))
+    atexit.register(_keep_port_forward(env_cfg, port, forward))
     return port
 
 

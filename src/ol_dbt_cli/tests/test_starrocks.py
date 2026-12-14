@@ -12,6 +12,7 @@ import socket
 import threading
 import time
 import types
+from collections import deque
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -1014,6 +1015,37 @@ def test_run_stops_when_a_replacement_finds_the_port_taken() -> None:
             for child in children:
                 child.kill()
     assert len(argv) == 2, "no further replacement once the port is lost"
+
+
+class _LaggingDeque(deque[str]):
+    """A deque whose appends lag, as the output reader can behind kubectl's exit."""
+
+    def append(self, line: str) -> None:
+        time.sleep(0.5)
+        super().append(line)
+
+
+def test_port_taken_is_seen_when_kubectl_exits_before_its_output_is_read() -> None:
+    argv, popen = _fake_kubectl(_BINDS_THEN_DIES, _PORT_TAKEN)
+    stops: list[Any] = []
+    abandoned = threading.Event()
+    with (
+        patch("ol_dbt_cli.commands.starrocks._local_port", return_value=19031),
+        patch("ol_dbt_cli.commands.starrocks._PORT_FORWARD_RETRY_SECONDS", 0.05),
+        patch("ol_dbt_cli.commands.starrocks.deque", _LaggingDeque),
+        patch("ol_dbt_cli.commands.starrocks.subprocess.Popen", popen),
+        patch("ol_dbt_cli.commands.starrocks.atexit.register", stops.append),
+        patch("ol_dbt_cli.commands.starrocks._abandon_run", abandoned.set),
+    ):
+        try:
+            _start_port_forward(_KUBECTL_ENV)
+            assert abandoned.wait(5)
+        finally:
+            for stop in stops:
+                stop()
+            for child in popen.children:
+                child.kill()
+    assert len(argv) == 2
 
 
 def test_stopped_port_forward_is_not_replaced() -> None:
