@@ -928,6 +928,9 @@ unit_tests:
   overrides:
     macros:
       is_incremental: true
+      # The fixtures carry _airbyte_extracted_at, the column production raw
+      # deduplicates on. QA's is _dlt_load_id.
+      raw_data_lake: production
     vars:
       studentmodulehistory_reprocess_from_id: 100
       studentmodulehistory_reprocess_before_id: 200
@@ -984,6 +987,9 @@ unit_tests:
   overrides:
     macros:
       is_incremental: false
+      # The fixtures carry _airbyte_extracted_at, the column production raw
+      # deduplicates on. QA's is _dlt_load_id.
+      raw_data_lake: production
     vars:
       studentmodulehistory_reprocess_before_id: 200
   given:
