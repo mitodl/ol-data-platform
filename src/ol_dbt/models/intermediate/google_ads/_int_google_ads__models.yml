@@ -661,7 +661,8 @@ models:
     tests:
     - not_null
   - name: match_types
-    description: str, the match-type set, for example Broad; Phrase
+    description: str, the match-type set, for example Broad; Phrase; versions with
+      no positive keyword (null match types) are left out
   - name: segment_clicks
     description: bigint, clicks in the segment
   - name: segment_conversions
