@@ -49,7 +49,6 @@ SUMMARIZE_CHECKPOINT_SCHEMA = {
     "prompt_template_hash": pl.String,
     "idempotency_key": pl.String,
     "summary_failure": pl.String,
-    "turn_pks": pl.String,
 }
 
 # Bounds how many LLM calls a crash can lose (feedback_dagster_asset_spec.md).
@@ -446,7 +445,6 @@ def _identity(row: dict[str, Any]) -> dict[str, Any]:
         "source_slug": row["source_slug"],
         "conversation_ref": row["conversation_ref"],
         "turn_count": row["turn_count"],
-        "turn_pks": row["turn_pks"],
     }
 
 
