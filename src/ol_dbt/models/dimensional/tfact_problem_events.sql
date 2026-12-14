@@ -1,3 +1,9 @@
+{#-
+  Rebuild from staging in event-time ranges with the problem_events_reprocess_before
+  var (see "Incremental bounds" below, and docs/STARROCKS_MIGRATION.md, "Rebuilding
+  the largest models from raw"). A full refresh reads every problem event of every
+  platform in one query.
+-#}
 {{ config(
     materialized='incremental',
     unique_key='problem_attempt_key',
@@ -81,7 +87,23 @@
     generate` and `dbt compile` compile every model, and on a table that has not had
     its full refresh yet, the guard and the source_load_id query would fail them; their
     compiled SQL here only falls back to the event-time bounds.
+
+    problem_events_reprocess_before (a YYYY-MM-DD date, read as UTC midnight) bounds a
+    build above by event time, on every source, so the table can be rebuilt in ranges:
+    a --full-refresh with the first bound, then incremental builds with later ones.
+    Those builds use the event-time watermark for every platform, not the load id, so
+    each reads the events between the platform's stored maximum and its bound, and the
+    stored-row merge below handles attempts that span two ranges as it does in any
+    incremental build. The ISO 8601 text is also bounded a day past the date, so
+    the scan prunes; the bound itself compares instants, because the watermark does.
 -#}
+{%- set reprocess_before = reprocess_date_var('problem_events_reprocess_before') -%}
+{%- if reprocess_before is not none -%}
+    {%- set reprocess_before_ts = from_iso8601_timestamp_nanos("'" ~ reprocess_before ~ "'") -%}
+    {%- set reprocess_text_ceiling = (
+        modules.datetime.date.fromisoformat(reprocess_before) + modules.datetime.timedelta(days=1)
+    ).isoformat() -%}
+{%- endif -%}
 {%- set source_date_floor = {} -%}
 {#- A unit test's {{ this }} is a fixture CTE, not a table run_query can read, so a
     unit test sets the load floor per platform with this var instead. -#}
@@ -113,6 +135,9 @@
             {%- do source_load_floor.update({row[0]: dlt_load_id_floor(row[2])}) -%}
         {%- endif -%}
     {%- endfor -%}
+{%- endif -%}
+{%- if reprocess_before is not none -%}
+    {%- do source_load_floor.clear() -%}
 {%- endif %}
 
 with users as (
@@ -183,6 +208,10 @@ with users as (
             or {{ from_iso8601_timestamp_nanos('tracking_logs.useractivity_timestamp') }} > watermarks.max_ts
         )
         {%- endif %}
+        {%- endif %}
+        {%- if reprocess_before is not none %}
+        and tracking_logs.useractivity_timestamp < '{{ reprocess_text_ceiling }}'
+        and {{ from_iso8601_timestamp_nanos('tracking_logs.useractivity_timestamp') }} < {{ reprocess_before_ts }}
         {%- endif %}
 )
 {%- endfor %}
@@ -321,6 +350,9 @@ with users as (
     left join watermarks on watermarks.platform = sp.platform
     where (watermarks.max_ts is null or sp.event_timestamp > watermarks.max_ts)
     {% endif %}
+    {%- if reprocess_before is not none %}
+    {{ 'and' if is_incremental() else 'where' }} sp.event_timestamp < {{ reprocess_before_ts }}
+    {%- endif %}
 )
 
 , combined_studentmodule as (

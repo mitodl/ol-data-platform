@@ -144,6 +144,35 @@ rebuild in dlt load-id ranges with `raw_load_id_before` and `raw_load_id_from`, 
 the rows stored before them, so they run in load order and a failed one is rerun
 before the next.
 
+The three `stg__*__openedx__courseware_studentmodulehistoryextended` models rebuild
+in `id` ranges with `studentmodulehistory_reprocess_before_id` and
+`studentmodulehistory_reprocess_from_id`, in the same shape as the tracking-log
+ranges: a `--full-refresh` with an upper bound, then incremental runs with both
+bounds, the last with a lower bound only, then a build with no vars. `id` is the
+key the model deduplicates on, so ranges are independent, and every range also
+reads MITx Residential's older `courseware_studentmodulehistory` table, which an
+incremental build otherwise skips. Pick the bounds from `min(id)` and `max(id)` of
+the raw tables.
+
+`tfact_problem_events` rebuilds from staging, so rebuild the staging models it reads
+first. Its ranges are event times: a `--full-refresh` with
+`problem_events_reprocess_before`, then incremental runs with later bounds, each
+reading every platform's events between its stored maximum and the bound. The
+model's own incremental merge joins an attempt's rows across ranges, so the ranges
+run in date order, and a failed one is rerun before the next. The last range needs
+a bound after today (e.g. tomorrow's date), so it reads every event; the build with
+no vars that follows returns the MITx Online, xPRO and Residential sources to their
+load-id watermark:
+
+```bash
+ol-dbt starrocks run ... --select tfact_problem_events \
+    --full-refresh --vars '{problem_events_reprocess_before: "2016-01-01"}'
+ol-dbt starrocks run ... --select tfact_problem_events \
+    --vars '{problem_events_reprocess_before: "2018-01-01"}'
+# ... one run per range, the last bounded after today ...
+ol-dbt starrocks build ... --select tfact_problem_events
+```
+
 ## Trino stays the production engine until M3
 
 Until production consumers move and the Trino build is disabled, every model change

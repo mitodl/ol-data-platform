@@ -85,17 +85,12 @@
         Both bounds are literals on the raw column, not on substr(), so Iceberg
         can skip every raw file whose `time` range lies outside them.
     -#}
-    {%- set after = var('tracking_log_reprocess_from', none) -%}
-    {%- set before = var('tracking_log_reprocess_before', none) -%}
+    {%- set after = reprocess_date_var('tracking_log_reprocess_from') -%}
+    {%- set before = reprocess_date_var('tracking_log_reprocess_before') -%}
     {%- if after is none and before is none -%}
         {%- do return(none) -%}
     {%- endif -%}
-    {%- for name, value in [('tracking_log_reprocess_from', after), ('tracking_log_reprocess_before', before)] -%}
-        {%- if value is not none and not modules.re.fullmatch('[0-9]{4}-[0-9]{2}-[0-9]{2}', value | string) -%}
-            {{ exceptions.raise_compiler_error(name ~ " must be a YYYY-MM-DD date, got: " ~ value) }}
-        {%- endif -%}
-    {%- endfor -%}
-    {%- if after is not none and before is not none and (after | string) >= (before | string) -%}
+    {%- if after is not none and before is not none and after >= before -%}
         {{ exceptions.raise_compiler_error(
             "tracking_log_reprocess_from (" ~ after ~ ") must be before tracking_log_reprocess_before ("
             ~ before ~ ")."
@@ -133,4 +128,21 @@
         {%- do conditions.append(dlt_load_id_window(none, load_column)) -%}
     {%- endif -%}
     {%- do return(conditions | join(' and ')) -%}
+{% endmacro %}
+
+
+{% macro reprocess_date_var(name) %}
+    {#-
+        A range-rebuild var that holds a date: its value as 'YYYY-MM-DD' text, or
+        none when unset. --vars parses an unquoted date as a date, so the value is
+        read as text either way.
+    -#}
+    {%- set value = var(name, none) -%}
+    {%- if value is none -%}
+        {%- do return(none) -%}
+    {%- endif -%}
+    {%- if not modules.re.fullmatch('[0-9]{4}-[0-9]{2}-[0-9]{2}', value | string) -%}
+        {{ exceptions.raise_compiler_error(name ~ " must be a YYYY-MM-DD date, got: " ~ value) }}
+    {%- endif -%}
+    {%- do return(value | string) -%}
 {% endmacro %}

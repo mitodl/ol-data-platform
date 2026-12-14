@@ -918,3 +918,60 @@ unit_tests:
       coursestructure_content_hash: B, coursestructure_retrieved_at: '2026-10-03T00:00:00.000000Z'}
     - {courserun_readable_id: course-v1:MITx+6.002+2026_Spring, coursestructure_block_id: b2,
       coursestructure_content_hash: B, coursestructure_retrieved_at: '2026-10-03T00:00:00.000000Z'}
+- name: test_stg__mitxresidential__openedx__courseware_studentmodulehistoryextended_builds_an_id_range
+  description: >
+    An incremental build with both studentmodulehistory_reprocess vars reads the
+    raw ids in the range from both history tables, in place of the watermark on
+    created, which would read none of them here. Two copies of id 150 keep the
+    newer one.
+  model: stg__mitxresidential__openedx__courseware_studentmodulehistoryextended
+  overrides:
+    macros:
+      is_incremental: true
+    vars:
+      studentmodulehistory_reprocess_from_id: 100
+      studentmodulehistory_reprocess_before_id: 200
+  given:
+  - input: this
+    format: sql
+    rows: |
+      select
+          1 as studentmodulehistoryextended_id
+          , 1 as studentmodule_id
+          , cast(null as varchar) as studentmodule_state_data
+          , cast(null as double) as studentmodule_problem_grade
+          , cast(null as double) as studentmodule_problem_max_grade
+          , timestamp '2030-01-01 00:00:00' as studentmodule_created_on
+  - input: source('ol_warehouse_raw_data','raw__mitx__openedx__mysql__coursewarehistoryextended_studentmodulehistoryextended')
+    format: sql
+    rows: |
+      select
+          150 as id, 1 as student_module_id, 'new' as state, cast(null as double) as grade
+          , cast(null as double) as max_grade, timestamp '2020-01-01 00:00:00' as created
+          , timestamp '2023-01-02 00:00:00' as _airbyte_extracted_at
+      union all
+      select
+          150 as id, 1 as student_module_id, 'old' as state, cast(null as double) as grade
+          , cast(null as double) as max_grade, timestamp '2020-01-01 00:00:00' as created
+          , timestamp '2023-01-01 00:00:00' as _airbyte_extracted_at
+      union all
+      select
+          200 as id, 1 as student_module_id, 'after' as state, cast(null as double) as grade
+          , cast(null as double) as max_grade, timestamp '2020-01-01 00:00:00' as created
+          , timestamp '2023-01-01 00:00:00' as _airbyte_extracted_at
+  - input: source('ol_warehouse_raw_data','raw__mitx__openedx__mysql__courseware_studentmodulehistory')
+    format: sql
+    rows: |
+      select
+          99 as id, 1 as student_module_id, 'before' as state, cast(null as double) as grade
+          , cast(null as double) as max_grade, timestamp '2014-01-01 00:00:00' as created
+          , timestamp '2023-01-01 00:00:00' as _airbyte_extracted_at
+      union all
+      select
+          100 as id, 1 as student_module_id, 'backfill' as state, cast(null as double) as grade
+          , cast(null as double) as max_grade, timestamp '2014-01-01 00:00:00' as created
+          , timestamp '2023-01-01 00:00:00' as _airbyte_extracted_at
+  expect:
+    rows:
+    - {studentmodulehistoryextended_id: 100, studentmodule_state_data: backfill}
+    - {studentmodulehistoryextended_id: 150, studentmodule_state_data: new}
