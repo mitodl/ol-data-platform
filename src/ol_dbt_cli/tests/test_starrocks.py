@@ -885,8 +885,11 @@ def test_port_is_free_false_when_bound() -> None:
 _KUBECTL_ENV = {"eks_context": "ctx", "k8s_namespace": "starrocks", "fe_service": "fe"}
 
 
-def _fake_kubectl(script: str) -> tuple[list[list[str]], Any]:
-    """Popen stand-in that records kubectl's argv and runs ``script`` in its place."""
+def _fake_kubectl(*scripts: str) -> tuple[list[list[str]], Any]:
+    """Popen stand-in that records kubectl's argv and runs ``scripts`` in turn in its place.
+
+    The last script runs for any further start.
+    """
     import subprocess  # noqa: PLC0415
     import sys  # noqa: PLC0415
 
@@ -897,6 +900,7 @@ def _fake_kubectl(script: str) -> tuple[list[list[str]], Any]:
 
     def popen(args: list[str], **kwargs: Any) -> subprocess.Popen[bytes]:
         argv.append(args)
+        script = scripts[min(len(argv), len(scripts)) - 1]
         child = real_popen([sys.executable, "-c", script], **kwargs)  # noqa: S603
         children.append(child)
         return child
@@ -948,25 +952,6 @@ def test_port_forward_fails_when_another_tunnel_answers_on_the_port() -> None:
             _start_port_forward(_KUBECTL_ENV)
 
 
-def _kubectl_runs(*scripts: str) -> tuple[list[list[str]], list[Any], Any]:
-    """Popen stand-in running ``scripts`` in turn for successive kubectl starts, the last one for any further start."""
-    import subprocess  # noqa: PLC0415
-    import sys  # noqa: PLC0415
-
-    argv: list[list[str]] = []
-    children: list[Any] = []
-    real_popen = subprocess.Popen
-
-    def popen(args: list[str], **kwargs: Any) -> subprocess.Popen[bytes]:
-        argv.append(args)
-        script = scripts[min(len(argv), len(scripts)) - 1]
-        child = real_popen([sys.executable, "-c", script], **kwargs)  # noqa: S603
-        children.append(child)
-        return child
-
-    return argv, children, popen
-
-
 _BINDS_THEN_DIES = "import time; print('Forwarding from 127.0.0.1:19031 -> 9030', flush=True); time.sleep(1)"
 _PORT_TAKEN = (
     "import sys; print('Unable to listen on port 19031: bind: address already in use', flush=True); sys.exit(1)"
@@ -983,7 +968,8 @@ def _wait_for(condition: Any, timeout: float = 10) -> None:
 
 def test_port_forward_is_replaced_on_the_same_port_when_its_fe_pod_goes() -> None:
     """An evicted FE pod takes its kubectl with it; dbt's next connection needs a tunnel."""
-    argv, children, popen = _kubectl_runs(_BINDS_THEN_DIES, _BINDS_AND_STAYS)
+    argv, popen = _fake_kubectl(_BINDS_THEN_DIES, _BINDS_AND_STAYS)
+    children = popen.children
     stops: list[Any] = []
     with (
         patch("ol_dbt_cli.commands.starrocks._local_port", return_value=19031),
@@ -1007,7 +993,8 @@ def test_port_forward_is_replaced_on_the_same_port_when_its_fe_pod_goes() -> Non
 
 def test_run_stops_when_a_replacement_finds_the_port_taken() -> None:
     """Another run bound the port while ours was down; dbt must not connect through its tunnel."""
-    argv, children, popen = _kubectl_runs(_BINDS_THEN_DIES, _PORT_TAKEN)
+    argv, popen = _fake_kubectl(_BINDS_THEN_DIES, _PORT_TAKEN)
+    children = popen.children
     stops: list[Any] = []
     abandoned = threading.Event()
     with (
@@ -1030,7 +1017,8 @@ def test_run_stops_when_a_replacement_finds_the_port_taken() -> None:
 
 
 def test_stopped_port_forward_is_not_replaced() -> None:
-    argv, children, popen = _kubectl_runs(_BINDS_AND_STAYS)
+    argv, popen = _fake_kubectl(_BINDS_AND_STAYS)
+    children = popen.children
     stops: list[Any] = []
     with (
         patch("ol_dbt_cli.commands.starrocks._local_port", return_value=19031),
