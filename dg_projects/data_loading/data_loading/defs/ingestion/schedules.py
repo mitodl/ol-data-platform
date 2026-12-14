@@ -1,7 +1,6 @@
 """Schedules for data_loading ingest pipelines."""
 
 import json
-from collections.abc import Callable
 
 import dagster as dg
 from ol_dlt.sources import (
@@ -11,6 +10,7 @@ from ol_dlt.sources import (
     ocw_content,
 )
 from ol_orchestrate.lib.constants import DAGSTER_ENV
+from ol_orchestrate.lib.runs import IN_FLIGHT_RUN_STATUSES, no_run_in_flight
 
 from data_loading.defs.ingestion.assets import (
     OCW_CONTENT_RUN_TAGS,
@@ -27,7 +27,6 @@ from data_loading.defs.ingestion.assets import (
     xpro_app_assets,
     zendesk_assets,
 )
-from data_loading.defs.ingestion.sensor import IN_FLIGHT_RUN_STATUSES
 
 oll_ingest_schedule = dg.ScheduleDefinition(
     name="oll_ingest_daily_schedule",
@@ -335,28 +334,6 @@ qa_first_app_database_schedules = [
 # high-water mark alone; a window that lands after a later one is not stepped
 # over.
 POSTHOG_SCHEDULE_NAME = "posthog_events_ingest_hourly_schedule"
-
-
-def no_run_in_flight(
-    schedule_name: str,
-) -> Callable[[dg.ScheduleEvaluationContext], bool]:
-    """Return a ``should_execute`` that skips a tick while the last run loads.
-
-    For appending loads whose backlog can outlast the schedule's interval. Two
-    runs starting from the same saved cursor would both load the same files
-    and append them twice.
-    """
-
-    def should_execute(context: dg.ScheduleEvaluationContext) -> bool:
-        return not context.instance.get_run_records(
-            dg.RunsFilter(
-                tags={"dagster/schedule_name": schedule_name},
-                statuses=list(IN_FLIGHT_RUN_STATUSES),
-            ),
-            limit=1,
-        )
-
-    return should_execute
 
 
 # A backlog (the first run, or catching up after the schedule was off) can
