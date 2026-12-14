@@ -2,10 +2,12 @@ with source as (
     select * from {{ source('ol_warehouse_raw_data','raw__global_alumni__bigquery__api_enrollments') }}
 )
 
--- The raw table is loaded using full refresh + appends sync mode.
--- As a result, every sync will create duplicates of already existing data,
+-- The raw table was loaded using full refresh + appends sync mode.
+-- As a result, every sync created duplicates of already existing data,
 -- so we need to deduplicate the data.
-{{ deduplicate_raw_table(raw_table='raw__global_alumni__bigquery__api_enrollments', partition_columns='batch_id, email') }}
+{# The table is frozen (ingestion/inventory/retired.yml), so no unit declares
+   its metadata columns for the inventory to resolve. #}
+{{ deduplicate_raw_table(order_by='_airbyte_extracted_at', partition_columns='batch_id, email') }}
 , cleaned as (
     select
         ---course run

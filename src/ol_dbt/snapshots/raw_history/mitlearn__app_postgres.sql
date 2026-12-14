@@ -5,10 +5,42 @@
     ingestion/inventory/units/mitlearn__app_postgres.yml disagree.
 -#}
 
+{% snapshot snapshot_raw__mitlearn__app__postgres__channels_channel %}
+{{ raw_history_snapshot(
+    'raw__mitlearn__app__postgres__channels_channel',
+    unique_key='id',
+    live=false
+) }}
+{% endsnapshot %}
+
+{% snapshot snapshot_raw__mitlearn__app__postgres__channels_channelunitdetail %}
+{{ raw_history_snapshot(
+    'raw__mitlearn__app__postgres__channels_channelunitdetail',
+    unique_key='channel_id',
+    live=false
+) }}
+{% endsnapshot %}
+
 {% snapshot snapshot_raw__mitlearn__app__postgres__content_feedback_contentfeedback %}
 {{ raw_history_snapshot(
     'raw__mitlearn__app__postgres__content_feedback_contentfeedback',
     unique_key='id',
+    live=false
+) }}
+{% endsnapshot %}
+
+{% snapshot snapshot_raw__mitlearn__app__postgres__learning_resources_learningresourceofferor %}
+{{ raw_history_snapshot(
+    'raw__mitlearn__app__postgres__learning_resources_learningresourceofferor',
+    unique_key='code',
+    live=false
+) }}
+{% endsnapshot %}
+
+{% snapshot snapshot_raw__mitlearn__app__postgres__learning_resources_learningresourceplatform %}
+{{ raw_history_snapshot(
+    'raw__mitlearn__app__postgres__learning_resources_learningresourceplatform',
+    unique_key='code',
     live=false
 ) }}
 {% endsnapshot %}

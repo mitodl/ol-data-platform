@@ -77,8 +77,8 @@ RUN mamba install --yes --quiet "gh=${GH_VERSION}" && \
 COPY gitconfig /etc/gitconfig
 
 # The two ways to publish a notebook: the "Publish notebook…" command in
-# JupyterLab's file browser and command palette, and the `ol-notebook` command
-# in a terminal. The JupyterLab command's server extension calls the publisher
+# JupyterLab (the marimo editor tab's Publish button, the file browser and the
+# command palette), and the `ol-notebook` command in a terminal. The JupyterLab command's server extension calls the publisher
 # through ol-notebook, so ol-notebook goes in the server's own environment, and
 # pip puts its `ol-notebook` script in /opt/conda/bin, first on PATH. The `cli`
 # extra is what that script needs to run. Last, so a change to the extension

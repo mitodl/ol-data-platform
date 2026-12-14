@@ -22,7 +22,7 @@ run, which also carries deletes.
 What is kept out, because the warehouse copy outlives Superset's own retention:
 
     logs.json         Kept only as an allow-list of scalar keys (event name,
-                      chart, dashboard, dataset, download format, timings), and
+                      chart, dashboard, dataset, export format, timings), and
                       a string only up to LOG_JSON_MAX_STRING_LENGTH. Superset
                       logs URL arguments under whatever key the client sends,
                       so an allow-listed key can still carry text.
@@ -121,6 +121,29 @@ LOG_JSON_KEYS = frozenset(
         "dashboard_page_id",
     }
 )
+# GET /api/v1/chart/<pk>/data/ takes its result format and type as URL arguments,
+# so a scripted CSV or Excel export of a saved chart is logged with these. Any
+# request can carry them as URL arguments, so they are kept only on that route's
+# rows, and only when the value is one Superset accepts (ChartDataResultFormat and
+# ChartDataResultType in superset/common/chart_data.py, 6.1.0). Its object_ref is
+# the handler's qualified name; the logs.action column reads ChartDataRestApi.data
+# for it and for the POST route alike.
+CHART_DATA_BY_ID_OBJECT_REF = "ChartDataRestApi.get_data"
+CHART_DATA_BY_ID_LOG_JSON_VALUES: dict[str, frozenset[str]] = {
+    "format": frozenset({"csv", "json", "xlsx"}),
+    "type": frozenset(
+        {
+            "columns",
+            "full",
+            "query",
+            "results",
+            "samples",
+            "timegrains",
+            "post_processed",
+            "drill_detail",
+        }
+    ),
+}
 _SCALAR = (str, int, float, bool)
 # The longest allow-listed value in normal use is a url_rule or an opaque key.
 LOG_JSON_MAX_STRING_LENGTH = 100
@@ -164,7 +187,8 @@ def sanitize_log_json(value: str | None) -> str | None:
     Chart data calls carry the chart and dataset inside nested objects
     (``form_data.slice_id``, ``datasource.id``), so those two are lifted to
     ``form_data_slice_id``, ``datasource_id`` and ``datasource_type``. Nothing
-    else nested is kept.
+    else nested is kept. On a ``GET /api/v1/chart/<pk>/data/`` row the ``format``
+    and ``type`` URL arguments are also kept, when Superset accepts the value.
 
     :param value: The logs.json text, or None.
 
@@ -190,6 +214,11 @@ def sanitize_log_json(value: str | None) -> str | None:
         for key, item in document.items()
         if key in LOG_JSON_KEYS and _keep(item)
     }
+    if document.get("object_ref") == CHART_DATA_BY_ID_OBJECT_REF:
+        for key, accepted in CHART_DATA_BY_ID_LOG_JSON_VALUES.items():
+            item = document.get(key)
+            if isinstance(item, str) and item in accepted:
+                kept[key] = item
     form_data = document.get("form_data")
     if isinstance(form_data, dict) and _keep(form_data.get("slice_id")):
         kept["form_data_slice_id"] = form_data["slice_id"]

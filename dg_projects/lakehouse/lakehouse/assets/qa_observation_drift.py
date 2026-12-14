@@ -37,6 +37,7 @@ from ol_dbt_cli.lib.qa_observation import (
     observation_drift,
     observe_glue,
     observed_tables,
+    uncounted_tables,
 )
 from ol_orchestrate.lib.failures import permanent_failure
 
@@ -66,14 +67,18 @@ def qa_observation_drift(context: AssetExecutionContext) -> Output[dict[str, int
     live = observe_glue(observed_tables(units), committed.glue_database)
     findings = observation_drift(committed, live)
     stale = stale_copies(units, live)
+    uncounted = uncounted_tables(live)
     for line in [*findings, *stale]:
         context.log.warning(line)
+    for line in uncounted:
+        context.log.warning("could not count rows: %s", line)
 
     counts = {
         "tables_observed": len(live.tables),
         "tables_holding_rows": sum(map(holds_rows, live.tables.values())),
         "drifted_tables": len(findings),
         "stale_mirror_tables": len(stale),
+        "uncounted_tables": len(uncounted),
     }
     metadata = {
         **{key: MetadataValue.int(value) for key, value in counts.items()},
@@ -83,6 +88,9 @@ def qa_observation_drift(context: AssetExecutionContext) -> Output[dict[str, int
         ),
         "stale_mirrors": MetadataValue.md(
             "\n".join(f"- {line}" for line in stale) or "No stale mirror copies."
+        ),
+        "uncounted": MetadataValue.md(
+            "\n".join(f"- {line}" for line in uncounted) or "Every table was counted."
         ),
     }
     problems = []

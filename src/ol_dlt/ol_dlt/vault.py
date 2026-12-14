@@ -87,18 +87,24 @@ def _authenticated_client() -> hvac.Client:
     return client
 
 
-def read_kv_secret(mount: str, path: str) -> dict[str, Any]:
-    """Return the data held at a KV-v1 secret.
+def read_kv_secret(mount: str, path: str, *, kv_version: int = 1) -> dict[str, Any]:
+    """Return the data held at a KV secret.
 
     Not cached: a KV secret carries no lease, and a source reads it once per
     run.
 
     Args:
-        mount: KV-v1 mount point, e.g. ``secret-data``.
+        mount: KV mount point, e.g. ``secret-data`` (v1) or ``secret-global``
+            (v2).
         path: Secret path within the mount.
+        kv_version: The mount's KV engine version, 1 or 2.
     """
     client = _authenticated_client()
     try:
+        if kv_version == 2:  # noqa: PLR2004
+            return client.secrets.kv.v2.read_secret_version(
+                path=path, mount_point=mount, raise_on_deleted_version=True
+            )["data"]["data"]
         return client.secrets.kv.v1.read_secret(path=path, mount_point=mount)["data"]
     except hvac.exceptions.Forbidden as exc:
         msg = (

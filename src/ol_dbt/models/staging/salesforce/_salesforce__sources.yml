@@ -11,10 +11,9 @@ sources:
     description: >
       Salesforce opportunity, which is a sale or pending deal.
 
-      WARNING: This source is unreliable. The Salesforce seat license used for the
-      Airbyte integration is periodically revoked to control costs, which causes
-      syncs to fail and leaves data stale. Do not build hard dependencies on this
-      source without confirming the integration is currently active.
+      Frozen history: the Airbyte connection was retired, nothing has loaded this
+      table since 2026-06-16, and none will. The record is the frozen salesforce/api
+      entry in ingestion/inventory/retired.yml.
     columns:
     - name: id
       description: string, globally unique string that identifies an opportunity
@@ -186,10 +185,9 @@ sources:
     description: >
       Salesforce opportunity product line items.
 
-      WARNING: This source is unreliable. The Salesforce seat license used for the
-      Airbyte integration is periodically revoked to control costs, which causes
-      syncs to fail and leaves data stale. Do not build hard dependencies on this
-      source without confirming the integration is currently active.
+      Frozen history: the Airbyte connection was retired, nothing has loaded this
+      table since 2026-06-16, and none will. The record is the frozen salesforce/api
+      entry in ingestion/inventory/retired.yml.
     columns:
     - name: id
       description: string, unique string that identifies this opportunity product

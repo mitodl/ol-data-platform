@@ -1,5 +1,6 @@
 """Freshness policies bounded by data contract SLAs, else the layer default."""
 
+from collections.abc import Mapping
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -7,12 +8,13 @@ from typing import Any
 import pytest
 import yaml
 from dagster import AssetKey, AssetsDefinition, FreshnessPolicy
-from dagster_dbt import dbt_assets
+from dagster_dbt import DagsterDbtTranslator, dbt_assets
 from lakehouse.lib import contract_freshness
 from lakehouse.lib.contract_freshness import (
     CONTRACTS_FALLBACK,
     contract_freshness_bounds,
     dbt_model_key_lookup,
+    default_policy_keys,
     find_contracts_dir,
     with_freshness_policies,
 )
@@ -267,3 +269,124 @@ class TestContractsDir:
 
         with pytest.raises(FileNotFoundError, match="default freshness policy"):
             find_contracts_dir()
+
+
+class _LayerTranslator(DagsterDbtTranslator):
+    """Key nodes by (schema, name), as the lakehouse keys dbt models by layer."""
+
+    def get_asset_key(self, dbt_resource_props: Mapping[str, Any]) -> AssetKey:
+        return AssetKey([dbt_resource_props["schema"], dbt_resource_props["name"]])
+
+
+def _lineage_manifest(
+    nodes: dict[str, tuple[str, str, list[str], dict[str, Any]]],
+) -> dict[str, Any]:
+    """Build a manifest from unique_id -> (schema, resource type, parents, meta)."""
+    parent_map: dict[str, list[str]] = {
+        "source.pkg.raw.users": [],
+        **{unique_id: parents for unique_id, (_, _, parents, _) in nodes.items()},
+    }
+    return {
+        "nodes": {
+            unique_id: {
+                "unique_id": unique_id,
+                "name": unique_id.split(".")[-1],
+                "schema": schema,
+                "resource_type": resource_type,
+                "config": {"meta": meta},
+            }
+            for unique_id, (schema, resource_type, _, meta) in nodes.items()
+        },
+        "parent_map": parent_map,
+    }
+
+
+def _default_policy_keys(manifest: dict[str, Any]) -> list[AssetKey]:
+    translator = _LayerTranslator()
+    keys = [translator.get_asset_key(node) for node in manifest["nodes"].values()]
+    return default_policy_keys(
+        keys, manifest, translator, groups={"dimensional", "reporting"}
+    )
+
+
+class TestDefaultPolicyKeys:
+    def test_only_tables_loaded_from_a_source_get_the_default(self) -> None:
+        manifest = _lineage_manifest(
+            {
+                "seed.pkg.platforms": ("seeds", "seed", [], {}),
+                "model.pkg.stg_users": (
+                    "staging",
+                    "model",
+                    ["source.pkg.raw.users"],
+                    {},
+                ),
+                # A source two hops up still counts.
+                "model.pkg.dim_user": (
+                    "dimensional",
+                    "model",
+                    ["model.pkg.stg_users"],
+                    {},
+                ),
+                "snapshot.pkg.snapshot_dim_user": (
+                    "dimensional",
+                    "snapshot",
+                    ["model.pkg.dim_user"],
+                    {},
+                ),
+                # Constant SQL and seed-only models: nothing upstream ever changes.
+                "model.pkg.dim_date": ("dimensional", "model", [], {}),
+                "model.pkg.dim_platform": (
+                    "dimensional",
+                    "model",
+                    ["seed.pkg.platforms"],
+                    {},
+                ),
+                "model.pkg.platform_report": (
+                    "reporting",
+                    "model",
+                    ["model.pkg.dim_platform"],
+                    {},
+                ),
+            }
+        )
+
+        assert _default_policy_keys(manifest) == [
+            AssetKey(["dimensional", "dim_user"]),
+            AssetKey(["dimensional", "snapshot_dim_user"]),
+        ]
+
+    def test_meta_opt_out_drops_a_model_with_a_source(self) -> None:
+        manifest = _lineage_manifest(
+            {
+                "model.pkg.dim_concept": (
+                    "dimensional",
+                    "model",
+                    ["source.pkg.raw.users"],
+                    {"freshness_policy": False},
+                ),
+                "model.pkg.dim_user": (
+                    "dimensional",
+                    "model",
+                    ["source.pkg.raw.users"],
+                    {"freshness_policy": True},
+                ),
+            }
+        )
+
+        assert _default_policy_keys(manifest) == [AssetKey(["dimensional", "dim_user"])]
+
+    def test_a_quoted_opt_out_is_refused(self) -> None:
+        # "false" is truthy; ignoring it would leave the policy on without a word.
+        manifest = _lineage_manifest(
+            {
+                "model.pkg.dim_concept": (
+                    "dimensional",
+                    "model",
+                    ["source.pkg.raw.users"],
+                    {"freshness_policy": "false"},
+                ),
+            }
+        )
+
+        with pytest.raises(ValueError, match=r"dimensional/dim_concept"):
+            _default_policy_keys(manifest)

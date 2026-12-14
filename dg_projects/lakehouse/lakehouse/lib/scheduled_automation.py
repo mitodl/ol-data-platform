@@ -129,17 +129,19 @@ SCHEDULE_ENVIRONMENTS: Mapping[str, frozenset[str]] = {
     # decided by ICEBERG_DBT_LAYER_ORPHAN_FILES_DELETE_ENVIRONMENTS (today QA
     # and production). Never dev.
     "iceberg_dbt_layer_orphan_files_weekly": frozenset({"qa", "production"}),
-    # `dbt docs generate` for OpenMetadata. Its JOB is the one that demonstrably
-    # ran from QA against production -- by hand, not on this cron (see above).
-    # Production-only here, but note that leaves the path that actually fired
-    # open: dbt_docs_artifacts_job is registered in `jobs` in every environment
-    # and stays one click away, which is also what a deliberate QA run under
-    # step 8 needs.
-    "dbt_docs_artifacts_daily": frozenset({"production"}),
+    # `dbt docs generate` for OpenMetadata. Its JOB is the one that ran from QA
+    # against production (see above), until #2508 fixed its target. A QA launch
+    # now describes QA: run 9a0d644c (2026-12-09) uploaded a manifest of
+    # ol_warehouse_qa_* schemas. QA's OpenMetadata takes descriptions, owners
+    # and tiers for its Data Lake service from this upload, and with hand
+    # launches as the only writer it went from 2026-08-28 to 2026-12-09
+    # without one.
+    "dbt_docs_artifacts_daily": frozenset({"qa", "production"}),
     # `dbt source freshness`, publishing sources.json for OpenMetadata.
-    # Production-only for the same reason as the docs schedule above: it reports
-    # on the production sources. Its job is likewise registered in `jobs` in
-    # every environment, so a deliberate run elsewhere stays possible.
+    # Production-only. Since #2508 a QA run would report QA's raw sources;
+    # whether QA's OpenMetadata should carry that is not decided here. Its job
+    # is registered in `jobs` in every environment, as the docs job is, so a
+    # deliberate run elsewhere stays possible.
     "dbt_source_freshness_daily": frozenset({"production"}),
     # The only execution path for the PostHog staging model: it is fed by a dlt
     # source, so no sync_and_stage_* job covers it, and the automation sensor
