@@ -115,6 +115,10 @@ select
     ) as course_image_alt
     , {{ json_extract_scalar('course_data_json', "'$.course_image_metadata.description'") }}
         as course_image_description
+    -- Newer courses keep the caption here and leave the description above empty. It can hold
+    -- Hugo resource_link shortcodes.
+    , nullif({{ json_extract_scalar('course_data_json', "'$.course_image_metadata.image_metadata.caption'") }}, '')
+        as course_image_caption
     -- OCW publishes a JSON boolean. Learn reads it for its Python truth, so the
     -- string "false" would hide the download there; here only true or "true" does.
     , coalesce(lower(hide_download_json) in ('true', '"true"'), false) as course_hides_download

@@ -39,7 +39,7 @@
                         {%- endif %}
                         , _source_file desc
                 ) as file_rank
-            from {{ relation }}
+            from {{ relation }} as file_rows
             group by source_system, course_id, _source_file
         ) as course_files
         where file_rank = 1

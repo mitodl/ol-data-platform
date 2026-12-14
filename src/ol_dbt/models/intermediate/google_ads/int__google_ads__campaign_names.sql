@@ -26,12 +26,18 @@ with fetched_names as (
 , renamed_from as (
     select
         account_id
-        , cast(regexp_extract(campaign_resource_name, '[0-9]+$') as bigint) as campaign_id
+        , cast({{ regexp_extract_or_null('campaign_resource_name', "'[0-9]+$'") }} as bigint) as campaign_id
         , trim({{ json_query_string('change_old_resource', "'$.campaign.name'") }}) as previous_name
     from {{ ref('stg__google_ads__api__change_events') }}
     where
         change_resource_type = 'CAMPAIGN'
         and concat(',', change_changed_fields, ',') like '%,name,%'
+
+    union all
+
+    -- Renames from before the API change events begin.
+    select account_id, campaign_id, trim(name) as previous_name
+    from {{ ref('google_ads_campaign_renames') }}
 )
 
 select account_id, campaign_id, campaign_name as name, campaign_name as latest_name

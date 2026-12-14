@@ -115,25 +115,45 @@ class OutlineFetchError(Exception):
     """
 
 
+def outline_published_version(
+    fetch_outline: Callable[[], dict[str, str]],
+) -> str | None:
+    """Return the published version from a course outline, or None on a 404.
+
+    The learning_sequences API answers 404 for a course the LMS has no outline
+    for, whether the course is gone or was never published. Either way there
+    is nothing to export. Both the outline sweep and ``course_xml`` read the
+    outline through this, so they agree on what a 404 means.
+
+    :param fetch_outline: Calls the outline endpoint for one course.
+    :returns: The outline's ``published_version``, or None when it 404s.
+    :rtype: str | None
+    :raises httpx.HTTPStatusError: For any other error status.
+    """
+    try:
+        return fetch_outline()["published_version"]
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code == HTTP_NOT_FOUND:
+            return None
+        raise
+
+
 def published_version_of(
     future: "Future[dict[str, str]]", course_run_id: str, log: logging.Logger
 ) -> str | None:
     """Resolve one outline fetch into a published version.
 
-    Returns None when the course no longer exists in the LMS, and raises
+    Returns None when the LMS has no outline for the course, and raises
     OutlineFetchError when the fetch failed for any other reason.
     """
     try:
-        return future.result()["published_version"]
-    except httpx.HTTPStatusError as error:
-        if error.response.status_code == HTTP_NOT_FOUND:
-            log.info("Course outline not found for key %s", course_run_id)
-            return None
-        log.exception("Failed to fetch the course outline for %s", course_run_id)
-        raise OutlineFetchError from error
+        published_version = outline_published_version(future.result)
     except Exception as error:
         log.exception("Failed to fetch the course outline for %s", course_run_id)
         raise OutlineFetchError from error
+    if published_version is None:
+        log.info("Course outline not found for key %s", course_run_id)
+    return published_version
 
 
 def courseware_data_version(facts: Mapping[str, Any]) -> str:
@@ -569,6 +589,40 @@ def _poll_export_status(
         return {"details": f"status request failed: {type(error).__name__}"}
 
 
+def _exportable_version(context: Any, course_key: str) -> str | None:
+    """Return the course's published version, or None when there is nothing to export.
+
+    A course the courses API does not know, and one it knows but whose outline
+    the learning_sequences API does not have, both have nothing to export.
+    QA's end-to-end test course, course-v1:E2E+E2EMXILEOTYW1+e2e, is the
+    second kind, and raising on its 404 outline failed that partition's runs.
+    Either way the last export, if there is one, stands.
+
+    :param context: The ``course_xml`` execution context.
+    :param course_key: The course being exported.
+    :returns: The published version from the course outline, or None.
+    :rtype: str | None
+    :raises ValueError: When the courses API answers with any other error status.
+    """
+    client = context.resources.openedx.client
+    course_status = client.check_course_status(course_key)
+    if course_status in {None, HTTP_NOT_FOUND}:
+        context.log.info("Course %s not found in the Open edX platform.", course_key)
+        return None
+    if course_status != HTTP_SUCCESS:
+        err_msg = f"Unexpected course status: {course_status} for course: {course_key}"
+        raise ValueError(err_msg)
+    published_version = outline_published_version(
+        lambda: client.get_course_outline(course_key)
+    )
+    if published_version is None:
+        context.log.info(
+            "Course %s has no published outline, so there is nothing to export.",
+            course_key,
+        )
+    return published_version
+
+
 @asset(
     automation_condition=upstream_or_code_changes(),
     description=(
@@ -593,16 +647,10 @@ def _poll_export_status(
 def course_xml(context: AssetExecutionContext):
     with retry_transient_errors():
         course_key = context.partition_key
-        course_status = context.resources.openedx.client.check_course_status(course_key)
-        # if the course is found, trigger the XML export
-        if course_status == HTTP_SUCCESS:
-            # Read before the export is triggered so the version recorded below is
-            # the one this archive reflects, not one published while it ran. The
-            # upstream observation is what got us here, so this lookup is known to
-            # have just succeeded for this course.
-            published_version = context.resources.openedx.client.get_course_outline(
-                course_key
-            )["published_version"]
+        # Read before the export is triggered so the version recorded below is the
+        # one this archive reflects, not one published while it ran.
+        published_version = _exportable_version(context, course_key)
+        if published_version is not None:
             exported_courses = context.resources.openedx.client.export_courses(
                 course_ids=[course_key],
             )
@@ -713,18 +761,6 @@ def course_xml(context: AssetExecutionContext):
                     "courseware_published_version": published_version,
                 },
             )
-        # if the course is not found, refer to the last successful materialization
-        elif course_status in {None, HTTP_NOT_FOUND}:
-            context.log.info(
-                "Course %s not found in the Open edX platform.", course_key
-            )
-        # if the course status query results in some other error, raise an exception
-        else:
-            err_msg = (
-                f"Unexpected course status: {course_status} for course: {course_key}"
-            )
-            context.log.exception(err_msg)
-            raise ValueError(err_msg)
 
 
 @multi_asset(

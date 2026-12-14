@@ -41,8 +41,10 @@ vars:
     ol_data_lake_production: "s3://ol-data-lake-staging-production/processed"
     ol_data_lake_ci: "s3://ol-data-lake-staging-ci/processed"
     ol_data_lake_local: "s3://ol-data-lake-local/warehouse"
-  # Targets whose builds apply the grants config (macro apply_grants).
-  grant_targets: ["production", "starrocks_production_lake"]
+  # Targets whose builds apply the grants config (macro apply_grants). The QA
+  # lake build applies them too, so the StarRocks grant step runs on a full
+  # scheduled build before production's.
+  grant_targets: ["production", "starrocks_qa_lake", "starrocks_production_lake"]
   # The roles each engine's grants may name; each engine drops the others
   # (macro engine_grant_config). On StarRocks these are the layer-scoped
   # governance roles of ol-infrastructure's data_lake_access. Every other role
@@ -55,6 +57,14 @@ vars:
       "production_analyst", "read_only_production"]
     starrocks: ["ol_data_analyst", "ol_business_analyst", "ol_commerce_operations",
       "ol_researcher", "ol_instructor", "ol_learner_support"]
+  # The Gravitino catalog over the same lake as each Glue catalog dbt builds in.
+  # The roles in grant_roles.starrocks are to read the lake only through it, so
+  # StarRocks applies the grants config there and not on the build catalog
+  # (macro starrocks__apply_grants). ol-infrastructure substructure/starrocks
+  # gravitino_catalog.catalog_name gives the names.
+  governed_catalogs:
+    ol_data_lake_qa: "ol_governed_lake_qa"
+    ol_data_lake_production: "ol_governed_lake_production"
 
   open_learning:
     platforms: ["Bootcamps", "xPro", "xPRO Emeritus", "xPRO Global Alumni", "MITx\
@@ -160,6 +170,21 @@ models:
         openmetadata:
           owner: data-platform
           tier: Tier.Tier4
+      # Superset's own users and what they did in Superset are for the data platform
+      # team. ol-infrastructure grants the analyst roles whole layer databases
+      # (lib/data_lake_access.py GOVERNANCE_LAYER_ACCESS), which a per-table grant
+      # can't narrow, so these models, and the Superset dimensional and reporting
+      # ones, are built into a schema of their own that no governance role is
+      # granted. No role is granted select or writes on them either. That leaves
+      # accountadmin and ol_platform_admin on Galaxy, plus ol_data_engineer, which
+      # reads the whole catalog on both engines.
+      superset:
+        +schema: platform_usage
+        +grants:
+          select: []
+          insert: []
+          update: []
+          delete: []
     migration:
       +materialized: table
       +schema: migration
@@ -186,6 +211,14 @@ models:
           snapshot_retention_days: 14
           optimize_after_every_n_runs: 1
           analyze_after_every_n_runs: 7
+      # Same schema and grants as staging/superset.
+      superset:
+        +schema: platform_usage
+        +grants:
+          select: []
+          insert: []
+          update: []
+          delete: []
     intermediate:
       +materialized: table
       +schema: intermediate
@@ -221,6 +254,14 @@ models:
         openmetadata:
           owner: data-platform
           tier: Tier.Tier2
+      # Same schema and grants as staging/superset.
+      superset:
+        +schema: platform_usage
+        +grants:
+          select: []
+          insert: []
+          update: []
+          delete: []
     integrations:
       +materialized: table
       +schema: integrations

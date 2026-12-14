@@ -1432,6 +1432,10 @@ def reconcile_warehouse(
     """
     owners = tables_by_raw_name(units)
     keysets = keyset_raw_tables(units)
+    # Glue stores table names lowercased, while some inventory names (salesforce)
+    # are mixed case, so each warehouse name is read back in the inventory's spelling.
+    spelling = {name.lower(): name for name in set(owners) | frozen | retired | keysets}
+    warehouse_tables = {spelling.get(name.lower(), name) for name in warehouse_tables}
     result = reconcile_tables(set(owners), warehouse_tables - frozen - keysets)
 
     for raw_table in sorted(frozen - warehouse_tables):

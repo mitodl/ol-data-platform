@@ -17,10 +17,11 @@ from dagster_postgres.utils import (
 )
 from sqlalchemy import event, inspect
 
-# The OTel sqlalchemy instrumentation labels db.client.connections.usage with
-# the pool's logging_name, falling back to driver://host:port/db. All three
-# storages share one URL, so without a name their pools merge into one series
-# and pool_size can't be sized per storage from it.
+# The OTel sqlalchemy instrumentation sets db.client.connection.count's
+# db.client.connection.pool.name attribute to the pool's logging_name, falling
+# back to driver://host:port/db. All three storages share one URL, so without a
+# name their pools merge into one series and pool_size can't be sized per
+# storage from it.
 POOL_LOGGING_NAME = "dagster-schedule-storage"
 
 

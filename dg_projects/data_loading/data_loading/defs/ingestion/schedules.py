@@ -1,7 +1,6 @@
 """Schedules for data_loading ingest pipelines."""
 
 import json
-from collections.abc import Callable
 
 import dagster as dg
 from ol_dlt.sources import (
@@ -11,20 +10,23 @@ from ol_dlt.sources import (
     ocw_content,
 )
 from ol_orchestrate.lib.constants import DAGSTER_ENV
+from ol_orchestrate.lib.runs import IN_FLIGHT_RUN_STATUSES, no_run_in_flight
 
 from data_loading.defs.ingestion.assets import (
     OCW_CONTENT_RUN_TAGS,
     TRACKING_LOGS_DEPLOYMENTS,
     ga4_events_assets,
     google_ads_assets,
+    hubspot_assets,
+    mailgun_assets,
     mitxonline_app_assets,
     qa_first_app_database_assets,
     search_console_assets,
     superset_app_assets,
     tracking_logs_table,
     xpro_app_assets,
+    zendesk_assets,
 )
-from data_loading.defs.ingestion.sensor import IN_FLIGHT_RUN_STATUSES
 
 oll_ingest_schedule = dg.ScheduleDefinition(
     name="oll_ingest_daily_schedule",
@@ -220,13 +222,78 @@ xpro_app_ingest_schedule = (
         # Selected by definition, not by the "xpro" group, which the xPro
         # course structure blocks share.
         target=dg.AssetSelection.assets(xpro_app_assets),
-        # Every six hours, matching the Airbyte connection this replaces
-        # (inventory unit xpro/app_postgres, sync_interval_hours: 6). Offset from
-        # the MITx Online load at :20 so the two do not start together.
+        # Every six hours, the cadence of the Airbyte connection this replaced.
+        # Offset from the MITx Online load at :20 so the two do not start
+        # together. No default_status: it deploys stopped, and the production
+        # cutover starts it after the first hand-run load is compared.
         cron_schedule="40 */6 * * *",
         execution_timezone="Etc/UTC",
     )
     if xpro_app_assets
+    else None
+)
+# Defined only where the assets are (see MAILGUN_DLT_ENVIRONMENTS). Daily (every
+# 24 hours), the cadence of the deleted Airbyte connection that loaded the unit
+# before the dlt cutover.
+# No default_status: it deploys stopped, and the production cutover starts it
+# after the first hand-run load is compared with the Airbyte archive.
+mailgun_ingest_schedule = (
+    dg.ScheduleDefinition(
+        name="mailgun_ingest_schedule",
+        target=dg.AssetSelection.assets(mailgun_assets),
+        cron_schedule="40 5 * * *",
+        execution_timezone="Etc/UTC",
+    )
+    if mailgun_assets
+    else None
+)
+# Defined only where the assets are (see HUBSPOT_DLT_ENVIRONMENTS). Daily, the
+# cadence the retired Airbyte HubSpot connections ran at.
+# No default_status: each deploys stopped, and is started once its portal's
+# first hand-run load has succeeded.
+HUBSPOT_CRONS = {"mitxonline": "10 6 * * *", "xpro": "40 6 * * *"}
+# A daily load is a day's changes, but a load whose dlt state is lost reads the
+# whole portal again. xPRO's first load (687,489 contacts) was killed at a 16Gi
+# limit before the source dropped unset properties, and passed at 48Gi. With
+# one load worker, dlt's Iceberg writer holds one table's load at a time. A run
+# launched from the UI gets the 8Gi default, so launch a full reload with these
+# tags.
+HUBSPOT_RUN_TAGS = {
+    "dagster-k8s/config": json.dumps(
+        {
+            "container_config": {
+                "resources": {
+                    "requests": {"memory": "2Gi"},
+                    "limits": {"memory": "16Gi"},
+                },
+                "env": [{"name": "LOAD__WORKERS", "value": "1"}],
+            }
+        }
+    ),
+}
+hubspot_ingest_schedules = [
+    dg.ScheduleDefinition(
+        name=f"hubspot_{deployment}_ingest_schedule",
+        target=dg.AssetSelection.assets(assets),
+        cron_schedule=HUBSPOT_CRONS[deployment],
+        execution_timezone="Etc/UTC",
+        tags=HUBSPOT_RUN_TAGS,
+    )
+    for deployment, assets in hubspot_assets.items()
+]
+# Defined only where the assets are (see ZENDESK_DLT_ENVIRONMENTS). Daily, the
+# cadence of the Airbyte connection "Zendesk Support → S3 Data Lake" (inventory
+# unit zendesk/api, synced every 24 hours), offset from the Mailgun load. It
+# deploys stopped, and the production cutover starts it after the first
+# hand-run load is compared with the Airbyte archive.
+zendesk_ingest_schedule = (
+    dg.ScheduleDefinition(
+        name="zendesk_ingest_schedule",
+        target=dg.AssetSelection.assets(zendesk_assets),
+        cron_schedule="50 5 * * *",
+        execution_timezone="Etc/UTC",
+    )
+    if zendesk_assets
     else None
 )
 # The cadence of each unit's production Airbyte connection (inventory
@@ -267,28 +334,6 @@ qa_first_app_database_schedules = [
 # high-water mark alone; a window that lands after a later one is not stepped
 # over.
 POSTHOG_SCHEDULE_NAME = "posthog_events_ingest_hourly_schedule"
-
-
-def no_run_in_flight(
-    schedule_name: str,
-) -> Callable[[dg.ScheduleEvaluationContext], bool]:
-    """Return a ``should_execute`` that skips a tick while the last run loads.
-
-    For appending loads whose backlog can outlast the schedule's interval. Two
-    runs starting from the same saved cursor would both load the same files
-    and append them twice.
-    """
-
-    def should_execute(context: dg.ScheduleEvaluationContext) -> bool:
-        return not context.instance.get_run_records(
-            dg.RunsFilter(
-                tags={"dagster/schedule_name": schedule_name},
-                statuses=list(IN_FLIGHT_RUN_STATUSES),
-            ),
-            limit=1,
-        )
-
-    return should_execute
 
 
 # A backlog (the first run, or catching up after the schedule was off) can
@@ -597,6 +642,9 @@ defs = dg.Definitions(
         *([superset_app_ingest_schedule] if superset_app_ingest_schedule else []),
         *([mitxonline_app_ingest_schedule] if mitxonline_app_ingest_schedule else []),
         *([xpro_app_ingest_schedule] if xpro_app_ingest_schedule else []),
+        *([mailgun_ingest_schedule] if mailgun_ingest_schedule else []),
+        *hubspot_ingest_schedules,
+        *([zendesk_ingest_schedule] if zendesk_ingest_schedule else []),
         *qa_first_app_database_schedules,
         # posthog/s3 and canvas/s3 are `qa: omit` and edxorg/program_reports
         # is `qa: mirror`, and all three read production's landing zone, which

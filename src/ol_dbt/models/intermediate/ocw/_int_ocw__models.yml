@@ -463,6 +463,9 @@ models:
     description: str, alt text of the course image
   - name: course_image_description
     description: str, description of the course image
+  - name: course_image_caption
+    description: str, the caption shown under the course image (course_image_metadata.image_metadata.caption),
+      or null when empty. May hold Hugo resource_link shortcodes.
   - name: course_hides_download
     description: boolean, whether OCW hides the course's download link
   - name: course_published_on

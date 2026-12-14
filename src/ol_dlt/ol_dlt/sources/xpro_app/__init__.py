@@ -1,7 +1,8 @@
 """xPro application-database ingestion via dlt.
 
-Loads the xPro app database the way ``mitxonline_app`` loads MITx Online's, so
-QA raw holds data from the QA xPro app (RFC 12711). 83 ``qa_branches``
+Loads the xPro app database the way ``mitxonline_app`` loads MITx Online's, in
+every environment since the production cutover. It was built so QA raw holds
+data from the QA xPro app (RFC 12711). 83 ``qa_branches``
 declarations name ``xpro/app_postgres``, and before this the QA copy was an
 Airbyte load last written in 2025-02 (24 tables) and 2026-06 (159).
 
@@ -12,10 +13,10 @@ The database read follows the deployment: QA Dagster reads the QA xPro
 database, production reads production, and local development reads the ``xpro``
 database in the local-dev CloudNativePG cluster (see ``ol_dlt.database``).
 
-Scope is the 55 tables a dbt model reads: the ones the inventory unit
+Scope is the tables a dbt model reads: the ones the inventory unit
 ``xpro/app_postgres`` marks ``modeled: true``. The production Airbyte
-connection ``xPro Production App DB → S3 Data Lake`` syncs 178, and the other
-123 are deliberately left out. Nothing reads them, and they include
+connection ``xPro Production App DB → S3 Data Lake`` that this replaced synced
+178, and the rest are deliberately left out. Nothing reads them, and they include
 ``django_session``, the ``oauth2_provider_*`` token tables and the
 ``social_auth_*`` tables, which are credential material. A table that gains a
 dbt model gets ``modeled: true`` in the unit and a line here, and
@@ -25,12 +26,12 @@ Every table is loaded with ``write_disposition="replace"``; none declares a
 ``cursor_column``, for the reasons ``mitxonline_app`` gives: Django's
 ``auto_now`` does not fire on ``queryset.update()``, the Wagtail page subclasses
 carry no timestamp, and replace is the only disposition that propagates a
-source delete. It is affordable: the 55 tables were 2,493,174 rows in production
-raw on 2026-10-06 (Athena), the largest being ``ecommerce_couponeligibility`` at
-1,135,726.
+source delete. It is affordable: the 55 tables it covered then were 2,493,174
+rows in production raw on 2026-10-06 (Athena), the largest being
+``ecommerce_couponeligibility`` at 1,135,726.
 
-``users_user.password`` is excluded. It is a Django PBKDF2 hash, the Airbyte
-load lands it in the warehouse, and no dbt model selects it.
+``users_user.password`` is excluded. It is a Django PBKDF2 hash, which the
+Airbyte load landed in the warehouse, and no dbt model selects it.
 
 Run standalone against local-dev (port-forward the CNPG cluster first):
     kubectl port-forward -n local-infra svc/local-pg-rw 5432:5432
@@ -61,6 +62,7 @@ XPRO_APP_SPEC = DatabaseSourceSpec(
         DatabaseTable(name="b2b_ecommerce_b2breceipt", primary_key="id"),
         # --- CMS: Wagtail page subclasses --------------------------------------
         DatabaseTable(name="cms_certificatepage", primary_key="page_ptr_id"),
+        DatabaseTable(name="cms_courseoverviewpage", primary_key="page_ptr_id"),
         DatabaseTable(name="cms_coursepage", primary_key="page_ptr_id"),
         DatabaseTable(name="cms_coursepage_topics", primary_key="id"),
         DatabaseTable(name="cms_coursesinprogrampage", primary_key="page_ptr_id"),
@@ -68,8 +70,12 @@ XPRO_APP_SPEC = DatabaseSourceSpec(
         DatabaseTable(name="cms_externalcoursepage_topics", primary_key="id"),
         DatabaseTable(name="cms_externalprogrampage", primary_key="page_ptr_id"),
         DatabaseTable(name="cms_facultymemberspage", primary_key="page_ptr_id"),
+        DatabaseTable(name="cms_learningoutcomespage", primary_key="page_ptr_id"),
+        DatabaseTable(name="cms_learningtechniquespage", primary_key="page_ptr_id"),
         DatabaseTable(name="cms_programpage", primary_key="page_ptr_id"),
         DatabaseTable(name="cms_signatorypage", primary_key="page_ptr_id"),
+        DatabaseTable(name="cms_usertestimonialspage", primary_key="page_ptr_id"),
+        DatabaseTable(name="cms_whoshouldenrollpage", primary_key="page_ptr_id"),
         # --- courses: catalog, runs, enrollments, grades, certificates ---------
         DatabaseTable(name="courses_course", primary_key="id"),
         DatabaseTable(name="courses_courserun", primary_key="id"),
@@ -120,6 +126,7 @@ XPRO_APP_SPEC = DatabaseSourceSpec(
         ),
         # --- Wagtail core ------------------------------------------------------
         DatabaseTable(name="wagtailcore_page", primary_key="id"),
+        DatabaseTable(name="wagtailcore_revision", primary_key="id"),
         DatabaseTable(name="wagtailimages_image", primary_key="id"),
     ),
 )

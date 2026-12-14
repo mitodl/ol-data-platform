@@ -9,7 +9,7 @@
 {{ raw_history_snapshot(
     'raw__micromasters__app__postgres__auth_user',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -17,7 +17,7 @@
 {{ raw_history_snapshot(
     'raw__micromasters__app__postgres__cms_programpage',
     unique_key='page_ptr_id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -25,7 +25,7 @@
 {{ raw_history_snapshot(
     'raw__micromasters__app__postgres__courses_course',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -33,7 +33,7 @@
 {{ raw_history_snapshot(
     'raw__micromasters__app__postgres__courses_courserun',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -41,7 +41,7 @@
 {{ raw_history_snapshot(
     'raw__micromasters__app__postgres__courses_electivecourse',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -49,7 +49,7 @@
 {{ raw_history_snapshot(
     'raw__micromasters__app__postgres__courses_electivesset',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -57,7 +57,7 @@
 {{ raw_history_snapshot(
     'raw__micromasters__app__postgres__courses_program',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -65,7 +65,7 @@
 {{ raw_history_snapshot(
     'raw__micromasters__app__postgres__dashboard_programenrollment',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -73,7 +73,7 @@
 {{ raw_history_snapshot(
     'raw__micromasters__app__postgres__django_content_type',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -81,7 +81,7 @@
 {{ raw_history_snapshot(
     'raw__micromasters__app__postgres__ecommerce_coupon',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -89,7 +89,7 @@
 {{ raw_history_snapshot(
     'raw__micromasters__app__postgres__ecommerce_couponinvoice',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -97,7 +97,7 @@
 {{ raw_history_snapshot(
     'raw__micromasters__app__postgres__ecommerce_line',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -105,7 +105,7 @@
 {{ raw_history_snapshot(
     'raw__micromasters__app__postgres__ecommerce_order',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -113,7 +113,7 @@
 {{ raw_history_snapshot(
     'raw__micromasters__app__postgres__ecommerce_receipt',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -121,7 +121,7 @@
 {{ raw_history_snapshot(
     'raw__micromasters__app__postgres__ecommerce_redeemedcoupon',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -129,7 +129,7 @@
 {{ raw_history_snapshot(
     'raw__micromasters__app__postgres__ecommerce_usercoupon',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -137,7 +137,7 @@
 {{ raw_history_snapshot(
     'raw__micromasters__app__postgres__exams_examrun',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -145,7 +145,7 @@
 {{ raw_history_snapshot(
     'raw__micromasters__app__postgres__grades_combinedfinalgrade',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -153,7 +153,7 @@
 {{ raw_history_snapshot(
     'raw__micromasters__app__postgres__grades_finalgrade',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -161,7 +161,7 @@
 {{ raw_history_snapshot(
     'raw__micromasters__app__postgres__grades_micromasterscoursecertificate',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -169,7 +169,7 @@
 {{ raw_history_snapshot(
     'raw__micromasters__app__postgres__grades_micromastersprogramcertificate',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -177,7 +177,7 @@
 {{ raw_history_snapshot(
     'raw__micromasters__app__postgres__grades_proctoredexamgrade',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -185,7 +185,7 @@
 {{ raw_history_snapshot(
     'raw__micromasters__app__postgres__profiles_education',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -193,7 +193,7 @@
 {{ raw_history_snapshot(
     'raw__micromasters__app__postgres__profiles_employment',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -201,7 +201,7 @@
 {{ raw_history_snapshot(
     'raw__micromasters__app__postgres__profiles_profile',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -209,7 +209,7 @@
 {{ raw_history_snapshot(
     'raw__micromasters__app__postgres__roles_role',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -218,7 +218,7 @@
     'raw__micromasters__app__postgres__social_auth_usersocialauth',
     unique_key='id',
     exclude_columns=['extra_data'],
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -226,7 +226,7 @@
 {{ raw_history_snapshot(
     'raw__micromasters__app__postgres__wagtailcore_page',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -234,6 +234,6 @@
 {{ raw_history_snapshot(
     'raw__micromasters__app__postgres__wagtailimages_image',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}

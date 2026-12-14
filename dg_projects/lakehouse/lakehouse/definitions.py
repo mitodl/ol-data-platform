@@ -32,6 +32,7 @@ from ol_dbt_cli.lib.data_contracts import load_contracts
 from ol_dbt_cli.lib.inventory import load_units, render_dagster_intervals
 from ol_orchestrate.lib.constants import DAGSTER_ENV, VAULT_ADDRESS
 from ol_orchestrate.lib.failures import with_failure_hooks
+from ol_orchestrate.lib.runs import no_run_in_flight
 from ol_orchestrate.lib.sentry import init_sentry
 from ol_orchestrate.lib.utils import authenticate_vault, unauthenticated_vault
 from ol_orchestrate.resources.api_client_factory import ApiClientFactory
@@ -99,6 +100,7 @@ from lakehouse.lib.automation_targets import (
 from lakehouse.lib.contract_freshness import (
     contract_freshness_bounds,
     dbt_model_key_lookup,
+    default_policy_keys,
     find_contracts_dir,
     with_freshness_policies,
 )
@@ -404,7 +406,8 @@ superset_opt_in_layers = {"dimensional"}
 # applied to every dbt asset: staging and intermediate models are refreshed on
 # their own cadences and would generate far more noise than signal. The
 # FreshnessDaemon evaluates them; freshness_failure_sensor (delivery) posts each
-# asset that turns FAIL to Slack.
+# asset that turns FAIL to Slack. default_policy_keys leaves out the tables in
+# these groups that are not rebuilt on a schedule.
 FRESHNESS_POLICY_GROUPS = {"mart", "reporting", "dimensional"}
 
 # 26 hours against the 24-hour default sync cadence: a nightly build that runs a
@@ -419,9 +422,11 @@ dbt_contract_bounds = contract_freshness_bounds(
 )
 full_dbt_project = with_freshness_policies(
     full_dbt_project,
-    default_keys=[
-        key for key in full_dbt_project.keys if key.path[0] in FRESHNESS_POLICY_GROUPS
-    ],
+    default_keys=default_policy_keys(
+        full_dbt_project.keys,
+        *get_manifest_and_translator_from_dbt_assets([full_dbt_project])[:2],
+        groups=FRESHNESS_POLICY_GROUPS,
+    ),
     default_policy=LAYER_FRESHNESS_POLICY,
     contract_bounds=dbt_contract_bounds,
 )
@@ -571,14 +576,15 @@ iceberg_dbt_layer_orphan_files_schedule = ScheduleDefinition(
 
 # Regenerate dbt docs artifacts (manifest.json + catalog.json) for OpenMetadata
 # once daily. Decoupled from model materialization because catalog generation
-# recompiles the whole project and queries every relation. Default STOPPED; enable
-# in production via the Dagster UI or Terraform after verifying the first run.
+# recompiles the whole project and queries every relation. Default RUNNING so it
+# starts on its first deploy to an environment that registers it (QA); production
+# keeps the state it was switched on with.
 dbt_docs_artifacts_schedule = ScheduleDefinition(
     name="dbt_docs_artifacts_daily",
     job=dbt_docs_artifacts_job,
     cron_schedule="0 4 * * *",
     execution_timezone="UTC",
-    default_status=DefaultScheduleStatus.STOPPED,
+    default_status=DefaultScheduleStatus.RUNNING,
 )
 
 # Builds the tag:starrocks dbt models against StarRocks, then refreshes their
@@ -697,8 +703,9 @@ POSTHOG_STAGING_MODELS = (
     "stg__posthog__learn__s3__search_update_events",
     "stg__posthog__learn__s3__learning_resource_events",
 )
+POSTHOG_STAGING_SCHEDULE_NAME = "posthog_staging_hourly"
 posthog_staging_schedule = ScheduleDefinition(
-    name="posthog_staging_hourly",
+    name=POSTHOG_STAGING_SCHEDULE_NAME,
     job=define_asset_job(
         name="posthog_staging_job",
         # Staging only: dbt_automation_sensor targets their children, so
@@ -712,6 +719,13 @@ posthog_staging_schedule = ScheduleDefinition(
     ),
     cron_schedule="35 * * * *",
     execution_timezone="UTC",
+    # A run takes minutes, but over an hour while the morning staging builds
+    # hold Trino. Two runs of an incremental model then both create its
+    # __dbt_tmp table, and both fail (2026-12-12 and 12-13).
+    should_execute=no_run_in_flight(POSTHOG_STAGING_SCHEDULE_NAME),
+    # Trino ends a query at 240 minutes, so a run still going after that is
+    # hung, and it would otherwise hold every tick until the 2-day default.
+    tags={"dagster/max_runtime": str(4 * 60 * 60)},
 )
 
 # Every other staging model whose raw table the inventory assigns to a loader
@@ -809,6 +823,9 @@ non_airbyte_staging_schedules = (
 # which ocw_content_ingest_daily_schedule sweeps in QA from 04:35 (started in
 # QA's UI, since it defaults to STOPPED outside production), joined to QA
 # ocw-studio's published sites, so they hold only the courses both publish.
+# The Open edX content-file views (MITx Online, xPRO, OLL) read the openedx/s3
+# tables QA's openedx location extracts and loads, the largest part of the
+# build.
 learn_integrations_qa_schedule = ScheduleDefinition(
     name="learn_integrations_qa_daily",
     job=define_asset_job(
@@ -895,10 +912,9 @@ resources_dict = {
 if not SKIP_AIRBYTE:
     resources_dict["airbyte"] = airbyte_workspace
 
-# OpenMetadata catalogs production's lake relations. The sensors and schedule
-# these feed are registered in production only, and other environments' manifests
-# name other relations (QA's schemas are ol_warehouse_qa_*, which OpenMetadata
-# does not catalog). The service and database are set per deployment so the
+# The sensors and schedule these feed are registered in production only, so no
+# other environment reads the mapping, and the default database names
+# production's lake. The service and database are set per deployment so the
 # mapping can follow the lake to its new OpenMetadata service; the database fills
 # in for a StarRocks manifest, whose lake nodes name none.
 openmetadata_table_fqns = (
