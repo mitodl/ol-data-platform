@@ -983,6 +983,26 @@
 {%- endmacro %}
 
 
+{#
+    array_concat: the elements of the first array, then those of the second.
+#}
+{% macro array_concat(first, second) -%}
+    {{ adapter.dispatch('array_concat', 'open_learning')(first, second) }}
+{%- endmacro %}
+
+{% macro default__array_concat(first, second) -%}
+    concat({{ first }}, {{ second }})
+{%- endmacro %}
+
+{% macro duckdb__array_concat(first, second) -%}
+    list_concat({{ first }}, {{ second }})
+{%- endmacro %}
+
+{% macro starrocks__array_concat(first, second) -%}
+    array_concat({{ first }}, {{ second }})
+{%- endmacro %}
+
+
 {% macro array_length(array_expr) -%}
     {{ adapter.dispatch('array_length', 'open_learning')(array_expr) }}
 {%- endmacro %}
