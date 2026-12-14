@@ -175,12 +175,22 @@ def _parse_columns(raw_columns: list[Any]) -> dict[str, YamlColumn]:
     return columns
 
 
+class SchemaFileError(ValueError):
+    """A YAML file under the models directory that does not parse."""
+
+
 def _parse_yaml_file(path: Path) -> tuple[list[YamlModel], list[YamlSource]]:
-    """Parse a single _*.yml file and return ``(models, sources)``."""
+    """Parse a single _*.yml file and return ``(models, sources)``.
+
+    :raises SchemaFileError: when the file is not valid YAML. Skipping it would
+        drop every model and source it declares, and the caller would report
+        them as undeclared without naming the file.
+    """
     try:
         raw: dict[str, Any] = load_yaml(path.read_text()) or {}
-    except yaml.YAMLError:
-        return [], []
+    except yaml.YAMLError as error:
+        msg = f"{path}: {error}"
+        raise SchemaFileError(msg) from error
 
     models: list[YamlModel] = []
     models_raw = raw.get("models", [])
@@ -256,6 +266,8 @@ def build_yaml_registry(models_dir: Path) -> YamlRegistry:
     changed but never resolve to a model, so ``validate --changed-only`` would
     skip it. Non-schema YAML is harmless — :func:`_parse_yaml_file` only reads
     ``models:``/``sources:`` keys and yields nothing for anything else.
+
+    :raises SchemaFileError: when a file under *models_dir* is not valid YAML.
     """
     registry = YamlRegistry()
     yaml_paths = sorted({*models_dir.rglob("*.yml"), *models_dir.rglob("*.yaml")})
@@ -287,6 +299,7 @@ def collect_source_table_definitions(models_dir: Path, source_name: str) -> dict
     :param source_name: the source whose tables to collect.
     :returns: each table's definition, keyed by table name.
     :rtype: dict[str, YamlSourceTable]
+    :raises SchemaFileError: when a file under *models_dir* is not valid YAML.
     """
     tables: dict[str, YamlSourceTable] = {}
     for yaml_path in sorted({*models_dir.rglob("*.yml"), *models_dir.rglob("*.yaml")}):

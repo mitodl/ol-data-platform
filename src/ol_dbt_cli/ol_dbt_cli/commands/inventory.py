@@ -72,10 +72,11 @@ from ol_dbt_cli.lib.qa_observation import (
     observe_glue,
     observed_tables,
     render_observation,
+    uncounted_tables,
 )
 from ol_dbt_cli.lib.raw_history import render_history, stale_history_files, write_history_files
 from ol_dbt_cli.lib.validation import Severity, ValidationIssue, ValidationReport
-from ol_dbt_cli.lib.yaml_registry import collect_source_table_definitions, collect_source_tables
+from ol_dbt_cli.lib.yaml_registry import SchemaFileError, collect_source_table_definitions, collect_source_tables
 
 console = Console()
 err_console = Console(stderr=True)
@@ -366,7 +367,7 @@ def history(
             load_units(inventory_dir),
             collect_source_table_definitions(repo_root / "src" / "ol_dbt" / "models", RAW_SOURCE_NAME),
         )
-    except (RenderError, RuntimeError) as error:
+    except (RenderError, RuntimeError, SchemaFileError) as error:
         err_console.print(f"[bold red]{escape(str(error))}")
         sys.exit(1)
 
@@ -668,7 +669,11 @@ def reconcile(
         err_console.print(f"[bold red]dbt project not found at {escape(str(dbt_dir))}. Use --dbt-dir.")
         sys.exit(1)
 
-    dbt_tables = collect_source_tables(dbt_dir / "models", RAW_SOURCE_NAME)
+    try:
+        dbt_tables = collect_source_tables(dbt_dir / "models", RAW_SOURCE_NAME)
+    except SchemaFileError as error:
+        err_console.print(f"[bold red]{escape(str(error))}")
+        sys.exit(1)
     dbt_result = reconcile_dbt(units, dbt_tables, inventory_dir, report)
     retired_entries = load_retired(inventory_dir)
     frozen = frozen_tables(retired_entries)
@@ -1022,8 +1027,13 @@ def observe(
     Writes qa_observation.json, which `ol-dbt validate`'s qa_branch_contract
     check reads to find declared QA branches that are empty or whose mirror is
     stale. CI has no AWS credentials, so the observation is taken here and
-    committed. Needs AWS credentials that can read Glue and the lake's Iceberg
-    metadata.
+    committed. Needs AWS credentials that can read Glue, the lake's Iceberg
+    metadata, and the data and delete files of any table with position deletes,
+    which is counted by a scan.
+
+    A table whose rows can't be counted (e.g. it has equality deletes) is
+    recorded with its error and listed at the end; the contract check reports it
+    as uncounted wherever a declaring model reads it.
 
     Refresh it after QA ingestion or a mirror changes, then run
     `ol-dbt validate --update-qa-baseline` if the refresh changed which gaps exist.
@@ -1037,3 +1047,7 @@ def observe(
         f"[green]Observed {len(observation.tables)} table(s)[/] in {glue_database}, "
         f"{holding} holding rows. Wrote {path}."
     )
+    if uncounted := uncounted_tables(observation):
+        console.print(f"[yellow]Could not count the rows of {len(uncounted)} table(s):[/]")
+        for line in uncounted:
+            console.print(f"  {line}", markup=False)

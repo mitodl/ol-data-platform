@@ -57,6 +57,58 @@ def test_chart_data_keeps_the_chart_dataset_and_format_only() -> None:
     }
 
 
+def test_chart_data_by_id_keeps_its_url_format() -> None:
+    document = {
+        "path": "/api/v1/chart/12/data/",
+        "url_rule": "/api/v1/chart/<int:pk>/data/",
+        "object_ref": "ChartDataRestApi.get_data",
+        "pk": 12,
+        "format": "csv",
+        "type": "full",
+        "form_data": {"adhoc_filters": [{"comparator": "learner@example.com"}]},
+    }
+    kept = json.loads(superset_app.sanitize_log_json(json.dumps(document)) or "")
+    assert kept == {
+        "url_rule": "/api/v1/chart/<int:pk>/data/",
+        "object_ref": "ChartDataRestApi.get_data",
+        "pk": 12,
+        "format": "csv",
+        "type": "full",
+    }
+
+
+def test_url_format_and_type_are_dropped_outside_chart_data() -> None:
+    document = {
+        "object_ref": "DashboardRestApi.get",
+        "event_name": "mount_dashboard",
+        "format": "learner@example.com",
+        "type": "learner@example.com",
+    }
+    kept = json.loads(superset_app.sanitize_log_json(json.dumps(document)) or "")
+    assert kept == {
+        "object_ref": "DashboardRestApi.get",
+        "event_name": "mount_dashboard",
+    }
+
+
+def test_url_format_and_type_are_dropped_on_the_post_chart_data_route() -> None:
+    document = {**CHART_DATA, "format": "csv", "type": "full"}
+    kept = json.loads(superset_app.sanitize_log_json(json.dumps(document)) or "")
+    assert "format" not in kept
+    assert "type" not in kept
+
+
+def test_a_url_format_or_type_superset_does_not_accept_is_dropped() -> None:
+    document = {
+        "object_ref": "ChartDataRestApi.get_data",
+        "pk": 12,
+        "format": "learner@example.com",
+        "type": ["full"],
+    }
+    kept = json.loads(superset_app.sanitize_log_json(json.dumps(document)) or "")
+    assert kept == {"object_ref": "ChartDataRestApi.get_data", "pk": 12}
+
+
 def test_frontend_event_keeps_its_name_and_drops_payloads() -> None:
     event = {
         "event_name": "change_dashboard_filter",

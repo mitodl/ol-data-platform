@@ -1,6 +1,6 @@
 -- Grain: one row per (platform, user, course run, day) with any tracked course activity.
 -- Keyed on user_fk, which organization_administration_report cannot offer: it groups
--- by dim_user.email, a coalesce across a person's accounts that moves when they edit
+-- by dim_user.platform_email, a coalesce across a person's accounts that moves when they edit
 -- it. Rebuilt in full (the dimensional default) rather than incremental because
 -- user_pk can still re-key, and an incremental table would keep old days under the
 -- stale key.

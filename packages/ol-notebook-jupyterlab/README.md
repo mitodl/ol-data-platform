@@ -1,9 +1,10 @@
 # ol-notebook-jupyterlab
 
 Adds "Publish notebook…" to JupyterLab on the data platform JupyterHub
-(images/marimo-jupyterlab): in the file browser's context menu for `.py` files,
-and in the command palette, where it acts on the current tab's file or the file
-selected in the file browser. It asks for the app name, publishes the notebook
+(images/marimo-jupyterlab): as a Publish button on the toolbar of a marimo
+editor tab opened on a file, in the file browser's context menu for `.py` files, and in the
+command palette, where it acts on the current tab's file or the file selected
+in the file browser. It asks for the app name, publishes the notebook
 with the notebook publisher (services/notebook-publisher) and shows progress
 until the app serves, then its URL. The app is served behind MIT Open Learning
 Keycloak login, as `ol-notebook publish` serves it.

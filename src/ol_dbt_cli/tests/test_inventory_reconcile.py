@@ -190,6 +190,16 @@ class TestWarehouseReconciliation:
 
         assert _messages(report, Severity.WARNING) == [f"{FROZEN_TABLE} is frozen but the warehouse does not hold it"]
 
+    def test_glue_lowercased_name_matches_a_mixed_case_inventory_name(self, inventory: Path) -> None:
+        # Glue lowercases every table name; salesforce's inventory names are not.
+        units = load_units(inventory)
+        report = ValidationReport()
+        mixed = "raw__thirdparty__salesforce___destination_v2__Opportunity"
+        result = reconcile_warehouse(units, DECLARED | {mixed.lower()}, report, frozen=frozenset({mixed}))
+
+        assert report.issues == []
+        assert result.observed_not_declared == set()
+
     def test_retired_table_still_in_the_warehouse_is_named_as_retired(self, inventory: Path) -> None:
         # Not unclaimed: the graveyard says what it was. What is left to decide
         # is whether its data goes or stays, which is the entry's `frozen:`.

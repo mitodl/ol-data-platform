@@ -25,8 +25,9 @@ with unioned as (
     from {{ ref('int__feedback__unioned') }}
 )
 
--- dim_user is unique on email but has no test enforcing it; if that changes, this join
--- fans out and feedback_pk's unique test fails, which is the failure we want.
+-- Zendesk tickets carry the email the learner wrote from, so they are matched on the
+-- platform email. dim_user is unique on it; if that changes, this join fans out and
+-- feedback_pk's unique test fails, which is the failure we want.
 , dim_course_run as (
     select courserun_pk, courserun_readable_id, platform
     from {{ ref('dim_course_run') }}
@@ -42,9 +43,9 @@ with unioned as (
 , users_by_email as (
     select
         user_pk
-        , lower(email) as email
+        , lower(platform_email) as email
     from {{ ref('dim_user') }}
-    where email is not null
+    where platform_email is not null
 )
 
 , users_by_global_id as (
