@@ -75,15 +75,17 @@ tables:
     ignore_columns:
     - vote_sum
     - vote_count
-  # body is redacted in QA because some articles are visible only to a user
-  # segment (user_segment_id), which may be agents alone.
+  # Some articles are drafts or visible only to a user segment, which may be
+  # agents alone, and the mirror can't filter rows. So QA keeps the ids and
+  # flags for the joins and redacts every column that carries the article's
+  # text: body, title, the title slug in html_url, and the labels.
   mirror:
     columns:
       _dlt_load_id: copy
       id: copy
       url: copy
-      html_url: copy
-      title: copy
+      html_url: redact
+      title: redact
       body: redact
       draft: copy
       locale: copy
@@ -98,7 +100,7 @@ tables:
       brand_id: copy
       user_segment_id: copy
       permission_group_id: copy
-      label_names: copy
+      label_names: redact
       comments_disabled: copy
       created_at: copy
       updated_at: copy
