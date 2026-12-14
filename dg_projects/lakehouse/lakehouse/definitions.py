@@ -723,6 +723,9 @@ posthog_staging_schedule = ScheduleDefinition(
     # hold Trino. Two runs of an incremental model then both create its
     # __dbt_tmp table, and both fail (2026-12-12 and 12-13).
     should_execute=no_run_in_flight(POSTHOG_STAGING_SCHEDULE_NAME),
+    # Trino ends a query at 240 minutes, so a run still going after that is
+    # hung, and it would otherwise hold every tick until the 2-day default.
+    tags={"dagster/max_runtime": str(4 * 60 * 60)},
 )
 
 # Every other staging model whose raw table the inventory assigns to a loader

@@ -131,10 +131,11 @@ def test_posthog_staging_skips_while_its_last_run_is_in_flight():
             for keyword in node.keywords
         )
     )
-    should_execute = next(
-        k.value for k in schedule.keywords if k.arg == "should_execute"
-    )
+    keywords = {k.arg: k.value for k in schedule.keywords}
 
     assert (
-        ast.unparse(should_execute) == "no_run_in_flight(POSTHOG_STAGING_SCHEDULE_NAME)"
+        ast.unparse(keywords["should_execute"])
+        == "no_run_in_flight(POSTHOG_STAGING_SCHEDULE_NAME)"
     )
+    # A hung run holds every tick until it ends, so it needs a runtime bound.
+    assert "dagster/max_runtime" in ast.unparse(keywords["tags"])
