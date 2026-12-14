@@ -287,6 +287,116 @@ models:
       arguments:
         column_list: ["platform", "hashed_user_email", "courserun_readable_id", "courseaccess_role"]
 
+- name: int__combined__openedx_user_course_roles
+  description: The course access roles assigned on the Open edX platforms (MITx Online,
+    edX.org, xPRO and Residential MITx), one row per user, course run and role. int__combined__user_course_roles
+    adds the user_course_roles seed to these.
+  config:
+    meta:
+      qa_branches:
+      - mitx/mysql
+      - mitxonline/app_postgres
+      - mitxonline/mysql
+      - xpro/app_postgres
+      - xpro/mysql
+  columns:
+  - name: platform
+    description: str, the open edX platform where the data is from
+    tests:
+    - not_null
+  - name: platform_code
+    description: str, the platform identifier code (e.g. mitxonline, edxorg, mitxpro,
+      residential) used to join with dimensional models like dim_course_run
+    tests:
+    - not_null
+  - name: courserun_readable_id
+    description: str, the open edX Course ID formatted as course-v1:{org}+{course
+      number}+{run_tag} for MITx Online, xPro and Residential MITx, and {org}/{course
+      number}/{run_tag} for edX.org
+    tests:
+    - not_null
+  - name: user_username
+    description: str, unique username on the open edX platform
+  - name: user_email
+    description: str, user's email on the open edX platform
+  - name: user_full_name
+    description: str, full name from user's profile on MITx Online or xPro application.
+      For Residential, this is from the open edX users table.
+  - name: organization
+    description: str, organization that lists the course. e.g. MITx, MITxT
+  - name: courseaccess_role
+    description: str, the privilege level assigned to the user for working in this
+      course, e.g. instructor, staff, limited_staff, beta_testers or data_researcher
+    tests:
+    - not_null
+  - name: hashed_user_email
+    description: str, user_email hashed in sha256 by generate_hash_id.
+  tests:
+  - dbt_expectations.expect_compound_columns_to_be_unique:
+      arguments:
+        column_list: ["platform", "hashed_user_email", "courserun_readable_id", "courseaccess_role"]
+
+- name: int__combined__user_courserun_access
+  description: >
+    The course runs whose learner data each member of MIT staff may see in
+    Superset, for the instructor row-level security filters. One row per
+    user_email, platform, course run and grant_source, so a user holding a run
+    through two sources has two rows. Access comes from staff and instructor
+    roles on the Open edX platforms, from MicroMasters program roles (every run
+    of the program's courses on MITx Online and edX.org, future runs included),
+    and from the reviewed user_courserun_access_grants seed. Grants are for whole
+    runs: a run shared between B2C learners and a B2B contract shows both.
+  config:
+    meta:
+      qa_branches:
+      - micromasters/app_postgres
+      - mitx/mysql
+      - mitxonline/app_postgres
+      - mitxonline/mysql
+      - xpro/app_postgres
+      - xpro/mysql
+  columns:
+  - name: platform
+    description: str, the platform the course run is on, e.g. MITx Online or edX.org
+    tests:
+    - not_null
+  - name: courserun_readable_id
+    description: str, the course run's id as the datasets the RLS filters apply to
+      hold it, course-v1:{org}+{course number}+{run_tag} on MITx Online, xPRO and
+      Residential MITx, {org}/{course number}/{run_tag} on edX.org
+    tests:
+    - not_null
+  - name: user_email
+    description: str, the email of the user granted access. For an Open edX role,
+      the email on that platform; for a MicroMasters role, the MicroMasters account's
+      email; for a declared grant, every email on any platform whose hash the seed
+      names.
+    tests:
+    - not_null
+  - name: hashed_user_email
+    description: str, user_email hashed in sha256 by generate_hash_id
+    tests:
+    - not_null
+  - name: grant_source
+    description: str, where the access comes from. openedx_course_role is a staff
+      or instructor course access role on the run. micromasters_program_role is a
+      MicroMasters roles_role on the run's program. declared_grant is an unexpired
+      row of the user_courserun_access_grants seed.
+    tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values: ['openedx_course_role', 'micromasters_program_role', 'declared_grant']
+  - name: expires_on
+    description: date, for a declared_grant row the latest expires_on of the grants
+      that give it, or null when any of them has no end date; null for the role sources.
+      The build drops expired grants, but the table keeps a row until the next build,
+      so the RLS clauses also require it to be null or not before current_date.
+  tests:
+  - dbt_expectations.expect_compound_columns_to_be_unique:
+      arguments:
+        column_list: ["user_email", "platform", "courserun_readable_id", "grant_source"]
+
 - name: int__combined__course_runs
   description: Intermediate combined model for courses and runs from different platforms
   config:
