@@ -132,6 +132,12 @@ BUILT_AT: dict[str, int] = {}
 PAYLOAD_RELATIONS = {
     source.payload_runs_relation for source in CONTENT_FILE_SOURCES.values()
 }
+PAYLOAD_IDENTITY_SCHEMA = {
+    "etl_source": pl.String,
+    "run_readable_id": pl.String,
+    "resource_readable_id": pl.String,
+    "platform_code": pl.String,
+}
 
 
 def derived_payload_runs(
@@ -143,14 +149,16 @@ def derived_payload_runs(
     """
     return pl.concat(
         [
-            pl.DataFrame(
-                schema={"etl_source": pl.String, "run_readable_id": pl.String}
-            ),
+            pl.DataFrame(schema=PAYLOAD_IDENTITY_SCHEMA),
             *(
-                store[source.runs_relation].select(
+                source.run_resources(store[source.runs_relation].lazy())
+                .select(
                     pl.lit(etl_source).alias("etl_source"),
                     pl.col("run_id").alias("run_readable_id"),
+                    pl.col("readable_id").alias("resource_readable_id"),
+                    "platform_code",
                 )
+                .collect()
                 for etl_source, source in CONTENT_FILE_SOURCES.items()
                 if source.payload_runs_relation == table_name
                 and source.runs_relation in store
@@ -599,18 +607,48 @@ def test_a_run_waits_for_its_payload_row(tables):
     """A run the payload model has no row for yet is neither observed nor emptied."""
     load_sources(tables, **{"block-v1:a": "Text."})
     tables["integrations__learn__content_file_runs"] = pl.DataFrame(
-        schema={"etl_source": pl.String, "run_readable_id": pl.String}
+        schema=PAYLOAD_IDENTITY_SCHEMA
     )
 
     assert content_file_text_versions("mitxonline", registered=[RUN]).is_empty()
 
     tables["integrations__learn__content_file_runs"] = pl.DataFrame(
-        [{"etl_source": "mitxonline", "run_readable_id": RUN}]
+        [
+            {
+                "etl_source": "mitxonline",
+                "run_readable_id": RUN,
+                "resource_readable_id": RESOURCE,
+                "platform_code": "mitxonline",
+            }
+        ]
     )
     (version,) = content_file_text_versions("mitxonline", registered=[RUN])[
         "text_version"
     ]
     assert version != EMPTY_TEXT_VERSION
+
+
+def test_a_run_waits_for_a_payload_row_naming_its_current_platform(tables):
+    """An xPRO run moved to another platform waits for the payload model to follow.
+
+    Its payload row still names the old platform until the payload model is
+    rebuilt, and a point built from it would pair the new code with the old name.
+    """
+    load_xpro(tables, "emeritus")
+    payload_row = {
+        "etl_source": "xpro",
+        "run_readable_id": XPRO_RUN,
+        "resource_readable_id": XPRO_COURSE,
+        "platform_code": "xpro",
+    }
+    tables["integrations__learn__content_file_runs"] = pl.DataFrame([payload_row])
+
+    assert content_file_text_versions("xpro", registered=[XPRO_RUN]).is_empty()
+
+    tables["integrations__learn__content_file_runs"] = pl.DataFrame(
+        [{**payload_row, "platform_code": "emeritus"}]
+    )
+    assert content_file_text_versions("xpro", registered=[XPRO_RUN]).height == 1
 
 
 def test_topic_point_id_is_the_topic_uuid(tables):

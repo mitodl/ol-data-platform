@@ -579,3 +579,24 @@ def test_a_run_missing_from_the_runs_payload_model_fails(tables, platform):
 
     assert not result.success
     assert platform.count(CONTENT_FILES).count == 0
+
+
+@pytest.mark.parametrize(
+    "stale",
+    [
+        {"resource_readable_id": "course-v1:MITxT+other"},
+        {"platform_code": "xpro", "platform_name": "MIT xPRO"},
+    ],
+)
+def test_a_payload_row_for_another_resource_or_platform_fails(tables, platform, stale):
+    """A payload row not yet rebuilt for the run's resource or platform is not used."""
+    load(tables, **{"block-v1:a": "First file."})
+    assert build_content_files(tables).success
+    tables["integrations__learn__content_file_runs"] = content_file_runs().with_columns(
+        **{column: pl.lit(value) for column, value in stale.items()}
+    )
+
+    result = project_content_files(tables)
+
+    assert not result.success
+    assert platform.count(CONTENT_FILES).count == 0

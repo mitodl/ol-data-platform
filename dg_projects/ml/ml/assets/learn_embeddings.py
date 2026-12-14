@@ -46,6 +46,8 @@ from ml.lib.learn_embeddings import (
     FAILED_EXTRACTION,
     KNOWN_SCHEMA,
     LEARN_VECTOR_SPACE,
+    RUN_PAYLOAD_IDENTITY,
+    RUN_RESOURCE_IDENTITY,
     TOPIC_DOC_KIND,
     TOPICS_RELATION,
     VECTOR_SCHEMA,
@@ -239,9 +241,10 @@ def content_file_text_versions(
     table is older than the files table (``waiting_runs_are_current``).
 
     A run with no row in the source's payload model
-    (``ContentFileSource.payload_runs_relation``) gets no version either, so it is
-    not observed until that model has its row: the projection cannot write its
-    points without it, and the model can be rebuilt hours after the runs model.
+    (``ContentFileSource.payload_runs_relation``) naming its current resource and
+    platform gets no version either, so it is not observed until that model has
+    its row: the projection cannot write its points without it, and the model can
+    be rebuilt hours after the runs model.
 
     :param etl_source: the source
     :param run_readable_id: one run, or every run of the source when omitted
@@ -259,9 +262,13 @@ def content_file_text_versions(
         .join(
             require_table(LAYER, source.payload_runs_relation)
             .filter(pl.col("etl_source") == etl_source)
-            .select("run_readable_id"),
-            on="run_readable_id",
+            .select(RUN_PAYLOAD_IDENTITY),
+            left_on=RUN_RESOURCE_IDENTITY,
+            right_on=RUN_PAYLOAD_IDENTITY,
             how="semi",
+            # A run with no platform code has no documents, but it is still
+            # observed, as it was before payload rows were required.
+            nulls_equal=True,
         )
     )
     if run_readable_id is not None:
@@ -368,10 +375,12 @@ def learn_content_file_text(context: AssetExecutionContext) -> ObserveResult:
     etl_source, run = partition_run(context.partition_key)
     versions = content_file_text_versions(etl_source, run, registered=[run])
     if versions.is_empty():
-        runs_relation = CONTENT_FILE_SOURCES[etl_source].runs_relation
+        source = CONTENT_FILE_SOURCES[etl_source]
         msg = (
-            f"{etl_source} {run} has no text version: it is not in {runs_relation}, "
-            "or its files are held back until they are ready"
+            f"{etl_source} {run} has no text version: it is not in "
+            f"{source.runs_relation}, {source.payload_runs_relation} has no row "
+            "with its current resource and platform, or its files are held back "
+            "until they are ready"
         )
         raise Failure(msg)
     return ObserveResult(

@@ -165,6 +165,13 @@ CONTENT_FILE_PAYLOAD_COLUMNS = (
 )
 
 
+# A payload model row belongs to a run only while it names the run's current
+# resource and platform: the payload model is rebuilt hours after the runs
+# model, so a run moved to another resource or platform has a stale row until
+# then, and a point built from it would pair the new platform code with the old
+# name. Payload model columns, and the run_resources columns they must equal.
+RUN_PAYLOAD_IDENTITY = ("run_readable_id", "resource_readable_id", "platform_code")
+RUN_RESOURCE_IDENTITY = ("run_readable_id", "readable_id", "platform_code")
 CONTENT_FILE_RUN_PAYLOAD_COLUMNS = (
     "run_title",
     "course_numbers",
@@ -474,7 +481,8 @@ def content_file_documents(
     :returns: the documents, and how many files had no resource
     :rtype: tuple[list[Document], int]
     :raises ValueError: when a run has more than one resource, or with
-        ``payload``, when a file's run has a resource but no row of its runs
+        ``payload``, when a file's run has a resource but no payload row naming
+        that resource and platform (``RUN_PAYLOAD_IDENTITY``)
     """
     source = CONTENT_FILE_SOURCES[etl_source]
     resources = runs.select("run_id", "readable_id", "platform_code").unique()
@@ -490,15 +498,17 @@ def content_file_documents(
     if payload is not None:
         matched = matched.join(
             payload.runs.select(
-                "run_readable_id", *CONTENT_FILE_RUN_PAYLOAD_COLUMNS
+                *RUN_PAYLOAD_IDENTITY, *CONTENT_FILE_RUN_PAYLOAD_COLUMNS
             ).with_columns(pl.lit(value=True).alias("_has_run_payload")),
-            on="run_readable_id",
+            left_on=RUN_RESOURCE_IDENTITY,
+            right_on=RUN_PAYLOAD_IDENTITY,
             how="left",
         )
         missing = matched.filter(pl.col("_has_run_payload").is_null())
         if not missing.is_empty():
             msg = (
-                f"{source.payload_runs_relation} has no row for {etl_source} runs "
+                f"{source.payload_runs_relation} has no row with the current "
+                f"resource and platform of {etl_source} runs "
                 f"{sorted(set(missing['run_readable_id']))}"
             )
             raise ValueError(msg)
