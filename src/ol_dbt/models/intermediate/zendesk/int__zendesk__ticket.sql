@@ -95,10 +95,7 @@ select
     , case
         when zendesk_group.group_name in ('MIT Learn', 'Universal AI', 'upGrad UAI')
             then 'mitlearn'
-        when brand.brand_subdomain = 'mitxonline' then 'mitxonline'
-        when brand.brand_subdomain = 'xpro' then 'mitxpro'
-        when brand.brand_subdomain = 'mitocw' then 'ocw'
-        when brand.brand_subdomain = 'mitx-micromasters' then 'micromasters'
+        else {{ zendesk_brand_platform('brand.brand_subdomain') }}
     end as ticket_platform
     , organization.organization_name
     , named_custom_fields.custom_fields

@@ -69,7 +69,40 @@ tables:
   sync_mode: full_refresh_overwrite
   primary_key:
   - - id
-  modeled: false
+  modeled: true
+  # A vote would otherwise write a version, the whole HTML body with it.
+  history:
+    ignore_columns:
+    - vote_sum
+    - vote_count
+  # body is redacted in QA because some articles are visible only to a user
+  # segment (user_segment_id), which may be agents alone.
+  mirror:
+    columns:
+      _dlt_load_id: copy
+      id: copy
+      url: copy
+      html_url: copy
+      title: copy
+      body: redact
+      draft: copy
+      locale: copy
+      source_locale: copy
+      outdated: copy
+      position: copy
+      promoted: copy
+      vote_sum: copy
+      vote_count: copy
+      author_id: copy
+      section_id: copy
+      brand_id: copy
+      user_segment_id: copy
+      permission_group_id: copy
+      label_names: copy
+      comments_disabled: copy
+      created_at: copy
+      updated_at: copy
+      edited_at: copy
 - name: brands
   raw_table: raw__thirdparty__zendesk_support__brands
   sync_mode: full_refresh_overwrite
@@ -96,7 +129,21 @@ tables:
   sync_mode: full_refresh_overwrite
   primary_key:
   - - id
-  modeled: false
+  modeled: true
+  mirror:
+    columns:
+      _dlt_load_id: copy
+      id: copy
+      url: copy
+      html_url: copy
+      name: copy
+      description: copy
+      locale: copy
+      source_locale: copy
+      position: copy
+      brand_id: copy
+      created_at: copy
+      updated_at: copy
 - name: group_memberships
   raw_table: raw__thirdparty__zendesk_support__group_memberships
   sync_mode: full_refresh_overwrite
@@ -174,7 +221,23 @@ tables:
   sync_mode: full_refresh_overwrite
   primary_key:
   - - id
-  modeled: false
+  modeled: true
+  mirror:
+    columns:
+      _dlt_load_id: copy
+      id: copy
+      url: copy
+      html_url: copy
+      name: copy
+      description: copy
+      locale: copy
+      source_locale: copy
+      position: copy
+      category_id: copy
+      parent_section_id: copy
+      brand_id: copy
+      created_at: copy
+      updated_at: copy
 - name: side_conversations
   raw_table: raw__thirdparty__zendesk_support__side_conversations
   sync_mode: incremental_append

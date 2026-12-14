@@ -472,6 +472,178 @@ models:
     tests:
     - not_null
 
+- name: stg__zendesk__help_center_category
+  description: Help Center categories from every brand's Help Center
+  columns:
+  - name: category_id
+    description: int, primary key for the category
+    tests:
+    - not_null
+    - unique
+  - name: brand_id
+    description: int, foreign key to stg__zendesk__brand, the brand whose Help Center
+      holds the category
+    tests:
+    - not_null
+    - relationships:
+        arguments:
+          to: ref('stg__zendesk__brand')
+          field: brand_id
+  - name: category_api_url
+    description: str, the API url of the category
+  - name: category_url
+    description: str, the url of the category in the Help Center
+  - name: category_name
+    description: str, the name of the category
+    tests:
+    - not_null
+  - name: category_description
+    description: str, the description of the category
+  - name: category_locale
+    description: str, the locale the category is displayed in
+  - name: category_source_locale
+    description: str, the source (default) locale of the category
+  - name: category_position
+    description: int, the position of the category relative to other categories
+  - name: category_created_at
+    description: timestamp, the time the category was created
+    tests:
+    - not_null
+  - name: category_updated_at
+    description: timestamp, the time the category was last updated
+    tests:
+    - not_null
+
+- name: stg__zendesk__help_center_section
+  description: Help Center sections from every brand's Help Center
+  columns:
+  - name: section_id
+    description: int, primary key for the section
+    tests:
+    - not_null
+    - unique
+  - name: category_id
+    description: int, foreign key to stg__zendesk__help_center_category
+    tests:
+    - not_null
+    - relationships:
+        arguments:
+          to: ref('stg__zendesk__help_center_category')
+          field: category_id
+  - name: parent_section_id
+    description: int, the section this one is nested in, null for a top-level section
+  - name: brand_id
+    description: int, foreign key to stg__zendesk__brand, the brand whose Help Center
+      holds the section
+    tests:
+    - not_null
+  - name: section_api_url
+    description: str, the API url of the section
+  - name: section_url
+    description: str, the url of the section in the Help Center
+  - name: section_name
+    description: str, the name of the section
+    tests:
+    - not_null
+  - name: section_description
+    description: str, the description of the section
+  - name: section_locale
+    description: str, the locale the section is displayed in
+  - name: section_source_locale
+    description: str, the source (default) locale of the section
+  - name: section_position
+    description: int, the position of the section relative to other sections in its
+      category
+  - name: section_created_at
+    description: timestamp, the time the section was created
+    tests:
+    - not_null
+  - name: section_updated_at
+    description: timestamp, the time the section was last updated
+    tests:
+    - not_null
+
+- name: stg__zendesk__help_center_article
+  description: Help Center articles from every brand's Help Center, drafts and articles
+    visible only to a user segment included
+  columns:
+  - name: article_id
+    description: int, primary key for the article
+    tests:
+    - not_null
+    - unique
+  - name: section_id
+    description: int, foreign key to stg__zendesk__help_center_section
+    tests:
+    - not_null
+    - relationships:
+        arguments:
+          to: ref('stg__zendesk__help_center_section')
+          field: section_id
+  - name: brand_id
+    description: int, foreign key to stg__zendesk__brand, the brand whose Help Center
+      holds the article
+    tests:
+    - not_null
+    - relationships:
+        arguments:
+          to: ref('stg__zendesk__brand')
+          field: brand_id
+  - name: article_author_user_id
+    description: int, foreign key to stg__zendesk__user, the agent who wrote the article
+  - name: article_api_url
+    description: str, the API url of the article
+  - name: article_url
+    description: str, the url of the article in the Help Center
+  - name: article_title
+    description: str, the title of the article
+    tests:
+    - not_null
+  - name: article_body_html
+    description: str, the HTML body of the article
+  - name: article_is_draft
+    description: bool, true if the article is a draft and not published
+    tests:
+    - not_null
+  - name: article_user_segment_id
+    description: int, the user segment that can view the article. Null when no segment
+      restricts it, as far as this column shows. On Enterprise plans Zendesk can restrict
+      an article to several segments (user_segment_ids), which the source does not
+      load.
+  - name: article_permission_group_id
+    description: int, the permission group that defines who can edit and publish the
+      article
+  - name: article_locale
+    description: str, the locale the article is displayed in
+  - name: article_source_locale
+    description: str, the source (default) locale of the article
+  - name: article_is_outdated
+    description: bool, whether the article is out of date
+  - name: article_is_promoted
+    description: bool, true if the article is promoted
+  - name: article_position
+    description: int, the position of the article relative to other articles in its
+      section
+  - name: article_vote_sum
+    description: int, the sum of upvotes (+1) and downvotes (-1)
+  - name: article_vote_count
+    description: int, the total number of upvotes and downvotes
+  - name: article_label_names
+    description: str, JSON array of the article's labels, e.g. '["DEDP"]'
+  - name: article_comments_disabled
+    description: bool, true if comments are disabled
+  - name: article_created_at
+    description: timestamp, the time the article was created
+    tests:
+    - not_null
+  - name: article_updated_at
+    description: timestamp, the time the article was last updated
+    tests:
+    - not_null
+  - name: article_edited_at
+    description: timestamp, the time the article was last edited in its displayed
+      locale
+
 unit_tests:
 - name: test_stg__zendesk__ticket_keeps_the_newer_copy_from_one_load
   description: >

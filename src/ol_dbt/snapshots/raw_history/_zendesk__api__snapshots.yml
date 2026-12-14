@@ -5,6 +5,99 @@
 # columns of a raw table's dbt source YAML changed.
 version: 2
 snapshots:
+- name: snapshot_raw__thirdparty__zendesk_support__articles
+  description: >-
+    History of raw__thirdparty__zendesk_support__articles (zendesk/api, table articles):
+    one row per version of each record, with every source column except the loader's,
+    secret-pattern columns and any the inventory excludes. Resolution is one snapshot
+    run, and history starts at the first run. A record that leaves the source gets
+    a final row with dbt_is_deleted 'True', since every load reads the whole table.
+    Not versioned: vote_sum, vote_count. A change to only these writes no version,
+    so a row holds the value from when it was written, not necessarily the current
+    one.
+  config:
+    meta:
+      raw_history:
+        unit: zendesk/api
+        absence: deleted
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T19:18Z
+          kind: airbyte_archive
+          note: 29 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T19:18Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
+  columns:
+  - name: id
+    description: primary key of the zendesk/api articles record.
+  - name: url
+    description: str, the API url of the article
+  - name: html_url
+    description: str, the url of the article in the Help Center
+  - name: title
+    description: str, the title of the article
+  - name: body
+    description: str, the HTML body of the article
+  - name: draft
+    description: bool, true if the article is a draft
+  - name: locale
+    description: str, the locale the article is displayed in
+  - name: source_locale
+    description: str, the source (default) locale of the article
+  - name: outdated
+    description: bool, whether the article is out of date
+  - name: position
+    description: >-
+      int, the position of the article relative to other articles in its section
+  - name: promoted
+    description: bool, true if the article is promoted
+  - name: vote_sum
+    description: int, the sum of upvotes (+1) and downvotes (-1)
+  - name: vote_count
+    description: int, the total number of upvotes and downvotes
+  - name: author_id
+    description: int, foreign key to the Zendesk user who wrote the article
+  - name: section_id
+    description: int, foreign key to the section the article belongs to
+  - name: brand_id
+    description: >-
+      int, foreign key to the brand whose Help Center holds the article. Added by
+      the dlt source.
+  - name: user_segment_id
+    description: >-
+      int, the user segment that can view the article; null when no segment restricts
+      it (user_segment_ids, for several segments, is not loaded)
+  - name: permission_group_id
+    description: >-
+      int, the permission group that defines who can edit and publish the article
+  - name: label_names
+    description: str, JSON array of the article's labels
+  - name: comments_disabled
+    description: bool, true if comments are disabled
+  - name: created_at
+    description: timestamp, the time the article was created
+  - name: updated_at
+    description: timestamp, the time the article was last updated
+  - name: edited_at
+    description: >-
+      timestamp, the time the article was last edited in its displayed locale
+  - name: dbt_scd_id
+    description: >-
+      key of this version (hash of the primary key and dbt_updated_at).
+  - name: dbt_updated_at
+    description: time of the snapshot run that recorded this version.
+  - name: dbt_valid_from
+    description: time of the snapshot run that first saw this version.
+  - name: dbt_valid_to
+    description: >-
+      time of the snapshot run that saw it replaced or deleted; null for the current
+      version.
+  - name: dbt_is_deleted
+    description: >-
+      'True' on the row written when the record left the source, 'False' otherwise.
+      The deleted row also has a null dbt_valid_to.
 - name: snapshot_raw__thirdparty__zendesk_support__brands
   description: >-
     History of raw__thirdparty__zendesk_support__brands (zendesk/api, table brands):
@@ -62,6 +155,67 @@ snapshots:
     description: str, the time the brand was created
   - name: updated_at
     description: str, the time of the last update of the brand
+  - name: dbt_scd_id
+    description: >-
+      key of this version (hash of the primary key and dbt_updated_at).
+  - name: dbt_updated_at
+    description: time of the snapshot run that recorded this version.
+  - name: dbt_valid_from
+    description: time of the snapshot run that first saw this version.
+  - name: dbt_valid_to
+    description: >-
+      time of the snapshot run that saw it replaced or deleted; null for the current
+      version.
+  - name: dbt_is_deleted
+    description: >-
+      'True' on the row written when the record left the source, 'False' otherwise.
+      The deleted row also has a null dbt_valid_to.
+- name: snapshot_raw__thirdparty__zendesk_support__categories
+  description: >-
+    History of raw__thirdparty__zendesk_support__categories (zendesk/api, table categories):
+    one row per version of each record, with every source column except the loader's,
+    secret-pattern columns and any the inventory excludes. Resolution is one snapshot
+    run, and history starts at the first run. A record that leaves the source gets
+    a final row with dbt_is_deleted 'True', since every load reads the whole table.
+  config:
+    meta:
+      raw_history:
+        unit: zendesk/api
+        absence: deleted
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T19:18Z
+          kind: airbyte_archive
+          note: 29 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T19:18Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
+  columns:
+  - name: id
+    description: primary key of the zendesk/api categories record.
+  - name: url
+    description: str, the API url of the category
+  - name: html_url
+    description: str, the url of the category in the Help Center
+  - name: name
+    description: str, the name of the category
+  - name: description
+    description: str, the description of the category
+  - name: locale
+    description: str, the locale the category is displayed in
+  - name: source_locale
+    description: str, the source (default) locale of the category
+  - name: position
+    description: int, the position of the category relative to other categories
+  - name: brand_id
+    description: >-
+      int, foreign key to the brand whose Help Center holds the category. Added by
+      the dlt source.
+  - name: created_at
+    description: timestamp, the time the category was created
+  - name: updated_at
+    description: timestamp, the time the category was last updated
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -252,6 +406,74 @@ snapshots:
     description: str, the time the organization was created
   - name: updated_at
     description: str, the time of the last update of the organization
+  - name: dbt_scd_id
+    description: >-
+      key of this version (hash of the primary key and dbt_updated_at).
+  - name: dbt_updated_at
+    description: time of the snapshot run that recorded this version.
+  - name: dbt_valid_from
+    description: time of the snapshot run that first saw this version.
+  - name: dbt_valid_to
+    description: >-
+      time of the snapshot run that saw it replaced or deleted; null for the current
+      version.
+  - name: dbt_is_deleted
+    description: >-
+      'True' on the row written when the record left the source, 'False' otherwise.
+      The deleted row also has a null dbt_valid_to.
+- name: snapshot_raw__thirdparty__zendesk_support__sections
+  description: >-
+    History of raw__thirdparty__zendesk_support__sections (zendesk/api, table sections):
+    one row per version of each record, with every source column except the loader's,
+    secret-pattern columns and any the inventory excludes. Resolution is one snapshot
+    run, and history starts at the first run. A record that leaves the source gets
+    a final row with dbt_is_deleted 'True', since every load reads the whole table.
+  config:
+    meta:
+      raw_history:
+        unit: zendesk/api
+        absence: deleted
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-11T19:18Z
+          kind: airbyte_archive
+          note: 29 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-11T19:18Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
+  columns:
+  - name: id
+    description: primary key of the zendesk/api sections record.
+  - name: url
+    description: str, the API url of the section
+  - name: html_url
+    description: str, the url of the section in the Help Center
+  - name: name
+    description: str, the name of the section
+  - name: description
+    description: str, the description of the section
+  - name: locale
+    description: str, the locale the section is displayed in
+  - name: source_locale
+    description: str, the source (default) locale of the section
+  - name: position
+    description: >-
+      int, the position of the section relative to other sections in its category
+  - name: category_id
+    description: int, foreign key to the category the section belongs to
+  - name: parent_section_id
+    description: >-
+      int, foreign key to the section this one is nested in, null for a top-level
+      section
+  - name: brand_id
+    description: >-
+      int, foreign key to the brand whose Help Center holds the section. Added by
+      the dlt source.
+  - name: created_at
+    description: timestamp, the time the section was created
+  - name: updated_at
+    description: timestamp, the time the section was last updated
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
