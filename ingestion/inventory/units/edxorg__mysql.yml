@@ -120,6 +120,8 @@ tables:
       created: copy
       modified: copy
       _file_modified_at: copy
+      # The load window staging reads incrementally.
+      _dlt_load_id: copy
     # 13.8B rows in 1,124 GB over 30,373 unpartitioned, unsorted data files
     # (current snapshot, 2026-10-15). Iceberg truncates the course_id bounds to
     # 16 characters, so a course-v1:MITx+ id prunes to 19-300 GB of files. The
