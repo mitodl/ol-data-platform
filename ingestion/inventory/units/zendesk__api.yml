@@ -14,10 +14,16 @@ table_prefix: raw__thirdparty__zendesk_support__
 # The modeled tables dlt replaces (brands, groups, macros, organizations,
 # ticket_fields and users) are read whole on each load, so a record missing from
 # one was deleted. Under Airbyte, groups, macros and ticket_fields synced
-# incrementally and kept every record they had seen, so the first dlt load drops
-# those Zendesk had deleted, and the macros snapshot records each one as a delete
-# at the cutover. groups and ticket_fields were append tables, so their history
+# incrementally. groups and ticket_fields were append tables, so their history
 # starts with the first dlt load and their earlier versions are in the archive.
+# The macros snapshot recorded no deletes at the cutover (snapshot run
+# 2ba09f82): the archive holds no macro that raw lacks. The Airbyte connection
+# had loaded 349 macros; the first dlt load read 1,290, adding 941 (425 of them
+# inactive) that date back to 2014. Snapshot run 2ba09f82 closed a version of
+# each of the 349 with every column but `actions` and `restriction` unchanged.
+# In all but 14 those two are the same JSON once parsed, only formatted
+# differently (e.g. spaces after separators). In those 14 an action sets a
+# custom field by option id where Airbyte's copy had the option's tag.
 # users reads the same export Airbyte did, which returns a deleted user with
 # `active` false and `permanently_deleted` set, so most deleted users stay in raw
 # and their snapshot rows record the change, not a delete.
