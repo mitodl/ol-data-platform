@@ -90,9 +90,10 @@ GROUP_NAME = "learn_qdrant_projection"
 CONTENT_FILE_PROJECTION_KEY = AssetKey([LAYER, "qdrant_projected_points__content_file"])
 TOPIC_PROJECTION_KEY = AssetKey([LAYER, "qdrant_projected_points__topic"])
 PROJECTED_CHECK_NAME = "projected_points_are_in_qdrant"
-# Moves when what a point carries changes (its payload fields), so every
-# partition is projected again.
-PROJECTION_VERSION = "2"
+# Each moves when what its points carry changes (their payload fields), so every
+# partition of that projection is projected again.
+CONTENT_FILE_PROJECTION_VERSION = "2"
+TOPIC_PROJECTION_VERSION = "1"
 # Upserting 1,000 points of 3,072 floats is a request of about 12 MB.
 WRITE_TIMEOUT_SECONDS = 60
 # The KV v1 path, under secret-data, of the key that can write the platform's
@@ -339,7 +340,7 @@ def _previous(rows: pl.DataFrame | None) -> pl.DataFrame:
     group_name=GROUP_NAME,
     io_manager_key="learn_embeddings_io_manager",
     metadata=_PARTITIONED_METADATA,
-    code_version=PROJECTION_VERSION,
+    code_version=CONTENT_FILE_PROJECTION_VERSION,
     automation_condition=upstream_or_code_changes(),
     check_specs=[
         AssetCheckSpec(PROJECTED_CHECK_NAME, asset=CONTENT_FILE_PROJECTION_KEY)
@@ -467,7 +468,7 @@ def content_file_qdrant_projection(
     deps=[TOPIC_VECTORS_KEY],
     group_name=GROUP_NAME,
     metadata=_TABLE_METADATA,
-    code_version=PROJECTION_VERSION,
+    code_version=TOPIC_PROJECTION_VERSION,
     automation_condition=upstream_or_code_changes(),
     check_specs=[AssetCheckSpec(PROJECTED_CHECK_NAME, asset=TOPIC_PROJECTION_KEY)],
     description=(
