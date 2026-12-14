@@ -135,9 +135,11 @@
     {#-
         The incremental_predicates of a tracking-log user_activity model: during a
         reprocess range after the first, bounds on the stored useractivity_timestamp
-        that keep the delete+insert DELETE to the files of the range's own dates.
-        Without them the DELETE scans the whole target on every range, and the
-        target grows with each range.
+        that let the delete+insert DELETE skip the files of every earlier range but
+        the one before it. (That range's insert wrote its rows in no time order, so
+        nearly each of its files holds a row from its last day, inside the widened
+        lower bound.) Without them the DELETE scans the whole target on every
+        range, and the target grows with each range.
 
         useractivity_timestamp is in the unique_key, so a stored row the DELETE
         matches has the same text as a batch row, and a batch row's date is the
