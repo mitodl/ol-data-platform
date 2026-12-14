@@ -60,10 +60,10 @@ from __future__ import annotations
 
 import atexit
 import base64
+import contextlib
 import json
 import os
 import re
-import signal
 import socket
 import subprocess
 import sys
@@ -71,7 +71,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
 
@@ -526,8 +526,7 @@ def _local_port(requested: int | None) -> int:
     (the local lake) doesn't stop a build against a remote cluster.
 
     Checking first is only for a clear error and for moving on to the next
-    candidate. What makes the port ours is kubectl binding it, which
-    _start_port_forward waits for.
+    candidate. What makes the port ours is _start_port_forward binding it.
     """
     if requested is None and _LOCAL_PORT_ENV_VAR in os.environ:
         requested = int(os.environ[_LOCAL_PORT_ENV_VAR])
@@ -552,55 +551,54 @@ def _local_port(requested: int | None) -> int:
     return port
 
 
+_FORWARDING = re.compile(r"Forwarding from 127\.0\.0\.1:(\d+) -> ")
+
+
 @dataclass
 class _PortForward:
-    """A kubectl port-forward, flagged once it has bound its port, and its recent output."""
+    """A kubectl port-forward from a port the OS picked, and kubectl's recent output.
+
+    "Forwarding from 127.0.0.1:<port>" is where kubectl says which port it got.
+    It also prints a line per connection, so its output is read until the pipe
+    closes, or a long build would fill the pipe and stall the tunnel.
+    """
 
     proc: subprocess.Popen[bytes]
-    bound: threading.Event
-    output: deque[str]
-    reader: threading.Thread
+    bound: threading.Event = field(default_factory=threading.Event)
+    output: deque[str] = field(default_factory=lambda: deque(maxlen=20))
+    port: int = 0
+    _reader: threading.Thread = field(init=False)
+
+    def __post_init__(self) -> None:
+        self._reader = threading.Thread(target=self._drain, daemon=True)
+        self._reader.start()
+
+    def _drain(self) -> None:
+        assert self.proc.stdout is not None  # noqa: S101
+        for raw in self.proc.stdout:
+            line = raw.decode(errors="replace").rstrip()
+            self.output.append(line)
+            if match := _FORWARDING.match(line):
+                self.port = int(match[1])
+                self.bound.set()
+
+    @property
+    def up(self) -> bool:
+        return self.bound.is_set() and self.proc.poll() is None
 
     def wait(self) -> deque[str]:
         """Wait for kubectl to exit and for its last lines to be read, and return its output.
 
         kubectl can exit before the reader has taken what it printed last, which
-        is where a bind error is.
+        is where its error is.
         """
         self.proc.wait()
-        self.reader.join()
+        self._reader.join()
         return self.output
 
 
-def _watch_port_forward(proc: subprocess.Popen[bytes], port: int) -> _PortForward:
-    """Drain kubectl's output for the tunnel's lifetime, flagging when it has bound ``port``.
-
-    "Forwarding from 127.0.0.1:<port>" is the only proof that this kubectl holds
-    the port. Something answering on it is not: two runs that pick the same port
-    both see it free, the loser's kubectl fails to bind, and a connect test would
-    pass against the winner's tunnel, which may lead to another cluster. kubectl
-    also prints a line per connection, so the pipe is read until it closes, or a
-    long build would fill it and stall the tunnel.
-    """
-    bound = threading.Event()
-    recent: deque[str] = deque(maxlen=20)
-    expected = f"Forwarding from 127.0.0.1:{port} "
-
-    def drain() -> None:
-        assert proc.stdout is not None  # noqa: S101
-        for raw in proc.stdout:
-            line = raw.decode(errors="replace").rstrip()
-            recent.append(line)
-            if line.startswith(expected):
-                bound.set()
-
-    reader = threading.Thread(target=drain, daemon=True)
-    reader.start()
-    return _PortForward(proc, bound, recent, reader)
-
-
-def _spawn_port_forward(env_cfg: dict[str, Any], port: int) -> _PortForward:
-    """Start kubectl forwarding local ``port`` to the FE's MySQL port."""
+def _spawn_port_forward(env_cfg: dict[str, Any]) -> _PortForward:
+    """Start kubectl forwarding a port the OS picks to the FE's MySQL port."""
     proc = subprocess.Popen(
         [
             "kubectl",
@@ -612,12 +610,12 @@ def _spawn_port_forward(env_cfg: dict[str, Any], port: int) -> _PortForward:
             "--address",
             "127.0.0.1",
             f"svc/{env_cfg['fe_service']}",
-            f"{port}:{_STARROCKS_PORT}",
+            f":{_STARROCKS_PORT}",
         ],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
     )
-    return _watch_port_forward(proc, port)
+    return _PortForward(proc)
 
 
 def _await_port_forward(forward: _PortForward) -> Literal["bound", "exited", "timeout"]:
@@ -632,27 +630,56 @@ def _await_port_forward(forward: _PortForward) -> Literal["bound", "exited", "ti
     return "bound"
 
 
-def _abandon_run() -> None:
-    """Interrupt the main thread; subprocess.run kills dbt on the way out."""
-    os.kill(os.getpid(), signal.SIGINT)
+def _pipe(source: socket.socket, sink: socket.socket) -> None:
+    """Copy ``source`` to ``sink`` until either end closes, then shut both."""
+    with contextlib.suppress(OSError):
+        while data := source.recv(65536):
+            sink.sendall(data)
+    for end in (source, sink):
+        with contextlib.suppress(OSError):
+            end.shutdown(socket.SHUT_RDWR)
+    source.close()
 
 
-def _keep_port_forward(env_cfg: dict[str, Any], port: int, forward: _PortForward) -> Callable[[], None]:
-    """Replace the port-forward each time kubectl exits, until the returned stop is called.
+def _serve(listener: socket.socket, upstream: Callable[[], _PortForward]) -> None:
+    """Hand each connection dbt makes to the current kubectl, closing it while there is none."""
+    while True:
+        try:
+            client, _ = listener.accept()
+        except OSError:
+            # stop() shut the listener.
+            return
+        forward = upstream()
+        if not forward.up:
+            client.close()
+            continue
+        try:
+            server = socket.create_connection(("127.0.0.1", forward.port))
+        except OSError:
+            client.close()
+            continue
+        threading.Thread(target=_pipe, args=(client, server), daemon=True).start()
+        threading.Thread(target=_pipe, args=(server, client), daemon=True).start()
+
+
+def _keep_port_forward(env_cfg: dict[str, Any], listener: socket.socket, forward: _PortForward) -> Callable[[], None]:
+    """Serve dbt's port through kubectl, replacing kubectl each time it exits, until the returned stop is called.
 
     kubectl resolves svc/<fe> to one FE pod and exits when that pod goes (a node
     drain, a rolling restart). dbt opens a connection per node, so without a
-    replacement every node after that is refused. The replacement binds the same
-    local port, the one dbt was given, and kubectl picks a ready FE for it. Queries
-    already running on the FE that went still fail: their session lived there.
+    replacement every node after that fails. Queries already running on the FE
+    that went still fail: their session lived there.
 
-    While no kubectl holds the port, another run may bind it, and dbt's next
-    connections would then reach that run's tunnel, possibly to another cluster.
-    A replacement that finds the port taken therefore stops the run.
+    dbt's port stays bound here for the whole run, and each kubectl forwards
+    from a port of its own. Were kubectl to hold dbt's port, another run could
+    take it while no kubectl did, and dbt's next connections would reach that
+    run's tunnel, possibly to another cluster. Between kubectls, dbt's
+    connections are closed as soon as they are accepted.
     """
     lock = threading.Lock()
     stopping = threading.Event()
     current = forward
+    port = listener.getsockname()[1]
     fe = f"{env_cfg['fe_service']}:{_STARROCKS_PORT}"
 
     def supervise() -> None:
@@ -662,40 +689,43 @@ def _keep_port_forward(env_cfg: dict[str, Any], port: int, forward: _PortForward
             if stopping.is_set():
                 return
             last = output[-1] if output else "no output"
-            err_console.print(f"[yellow]Port-forward to {fe} exited[/] ({last}); starting another on localhost:{port}.")
+            err_console.print(f"[yellow]Port-forward to {fe} exited[/] ({last}); starting another.")
             if stopping.wait(_PORT_FORWARD_RETRY_SECONDS):
                 return
             with lock:
                 if stopping.is_set():
                     return
-                current = _spawn_port_forward(env_cfg, port)
+                current = _spawn_port_forward(env_cfg)
             outcome = _await_port_forward(current)
             if outcome == "bound":
                 err_console.print(f"[dim]Port-forward active again: localhost:{port} -> {fe}[/]")
             elif outcome == "timeout":
                 err_console.print(f"[yellow]Port-forward to {fe} did not bind within {_PORT_FORWARD_TIMEOUT}s.[/]")
-            elif any("address already in use" in line for line in current.wait()):
-                err_console.print(
-                    f"[red]Something else took localhost:{port} while the port-forward was down[/] "
-                    "-- stopping, so dbt doesn't connect through it."
-                )
-                stopping.set()
-                _abandon_run()
-                return
 
     def stop() -> None:
         stopping.set()
+        with contextlib.suppress(OSError):
+            listener.shutdown(socket.SHUT_RDWR)
+        listener.close()
         with lock:
             current.proc.terminate()
 
+    threading.Thread(target=_serve, args=(listener, lambda: current), daemon=True).start()
     threading.Thread(target=supervise, daemon=True).start()
     return stop
 
 
 def _start_port_forward(env_cfg: dict[str, Any], local_port: int | None = None) -> int:
-    """Forward a local port to the FE's MySQL port, keep it forwarded, and return the local port."""
+    """Serve a local port tunnelled to the FE's MySQL port through kubectl, for the whole run, and return it."""
     port = _local_port(local_port)
-    forward = _spawn_port_forward(env_cfg, port)
+    try:
+        listener = socket.create_server(("127.0.0.1", port))
+    except OSError as error:
+        err_console.print(
+            f"[red]Could not listen on localhost:{port}[/] ({error}); another run may have just taken it."
+        )
+        sys.exit(1)
+    forward = _spawn_port_forward(env_cfg)
     outcome = _await_port_forward(forward)
     if outcome == "exited":
         err_console.print(f"[red]kubectl port-forward exited early:[/] {' '.join(forward.wait())}")
@@ -708,7 +738,7 @@ def _start_port_forward(env_cfg: dict[str, Any], local_port: int | None = None) 
         sys.exit(1)
 
     err_console.print(f"[dim]Port-forward active: localhost:{port} -> {env_cfg['fe_service']}:{_STARROCKS_PORT}[/]")
-    atexit.register(_keep_port_forward(env_cfg, port, forward))
+    atexit.register(_keep_port_forward(env_cfg, listener, forward))
     exit_on_sigterm()
     return port
 
