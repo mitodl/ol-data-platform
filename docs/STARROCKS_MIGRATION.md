@@ -99,7 +99,8 @@ rebuild runs it in pieces. Build into your own copy first
 rebuilding the canonical one. There is no rollback after that: a full refresh on
 StarRocks drops the Iceberg table with `force`, which deletes its files
 (`macros/starrocks_drop_relation.sql`), so the old table can't be restored. Raw is the
-only source, and a failed range is recovered by running it again. The copy's rebuild
+only source, and a failed range is recovered by running it again (except a
+`tfact_problem_events` range whose DELETE committed, below). The copy's rebuild
 is what shows raw can still produce the whole table (e.g. that none of its files sit
 in an S3 archive tier, which reads as a 403) before the canonical one is dropped.
 
@@ -162,10 +163,16 @@ plain `--full-refresh`; it built in one query in 1,789 s on production StarRocks
 `--full-refresh` with `problem_events_reprocess_before`, then incremental runs with
 later bounds, each reading every platform's events between its stored maximum and
 the bound. The model's own incremental merge joins an attempt's rows across ranges,
-so the ranges run in date order, and a failed one is rerun before the next. Bound
-the last range far in the future (`"2100-01-01"`), so it also reads events stamped
-after today; the build with no vars that follows returns the MITx Online, xPRO and
-Residential sources to their load-id watermark. Keep the tracking-log models' builds
+so the ranges run in date order. A failed range can be rerun only if its DELETE
+didn't commit. delete+insert commits the DELETE and the INSERT separately
+(`macros/starrocks_incremental_delete_insert.sql`), and the DELETE also removes the
+stored rows a range carries into its batch (the stored row of each attempt it
+touches, and rows whose `user_fk` it repairs). Most sit below the watermark, so a
+rerun doesn't read them again. If dbt's log shows the INSERT failing, start over
+from the first range's `--full-refresh`. Bound the last range far in the future
+(`"2100-01-01"`), so it also reads events stamped after today; the build with no
+vars that follows returns the MITx Online, xPRO and Residential sources to their
+load-id watermark. Keep the tracking-log models' builds
 stopped until then too: a row they stage during the ranges with an event time below
 the watermark is read afterwards only if its load falls within that build's 3-hour
 lookback.
