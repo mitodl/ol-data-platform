@@ -110,3 +110,31 @@ def test_schedule_starts_running(schedule_name: str):
     status = next(k.value for k in schedule.keywords if k.arg == "default_status")
 
     assert ast.unparse(status) == "DefaultScheduleStatus.RUNNING"
+
+
+def test_posthog_staging_skips_while_its_last_run_is_in_flight():
+    """Overlapping runs both create the incremental model's __dbt_tmp table.
+
+    Read statically for the same reason as the tests above. The guard has to
+    look up runs by this schedule's own name, or it never sees one in flight.
+    """
+    source = Path(lakehouse.__file__).parent.joinpath("definitions.py").read_text()
+    schedule = next(
+        node
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "ScheduleDefinition"
+        and any(
+            keyword.arg == "name"
+            and ast.unparse(keyword.value) == "POSTHOG_STAGING_SCHEDULE_NAME"
+            for keyword in node.keywords
+        )
+    )
+    should_execute = next(
+        k.value for k in schedule.keywords if k.arg == "should_execute"
+    )
+
+    assert (
+        ast.unparse(should_execute) == "no_run_in_flight(POSTHOG_STAGING_SCHEDULE_NAME)"
+    )

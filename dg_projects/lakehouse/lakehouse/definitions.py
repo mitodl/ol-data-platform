@@ -32,6 +32,7 @@ from ol_dbt_cli.lib.data_contracts import load_contracts
 from ol_dbt_cli.lib.inventory import load_units, render_dagster_intervals
 from ol_orchestrate.lib.constants import DAGSTER_ENV, VAULT_ADDRESS
 from ol_orchestrate.lib.failures import with_failure_hooks
+from ol_orchestrate.lib.runs import no_run_in_flight
 from ol_orchestrate.lib.sentry import init_sentry
 from ol_orchestrate.lib.utils import authenticate_vault, unauthenticated_vault
 from ol_orchestrate.resources.api_client_factory import ApiClientFactory
@@ -702,8 +703,9 @@ POSTHOG_STAGING_MODELS = (
     "stg__posthog__learn__s3__search_update_events",
     "stg__posthog__learn__s3__learning_resource_events",
 )
+POSTHOG_STAGING_SCHEDULE_NAME = "posthog_staging_hourly"
 posthog_staging_schedule = ScheduleDefinition(
-    name="posthog_staging_hourly",
+    name=POSTHOG_STAGING_SCHEDULE_NAME,
     job=define_asset_job(
         name="posthog_staging_job",
         # Staging only: dbt_automation_sensor targets their children, so
@@ -717,6 +719,10 @@ posthog_staging_schedule = ScheduleDefinition(
     ),
     cron_schedule="35 * * * *",
     execution_timezone="UTC",
+    # A run takes minutes, but over an hour while the morning staging builds
+    # hold Trino. Two runs of an incremental model then both create its
+    # __dbt_tmp table, and both fail (2026-12-12 and 12-13).
+    should_execute=no_run_in_flight(POSTHOG_STAGING_SCHEDULE_NAME),
 )
 
 # Every other staging model whose raw table the inventory assigns to a loader
