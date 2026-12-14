@@ -475,6 +475,10 @@ class _FakeInstance:
         self.filters.append(filters)
         return [object()] if self.in_flight else []
 
+    def get_runs(self, filters: Any, limit: int) -> list[object]:  # noqa: ARG002
+        # No failed run waiting on a retry; test_runs.py covers that case.
+        return []
+
 
 class _FakeScheduleContext:
     def __init__(self, instance: _FakeInstance) -> None:
