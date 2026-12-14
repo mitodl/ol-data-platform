@@ -82,10 +82,10 @@ def _():
 
     # A StarRocks connection starts in default_catalog, not the lake, so every
     # table name in a SQL cell is catalog.schema.table. dbt names the schemas
-    # after the same environment as the catalog: ol_data_lake_qa holds
-    # ol_warehouse_qa_dimensional.
+    # after the environment the catalog name ends in: ol_governed_lake_qa
+    # holds ol_warehouse_qa_dimensional.
     catalog = os.environ["STARROCKS_CATALOG"]
-    schema_prefix = f"ol_warehouse_{catalog.removeprefix('ol_data_lake_')}"
+    schema_prefix = f"ol_warehouse_{catalog.rsplit('_', 1)[-1]}"
     dimensional = f"{catalog}.{schema_prefix}_dimensional"
     return catalog, dimensional, engine, schema_prefix, warehouse
 
@@ -123,7 +123,7 @@ def _(mo):
 
     Open **Explore variables and data sources** in the left sidebar, expand
     `engine`, then the catalog named in `STARROCKS_CATALOG`
-    (`ol_data_lake_production` in production). Schemas load when you expand
+    (`ol_governed_lake_production` in production). Schemas load when you expand
     them rather than up front, because marimo will not eagerly scan a remote
     warehouse, so an unexpanded tree is not an empty one.
 
@@ -914,7 +914,7 @@ def _(mo):
       environment from the `/// script` header and adds marimo itself. Plain
       `python demo.py` ignores that header and fails on the first import,
       because this image installs no notebook-level packages.
-    - The kernel is culled after 4 hours idle. Your home directory persists;
+    - After 4 hours idle your whole server is stopped. Your home directory persists;
       anything held only in memory does not.
     """)
     return

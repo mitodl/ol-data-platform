@@ -1,3 +1,10 @@
+{#-
+  Rebuild from raw in event-date ranges with the tracking_log_reprocess_from /
+  tracking_log_reprocess_before vars (macros/tracking_log_load_watermark.sql,
+  and docs/STARROCKS_MIGRATION.md, "Rebuilding the largest models from raw").
+  One query over all of raw spills to S3 on StarRocks and runs past
+  insert_timeout.
+-#}
 {{ config(
     materialized="incremental",
     unique_key=['user_username', 'useractivity_context_object', 'useractivity_event_source',
@@ -15,7 +22,10 @@ with source as (
             a first build exceeds QA StarRocks' batch resource group. -#}
         {{ exclude_from_lakes(['qa']) }}
 
-        {% if is_incremental() %}
+        {% set reprocess_range = tracking_log_reprocess_range() %}
+        {% if reprocess_range is not none %}
+            and {{ reprocess_range }}
+        {% elif is_incremental() %}
             and {{ adapter.quote('time') }} > (select max(this.useractivity_timestamp) from {{ this }} as this)
         {% endif %}
 )

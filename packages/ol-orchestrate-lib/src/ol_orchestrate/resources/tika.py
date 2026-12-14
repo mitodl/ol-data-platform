@@ -4,8 +4,8 @@ Wraps the OL-deployed Tika REST API service for extracting plain text and
 metadata from binary documents (PDFs, HTML, Office files, etc.).
 
 Deployment details:
-  Production:  https://tika-production.ol.mit.edu
-  QA:          https://tika-qa.ol.mit.edu
+  Production:  https://tika-platform-production.ol.mit.edu
+  QA:          https://tika-platform-qa.ol.mit.edu
   Auth:        X-Access-Token header
   Vault path:  secret-operations/tika/access-token  key: value
 
@@ -13,6 +13,10 @@ Deployment details:
     Vault you authenticate to, not by the path. Do not use the env-scoped
     secret-operations/{production-apps,rc-apps}/tika/access-token: nothing
     writes those paths any more, so a token read there earns a 401.
+
+    The platform has a Tika release of its own (`tika-platform`). MIT Learn's
+    is tika-<env>.ol.mit.edu; the platform OCRs scanned PDFs and Learn doesn't,
+    so sharing one put the platform's OCR load and parser restarts on Learn.
 
 Infrastructure source:
   ol-infrastructure/src/ol_infrastructure/applications/tika/
@@ -112,7 +116,7 @@ class TikaResource(ConfigurableResource[None]):
         defs = Definitions(
             resources={
                 "tika": TikaResource(
-                    base_url="https://tika-production.ol.mit.edu",
+                    base_url="https://tika-platform-production.ol.mit.edu",
                     access_token=vault_secret["value"],
                 ),
             },
@@ -123,7 +127,7 @@ class TikaResource(ConfigurableResource[None]):
     base_url: str = Field(
         description=(
             "Base URL of the Tika service, e.g. "
-            "'https://tika-production.ol.mit.edu'. No trailing slash."
+            "'https://tika-platform-production.ol.mit.edu'. No trailing slash."
         ),
     )
     access_token: str = Field(

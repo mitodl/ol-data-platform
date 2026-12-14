@@ -384,7 +384,7 @@ models:
       qa_buildable: false
   columns:
   - name: platform
-    description: str, mitxonline, mitxpro, residential or ocw
+    description: str, mitxonline, mitxpro, residential, oll or ocw
     tests:
     - not_null
   - name: courserun_readable_id

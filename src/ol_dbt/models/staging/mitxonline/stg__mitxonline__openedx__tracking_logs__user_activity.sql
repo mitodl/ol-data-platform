@@ -1,3 +1,10 @@
+{#-
+  Rebuild from raw in event-date ranges with the tracking_log_reprocess_from /
+  tracking_log_reprocess_before vars (macros/tracking_log_load_watermark.sql,
+  and docs/STARROCKS_MIGRATION.md, "Rebuilding the largest models from raw").
+  One query over all of raw spills to S3 on StarRocks and runs past
+  insert_timeout.
+-#}
 -- MITx Online user activities from tracking logs
 -- Due to size of the raw table, build this model as incremental and apply dedup on new rows
 {{ config(

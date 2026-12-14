@@ -40,7 +40,7 @@ with latest_snapshots as (
         , sum(case when not keywords.keyword_is_negative and keywords.keyword_match_type = 'PHRASE' then 1 else 0 end) as phrase_keyword_count
         , sum(case when not keywords.keyword_is_negative and keywords.keyword_match_type = 'EXACT' then 1 else 0 end) as exact_keyword_count
         , count(distinct case when not keywords.keyword_is_negative then lower(keywords.keyword_text) end)
-        as unique_keyword_count
+        as positive_keyword_count
         , sum(case when keywords.keyword_is_negative then 1 else 0 end) as ad_group_negative_keyword_count
     from {{ ref('stg__google_ads__api__keyword_snapshots') }} as keywords
     inner join latest_snapshots
@@ -107,7 +107,7 @@ select
     , coalesce(keyword_counts.broad_keyword_count, 0) as broad_keyword_count
     , coalesce(keyword_counts.phrase_keyword_count, 0) as phrase_keyword_count
     , coalesce(keyword_counts.exact_keyword_count, 0) as exact_keyword_count
-    , coalesce(keyword_counts.unique_keyword_count, 0) as unique_keyword_count
+    , coalesce(keyword_counts.positive_keyword_count, 0) as positive_keyword_count
     , coalesce(keyword_counts.ad_group_negative_keyword_count, 0) as ad_group_negative_keyword_count
     , coalesce(campaign_criterion_counts.campaign_negative_keyword_count, 0) as campaign_negative_keyword_count
     , coalesce(shared_negative_counts.shared_negative_list_count, 0) as shared_negative_list_count

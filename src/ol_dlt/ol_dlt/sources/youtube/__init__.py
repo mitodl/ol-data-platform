@@ -622,13 +622,13 @@ def _resolve_api_key(api_key: str | None) -> str:
     Deployed profiles take the key from Vault. Explicit arguments and the
     environment apply only to the other profiles.
     """
-    if config.active_profile() in config.DEPLOYED_PROFILES:
-        return vault.read_kv_secret(YOUTUBE_VAULT_MOUNT, YOUTUBE_VAULT_PATH)[
-            "developer_key"
-        ]
-    return config.require_secrets(
-        YOUTUBE_DEVELOPER_KEY=config.resolve_secret(api_key, "YOUTUBE_DEVELOPER_KEY")
-    )["YOUTUBE_DEVELOPER_KEY"]
+    return config.deployed_or_local_secret(
+        api_key,
+        "YOUTUBE_DEVELOPER_KEY",
+        vault_mount=YOUTUBE_VAULT_MOUNT,
+        vault_path=YOUTUBE_VAULT_PATH,
+        vault_key="developer_key",
+    )
 
 
 def _yt_paged_items(

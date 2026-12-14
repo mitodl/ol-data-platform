@@ -27,12 +27,23 @@ sources:
       description: str, the source-native turn id.
       tests:
       - not_null
+    # Sensitive: redaction keeps usernames, user IDs and IP addresses inside URLs
     - name: title_redacted
       description: str, PII-masked ticket subject/title. Null where the source turn's
         title was null.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: text_redacted
       description: str, PII-masked turn body. Null where the source turn's text was
         null.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: redaction_version
       description: str, the masking rules version (REDACTION_VERSION in ml.lib.redact)
         that produced this row. Null on rows redacted before the column existed.
@@ -154,6 +165,14 @@ sources:
     columns:
     - name: feedback_conversation_pk
       description: str, surrogate key matching int__feedback__conversation.feedback_conversation_pk.
+    - name: conversation_summary
+      description: str, the LLM-generated summary of the conversation, written from
+        its redacted text. Null for a conversation the asset does not summarize.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
     - name: prompt_version
       description: str, the Opik version of the feedback-summary prompt that produced
         this row's summary. Null when the run used the prompt embedded in the code
