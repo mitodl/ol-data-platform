@@ -80,7 +80,7 @@ import yaml
 from cyclopts import Parameter
 from rich.console import Console
 
-from ol_dbt_cli.commands._vault_auth import fetch_vault_db_credentials
+from ol_dbt_cli.commands._vault_auth import exit_on_sigterm, fetch_vault_db_credentials
 from ol_dbt_cli.commands.fixtures import LOCAL_CATALOG, LOCAL_RAW_SCHEMA, connect_local_lake
 from ol_dbt_cli.commands.run import IndirectSelection, _find_dbt_dir
 from ol_dbt_cli.commands.run import run as _dbt_run
@@ -709,6 +709,7 @@ def _start_port_forward(env_cfg: dict[str, Any], local_port: int | None = None) 
 
     err_console.print(f"[dim]Port-forward active: localhost:{port} -> {env_cfg['fe_service']}:{_STARROCKS_PORT}[/]")
     atexit.register(_keep_port_forward(env_cfg, port, forward))
+    exit_on_sigterm()
     return port
 
 

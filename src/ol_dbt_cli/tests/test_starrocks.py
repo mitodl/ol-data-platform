@@ -886,6 +886,14 @@ def test_port_is_free_false_when_bound() -> None:
 _KUBECTL_ENV = {"eks_context": "ctx", "k8s_namespace": "starrocks", "fe_service": "fe"}
 
 
+@pytest.fixture(autouse=True)
+def exit_on_sigterm(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    """Keep _start_port_forward from installing a SIGTERM handler in the test process."""
+    installed = MagicMock()
+    monkeypatch.setattr("ol_dbt_cli.commands.starrocks.exit_on_sigterm", installed)
+    return installed
+
+
 def _fake_kubectl(*scripts: str) -> tuple[list[list[str]], Any]:
     """Popen stand-in that records kubectl's argv and runs ``scripts`` in turn in its place.
 
@@ -910,7 +918,7 @@ def _fake_kubectl(*scripts: str) -> tuple[list[list[str]], Any]:
     return argv, popen
 
 
-def test_port_forward_is_ready_when_kubectl_says_it_bound_the_port() -> None:
+def test_port_forward_is_ready_when_kubectl_says_it_bound_the_port(exit_on_sigterm: MagicMock) -> None:
     argv, popen = _fake_kubectl(
         "import time; print('Forwarding from 127.0.0.1:19031 -> 9030', flush=True); time.sleep(30)"
     )
@@ -929,6 +937,8 @@ def test_port_forward_is_ready_when_kubectl_says_it_bound_the_port() -> None:
                 child.kill()
     assert argv[0][argv[0].index("--address") + 1] == "127.0.0.1"
     assert argv[0][-1] == "19031:9030"
+    # Python's default SIGTERM action skips atexit, so the stop registered there needs it.
+    exit_on_sigterm.assert_called_once_with()
 
 
 def test_port_forward_fails_when_another_tunnel_answers_on_the_port() -> None:
