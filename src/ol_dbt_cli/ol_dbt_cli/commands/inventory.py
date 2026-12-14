@@ -72,6 +72,7 @@ from ol_dbt_cli.lib.qa_observation import (
     observe_glue,
     observed_tables,
     render_observation,
+    uncounted_tables,
 )
 from ol_dbt_cli.lib.raw_history import render_history, stale_history_files, write_history_files
 from ol_dbt_cli.lib.validation import Severity, ValidationIssue, ValidationReport
@@ -1026,8 +1027,13 @@ def observe(
     Writes qa_observation.json, which `ol-dbt validate`'s qa_branch_contract
     check reads to find declared QA branches that are empty or whose mirror is
     stale. CI has no AWS credentials, so the observation is taken here and
-    committed. Needs AWS credentials that can read Glue and the lake's Iceberg
-    metadata.
+    committed. Needs AWS credentials that can read Glue, the lake's Iceberg
+    metadata, and the data and delete files of any table with position deletes,
+    which is counted by a scan.
+
+    A table whose rows can't be counted (e.g. it has equality deletes) is
+    recorded with its error and listed at the end; the contract check reports it
+    as uncounted wherever a declaring model reads it.
 
     Refresh it after QA ingestion or a mirror changes, then run
     `ol-dbt validate --update-qa-baseline` if the refresh changed which gaps exist.
@@ -1041,3 +1047,7 @@ def observe(
         f"[green]Observed {len(observation.tables)} table(s)[/] in {glue_database}, "
         f"{holding} holding rows. Wrote {path}."
     )
+    if uncounted := uncounted_tables(observation):
+        console.print(f"[yellow]Could not count the rows of {len(uncounted)} table(s):[/]")
+        for line in uncounted:
+            console.print(f"  {line}", markup=False)

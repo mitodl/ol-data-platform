@@ -11,7 +11,7 @@ with mitx__users as (
 , mitlearn_users as (
     select
         mitlearn_user_id
-        , email
+        , platform_email as email
         , full_name
         , address_country
         , highest_education

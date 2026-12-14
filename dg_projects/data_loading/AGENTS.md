@@ -42,7 +42,7 @@ dg_projects/data_loading/
 │   │   ├── translators.py          # RawDataDltTranslator + EdxorgDltTranslator
 │   │   ├── assets.py               # build_ingest_assets() factory + per-source @dlt_assets
 │   │   ├── schedules.py
-│   │   └── sensor.py               # edxorg upstream multi_asset_sensor
+│   │   └── sensor.py               # edxorg upstream sensor (plain sensor, own cursor)
 │   └── defs/canvas/                # Canvas course exports (not dlt), see above
 └── data_loading_tests/test_translators.py
 ```

@@ -43,7 +43,14 @@ from ol_dlt.bigquery import (
 logger = logging.getLogger(__name__)
 
 GA4_PROPERTY_ID = "540859532"
-EXPORT_DATASET = f"analytics_{GA4_PROPERTY_ID}"
+
+
+def export_dataset(property_id: str) -> str:
+    """Return the dataset GA4's BigQuery link creates for a property."""
+    return f"analytics_{property_id}"
+
+
+EXPORT_DATASET = export_dataset(GA4_PROPERTY_ID)
 RESOURCE_NAME = "raw__ga4__learn__bigquery__events"
 
 # GA4 updates a daily table "for up to 2 calendar days, plus today beyond the

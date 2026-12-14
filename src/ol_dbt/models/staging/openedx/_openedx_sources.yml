@@ -10,12 +10,14 @@ sources:
   - name: raw__openedx__s3__course_xml_blocks
     description: Comprehensive block-level data extracted from Open edX course XML
       archives, including all course components from the XML structure. Covers mitxonline,
-      xpro, and mitx deployments.
+      xpro, and mitx deployments, and the Open Learning Library's course archives
+      (oll).
     columns:
     - name: course_id
       description: str, course ID formatted as course-v1:{org}+{course}+{run}
     - name: source_system
-      description: str, ETL source system identifier (e.g. "mitxonline", "xpro", "mitx")
+      description: str, ETL source system identifier (e.g. "mitxonline", "xpro", "mitx",
+        "oll")
     - name: block_id
       description: str, unique identifier for the block extracted from XML url_name
         attribute or filename
@@ -58,7 +60,7 @@ sources:
     - name: course_id
       description: str, course run ID formatted as course-v1:{org}+{course}+{run}
     - name: source_system
-      description: str, Open edX deployment (mitxonline, xpro, mitx)
+      description: str, Open edX deployment (mitxonline, xpro, mitx, oll)
     - name: file_path
       description: str, path of the file within the course export, e.g. static/handout.pdf
     - name: file_extension
@@ -98,7 +100,7 @@ sources:
     - name: course_id
       description: str, course run ID formatted as course-v1:{org}+{course}+{run}
     - name: source_system
-      description: str, Open edX deployment (mitxonline, xpro, mitx)
+      description: str, Open edX deployment (mitxonline, xpro, mitx, oll)
     - name: file_path
       description: str, path of the file within the course export
     - name: file_extension
@@ -135,7 +137,7 @@ sources:
     - name: course_id
       description: str, course run ID formatted as course-v1:{org}+{course}+{run}
     - name: source_system
-      description: str, Open edX deployment (mitxonline, xpro, mitx)
+      description: str, Open edX deployment (mitxonline, xpro, mitx, oll)
     - name: course_xml_version
       description: str, SHA-256 of the course export the rules ran over; the course_xml_blocks
         file parsed from that export is named after it
@@ -189,7 +191,7 @@ sources:
     - name: course_id
       description: str, course run ID formatted as course-v1:{org}+{course}+{run}
     - name: source_system
-      description: str, Open edX deployment (mitxonline, xpro, mitx)
+      description: str, Open edX deployment (mitxonline, xpro, mitx, oll)
     - name: course_xml_version
       description: str, SHA-256 of the course export the units were built from
     - name: unit_order

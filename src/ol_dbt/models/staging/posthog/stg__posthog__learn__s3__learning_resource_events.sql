@@ -21,12 +21,7 @@
     views_enabled=false
 ) }}
 
-{%- set stored_load_id = none -%}
-{%- if is_incremental() -%}
-    {%- set stored_load_id = run_query(
-        'select max(resource_event_load_id) from ' ~ this
-    ).columns[0].values()[0] -%}
-{%- endif %}
+{%- set stored_load_id = stored_dlt_load_id('resource_event_load_id') %}
 
 with source as (
 

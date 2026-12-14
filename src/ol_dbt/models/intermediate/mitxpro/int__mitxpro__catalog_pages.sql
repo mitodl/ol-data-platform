@@ -16,6 +16,7 @@ with pages as (
         , cast(null as bigint) as program_id
         , wagtail_page_id
         , cms_coursepage_description as page_description
+        , cms_coursepage_subhead as page_subhead
         , cms_coursepage_duration as page_duration
         , cms_coursepage_format as page_format
         , cms_coursepage_time_commitment as page_time_commitment
@@ -31,6 +32,7 @@ with pages as (
         , program_id
         , wagtail_page_id
         , cms_programpage_description as page_description
+        , cms_programpage_subhead as page_subhead
         , cms_programpage_duration as page_duration
         , cms_programpage_format as page_format
         , cms_programpage_time_commitment as page_time_commitment
@@ -89,7 +91,9 @@ select
     , pages.wagtail_page_is_live as page_is_live
     , pages.wagtail_page_first_published_on as page_first_published_on
     , pages.wagtail_page_last_published_on as page_last_published_on
+    , pages.wagtail_page_title as page_title
     , product_pages.page_description
+    , product_pages.page_subhead
     , product_pages.page_duration
     , product_pages.page_format
     , product_pages.page_time_commitment

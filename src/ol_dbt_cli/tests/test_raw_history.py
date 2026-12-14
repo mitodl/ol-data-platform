@@ -185,30 +185,36 @@ class TestCommittedFiles:
         assert tuple(re.findall(r"'([^']*)'", patterns.group(1))) == SECRET_PATTERNS
 
     def test_real_scope(self) -> None:
-        """338 tables: 339 on 2026-11-10, plus mitxonline courses_paidcourserun.
+        """355 tables: 339 on 2026-11-10, plus mitxonline courses_paidcourserun.
 
         Less mitx's five unmodeled assessment_ai* tables, plus zendesk macros once
         it synced incremental_deduped_history, plus ocw external_resources_externalresourcestate
         once it was modeled, plus micromasters roles_role, plus youtube transcripts
         once it was modeled, plus xpro wagtailcore_revision once it was modeled, less
-        salesforce Opportunity and OpportunityLineItem when the unit was retired.
+        salesforce Opportunity and OpportunityLineItem when the unit was retired, plus xpro's
+        five product page section tables once they were modeled, plus zendesk groups and
+        ticket_fields once dlt replaced what Airbyte appended, plus superset's slices,
+        dashboards, tables, dbs and ab_user once they were modeled, plus mitlearn's
+        offeror, platform, channel and channel unit tables once they were modeled, plus
+        keycloak user_entity once it was modeled.
         """
         selected = history_tables(load_units(REAL_INVENTORY))
         raw_tables = {table.raw_table for rows in selected.values() for table in rows}
-        assert len(raw_tables) == 338  # noqa: PLR2004
+        assert len(raw_tables) == 355  # noqa: PLR2004
         assert not raw_tables & LEARNER_ACTIVITY_TABLES
 
-    def test_live_snapshots_are_mitxonline_xpro_podcasts_and_zendesk(self) -> None:
+    def test_live_snapshots_are_mitxonline_xpro_micromasters_podcasts_and_zendesk(self) -> None:
         """Renaming a pilot snapshot would orphan its production table."""
         selected = history_tables(load_units(REAL_INVENTORY))
         live = {table.snapshot_name for rows in selected.values() for table in rows if table.live}
         pilots = {f"snapshot_raw__xpro__app__postgres__{name}" for name in PILOT_TABLES}
         xpro = {table.snapshot_name for table in selected["xpro/app_postgres"]}
         mitxonline = {table.snapshot_name for table in selected["mitxonline/app_postgres"]}
+        micromasters = {table.snapshot_name for table in selected["micromasters/app_postgres"]}
         podcasts = {table.snapshot_name for table in selected["podcast/rss"]}
         zendesk = {table.snapshot_name for table in selected["zendesk/api"]}
         assert pilots <= xpro
-        assert live == xpro | mitxonline | podcasts | zendesk
+        assert live == xpro | mitxonline | micromasters | podcasts | zendesk
 
 
 class TestScope:

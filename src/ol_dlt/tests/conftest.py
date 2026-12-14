@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from ol_dlt import config
+from ol_dlt import config, vault
 
 
 class FakeResponse:
@@ -79,6 +79,34 @@ def sqlite_iceberg_lake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path
         ),
     )
     return lake
+
+
+def use_vault_oauth_client(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    profile: str,
+    env_prefix: str,
+    secret: dict[str, str],
+) -> list[tuple[str, str]]:
+    """Run a deployed ``profile`` whose OAuth client comes from a fake Vault.
+
+    Clears the ``<env_prefix>_*`` variables a local profile would read instead,
+    and serves ``secret`` for every KV read.
+
+    :returns: The (mount, path) of each Vault read, appended as they happen.
+    :rtype: list[tuple[str, str]]
+    """
+    for name in ("CLIENT_ID", "CLIENT_SECRET", "ACCESS_TOKEN_URL"):
+        monkeypatch.delenv(f"{env_prefix}_{name}", raising=False)
+    monkeypatch.setenv("DLT_PROFILE", profile)
+    reads: list[tuple[str, str]] = []
+
+    def _read_kv_secret(mount: str, path: str, **_kw: Any) -> dict[str, str]:
+        reads.append((mount, path))
+        return secret
+
+    monkeypatch.setattr(vault, "read_kv_secret", _read_kv_secret)
+    return reads
 
 
 def resource_state(

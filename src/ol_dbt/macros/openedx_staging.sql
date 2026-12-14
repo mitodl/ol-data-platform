@@ -332,10 +332,13 @@ with source as (
         {%- endif %}
         and {{ json_query_string('event', "'$.exception'") }} is null
 
+    {% set reprocess_range = tracking_log_reprocess_range('_dlt_load_id') %}
     {% if is_incremental() %}
         and {{ tracking_log_load_watermark() }}
 
-        {% if api_enrollments %}
+        {#- A reprocess range already reads its range's enrollment events in the
+            filter above. -#}
+        {% if api_enrollments and reprocess_range is none %}
         -- a separate scan with a literal bound is fast; an "or" in the filter above made each run 4x slower
         {% set api_enrollment_start = run_query(
             "select coalesce(min(useractivity_timestamp), '9999') from " ~ this ~ " where user_username = ''"
@@ -347,6 +350,8 @@ with source as (
             and {{ json_query_string('event', "'$.exception'") }} is null
             and {{ adapter.quote('time') }} < '{{ api_enrollment_start }}'
         {% endif %}
+    {% elif reprocess_range is not none %}
+        and {{ reprocess_range }}
     {% endif %}
 )
 

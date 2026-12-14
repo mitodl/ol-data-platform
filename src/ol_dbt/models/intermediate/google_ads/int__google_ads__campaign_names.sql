@@ -26,7 +26,7 @@ with fetched_names as (
 , renamed_from as (
     select
         account_id
-        , cast(regexp_extract(campaign_resource_name, '[0-9]+$') as bigint) as campaign_id
+        , cast({{ regexp_extract_or_null('campaign_resource_name', "'[0-9]+$'") }} as bigint) as campaign_id
         , trim({{ json_query_string('change_old_resource', "'$.campaign.name'") }}) as previous_name
     from {{ ref('stg__google_ads__api__change_events') }}
     where
