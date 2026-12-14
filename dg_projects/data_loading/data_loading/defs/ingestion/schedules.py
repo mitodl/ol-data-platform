@@ -253,12 +253,32 @@ mailgun_ingest_schedule = (
 # No default_status: each deploys stopped, and is started once its portal's
 # first hand-run load has succeeded.
 HUBSPOT_CRONS = {"mitxonline": "10 6 * * *", "xpro": "40 6 * * *"}
+# A daily load is a day's changes, but a load whose dlt state is lost reads the
+# whole portal again. xPRO's first load (687,489 contacts) was killed at a 16Gi
+# limit before the source dropped unset properties, and passed at 48Gi. With
+# one load worker, dlt's Iceberg writer holds one table's load at a time. A run
+# launched from the UI gets the 8Gi default, so launch a full reload with these
+# tags.
+HUBSPOT_RUN_TAGS = {
+    "dagster-k8s/config": json.dumps(
+        {
+            "container_config": {
+                "resources": {
+                    "requests": {"memory": "2Gi"},
+                    "limits": {"memory": "16Gi"},
+                },
+                "env": [{"name": "LOAD__WORKERS", "value": "1"}],
+            }
+        }
+    ),
+}
 hubspot_ingest_schedules = [
     dg.ScheduleDefinition(
         name=f"hubspot_{deployment}_ingest_schedule",
         target=dg.AssetSelection.assets(assets),
         cron_schedule=HUBSPOT_CRONS[deployment],
         execution_timezone="Etc/UTC",
+        tags=HUBSPOT_RUN_TAGS,
     )
     for deployment, assets in hubspot_assets.items()
 ]

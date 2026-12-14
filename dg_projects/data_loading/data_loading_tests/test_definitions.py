@@ -427,6 +427,20 @@ def test_hubspot_assets_load_and_are_scheduled_per_portal(
         assert schedule.default_status == dg.DefaultScheduleStatus.STOPPED
 
 
+@pytest.mark.parametrize("deployment", sorted(hubspot.PORTAL_IDS))
+def test_hubspot_runs_get_the_memory_limit_and_one_load_worker(
+    deployment: str,
+) -> None:
+    from dagster_k8s.job import get_user_defined_k8s_config  # noqa: PLC0415
+
+    with _repository_for("production") as repo:
+        schedule = repo.get_schedule_def(f"hubspot_{deployment}_ingest_schedule")
+        container = get_user_defined_k8s_config(schedule.tags).container_config
+    assert container["resources"]["limits"]["memory"] == "16Gi"
+    assert container["resources"]["requests"]["memory"] == "2Gi"
+    assert {"name": "LOAD__WORKERS", "value": "1"} in container["env"]
+
+
 @pytest.mark.parametrize("environment", ["dev", "qa"])
 def test_hubspot_dlt_does_not_run_outside_its_environments(environment: str) -> None:
     """Both units are `qa: omit` and `local: fixture`."""
