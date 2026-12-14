@@ -204,6 +204,35 @@ def test_read_kv_secret_returns_the_secret_data(
     assert client.reads == [("secret-data", "pipelines/x")]
 
 
+class FakeKvV2Client:
+    """Stands in for ``hvac.Client`` with only ``secrets.kv.v2.read_secret_version``."""
+
+    def __init__(self) -> None:
+        self.reads: list[tuple[str, str]] = []
+        self.secrets = self
+        self.kv = self
+        self.v2 = self
+
+    def read_secret_version(
+        self,
+        path: str,
+        mount_point: str,
+        raise_on_deleted_version: bool,  # noqa: FBT001
+    ) -> dict[str, Any]:
+        assert raise_on_deleted_version
+        self.reads.append((mount_point, path))
+        return {"data": {"data": {"api_key": "k"}, "metadata": {"version": 3}}}
+
+
+def test_read_kv_secret_unwraps_a_v2_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = FakeKvV2Client()
+    monkeypatch.setattr(vault, "_authenticated_client", lambda: client)
+    assert vault.read_kv_secret("secret-global", "mailgun", kv_version=2) == {
+        "api_key": "k"
+    }
+    assert client.reads == [("secret-global", "mailgun")]
+
+
 def test_read_kv_secret_policy_denial_points_at_the_policy(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

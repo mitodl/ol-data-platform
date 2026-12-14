@@ -5,7 +5,7 @@ select
     , max(broad_keywords) as broad_keywords
     , max(phrase_keywords) as phrase_keywords
     , max(exact_keywords) as exact_keywords
-    , max(unique_keywords) as unique_keywords
+    , max(positive_keywords) as positive_keywords
     , max(negative_broad_keywords) as negative_broad_keywords
     , max(negative_phrase_keywords) as negative_phrase_keywords
     , max(negative_exact_keywords) as negative_exact_keywords

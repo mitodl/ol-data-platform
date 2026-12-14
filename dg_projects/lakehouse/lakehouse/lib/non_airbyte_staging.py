@@ -12,8 +12,8 @@ up, and nothing reported it.
 The inventory is the source of truth for which loader owns a raw table, so the
 selection is derived from it rather than listed. A unit that flips to
 ``loader: dlt`` is picked up here in the same change, as long as dbt declares a
-source for its raw table. A table with no source (keycloak today)
-selects nothing, and nothing reports that.
+source for its raw table. A table with no source selects nothing, and
+nothing reports that.
 
 A staging model that reads another of these staging models rather than the raw
 table has no path either, so it is selected too. The Open edX document and
@@ -31,7 +31,8 @@ DLT_LOADER = "dlt"
 # `dlt.staging` in an inventory unit: build the unit's staging after each load
 # rather than in non_airbyte_staging_daily.
 STAGED_AFTER_LOAD = "after_load"
-STAGING_SCHEMA = "staging"
+# The models/staging folder, the second element of a node's fqn.
+STAGING_FOLDER = "staging"
 
 
 def non_airbyte_raw_tables(units: Iterable[Unit]) -> set[str]:
@@ -78,8 +79,9 @@ def staging_models_reading(
     """Return the staging models fed by any of ``raw_tables``.
 
     A model is fed by a table when it reads it directly or reads another staging
-    model that is. Staging is identified by ``config.schema``, the same field the
-    dbt translator turns into the Dagster group name.
+    model that is. Staging is identified by folder (``models/staging``), not by
+    ``config.schema``: the Superset staging models are built into their own
+    schema so that no analyst role can read them, and are staging all the same.
 
     :param manifest: A parsed dbt ``manifest.json``.
     :param raw_tables: dbt source table names to match.
@@ -95,7 +97,7 @@ def staging_models_reading(
         unique_id: node
         for unique_id, node in manifest["nodes"].items()
         if node["resource_type"] == "model"
-        and node["config"].get("schema") == STAGING_SCHEMA
+        and node["fqn"][1] == STAGING_FOLDER
         and node["name"] not in excluded
     }
     fed_by = {

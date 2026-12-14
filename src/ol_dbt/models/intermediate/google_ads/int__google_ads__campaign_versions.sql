@@ -283,11 +283,16 @@ with keyword_days as (
             kept_intervals.course = interval_rows.course
             and kept_intervals.campaign_name = interval_rows.campaign_name
             and kept_intervals.version_number = interval_rows.version_number
-    -- A campaign created inside the history has its full keyword list there.
+    -- A campaign created inside the history has its full keyword list there, unless it was
+    -- copied: the history then logs the creation but none of the copied keywords. A created
+    -- campaign adds its keywords the same day, so later edits to a copy don't count.
     left join (
-        select distinct course, campaign_name
+        select course, campaign_name
         from changes
-        where change_type = 'campaign_status' and previous_value is null
+        group by course, campaign_name
+        having
+            min(case when change_type = 'campaign_status' and previous_value is null then change_date end)
+            = min(case when change_type = 'keyword' and keyword_action = 'added' and keyword_text != '' then change_date end)
     ) as created
         on kept_intervals.course = created.course and kept_intervals.campaign_name = created.campaign_name
     where
@@ -456,8 +461,8 @@ with keyword_days as (
         , coalesce({{ array_join(
             array_agg_filter('keyword_text', "list_type in ('broad', 'phrase', 'exact')", order_by='keyword_text nulls last', distinct=true)
             , '; '
-        ) }}, '') as unique_keywords
-        , count(distinct case when list_type in ('broad', 'phrase', 'exact') then keyword_text end) as unique_keyword_count
+        ) }}, '') as positive_keywords
+        , count(distinct case when list_type in ('broad', 'phrase', 'exact') then keyword_text end) as positive_keyword_count
         , coalesce({{ array_join(
             array_agg_filter('keyword_text', "list_type like 'negative_%'", order_by='keyword_text nulls last', distinct=true)
             , '; '
@@ -482,8 +487,8 @@ with keyword_days as (
         , coalesce(version_lists.{{ list_type }}_keywords, '') as {{ list_type }}_keywords
         , coalesce(version_lists.{{ list_type }}_keyword_count, 0) as {{ list_type }}_keyword_count
         {%- endfor %}
-        , coalesce(version_lists.unique_keywords, '') as unique_keywords
-        , coalesce(version_lists.unique_keyword_count, 0) as unique_keyword_count
+        , coalesce(version_lists.positive_keywords, '') as positive_keywords
+        , coalesce(version_lists.positive_keyword_count, 0) as positive_keyword_count
         , coalesce(version_lists.negative_keywords, '') as negative_keywords
         , coalesce(version_lists.negative_keyword_count, 0) as negative_keyword_count
     from versions
@@ -532,7 +537,7 @@ select
         , case when versions_with_lists.exact_keyword_count > 0 then 'Exact' end
     ) as match_types
     , versions_with_lists.keyword_source
-    , versions_with_lists.unique_keyword_count
+    , versions_with_lists.positive_keyword_count
     , versions_with_lists.broad_keyword_count
     , versions_with_lists.phrase_keyword_count
     , versions_with_lists.exact_keyword_count
@@ -540,7 +545,7 @@ select
     {%- for list_type in list_types %}
     , versions_with_lists.{{ list_type }}_keywords
     {%- endfor %}
-    , versions_with_lists.unique_keywords
+    , versions_with_lists.positive_keywords
     , versions_with_lists.negative_keywords
 from versions_with_lists
 inner join keyword_sets

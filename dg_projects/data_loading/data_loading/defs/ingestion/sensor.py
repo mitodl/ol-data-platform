@@ -1,6 +1,7 @@
 """Sensor for edxorg S3 ingest triggered by upstream asset materializations."""
 
 import hashlib
+import json
 
 import dagster as dg
 from ol_orchestrate.lib.constants import EDXORG_DB_TABLES
@@ -149,8 +150,32 @@ def _attempts_for_batch(
     return sorted(records, key=lambda r: r.create_timestamp)
 
 
-@dg.multi_asset_sensor(
-    monitored_assets=_EDXORG_UPSTREAM_ASSET_KEYS,
+def _consumed_storage_ids(cursor: str | None) -> dict[str, int]:
+    """Parse the cursor: the storage id of the last ingested materialization per key.
+
+    Keys are ``AssetKey.to_user_string()``. The multi_asset_sensor this sensor
+    replaced keyed its cursor by ``str(AssetKey)``, so a cursor it left
+    behind matches no key here and reads as nothing ingested yet. That first
+    tick then launches an ingest, which loads only the files dlt's own
+    ``modification_date`` cursor has not seen.
+    """
+    return json.loads(cursor) if cursor else {}
+
+
+def _new_materializations(
+    instance: dg.DagsterInstance, consumed: dict[str, int]
+) -> dict[dg.AssetKey, dg.EventLogRecord]:
+    """Return each upstream key's latest materialization the cursor has not passed."""
+    new_records = {}
+    for key in _EDXORG_UPSTREAM_ASSET_KEYS:
+        records = instance.fetch_materializations(key, limit=1).records
+        # A key absent from the cursor has never been ingested.
+        if records and records[0].storage_id > consumed.get(key.to_user_string(), -1):
+            new_records[key] = records[0]
+    return new_records
+
+
+@dg.sensor(
     job=edxorg_s3_ingest_job,
     minimum_interval_seconds=86400,
     name="edxorg_upstream_changes_sensor",
@@ -160,27 +185,48 @@ def _attempts_for_batch(
     ),
 )
 def edxorg_upstream_changes_sensor(
-    context: dg.MultiAssetSensorEvaluationContext,
+    context: dg.SensorEvaluationContext,
 ) -> dg.RunRequest | dg.SkipReason:
     """Trigger the edxorg S3 ingest job when upstream archive assets change.
 
-    Cursors advance only once the run they gated is confirmed to have
-    succeeded -- never at launch time -- so a failed or canceled run is
-    retried on the very next tick instead of silently waiting for the next
-    genuinely new upstream materialization (which, for a daily archive
-    process, can be a full day away).
+    The cursor advances only once the run it gated is confirmed to have
+    succeeded, never at launch time, so a failed or canceled run is retried on
+    the next tick instead of waiting for the next upstream materialization.
 
-    Deliberately does not rely on ``context.last_run_key`` (the sensor
-    daemon's own tick-history bookkeeping): whether the batch of
-    materializations currently unconsumed has already been attempted, and
-    with what outcome, is instead derived entirely from real run records
-    tagged with ``_BATCH_ID_TAG``, which is both simpler to reason about and
-    directly testable without a full daemon loop.
+    This is a plain sensor with its own cursor, not a multi_asset_sensor,
+    because Dagster fails any multi_asset_sensor tick that returns a
+    RunRequest without advancing the cursor. That check rejected every tick on
+    which the multi_asset_sensor version requested a run, so it never launched
+    one.
+
+    Whether the current batch of unconsumed materializations has already been
+    attempted, and with what outcome, comes from run records tagged with
+    ``_BATCH_ID_TAG``, not from ``context.last_run_key``.
     """
-    latest_records = context.latest_materialization_records_by_key()
-    new_records = {key: record for key, record in latest_records.items() if record}
+    consumed = _consumed_storage_ids(context.cursor)
+    new_records = _new_materializations(context.instance, consumed)
     if not new_records:
         return dg.SkipReason("No new upstream edxorg materializations since last check")
+
+    # Any in-flight run of the job blocks a launch, not only one for this batch:
+    # a materialization landing mid-run changes the batch id, and two runs that
+    # start from the same dlt cursor append the same files twice. This also
+    # covers a run of this job launched by hand, which carries no batch tag. A
+    # materialization started from the asset graph runs as __ASSET_JOB and is
+    # not covered.
+    in_flight = context.instance.get_run_records(
+        dg.RunsFilter(
+            job_name=edxorg_s3_ingest_job.name,
+            statuses=list(IN_FLIGHT_RUN_STATUSES),
+        ),
+        limit=1,
+    )
+    if in_flight:
+        run = in_flight[0].dagster_run
+        return dg.SkipReason(
+            f"edxorg_s3_ingest_job run {run.run_id} is still {run.status.value}; "
+            "waiting for it to finish."
+        )
 
     batch_id = _batch_id(new_records)
     attempts = _attempts_for_batch(context.instance, batch_id)
@@ -188,14 +234,15 @@ def edxorg_upstream_changes_sensor(
     if attempts:
         latest_attempt = attempts[-1]
         status = latest_attempt.dagster_run.status
-        if status in IN_FLIGHT_RUN_STATUSES:
-            return dg.SkipReason(
-                f"edxorg_s3 ingest for this batch (run_id="
-                f"{latest_attempt.dagster_run.run_id}) is still {status.value}; "
-                "waiting for it to finish."
-            )
         if status == dg.DagsterRunStatus.SUCCESS:
-            context.advance_all_cursors()
+            upstream_keys = {
+                key.to_user_string() for key in _EDXORG_UPSTREAM_ASSET_KEYS
+            }
+            advanced = {k: v for k, v in consumed.items() if k in upstream_keys}
+            advanced.update(
+                {key.to_user_string(): r.storage_id for key, r in new_records.items()}
+            )
+            context.update_cursor(json.dumps(advanced, sort_keys=True))
             return dg.SkipReason(
                 "Most recent edxorg_s3 ingest attempt for this batch succeeded"
             )

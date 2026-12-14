@@ -32,6 +32,12 @@ with fetched_names as (
     where
         change_resource_type = 'CAMPAIGN'
         and concat(',', change_changed_fields, ',') like '%,name,%'
+
+    union all
+
+    -- Renames from before the API change events begin.
+    select account_id, campaign_id, trim(name) as previous_name
+    from {{ ref('google_ads_campaign_renames') }}
 )
 
 select account_id, campaign_id, campaign_name as name, campaign_name as latest_name

@@ -31,6 +31,8 @@ from ol_dbt_cli.commands.starrocks import (
     _report_local_branches,
     _start_port_forward,
     cleanup,
+    list_orphan_grants,
+    orphan_grants,
     run,
 )
 
@@ -668,6 +670,33 @@ def test_starrocks_auth_tells_apart_addresses_that_normalize_alike() -> None:
     assert len(names) == 2  # noqa: PLR2004
 
 
+@pytest.mark.parametrize(("output", "revoked"), [("exec", True), ("mysql", True), ("env", False), ("token", False)])
+def test_starrocks_auth_revokes_a_vault_login_only_it_used(
+    monkeypatch: pytest.MonkeyPatch, output: str, *, revoked: bool
+) -> None:
+    """Exec and mysql are done with the login at exit; env and token hand it to a later command."""
+    auth = _starrocks_auth()
+    registered: list[Any] = []
+
+    def revoke() -> None:
+        pass
+
+    monkeypatch.setattr(auth, "_vault_credentials", lambda *_: ("v-user", "pw", revoke))
+    monkeypatch.setattr(auth, "atexit", types.SimpleNamespace(register=registered.append))
+    handlers: list[Any] = []
+    monkeypatch.setattr(auth.signal, "getsignal", lambda _: auth.signal.SIG_DFL)
+    monkeypatch.setattr(auth.signal, "signal", lambda _signum, handler: handlers.append(handler))
+    for name in ("_output_token", "_output_env", "_output_exec", "_output_mysql"):
+        monkeypatch.setattr(auth, name, lambda **_: None)
+    monkeypatch.setattr("sys.argv", ["starrocks-auth", "--env", "qa", "--mode", "vault", "--output", output])
+
+    auth.main()
+
+    assert registered == ([revoke] if revoked else [])
+    # SIGTERM has to unwind through the atexit revoke too.
+    assert len(handlers) == (1 if revoked else 0)
+
+
 @pytest.mark.parametrize("preferred_username", ["", "@", "z@", "..@"])
 def test_starrocks_auth_refuses_a_name_too_short_for_a_copy(preferred_username: str) -> None:
     """Cleanup refuses a prefix under two characters, so a build must not make one."""
@@ -1097,6 +1126,16 @@ def test_explicit_indirect_selection_overrides_env_default(mock_fetch, mock_port
 
     _, kwargs = mock_dbt_run.call_args
     assert kwargs["indirect_selection"] == "eager"
+
+
+@patch("ol_dbt_cli.commands.starrocks._dbt_run")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward")
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials")
+def test_exclude_reaches_dbt_run(mock_fetch, mock_port_forward, mock_dbt_run) -> None:
+    run(env="dev", exclude="slow_model+")
+
+    _, kwargs = mock_dbt_run.call_args
+    assert kwargs["exclude"] == "slow_model+"
 
 
 @patch("ol_dbt_cli.commands.starrocks._dbt_run")
@@ -1887,3 +1926,133 @@ def test_cleanup_keeps_the_grants_of_what_it_failed_to_drop(
     assert exc.value.code == 1
     listed = [*_COPY_REVOKES, _SURVIVING_REVOKE]
     assert [sql for sql in calls if sql.startswith("REVOKE")] == [r for r in listed if r not in kept]
+
+
+# ---------------------------------------------------------------------------
+# orphan_grants(): grants naming a table or database the lake no longer has
+# ---------------------------------------------------------------------------
+
+_LAKE_OBJECTS: dict[str, set[str]] = {"ol_warehouse_qa_mart": {"kept"}, "ol_warehouse_qa_reporting": set()}
+_ORPHANS = [
+    "GRANT SELECT ON TABLE ol_warehouse_qa_mart.retired TO ROLE 'ol_data_analyst'",
+    "GRANT SELECT ON ALL TABLES IN DATABASE ol_warehouse_qa_migration TO ROLE 'ol_data_analyst'",
+    "GRANT USAGE ON DATABASE ol_warehouse_qa_gone TO ROLE 'ol_researcher'",
+]
+
+
+def _fake_grants(extra: tuple[str, ...] = ()) -> tuple[MagicMock, list[str]]:
+    """Answer SHOW ROLES / GRANTS / DATABASES / TABLES from _LAKE_OBJECTS; record every statement."""
+    grants: dict[str, list[tuple[Any, ...]]] = {
+        "ol_data_analyst": [
+            (
+                "ol_data_analyst",
+                "ol_data_lake_qa",
+                "GRANT SELECT ON TABLE ol_warehouse_qa_mart.kept TO ROLE 'ol_data_analyst'",
+            ),
+            # Glue names are lowercase; a grant may spell one otherwise and still match.
+            (
+                "ol_data_analyst",
+                "ol_data_lake_qa",
+                "GRANT SELECT ON TABLE ol_warehouse_qa_mart.KEPT TO ROLE 'ol_data_analyst'",
+            ),
+            ("ol_data_analyst", "ol_data_lake_qa", _ORPHANS[0]),
+            (
+                "ol_data_analyst",
+                "ol_data_lake_qa",
+                "GRANT SELECT ON ALL TABLES IN DATABASE ol_warehouse_qa_reporting TO ROLE 'ol_data_analyst'",
+            ),
+            ("ol_data_analyst", "ol_data_lake_qa", _ORPHANS[1]),
+            # A grant on the Gravitino catalog is checked only in that catalog's pass.
+            ("ol_data_analyst", "ol_governed_lake_qa", _ORPHANS[0]),
+            *(("ol_data_analyst", "ol_data_lake_qa", statement) for statement in extra),
+        ],
+        "ol_researcher": [
+            ("ol_researcher", "ol_data_lake_qa", _ORPHANS[2]),
+            ("ol_researcher", "ol_data_lake_qa", "GRANT USAGE ON CATALOG ol_data_lake_qa TO ROLE 'ol_researcher'"),
+            (
+                "ol_researcher",
+                "ol_data_lake_qa",
+                "GRANT SELECT ON ALL TABLES IN ALL DATABASES TO ROLE 'ol_researcher' WITH GRANT OPTION",
+            ),
+            ("ol_researcher", None, "GRANT 'readonly' TO ROLE ol_researcher"),
+        ],
+    }
+    calls: list[str] = []
+    cursor = MagicMock()
+    result: list[list[tuple[Any, ...]]] = [[]]
+
+    def execute(sql: str) -> None:
+        calls.append(sql)
+        if sql == "SHOW ROLES":
+            result[0] = [(role, "false", None) for role in grants]
+        elif sql.startswith("SHOW GRANTS FOR ROLE"):
+            result[0] = grants[sql.split("`")[1]]
+        elif sql.startswith("SHOW DATABASES"):
+            result[0] = [(name,) for name in _LAKE_OBJECTS]
+        elif sql.startswith("SHOW TABLES"):
+            result[0] = [(name,) for name in _LAKE_OBJECTS[sql.split("`.`")[1].rstrip("`")]]
+
+    cursor.execute.side_effect = execute
+    cursor.fetchall.side_effect = lambda: result[0]
+    return cursor, calls
+
+
+def test_list_orphan_grants_names_only_missing_objects() -> None:
+    cursor, calls = _fake_grants()
+
+    assert list_orphan_grants(cursor, "ol_data_lake_qa") == _ORPHANS
+    assert calls[0] == "SET CATALOG `ol_data_lake_qa`"
+    # One SHOW TABLES per database a table grant names, and none for a database that is gone.
+    assert [sql for sql in calls if sql.startswith("SHOW TABLES")] == [
+        "SHOW TABLES FROM `ol_data_lake_qa`.`ol_warehouse_qa_mart`"
+    ]
+
+
+def test_list_orphan_grants_checks_gravitino_grants_against_the_glue_tables() -> None:
+    cursor, calls = _fake_grants()
+
+    assert list_orphan_grants(cursor, "ol_governed_lake_qa", tables_from="ol_data_lake_qa") == [_ORPHANS[0]]
+    # The Vault login has no Gravitino token, so nothing is listed through the Gravitino catalog.
+    listing = [sql for sql in calls if sql.startswith(("SET CATALOG", "SHOW DATABASES", "SHOW TABLES"))]
+    assert listing == [
+        "SET CATALOG `ol_data_lake_qa`",
+        "SHOW DATABASES FROM `ol_data_lake_qa`",
+        "SHOW TABLES FROM `ol_data_lake_qa`.`ol_warehouse_qa_mart`",
+    ]
+
+
+def test_list_orphan_grants_stops_on_a_grant_it_cannot_check() -> None:
+    cursor, _ = _fake_grants(extra=("GRANT SELECT ON TABLE ol_warehouse_qa_mart.odd-name TO ROLE 'ol_data_analyst'",))
+
+    with pytest.raises(SystemExit) as exc:
+        list_orphan_grants(cursor, "ol_data_lake_qa")
+
+    assert exc.value.code == 1
+
+
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials", return_value=("v-admin", "secret"))
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
+def test_orphan_grants_only_reports(mock_port_forward, mock_connect, mock_vault) -> None:
+    cursor, calls = _fake_grants()
+    mock_connect.return_value.cursor.return_value = cursor
+
+    orphan_grants(env="qa")
+
+    mock_vault.assert_called_once_with("https://vault-qa.odl.mit.edu", "database-starrocks", "qa", "admin", "admin")
+    assert all(sql.startswith(("SET CATALOG", "SHOW ")) for sql in calls)
+    # The Glue catalog's pass, then the Gravitino catalog's, both listed through Glue.
+    assert [sql for sql in calls if sql.startswith("SET CATALOG")] == ["SET CATALOG `ol_data_lake_qa`"] * 2
+
+
+@patch("ol_dbt_cli.commands.starrocks.fetch_vault_db_credentials", return_value=("v-admin", "secret"))
+@patch("mysql.connector.connect")
+@patch("ol_dbt_cli.commands.starrocks._start_port_forward", return_value=9030)
+def test_orphan_grants_takes_the_port_forward_default_from_the_env(mock_port_forward, mock_connect, mock_vault) -> None:
+    mock_connect.return_value.cursor.return_value = MagicMock()
+
+    with patch("ol_dbt_cli.commands.starrocks.list_orphan_grants"):
+        orphan_grants(env="ci")
+
+    mock_port_forward.assert_not_called()
+    assert mock_connect.call_args.kwargs["host"] == "lakehouse.ci.starrocks.ol.mit.edu"

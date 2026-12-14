@@ -1,4 +1,4 @@
-{%- set run_buckets = 48 -%}
+{%- set run_buckets = 32 -%}
 {{ config(
     partition_by=(
         ['etl_source, bucket(run_readable_id, ' ~ run_buckets ~ ')']
@@ -15,16 +15,18 @@
 
 {#
   integrations__learn__content_files
-  One row per ContentFile of an MITx Online or xPRO course run, for MIT Learn's
-  SyncOpenEdXContentFilesTask. Contract: docs/design/contentfile_scoped_pull_contract.md
+  One row per ContentFile of an MITx Online, xPRO or OLL course run, for MIT
+  Learn's SyncOpenEdXContentFilesTask. Contract: docs/design/contentfile_scoped_pull_contract.md
   §9; the scope key is (etl_source, run_readable_id).
 
   Built on int__openedx__content_files, which has every file of a run's export
   with its Learn key, title and exclusion flags. Learn's own rules for which of
   them become ContentFiles are applied here, as Learn's process_olx_path and
   documents_from_olx apply them (learning_resources/etl/utils.py):
-  - only Learn's Open edX sources, MITx Online and xPRO. The intermediate also
-    has residential MITx (mitx), which is not a Learn ETL source;
+  - only Learn's Open edX sources, MITx Online, xPRO and OLL. The intermediate
+    also has residential MITx (mitx), which is not a Learn ETL source. OLL has no
+    LMS: its runs come from the course archives Learn's OLL ETL reads, and its
+    run_readable_id is Learn's, without the course-v1: prefix;
   - only runs whose export has been through the exclusions check, less the files
     excluded_olx_paths drops. Without the check a run's files would include ones
     Learn hides, and a scoped pull would publish them;
@@ -52,7 +54,7 @@
   Partitioned so a read of one run opens one bucket of files: the ml chunks asset
   reads one (etl_source, run_readable_id) at a time, as the contract's scoped pull
   will. sorted_by would not do it: it orders rows within each file, not across
-  files. Two sources by 48 buckets stays under Trino's default limit of 100
+  files. Three sources by 32 buckets stays under Trino's default limit of 100
   partitions per writer. A table model is replaced whole on every build, so
   changing the spec needs no --full-refresh.
 #}
@@ -68,7 +70,7 @@
 with olx_documents as (
     select * from {{ ref('int__openedx__content_files') }}
     where
-        source_system in ('mitxonline', 'xpro')
+        source_system in ('mitxonline', 'xpro', 'oll')
         and is_exclusion_checked
         -- a run waits until its text is from its blocks' export, whole, so
         -- Learn doesn't prune the files of a snapshot still being extracted
@@ -106,7 +108,7 @@ with olx_documents as (
 
 select
     source_system as etl_source
-    , courserun_readable_id as run_readable_id
+    , {{ learn_openedx_run_id('source_system', 'courserun_readable_id') }} as run_readable_id
     , edx_module_id as "key"
     , edx_module_id
     , title

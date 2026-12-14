@@ -192,7 +192,9 @@ select
         when 'edxorg' then d_user.user_edxorg_username
         else null
       end as user_username
-    , d_user.email as user_email
+    -- The platform email, which the enrollment and order were made with and which the
+    -- joins below match on, not the Keycloak email.
+    , d_user.platform_email as user_email
     , course_passed_counts.num_of_course_passed
     , discount.discount_code as coupon_code
     , discount_names.discount_name as coupon_name
@@ -206,7 +208,7 @@ select
     , payment.transaction_amount as receipt_payment_amount
     , payment_method.payment_method_name as receipt_payment_method
     , payment.transaction_created_on as receipt_payment_timestamp
-    , d_user_payer.email as receipt_payer_email
+    , d_user_payer.platform_email as receipt_payer_email
     , f_order.line_price as unit_price
     , program.program_name
     , discount_type.discount_type_name
@@ -269,12 +271,12 @@ left join enrollment_upgrades
     and enrollment.platform_display = enrollment_upgrades.platform
     and coalesce(f_order.deferred_from_courserun_readable_id, course_run.courserun_readable_id)
         = enrollment_upgrades.courserun_readable_id
-    and d_user.email = enrollment_upgrades.user_email
+    and d_user.platform_email = enrollment_upgrades.user_email
 left join order_emails
     on f_order.order_id = order_emails.order_id
     and enrollment.platform_display = order_emails.platform
     and coalesce(f_order.deferred_from_courserun_readable_id, course_run.courserun_readable_id)
         = order_emails.courserun_readable_id
-    and d_user.email = order_emails.user_email
+    and d_user.platform_email = order_emails.user_email
 left join course_passed_counts
-    on d_user.email = course_passed_counts.user_email
+    on d_user.platform_email = course_passed_counts.user_email

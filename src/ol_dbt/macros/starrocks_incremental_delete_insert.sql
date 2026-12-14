@@ -27,11 +27,16 @@
     they are on Trino. A reader between them sees the reprocessed keys
     missing, and a failed INSERT leaves them deleted until the next run.
     Rows whose key contains a NULL never match `=`, so each run appends them
-    again, also as on Trino.
+    again, also as on Trino. A model whose build merges with its stored rows
+    can't rebuild deleted keys from raw, so it uses insert_then_delete
+    (incremental_insert_then_delete.sql), which every engine resolves through
+    get_incremental_insert_then_delete_sql.
 #}
 {%- macro starrocks__validate_get_incremental_strategy(config) -%}
     {%- set strategy = config.get('incremental_strategy') or 'default' -%}
-    {%- set valid_strategies = ['default', 'insert_overwrite', 'dynamic_overwrite', 'microbatch', 'delete+insert'] -%}
+    {%- set valid_strategies = [
+        'default', 'insert_overwrite', 'dynamic_overwrite', 'microbatch', 'delete+insert', 'insert_then_delete'
+    ] -%}
     {%- if strategy not in valid_strategies -%}
         {%- do exceptions.raise_compiler_error(
             "Invalid incremental strategy provided: " ~ strategy

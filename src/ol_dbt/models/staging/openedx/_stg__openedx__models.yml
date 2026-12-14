@@ -79,7 +79,7 @@ models:
     tests:
     - not_null
   - name: content_file_source_system
-    description: str, Open edX deployment (mitxonline, xpro, mitx)
+    description: str, Open edX deployment (mitxonline, xpro, mitx, oll)
     tests:
     - not_null
   - name: content_file_path
@@ -126,7 +126,7 @@ models:
     tests:
     - not_null
   - name: content_file_source_system
-    description: str, Open edX deployment (mitxonline, xpro, mitx)
+    description: str, Open edX deployment (mitxonline, xpro, mitx, oll)
     tests:
     - not_null
   - name: content_file_path
@@ -170,7 +170,7 @@ models:
     tests:
     - not_null
   - name: content_file_source_system
-    description: str, Open edX deployment (mitxonline, xpro, mitx)
+    description: str, Open edX deployment (mitxonline, xpro, mitx, oll)
     tests:
     - not_null
   - name: content_file_text_kind
@@ -225,7 +225,7 @@ models:
     tests:
     - not_null
   - name: content_file_source_system
-    description: str, Open edX deployment (mitxonline, xpro, mitx)
+    description: str, Open edX deployment (mitxonline, xpro, mitx, oll)
     tests:
     - not_null
   - name: content_file_path
@@ -306,7 +306,7 @@ models:
     tests:
     - not_null
   - name: unit_source_system
-    description: str, Open edX deployment (mitxonline, xpro, mitx)
+    description: str, Open edX deployment (mitxonline, xpro, mitx, oll)
     tests:
     - not_null
   - name: unit_course_xml_version

@@ -1,0 +1,72 @@
+---
+# GENERATED FILE - DO NOT EDIT.
+# Regenerate with `ol-dbt inventory history --write`; CI fails if this file and
+# ingestion/inventory/units/keycloak__app_postgres.yml disagree, or the
+# columns of a raw table's dbt source YAML changed.
+version: 2
+snapshots:
+- name: snapshot_raw__keycloak__app__postgres__user_entity
+  description: >-
+    History of raw__keycloak__app__postgres__user_entity (keycloak/app_postgres, table
+    raw__keycloak__app__postgres__user_entity): one row per version of each record,
+    with every source column except the loader's, secret-pattern columns and any the
+    inventory excludes. Resolution is one snapshot run, and history starts at the
+    first run. A record that leaves the source gets a final row with dbt_is_deleted
+    'True', since every load reads the whole table.
+  config:
+    meta:
+      raw_history:
+        unit: keycloak/app_postgres
+        absence: deleted
+        delete_capture: full_read
+  columns:
+  - name: id
+    description: >-
+      primary key of the keycloak/app_postgres raw__keycloak__app__postgres__user_entity
+      record.
+  - name: realm_id
+    description: str, id of the realm the user belongs to
+  - name: username
+    description: str, the user's login name in the realm
+  - name: email
+    description: str, the user's email address, lowercased by Keycloak
+  - name: email_constraint
+    description: str, the email as Keycloak's unique-email index stores it
+  - name: email_verified
+    description: boolean, whether the user verified the email address
+  - name: enabled
+    description: boolean, whether the user can log in
+  - name: first_name
+    description: str, the user's first name
+  - name: last_name
+    description: str, the user's last name
+  - name: federation_link
+    description: >-
+      str, id of the user storage provider (e.g. LDAP) the account is federated from
+  - name: service_account_client_link
+    description: str, id of the client this account is the service account of
+  - name: created_timestamp
+    description: >-
+      bigint, when the account was created, in milliseconds since the Unix epoch
+  - name: not_before
+    description: >-
+      bigint, tokens issued before this time (seconds since the Unix epoch) are rejected
+  - name: last_modified_timestamp
+    description: >-
+      bigint, milliseconds since the Unix epoch. Keycloak 26.6 and later set it at
+      creation only, so it is null for older accounts and is not a modification time.
+  - name: dbt_scd_id
+    description: >-
+      key of this version (hash of the primary key and dbt_updated_at).
+  - name: dbt_updated_at
+    description: time of the snapshot run that recorded this version.
+  - name: dbt_valid_from
+    description: time of the snapshot run that first saw this version.
+  - name: dbt_valid_to
+    description: >-
+      time of the snapshot run that saw it replaced or deleted; null for the current
+      version.
+  - name: dbt_is_deleted
+    description: >-
+      'True' on the row written when the record left the source, 'False' otherwise.
+      The deleted row also has a null dbt_valid_to.

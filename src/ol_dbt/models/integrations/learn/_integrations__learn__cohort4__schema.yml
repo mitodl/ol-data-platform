@@ -8,8 +8,8 @@ version: 2
 models:
 - name: integrations__learn__content_files
   description: >
-    One row per ContentFile of an MITx Online or xPRO course run, for MIT Learn's
-    SyncOpenEdXContentFilesTask. A scoped pull filters and prunes on
+    One row per ContentFile of an MITx Online, xPRO or OLL course run, for MIT
+    Learn's SyncOpenEdXContentFilesTask. A scoped pull filters and prunes on
     (etl_source, run_readable_id). Built from the OLX blocks and the document and
     transcript text the openedx location extracts, less the files Learn's
     excluded_olx_paths hides (staff-only subtrees, unreachable tabs and about
@@ -24,15 +24,15 @@ models:
         quote_columns: true
   columns:
   - name: etl_source
-    description: str, mitxonline or xpro. Half of the scoped pull's key.
+    description: str, mitxonline, xpro or oll. Half of the scoped pull's key.
     tests:
     - not_null
     - accepted_values:
         arguments:
-          values: [mitxonline, xpro]
+          values: [mitxonline, xpro, oll]
   - name: run_readable_id
-    description: str, course run id; equals ContentFile.run.run_id. Half of the scoped
-      pull's key.
+    description: str, course run id; equals ContentFile.run.run_id, which for an OLL
+      run has no course-v1 prefix. Half of the scoped pull's key.
     tests: [not_null]
   - name: key
     quote: true
@@ -172,7 +172,8 @@ models:
 
 - name: integrations__learn__content_file_waiting_runs
   description: >
-    One row per MITx Online or xPRO course run that has files but is left out of
+    One row per MITx Online, xPRO or OLL course run that has files but is left out
+    of
     integrations__learn__content_files until it is ready: its newest blocks haven't
     been through the exclusions check, or its document or transcript text is from
     another export than its blocks. The ml location's embedding sensor keeps such
@@ -185,12 +186,12 @@ models:
         column_list: [etl_source, run_readable_id]
   columns:
   - name: etl_source
-    description: str, mitxonline or xpro
+    description: str, mitxonline, xpro or oll
     tests:
     - not_null
     - accepted_values:
         arguments:
-          values: [mitxonline, xpro]
+          values: [mitxonline, xpro, oll]
   - name: run_readable_id
     description: str, course run id, as in integrations__learn__content_files
     tests: [not_null]

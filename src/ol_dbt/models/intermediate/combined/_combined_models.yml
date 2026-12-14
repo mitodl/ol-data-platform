@@ -491,8 +491,9 @@ models:
 
 - name: int__combined__course_xml_blocks
   description: Combined course XML block data from all Open edX platforms (edxorg,
-    mitxonline, xpro, mitx). Contains all course components parsed from XML archives,
-    including chapters, sequentials, verticals, and content blocks.
+    mitxonline, xpro, mitx) and the Open Learning Library's archives (oll). Contains
+    all course components parsed from XML archives, including chapters, sequentials,
+    verticals, and content blocks.
   config:
     meta:
       qa_branches:
@@ -504,7 +505,7 @@ models:
     - not_null
   - name: coursestructure_xml_source_system
     description: str, identifies the platform origin (prod, edge, mitxonline, xpro,
-      mitx)
+      mitx, oll)
     tests:
     - not_null
   - name: coursestructure_xml_block_id

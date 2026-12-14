@@ -327,8 +327,10 @@ models:
       Null for all the xPRO Emeritus.
   - name: user_email
     data_type: varchar
-    description: string, user email that user registered on the corresponding platform.
-      May be null for some xPRO Emeritus learners.
+    description: string, the learner's email on the platforms (dim_user.platform_email),
+      which the enrollment and order were made with and which finds the learner on
+      the platform. It can differ from the email on the learner's Keycloak account
+      (dim_user.email). May be null for some xPRO Emeritus learners.
   - name: num_of_course_passed
     data_type: bigint
     description: number, the number of courses learner passed based on their emails
@@ -388,7 +390,8 @@ models:
     description: string, the signed_date_time from cybersource payment transaction
   - name: receipt_payer_email
     data_type: varchar
-    description: string, payer email address from cybersource payment transaction
+    description: string, the payer's email on the platforms (dim_user.platform_email)
+      for the payment transaction
   - name: unit_price
     data_type: decimal(38,2)
     description: numeric, price for the order line item before discount
