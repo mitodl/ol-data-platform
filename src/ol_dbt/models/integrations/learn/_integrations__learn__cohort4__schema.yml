@@ -17,6 +17,11 @@ models:
     once its export has been through that check. The course root files course.xml
     and course/<run>.xml are there for a run whose course_xml_blocks were parsed
     after that asset started carrying them (2026-10).
+  config:
+    tags: [qa_scheduled]
+    meta:
+      qa_branches:
+      - openedx/s3
   tests:
   - dbt_expectations.expect_compound_columns_to_be_unique:
       arguments:
@@ -117,6 +122,11 @@ models:
     integrations__learn__content_files, by (etl_source, run_readable_id). A run
     has rows only when its units were built from the export its content files'
     blocks came from; Learn keeps a run's units when it reads none.
+  config:
+    tags: [qa_scheduled]
+    meta:
+      qa_branches:
+      - openedx/s3
   tests:
   - dbt_expectations.expect_compound_columns_to_be_unique:
       arguments:
@@ -180,6 +190,11 @@ models:
     a
     run's chunks as they are, as Learn keeps a run it reads no rows for, instead of
     rebuilding them empty.
+  config:
+    tags: [qa_scheduled]
+    meta:
+      qa_branches:
+      - openedx/s3
   tests:
   - dbt_expectations.expect_compound_columns_to_be_unique:
       arguments:

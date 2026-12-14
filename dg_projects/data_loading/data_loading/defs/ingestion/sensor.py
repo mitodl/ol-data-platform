@@ -5,6 +5,7 @@ import json
 
 import dagster as dg
 from ol_orchestrate.lib.constants import EDXORG_DB_TABLES
+from ol_orchestrate.lib.runs import IN_FLIGHT_RUN_STATUSES
 
 _EDXORG_S3_ASSET_KEYS = [
     dg.AssetKey(["ol_warehouse_raw_data", f"raw__edxorg__s3__tables__{t}"])
@@ -95,17 +96,6 @@ edxorg_s3_ingest_job = dg.define_asset_job(
     description=(
         "Loads all edxorg database tables from S3 into the raw warehouse layer."
     ),
-)
-
-# Runs in these statuses haven't finished yet -- wait rather than deciding.
-IN_FLIGHT_RUN_STATUSES = frozenset(
-    {
-        dg.DagsterRunStatus.QUEUED,
-        dg.DagsterRunStatus.NOT_STARTED,
-        dg.DagsterRunStatus.STARTING,
-        dg.DagsterRunStatus.STARTED,
-        dg.DagsterRunStatus.CANCELING,
-    }
 )
 
 # Tags every launched run with the exact set of upstream materializations it

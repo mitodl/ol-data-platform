@@ -1,7 +1,6 @@
 """Schedules for data_loading ingest pipelines."""
 
 import json
-from collections.abc import Callable
 
 import dagster as dg
 from ol_dlt.sources import (
@@ -11,6 +10,7 @@ from ol_dlt.sources import (
     ocw_content,
 )
 from ol_orchestrate.lib.constants import DAGSTER_ENV
+from ol_orchestrate.lib.runs import IN_FLIGHT_RUN_STATUSES, no_run_in_flight
 
 from data_loading.defs.ingestion.assets import (
     OCW_CONTENT_RUN_TAGS,
@@ -27,7 +27,6 @@ from data_loading.defs.ingestion.assets import (
     xpro_app_assets,
     zendesk_assets,
 )
-from data_loading.defs.ingestion.sensor import IN_FLIGHT_RUN_STATUSES
 
 oll_ingest_schedule = dg.ScheduleDefinition(
     name="oll_ingest_daily_schedule",
@@ -253,12 +252,32 @@ mailgun_ingest_schedule = (
 # No default_status: each deploys stopped, and is started once its portal's
 # first hand-run load has succeeded.
 HUBSPOT_CRONS = {"mitxonline": "10 6 * * *", "xpro": "40 6 * * *"}
+# A daily load is a day's changes, but a load whose dlt state is lost reads the
+# whole portal again. xPRO's first load (687,489 contacts) was killed at a 16Gi
+# limit before the source dropped unset properties, and passed at 48Gi. With
+# one load worker, dlt's Iceberg writer holds one table's load at a time. A run
+# launched from the UI gets the 8Gi default, so launch a full reload with these
+# tags.
+HUBSPOT_RUN_TAGS = {
+    "dagster-k8s/config": json.dumps(
+        {
+            "container_config": {
+                "resources": {
+                    "requests": {"memory": "2Gi"},
+                    "limits": {"memory": "16Gi"},
+                },
+                "env": [{"name": "LOAD__WORKERS", "value": "1"}],
+            }
+        }
+    ),
+}
 hubspot_ingest_schedules = [
     dg.ScheduleDefinition(
         name=f"hubspot_{deployment}_ingest_schedule",
         target=dg.AssetSelection.assets(assets),
         cron_schedule=HUBSPOT_CRONS[deployment],
         execution_timezone="Etc/UTC",
+        tags=HUBSPOT_RUN_TAGS,
     )
     for deployment, assets in hubspot_assets.items()
 ]
@@ -315,28 +334,6 @@ qa_first_app_database_schedules = [
 # high-water mark alone; a window that lands after a later one is not stepped
 # over.
 POSTHOG_SCHEDULE_NAME = "posthog_events_ingest_hourly_schedule"
-
-
-def no_run_in_flight(
-    schedule_name: str,
-) -> Callable[[dg.ScheduleEvaluationContext], bool]:
-    """Return a ``should_execute`` that skips a tick while the last run loads.
-
-    For appending loads whose backlog can outlast the schedule's interval. Two
-    runs starting from the same saved cursor would both load the same files
-    and append them twice.
-    """
-
-    def should_execute(context: dg.ScheduleEvaluationContext) -> bool:
-        return not context.instance.get_run_records(
-            dg.RunsFilter(
-                tags={"dagster/schedule_name": schedule_name},
-                statuses=list(IN_FLIGHT_RUN_STATUSES),
-            ),
-            limit=1,
-        )
-
-    return should_execute
 
 
 # A backlog (the first run, or catching up after the schedule was off) can

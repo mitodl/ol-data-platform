@@ -40,7 +40,9 @@ tables:
     # The same masking as the retired Airbyte table's mirror, under the report's
     # columns as this table names them. user_key (an institution-assigned learner
     # key) and external_course_key are left out, as they were there.
+    # _dlt_load_id is the load window staging reads incrementally.
     columns:
+      _dlt_load_id: copy
       _file_modified_at: copy
       _source_file: copy
       authoring_institution: copy
