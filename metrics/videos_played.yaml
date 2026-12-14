@@ -20,9 +20,7 @@ metric:
     deprecated name videos_watched. The other models that count video plays
     (video_play_events, video_played_count, videos_user_watched,
     distinct_video_titles_played, video_play_days) are different measures.
-    num_video_played is a deprecated name for video_play_events,
-    user_watched_video_count for distinct_video_titles_played, and
-    video_watched_count for video_play_days.
+    video_watched_count is a deprecated name for video_play_days.
   metricType: COUNT
   unitOfMeasurement: COUNT
   granularity: DAY
