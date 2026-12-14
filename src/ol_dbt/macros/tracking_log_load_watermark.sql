@@ -131,6 +131,59 @@
 {% endmacro %}
 
 
+{% macro tracking_log_reprocess_delete_predicates() %}
+    {#-
+        The incremental_predicates of a tracking-log user_activity model: during a
+        reprocess range after the first, bounds on the stored useractivity_timestamp
+        that keep the delete+insert DELETE to the files of the range's own dates.
+        Without them the DELETE scans the whole target on every range, and the
+        target grows with each range.
+
+        useractivity_timestamp is in the unique_key, so a stored row the DELETE
+        matches has the same text as a batch row, and a batch row's date is the
+        raw `time` date in the range, or a day off where the engine renders the
+        time in UTC. The bounds are a day wider on each side, so they can only
+        skip files with no matching row, never change what is deleted.
+
+        Empty outside a reprocess range, and for the first range, which is a
+        --full-refresh with no DELETE.
+    -#}
+    {%- set after = reprocess_date_var('tracking_log_reprocess_from') -%}
+    {%- set before = reprocess_date_var('tracking_log_reprocess_before') -%}
+    {%- if after is none -%}
+        {%- do return([]) -%}
+    {%- endif -%}
+    {%- set column = adapter.dispatch('delete_insert_target_column')('useractivity_timestamp') -%}
+    {%- set one_day = modules.datetime.timedelta(days=1) -%}
+    {%- set predicates = [
+        column ~ " >= '" ~ (modules.datetime.date.fromisoformat(after) - one_day).isoformat() ~ "'"
+    ] -%}
+    {%- if before is not none -%}
+        {%- do predicates.append(
+            column ~ " < '" ~ (modules.datetime.date.fromisoformat(before) + one_day).isoformat() ~ "'"
+        ) -%}
+    {%- endif -%}
+    {%- do return(predicates) -%}
+{% endmacro %}
+
+
+{#-
+    A target column as an incremental_predicate of a delete+insert build names
+    it. dbt-trino and starrocks_delete_insert apply the predicates outside their
+    EXISTS, where the target is the only relation in scope. dbt-duckdb's
+    DELETE ... USING has the batch in scope too, under the same column names, so
+    the target's alias has to qualify it there.
+-#}
+{% macro default__delete_insert_target_column(column) %}
+    {%- do return(column) -%}
+{% endmacro %}
+
+
+{% macro duckdb__delete_insert_target_column(column) %}
+    {%- do return('DBT_INCREMENTAL_TARGET.' ~ column) -%}
+{% endmacro %}
+
+
 {% macro reprocess_date_var(name) %}
     {#-
         A range-rebuild var that holds a date: its value as 'YYYY-MM-DD' text, or
