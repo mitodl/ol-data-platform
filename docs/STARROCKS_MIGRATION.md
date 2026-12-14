@@ -99,7 +99,8 @@ rebuild runs it in pieces. Build into your own copy first
 rebuilding the canonical one. There is no rollback after that: a full refresh on
 StarRocks drops the Iceberg table with `force`, which deletes its files
 (`macros/starrocks_drop_relation.sql`), so the old table can't be restored. Raw is the
-only source, and a failed range is recovered by running it again. The copy's rebuild
+only source, and a failed range is recovered by running it again (except a
+`tfact_problem_events` range whose DELETE committed, below). The copy's rebuild
 is what shows raw can still produce the whole table (e.g. that none of its files sit
 in an S3 archive tier, which reads as a 403) before the canonical one is dropped.
 
@@ -143,6 +144,58 @@ rebuild in dlt load-id ranges with `raw_load_id_before` and `raw_load_id_from`, 
 `macros/dlt_load_id_window.sql` describes. Unlike event-date ranges, these merge with
 the rows stored before them, so they run in load order and a failed one is rerun
 before the next.
+
+The three `stg__*__openedx__courseware_studentmodulehistoryextended` models rebuild
+in `id` ranges with `studentmodulehistory_reprocess_before_id` and
+`studentmodulehistory_reprocess_from_id`, in the same shape as the tracking-log
+ranges: a `--full-refresh` with an upper bound, then incremental runs with both
+bounds, the last with a lower bound only, then a build with no vars. `id` is the
+key the model deduplicates on, so ranges are independent, and every range also
+reads MITx Residential's older `courseware_studentmodulehistory` table, which an
+incremental build otherwise skips. Pick the bounds from `min(id)` and `max(id)` of
+the raw tables.
+
+`tfact_problem_events` reads the four tracking-log models and
+`tfact_studentmodule_problems`, which reads the studentmodulehistoryextended models.
+Rebuild in that order: the staging models, then `tfact_studentmodule_problems` (a
+plain `--full-refresh`; it built in one query in 1,789 s on production StarRocks on
+2026-12-11), then `tfact_problem_events`. Its ranges are event times: a
+`--full-refresh` with `problem_events_reprocess_before`, then incremental runs with
+later bounds, each reading every platform's events between its stored maximum and
+the bound. The model's own incremental merge joins an attempt's rows across ranges,
+so the ranges run in date order. A failed range can be rerun only if its DELETE
+didn't commit. delete+insert commits the DELETE and the INSERT separately
+(`macros/starrocks_incremental_delete_insert.sql`), and the DELETE also removes the
+stored rows a range carries into its batch (the stored row of each attempt it
+touches, and rows whose `user_fk` it repairs). Most sit below the watermark, so a
+rerun doesn't read them again. If dbt's log shows the INSERT failing, start over
+from the first range's `--full-refresh`. Bound the last range far in the future
+(`"2100-01-01"`), so it also reads events stamped after today; the build with no
+vars that follows returns the MITx Online, xPRO and Residential sources to their
+load-id watermark. Keep the tracking-log models' builds
+stopped until then too: a row they stage during the ranges with an event time below
+the watermark is read afterwards only if its load falls within that build's 3-hour
+lookback.
+
+```bash
+ol-dbt starrocks run ... --select tfact_problem_events \
+    --full-refresh --vars '{problem_events_reprocess_before: "2016-01-01"}'
+ol-dbt starrocks run ... --select tfact_problem_events \
+    --vars '{problem_events_reprocess_before: "2018-01-01"}'
+# ... one run per range ...
+ol-dbt starrocks run ... --select tfact_problem_events \
+    --vars '{problem_events_reprocess_before: "2100-01-01"}'
+ol-dbt starrocks build ... --select tfact_problem_events
+```
+
+The ranged table matches a full refresh except for one case, which the nightly
+incremental build has too. An attempt can have a studentmodule save on each side
+of a bound, with the earlier save also earlier than the attempt's tracking-log
+event. The range before the bound stores that earlier save, the next range
+replaces it with the later save, and the tracking-log event, being below the
+watermark by then, is never read again. A full refresh keeps the tracking-log
+event. Open edX logs the event before it writes the save, so expect this to be
+rare. It hasn't been counted.
 
 ## Trino stays the production engine until M3
 

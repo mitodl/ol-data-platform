@@ -3595,6 +3595,187 @@ unit_tests:
     - event_id: "stored-check-id"
       user_fk: "NEW_USER_PK"
       event_type: "problem_check"
+- name: test_tfact_problem_events_reprocess_range_first_build
+  description: >
+    The first range of a rebuild, a full refresh with problem_events_reprocess_before,
+    keeps only the events before the bound, from the tracking logs and from
+    studentmodule. The bound compares instants: an event written with a -05:00
+    offset on the bound's eve is after it, though its text is not.
+  model: tfact_problem_events
+  overrides:
+    macros:
+      is_incremental: false
+    vars:
+      problem_events_reprocess_before: '2024-02-01'
+  given:
+  - input: ref('stg__mitxonline__openedx__tracking_logs__user_activity')
+    rows:
+    - user_username: "learner"
+      openedx_user_id: 1
+      courserun_readable_id: "course-v1:MITx+1.01x+1T2024"
+      useractivity_event_type: "problem_check"
+      useractivity_event_source: "server"
+      useractivity_event_object: '{"problem_id": "p1", "attempts": 1}'
+      useractivity_timestamp: "2024-01-31T23:59:59.000000Z"
+      useractivity_load_id: "1700000500.000000"
+    - user_username: "learner"
+      openedx_user_id: 2
+      courserun_readable_id: "course-v1:MITx+1.01x+1T2024"
+      useractivity_event_type: "problem_check"
+      useractivity_event_source: "server"
+      useractivity_event_object: '{"problem_id": "p1", "attempts": 1}'
+      useractivity_timestamp: "2024-01-31T20:00:00.000000-05:00"
+      useractivity_load_id: "1700000500.000000"
+    - user_username: "learner"
+      openedx_user_id: 3
+      courserun_readable_id: "course-v1:MITx+1.01x+1T2024"
+      useractivity_event_type: "problem_check"
+      useractivity_event_source: "server"
+      useractivity_event_object: '{"problem_id": "p1", "attempts": 1}'
+      useractivity_timestamp: "2024-02-01T00:00:00.000000Z"
+      useractivity_load_id: "1700000500.000000"
+  - input: ref('stg__mitxpro__openedx__tracking_logs__user_activity')
+    rows: []
+  - input: ref('stg__mitxresidential__openedx__tracking_logs__user_activity')
+    rows: []
+  - input: ref('stg__edxorg__s3__tracking_logs__user_activity')
+    rows: []
+  # One save, at current_timestamp (see the first test for why not a literal),
+  # which is after the bound.
+  - input: ref('tfact_studentmodule_problems')
+    format: sql
+    rows: |
+      select
+          cast(null as varchar) as user_fk
+          , 'mitxonline' as platform
+          , 4 as openedx_user_id
+          , 'learner' as user_username
+          , 'course-v1:MITx+1.01x+1T2024' as courserun_readable_id
+          , 1 as studentmodule_id
+          , 1 as studentmodulehistoryextended_id
+          , 'p1' as problem_block_id
+          , '1' as attempt
+          , cast(null as varchar) as seed
+          , cast(null as varchar) as correct_map
+          , cast(null as varchar) as answers
+          , cast(null as varchar) as grade
+          , cast(null as varchar) as max_grade
+          , cast(null as varchar) as success
+          , current_timestamp as event_timestamp
+          , cast(null as varchar) as event_timestamp_iso8601
+          , cast(null as integer) as time_fk
+          , cast(null as integer) as date_fk
+  - input: ref('dim_user')
+    rows: []
+  - input: ref('dim_platform')
+    rows:
+    - platform_pk: "PLATFORM_MITXONLINE"
+      platform_readable_id: "mitxonline"
+  expect:
+    rows:
+    - openedx_user_id: 1
+      event_source: "tracking_log"
+- name: test_tfact_problem_events_reprocess_range_later_build
+  description: >
+    A later range, an incremental build with problem_events_reprocess_before, reads
+    a dlt source's events up to the bound by event time, not by load id: the row
+    from a load below the stored load floor is read, and the row after the bound
+    is not, though its load is newer. The stored table is empty for the platform,
+    so its watermark is null.
+  model: tfact_problem_events
+  overrides:
+    macros:
+      is_incremental: true
+    vars:
+      problem_events_reprocess_before: '2024-02-01'
+      tfact_problem_events_unit_test_load_floor:
+        mitxonline: "1700000000.000000"
+  given:
+  - input: ref('stg__mitxonline__openedx__tracking_logs__user_activity')
+    rows:
+    - user_username: "learner"
+      openedx_user_id: 1
+      courserun_readable_id: "course-v1:MITx+1.01x+1T2024"
+      useractivity_event_type: "problem_check"
+      useractivity_event_source: "server"
+      useractivity_event_object: '{"problem_id": "p1", "attempts": 1}'
+      useractivity_timestamp: "2024-01-15T10:00:00.000000Z"
+      useractivity_load_id: "1600000000.000000"
+    - user_username: "learner"
+      openedx_user_id: 2
+      courserun_readable_id: "course-v1:MITx+1.01x+1T2024"
+      useractivity_event_type: "problem_check"
+      useractivity_event_source: "server"
+      useractivity_event_object: '{"problem_id": "p1", "attempts": 1}'
+      useractivity_timestamp: "2024-02-15T10:00:00.000000Z"
+      useractivity_load_id: "1700000500.000000"
+  - input: ref('stg__mitxpro__openedx__tracking_logs__user_activity')
+    rows: []
+  - input: ref('stg__mitxresidential__openedx__tracking_logs__user_activity')
+    rows: []
+  - input: ref('stg__edxorg__s3__tracking_logs__user_activity')
+    rows: []
+  - input: ref('tfact_studentmodule_problems')
+    format: sql
+    rows: |
+      select
+          cast(null as varchar) as user_fk
+          , cast(null as varchar) as platform
+          , cast(null as integer) as openedx_user_id
+          , cast(null as varchar) as user_username
+          , cast(null as varchar) as courserun_readable_id
+          , cast(null as integer) as studentmodule_id
+          , cast(null as integer) as studentmodulehistoryextended_id
+          , cast(null as varchar) as problem_block_id
+          , cast(null as varchar) as attempt
+          , cast(null as varchar) as seed
+          , cast(null as varchar) as correct_map
+          , cast(null as varchar) as answers
+          , cast(null as varchar) as grade
+          , cast(null as varchar) as max_grade
+          , cast(null as varchar) as success
+          , current_timestamp as event_timestamp
+          , cast(null as varchar) as event_timestamp_iso8601
+          , cast(null as integer) as time_fk
+          , cast(null as integer) as date_fk
+      where false
+  - input: ref('dim_user')
+    rows: []
+  - input: ref('dim_platform')
+    rows:
+    - platform_pk: "PLATFORM_MITXONLINE"
+      platform_readable_id: "mitxonline"
+  - input: this
+    format: sql
+    rows: |
+      select
+          cast(null as varchar) as event_id
+          , cast(null as varchar) as platform_fk
+          , cast(null as varchar) as user_fk
+          , cast(null as varchar) as platform
+          , cast(null as integer) as openedx_user_id
+          , cast(null as varchar) as user_username
+          , cast(null as varchar) as courserun_readable_id
+          , cast(null as varchar) as event_type
+          , cast(null as varchar) as problem_block_fk
+          , cast(null as varchar) as answers
+          , cast(null as varchar) as attempt
+          , cast(null as varchar) as success
+          , cast(null as varchar) as grade
+          , cast(null as varchar) as max_grade
+          , current_timestamp as event_timestamp
+          , cast(null as varchar) as event_timestamp_iso8601
+          , cast(null as integer) as time_fk
+          , cast(null as integer) as date_fk
+          , cast(null as varchar) as event_json
+          , cast(null as varchar) as problem_attempt_key
+          , cast(null as varchar) as source_load_id
+          , cast(null as varchar) as event_source
+      where false
+  expect:
+    rows:
+    - openedx_user_id: 1
+      source_load_id: "1600000000.000000"
 - name: test_tfact_problem_events_late_tracking_log_row_replaces_stored_attempt
   description: >
     A tracking-log row that lands after its attempt's later studentmodule row was
