@@ -975,3 +975,38 @@ unit_tests:
     rows:
     - {studentmodulehistoryextended_id: 100, studentmodule_state_data: backfill}
     - {studentmodulehistoryextended_id: 150, studentmodule_state_data: new}
+- name: test_stg__mitxresidential__openedx__courseware_studentmodulehistoryextended_builds_the_first_id_range
+  description: >
+    The first range of a rebuild, a full refresh with
+    studentmodulehistory_reprocess_before_id alone, reads the ids below the bound
+    from both history tables.
+  model: stg__mitxresidential__openedx__courseware_studentmodulehistoryextended
+  overrides:
+    macros:
+      is_incremental: false
+    vars:
+      studentmodulehistory_reprocess_before_id: 200
+  given:
+  - input: source('ol_warehouse_raw_data','raw__mitx__openedx__mysql__coursewarehistoryextended_studentmodulehistoryextended')
+    format: sql
+    rows: |
+      select
+          150 as id, 1 as student_module_id, 'extended' as state, cast(null as double) as grade
+          , cast(null as double) as max_grade, timestamp '2020-01-01 00:00:00' as created
+          , timestamp '2023-01-01 00:00:00' as _airbyte_extracted_at
+      union all
+      select
+          200 as id, 1 as student_module_id, 'after' as state, cast(null as double) as grade
+          , cast(null as double) as max_grade, timestamp '2020-01-01 00:00:00' as created
+          , timestamp '2023-01-01 00:00:00' as _airbyte_extracted_at
+  - input: source('ol_warehouse_raw_data','raw__mitx__openedx__mysql__courseware_studentmodulehistory')
+    format: sql
+    rows: |
+      select
+          99 as id, 1 as student_module_id, 'backfill' as state, cast(null as double) as grade
+          , cast(null as double) as max_grade, timestamp '2014-01-01 00:00:00' as created
+          , timestamp '2023-01-01 00:00:00' as _airbyte_extracted_at
+  expect:
+    rows:
+    - {studentmodulehistoryextended_id: 99, studentmodule_state_data: backfill}
+    - {studentmodulehistoryextended_id: 150, studentmodule_state_data: extended}

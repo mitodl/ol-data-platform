@@ -96,6 +96,9 @@
     stored-row merge below handles attempts that span two ranges as it does in any
     incremental build. The ISO 8601 text is also bounded a day past the date, so
     the scan prunes; the bound itself compares instants, because the watermark does.
+    The result matches a full refresh except where the incremental merge already
+    differs from one (docs/STARROCKS_MIGRATION.md, "Rebuilding the largest models
+    from raw").
 -#}
 {%- set reprocess_before = reprocess_date_var('problem_events_reprocess_before') -%}
 {%- if reprocess_before is not none -%}
