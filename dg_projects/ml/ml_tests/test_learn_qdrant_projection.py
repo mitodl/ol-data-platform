@@ -26,7 +26,7 @@ from ml.assets.learn_qdrant_projection import (
     projected_strategies,
     topic_qdrant_projection,
 )
-from ml.lib.learn_embeddings import TOPICS_RELATION, strategies
+from ml.lib.learn_embeddings import TOPICS_RELATION, content_file_payload, strategies
 from ml.lib.learn_projection import plan_projection
 from ml.resources.learn_vectors import LearnVectorsResource
 from ml_tests import test_learn_embeddings as embedding_tests
@@ -110,6 +110,36 @@ def platform_qdrant() -> FakePlatformQdrant:
     )
 
 
+LEARN_BASE_URL = "https://learn.example.com"
+
+
+@pytest.fixture(autouse=True)
+def learn_base_url(monkeypatch) -> None:
+    monkeypatch.setenv("LEARN_APP_BASE_URL", LEARN_BASE_URL)
+
+
+def content_file_runs() -> pl.DataFrame:
+    return pl.DataFrame(
+        [
+            {
+                "etl_source": "mitxonline",
+                "run_readable_id": RUN,
+                "resource_readable_id": RESOURCE,
+                "run_title": "Calculus 1A",
+                "course_numbers": ["18.01x", "18.01.1x"],
+                "platform_code": "mitxonline",
+                "platform_name": "MITx Online",
+                "offered_by_code": "mitx",
+                "offered_by_name": "MITx",
+                "offered_by_display_facet": True,
+                "offered_by_channel_type": "unit",
+                "offered_by_channel_name": "mitx",
+                "offered_by_channel_is_published": True,
+            }
+        ]
+    )
+
+
 def add_payload_columns(tables: dict[str, pl.DataFrame]) -> None:
     files = tables["integrations__learn__content_files"]
     tables["integrations__learn__content_files"] = files.with_columns(
@@ -119,6 +149,7 @@ def add_payload_columns(tables: dict[str, pl.DataFrame]) -> None:
         pl.concat_str(pl.lit("https://example.com/"), pl.col("key")).alias("url"),
         pl.lit("page").alias("content_type"),
     )
+    tables["integrations__learn__content_file_runs"] = content_file_runs()
 
 
 def load(tables: dict[str, pl.DataFrame], **contents: str | None) -> None:
@@ -181,7 +212,18 @@ def test_a_run_is_projected_with_learns_point_ids_and_payload(tables, platform):
         "url": "https://example.com/block-v1:a",
         "content_type": "page",
         "checksum": md5_hex("First file."),
-        "platform": {"code": "mitxonline"},
+        "platform": {"code": "mitxonline", "name": "MITx Online"},
+        "offered_by": {
+            "code": "mitx",
+            "name": "MITx",
+            "channel_url": f"{LEARN_BASE_URL}/c/unit/mitx",
+            "display_facet": True,
+        },
+        "course_number": ["18.01x", "18.01.1x"],
+        "run_title": "Calculus 1A",
+        "content_feature_type": [],
+        "summary": "",
+        "flashcards": [],
         "resource_point_id": str(
             uuid.uuid5(uuid.NAMESPACE_DNS, f"mitxonline.{RESOURCE}")
         ),
@@ -480,3 +522,81 @@ def test_projected_at_is_a_utc_timestamp(tables):
     projected_at = tables[CONTENT_FILE_PROJECTION_KEY.path[-1]]["projected_at"]
     assert projected_at.dtype == pl.Datetime("us", "UTC")
     assert projected_at.min() >= started
+
+
+def payload_row(**overrides: Any) -> dict[str, Any]:
+    return {
+        "edx_module_id": None,
+        "title": "Lecture 1",
+        "description": None,
+        "url": "https://example.com/1",
+        "content_type": "file",
+        "checksum": "abc",
+        "platform_code": "ocw",
+        **content_file_runs().row(0, named=True),
+        "content_tags": None,
+        **overrides,
+    }
+
+
+def test_a_resource_with_no_offeror_gets_learns_empty_offeror():
+    payload = content_file_payload(
+        payload_row(offered_by_code=None, course_numbers=None), LEARN_BASE_URL
+    )
+
+    assert payload["offered_by"] == {"code": "", "name": "", "display_facet": False}
+    assert payload["course_number"] == []
+
+
+def test_an_unpublished_channel_has_no_url():
+    payload = content_file_payload(
+        payload_row(offered_by_channel_is_published=False), LEARN_BASE_URL
+    )
+
+    assert payload["offered_by"]["channel_url"] is None
+
+
+def test_content_tags_are_sorted_unique_names():
+    tagged = payload_row(content_tags='["Lecture Notes", "Exams", "Lecture Notes"]')
+
+    assert content_file_payload(tagged, LEARN_BASE_URL, "content_tags")[
+        "content_feature_type"
+    ] == ["Exams", "Lecture Notes"]
+    assert (
+        content_file_payload(payload_row(), LEARN_BASE_URL, "content_tags")[
+            "content_feature_type"
+        ]
+        == []
+    )
+
+
+def test_a_run_missing_from_the_runs_payload_model_fails(tables, platform):
+    load(tables, **{"block-v1:a": "First file."})
+    assert build_content_files(tables).success
+    tables["integrations__learn__content_file_runs"] = content_file_runs().clear()
+
+    result = project_content_files(tables)
+
+    assert not result.success
+    assert platform.count(CONTENT_FILES).count == 0
+
+
+@pytest.mark.parametrize(
+    "stale",
+    [
+        {"resource_readable_id": "course-v1:MITxT+other"},
+        {"platform_code": "xpro", "platform_name": "MIT xPRO"},
+    ],
+)
+def test_a_payload_row_for_another_resource_or_platform_fails(tables, platform, stale):
+    """A payload row not yet rebuilt for the run's resource or platform is not used."""
+    load(tables, **{"block-v1:a": "First file."})
+    assert build_content_files(tables).success
+    tables["integrations__learn__content_file_runs"] = content_file_runs().with_columns(
+        **{column: pl.lit(value) for column, value in stale.items()}
+    )
+
+    result = project_content_files(tables)
+
+    assert not result.success
+    assert platform.count(CONTENT_FILES).count == 0

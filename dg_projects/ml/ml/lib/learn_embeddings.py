@@ -11,6 +11,7 @@ to a model.
 ``docs/design/embedding_substrate_and_search_engine.md`` (section 2) is the design.
 """
 
+import json
 import logging
 import uuid
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
@@ -19,6 +20,7 @@ from datetime import datetime
 from functools import cache
 from pathlib import Path
 from typing import Any
+from urllib.parse import urljoin
 
 import polars as pl
 from ml.lib.learn_parity import QDRANT_BATCH_SIZE, LearnPoint
@@ -56,6 +58,11 @@ TOPICS_RELATION = (
 )
 
 
+# The integrations model with each content-file run's run- and resource-level
+# payload fields, as Learn's loaders store them, for every source but Canvas.
+CONTENT_FILE_RUNS_RELATION = "integrations__learn__content_file_runs"
+
+
 @dataclass(frozen=True)
 class ContentFileSource:
     """Where an etl_source's content files and their runs' resources are.
@@ -71,6 +78,10 @@ class ContentFileSource:
     :param waiting_runs_relation: the integrations model listing the runs with
         files that ``files_relation`` holds back until they are ready, or
         ``None`` when it holds back none
+    :param content_tags_column: the files model's column with each file's content
+        tags as a JSON list, or ``None`` when Learn sets none for the source
+    :param payload_runs_relation: the integrations model with each run's run- and
+        resource-level payload fields
     """
 
     platform_code: str | None
@@ -78,6 +89,8 @@ class ContentFileSource:
     runs_relation: str
     source_path_column: str
     waiting_runs_relation: str | None = None
+    content_tags_column: str | None = None
+    payload_runs_relation: str = CONTENT_FILE_RUNS_RELATION
 
     @property
     def relations(self) -> tuple[str, ...]:
@@ -91,6 +104,7 @@ class ContentFileSource:
                 self.files_relation,
                 self.runs_relation,
                 self.waiting_runs_relation,
+                self.payload_runs_relation,
             )
             if relation is not None
         )
@@ -102,6 +116,16 @@ class ContentFileSource:
         :rtype: tuple[str, ...]
         """
         return tuple(dict.fromkeys((*CONTENT_FILE_COLUMNS, self.source_path_column)))
+
+    @property
+    def payload_columns(self) -> tuple[str, ...]:
+        """The files model's columns a point's payload is built from.
+
+        :rtype: tuple[str, ...]
+        """
+        if self.content_tags_column is None:
+            return CONTENT_FILE_PAYLOAD_COLUMNS
+        return (*CONTENT_FILE_PAYLOAD_COLUMNS, self.content_tags_column)
 
     def run_resources(self, runs: pl.LazyFrame) -> pl.LazyFrame:
         """Return each run's resource and Learn platform code from the runs model.
@@ -141,18 +165,87 @@ CONTENT_FILE_PAYLOAD_COLUMNS = (
 )
 
 
-def content_file_payload(row: Mapping[str, Any]) -> dict[str, Any]:
-    """Return the payload fields of a content file from its files-model row.
+# A payload model row belongs to a run only while it names the run's current
+# resource and platform: the payload model is rebuilt hours after the runs
+# model, so a run moved to another resource or platform has a stale row until
+# then, and a point built from it would pair the new platform code with the old
+# name. Payload model columns, and the run_resources columns they must equal.
+RUN_PAYLOAD_IDENTITY = ("run_readable_id", "resource_readable_id", "platform_code")
+RUN_RESOURCE_IDENTITY = ("run_readable_id", "readable_id", "platform_code")
+CONTENT_FILE_RUN_PAYLOAD_COLUMNS = (
+    "run_title",
+    "course_numbers",
+    "platform_name",
+    "offered_by_code",
+    "offered_by_name",
+    "offered_by_display_facet",
+    "offered_by_channel_type",
+    "offered_by_channel_name",
+    "offered_by_channel_is_published",
+)
+# LearningResourceOfferorSerializer(None).data, for a resource with no offeror
+# (Canvas): the initial value of each writable field, and no channel_url.
+NO_OFFEROR = {"code": "", "name": "", "display_facet": False}
 
-    ``platform`` is the serializer's object, with only its ``code`` here: Learn's
-    content-file search filters on ``platform.code``.
 
-    :param row: a files-model row joined to its run's ``platform_code``
+def offered_by_payload(row: Mapping[str, Any], learn_base_url: str) -> dict[str, Any]:
+    """Return Learn's ``offered_by`` object for a run.
+
+    Learn's channel URL is its frontend URL of the offeror's first unit channel,
+    and null when that channel is unpublished.
+
+    :param row: the run's ``ContentFileSource.payload_runs_relation`` row
+    :param learn_base_url: Learn's frontend URL (its ``APP_BASE_URL``)
     :rtype: dict[str, Any]
     """
+    if row["offered_by_code"] is None:
+        return dict(NO_OFFEROR)
+    channel_url = (
+        urljoin(
+            learn_base_url,
+            f"/c/{row['offered_by_channel_type']}/{row['offered_by_channel_name']}",
+        )
+        if row["offered_by_channel_is_published"]
+        else None
+    )
+    return {
+        "code": row["offered_by_code"],
+        "name": row["offered_by_name"],
+        "channel_url": channel_url,
+        "display_facet": row["offered_by_display_facet"],
+    }
+
+
+def content_file_payload(
+    row: Mapping[str, Any],
+    learn_base_url: str,
+    content_tags_column: str | None = None,
+) -> dict[str, Any]:
+    """Return the payload fields of a content file, as Learn's ContentFileSerializer.
+
+    ``summary`` and ``flashcards`` are the model defaults Learn writes for a file it
+    has not summarized; the platform generates neither yet.
+
+    :param row: a files-model row joined to its run's ``platform_code`` and its
+        ``ContentFileSource.payload_runs_relation`` row
+    :param learn_base_url: Learn's frontend URL, for the offeror's channel URL
+    :param content_tags_column: the files model's JSON list of content tags, or
+        ``None`` when Learn sets none for the source
+    :rtype: dict[str, Any]
+    """
+    content_tags = (
+        json.loads(row[content_tags_column] or "[]") if content_tags_column else []
+    )
     return {
         **{name: row[name] for name in CONTENT_FILE_PAYLOAD_COLUMNS},
-        "platform": {"code": row["platform_code"]},
+        "platform": {"code": row["platform_code"], "name": row["platform_name"]},
+        "offered_by": offered_by_payload(row, learn_base_url),
+        "course_number": list(row["course_numbers"] or []),
+        "run_title": row["run_title"],
+        # A many-to-many of tag rows in Learn, serialized as sorted names.
+        "content_feature_type": sorted(set(content_tags)),
+        "summary": "",
+        "flashcards": [],
     }
 
 
@@ -171,6 +264,8 @@ CONTENT_FILE_SOURCES = {
         files_relation="integrations__learn__canvas_content_files",
         runs_relation="integrations__learn__canvas_courses",
         source_path_column="source_path",
+        # QA cannot build Canvas models, so its payload fields have their own.
+        payload_runs_relation="integrations__learn__canvas_content_file_runs",
     ),
     "mitxonline": ContentFileSource(
         platform_code="mitxonline",
@@ -184,6 +279,7 @@ CONTENT_FILE_SOURCES = {
         files_relation="integrations__learn__ocw_content_files",
         runs_relation="integrations__learn__ocw_courses",
         source_path_column="key",
+        content_tags_column="content_tags",
     ),
     "oll": ContentFileSource(
         platform_code="oll",
@@ -346,12 +442,24 @@ def strategies_for_run(
     return chosen
 
 
+@dataclass(frozen=True)
+class PayloadInputs:
+    """What a point's payload needs besides its files-model row.
+
+    :param runs: rows of the source's ``ContentFileSource.payload_runs_relation``
+    :param learn_base_url: Learn's frontend URL (its ``APP_BASE_URL``)
+    """
+
+    runs: pl.DataFrame
+    learn_base_url: str
+
+
 def content_file_documents(
     etl_source: str,
     files: pl.DataFrame,
     runs: pl.DataFrame,
     *,
-    with_payload: bool = False,
+    payload: PayloadInputs | None = None,
 ) -> tuple[list[Document], int]:
     """Return content files as documents keyed by their path in the source.
 
@@ -364,17 +472,19 @@ def content_file_documents(
 
     :param etl_source: the source the files are from
     :param files: rows of the source's content-file model, with its
-        :attr:`ContentFileSource.file_columns`, and
-        ``CONTENT_FILE_PAYLOAD_COLUMNS`` when ``with_payload`` is set
+        :attr:`ContentFileSource.file_columns`, and its
+        :attr:`ContentFileSource.payload_columns` when ``payload`` is given
     :param runs: ``run_id``, ``readable_id`` (the run's resource) and
         ``platform_code`` rows, from :meth:`ContentFileSource.run_resources`
-    :param with_payload: put the payload fields the files model has in each
-        document's metadata, for the Qdrant projection
+    :param payload: put Learn's payload fields in each document's metadata, for
+        the Qdrant projection
     :returns: the documents, and how many files had no resource
     :rtype: tuple[list[Document], int]
-    :raises ValueError: when a run has more than one resource
+    :raises ValueError: when a run has more than one resource, or with
+        ``payload``, when a file's run has a resource but no payload row naming
+        that resource and platform (``RUN_PAYLOAD_IDENTITY``)
     """
-    source_path_column = CONTENT_FILE_SOURCES[etl_source].source_path_column
+    source = CONTENT_FILE_SOURCES[etl_source]
     resources = runs.select("run_id", "readable_id", "platform_code").unique()
     if resources["run_id"].is_duplicated().any():
         msg = "a run_id has more than one resource in the runs model"
@@ -385,10 +495,27 @@ def content_file_documents(
     matched = joined.filter(
         pl.col("readable_id").is_not_null() & pl.col("platform_code").is_not_null()
     )
+    if payload is not None:
+        matched = matched.join(
+            payload.runs.select(
+                *RUN_PAYLOAD_IDENTITY, *CONTENT_FILE_RUN_PAYLOAD_COLUMNS
+            ).with_columns(pl.lit(value=True).alias("_has_run_payload")),
+            left_on=RUN_RESOURCE_IDENTITY,
+            right_on=RUN_PAYLOAD_IDENTITY,
+            how="left",
+        )
+        missing = matched.filter(pl.col("_has_run_payload").is_null())
+        if not missing.is_empty():
+            msg = (
+                f"{source.payload_runs_relation} has no row with the current "
+                f"resource and platform of {etl_source} runs "
+                f"{sorted(set(missing['run_readable_id']))}"
+            )
+            raise ValueError(msg)
     documents = [
         ContentFileDocument(
             etl_source=etl_source,
-            source_path=row[source_path_column],
+            source_path=row[source.source_path_column],
             key=row["key"],
             content=row["content"],
             resource_readable_id=row["readable_id"],
@@ -396,7 +523,11 @@ def content_file_documents(
             platform_code=row["platform_code"],
             file_type=row["file_type"],
             file_extension=row["file_extension"],
-            payload=content_file_payload(row) if with_payload else {},
+            payload=content_file_payload(
+                row, payload.learn_base_url, source.content_tags_column
+            )
+            if payload is not None
+            else {},
         ).to_document()
         for row in matched.iter_rows(named=True)
     ]
