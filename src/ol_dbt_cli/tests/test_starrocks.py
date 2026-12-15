@@ -118,8 +118,10 @@ def test_every_lake_profile_is_declared() -> None:
         for name, output in _PROFILE_OUTPUTS.items()
         if output["type"] == "starrocks" and output.get("catalog", "default_catalog") != "default_catalog"
     }
-    # The local-dev stack creates ol_warehouse_local itself.
-    assert lake_outputs - {"starrocks_local"} == set(_LAKE_TARGETS)
+    # The local-dev stack creates ol_warehouse_local itself, and the production
+    # lakehouse job that alone builds starrocks_production_parallel creates its
+    # profile schema (lakehouse.lib.parallel_build.create_profile_schema_sql).
+    assert lake_outputs - {"starrocks_local", "starrocks_production_parallel"} == set(_LAKE_TARGETS)
 
 
 @pytest.mark.parametrize("target", list(_LAKE_TARGETS))

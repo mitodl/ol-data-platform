@@ -197,6 +197,63 @@ watermark by then, is never read again. A full refresh keeps the tracking-log
 event. Open edX logs the event before it writes the save, so expect this to be
 rare. It hasn't been counted.
 
+## The production parallel run
+
+Before any production consumer moves, the StarRocks build has to produce what the
+Trino build produces, table by table, on production data. The production lakehouse
+code location builds the whole project on StarRocks every day at 13:00 UTC
+(`starrocks_parallel_build_job`, schedule `starrocks_parallel_build_daily`). It writes
+`ol_warehouse_production_starrocks_<layer>` beside the canonical schemas, through the
+`starrocks_production_parallel` target, with the same Vault login the canonical
+StarRocks build will use. It reads the canonical raw schema and the canonical
+tables Dagster assets write (the `dagster_source_schema` var). It applies no
+per-model grants, so of the consumer roles only those granted the whole catalog
+(e.g. `ol_data_engineer`) can read these tables. The schedule starts STOPPED.
+
+A run that leaves any node failed fails, and is not retried (`dagster/max_retries`
+is 0 on the job), so it can't run into the 00:00-08:00 UTC quiet window. A run is
+skipped while the schedule's last run is in flight; a run launched by hand doesn't
+count, so don't launch one near 13:00. A loader cutover that trips
+`raw_history_delete_guard` in the parallel `_history` schema is cleared the same way
+as in the canonical build, with `raw_history_allow_deletes` in the run config.
+
+The ten models in `SEEDED_MODELS` (`lakehouse.lib.parallel_build`) can't build from
+raw in one query, so the cutover continues them from the tables Trino built, and the
+parallel run does the same: each is copied into the parallel schema once, before the
+first build. The job refuses to start while any is missing. To seed one:
+
+1. Create its layer's database from StarRocks, with a location, so Glue and Iceberg
+   can both load it:
+   `CREATE DATABASE IF NOT EXISTS ol_data_lake_production.ol_warehouse_production_starrocks_<layer> PROPERTIES ("location" = "s3://ol-data-lake-staging-production/processed/ol_warehouse_production_starrocks_<layer>")`.
+2. Copy the canonical table from Galaxy with a Trino CTAS that keeps its partitioning
+   (read it from `SHOW CREATE TABLE`):
+   `CREATE TABLE ol_data_lake_production.ol_warehouse_production_starrocks_<layer>.<model> WITH (format = 'PARQUET', partitioning = ARRAY[...]) AS SELECT * FROM ol_data_lake_production.ol_warehouse_production_<layer>.<model>`.
+
+From the first build on, each continues incrementally on StarRocks, which is how
+these models were validated on 2026-11-19 (MITx Online, residential MITx and edX.org
+tracking logs and residential studentmodulehistoryextended).
+`tfact_problem_events` ran out of CN memory in that check, which #3451 addressed.
+
+A `delete+insert` model's DELETE and INSERT are two Iceberg commits
+(`macros/starrocks_incremental_delete_insert.sql`), so a build that fails between
+them leaves that model's reprocessed keys deleted, and the next run doesn't always
+select them again (`tfact_problem_events`'s watermark is its newest stored event, so
+deleted events older than that are never reprocessed). The job records the
+`delete+insert` models that failed in the run's `parallel_build/partial_delete_models`
+tag, and refuses every later run until they are cleared. The tag is `unknown` when
+the build stopped before dbt finished; the step log shows which `delete+insert` models
+had started. To clear them:
+
+1. Reseed each listed model that is in `SEEDED_MODELS`: drop its parallel table and
+   copy it from Galaxy again (step 2 above).
+2. Drop each other listed model's parallel table, so the next build creates it in
+   full.
+3. Launch the job with `previous_run_checked: true` in the op config.
+
+The raw history snapshots (`_history`) and the dimensional snapshots start their
+history at the first parallel run, so they won't match Trino's, which goes back
+further. Compare their current rows (`dbt_valid_to is null`) instead.
+
 ## Trino stays the production engine until M3
 
 Until production consumers move and the Trino build is disabled, every model change

@@ -9,7 +9,7 @@ sources:
 - name: feedback_intermediate
   loader: dagster
   database: '{{ target.database | default(none) }}'
-  schema: '{{ target.schema }}_intermediate'
+  schema: '{{ var("dagster_source_schema", target.schema) }}_intermediate'
   tables:
   - name: feedback_redacted
     config:

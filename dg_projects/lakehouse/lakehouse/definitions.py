@@ -71,6 +71,7 @@ from lakehouse.assets.lakehouse.dbt import (
     dimensional_schema_change_checks,
     full_dbt_project,
 )
+from lakehouse.assets.lakehouse.dbt_parallel import starrocks_parallel_build_job
 from lakehouse.assets.lakehouse.dbt_starrocks import (
     UNBUILDABLE_VIEW_KEYS,
     starrocks_dbt_assets,
@@ -703,6 +704,21 @@ POSTHOG_STAGING_MODELS = (
     "stg__posthog__learn__s3__search_update_events",
     "stg__posthog__learn__s3__learning_resource_events",
 )
+# The StarRocks half of the production parallel run (lakehouse.lib.parallel_build).
+# 13:00 UTC follows the 12:00 burst of the Trino build, so the two builds read
+# raw a few hours apart rather than half a day, and the run ends well before the
+# 00:00-08:00 UTC window. STOPPED by default: the seeded tables have to be in
+# place first, and the job refuses to start without them.
+STARROCKS_PARALLEL_BUILD_SCHEDULE_NAME = "starrocks_parallel_build_daily"
+starrocks_parallel_build_schedule = ScheduleDefinition(
+    name=STARROCKS_PARALLEL_BUILD_SCHEDULE_NAME,
+    job=starrocks_parallel_build_job,
+    cron_schedule="0 13 * * *",
+    execution_timezone="UTC",
+    should_execute=no_run_in_flight(STARROCKS_PARALLEL_BUILD_SCHEDULE_NAME),
+    default_status=DefaultScheduleStatus.STOPPED,
+)
+
 POSTHOG_STAGING_SCHEDULE_NAME = "posthog_staging_hourly"
 posthog_staging_schedule = ScheduleDefinition(
     name=POSTHOG_STAGING_SCHEDULE_NAME,
@@ -1087,6 +1103,7 @@ defs = Definitions(
             *qa_observation_drift_schedules,
             *qa_mirror_schedules,
             ("posthog_staging_hourly", posthog_staging_schedule),
+            ("starrocks_parallel_build_daily", starrocks_parallel_build_schedule),
             *non_airbyte_staging_schedules,
             ("learn_integrations_qa_daily", learn_integrations_qa_schedule),
             (
