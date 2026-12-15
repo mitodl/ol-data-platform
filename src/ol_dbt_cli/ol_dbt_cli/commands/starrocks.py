@@ -1630,8 +1630,9 @@ def orphan_grants(
         connection.close()
 
 
-# How StarRocks reports a DESCRIBE of a table, or a database, the catalog lacks.
-_MISSING_RELATION = re.compile(r"unknown table|unknown database|not exist|not found", re.IGNORECASE)
+# How StarRocks 4.1 reports a DESCRIBE of a table, or a database, the catalog lacks
+# ("table : <t> not exists.", "Database[<db>] does not exist.").
+_MISSING_RELATION = re.compile(r"table : \S+ not exists|Database\[\S+\] does not exist", re.IGNORECASE)
 
 
 @starrocks_app.command(name="parallel-diff")
@@ -1651,7 +1652,11 @@ def parallel_diff(  # noqa: PLR0913
     ] = (),
     manifest_path: Annotated[
         Path | None,
-        Parameter(name="--manifest", help="manifest.json to read models and keys from (default: src/ol_dbt/target)."),
+        Parameter(
+            name="--manifest",
+            help="manifest.json to read models and keys from (default: src/ol_dbt/target). Any target's "
+            "parse works: models tagged starrocks, which only a StarRocks build has, are left out.",
+        ),
     ] = None,
     copy_prefix: Annotated[
         str,
@@ -1663,8 +1668,19 @@ def parallel_diff(  # noqa: PLR0913
     ] = "ol_warehouse_production_starrocks",
     force: Annotated[
         bool,
-        Parameter(name="--force", help="Compare models that already have a result in --output-dir again."),
+        Parameter(
+            name="--force",
+            help="Compare models that already have a result in --output-dir again. "
+            "Without it, only models whose last comparison errored are compared again.",
+        ),
     ] = False,
+    port_forward: Annotated[
+        bool,
+        Parameter(
+            name="--port-forward",
+            help="Tunnel the FE's MySQL port with kubectl port-forward (false in the cluster).",
+        ),
+    ] = True,
     query_timeout_seconds: Annotated[
         int,
         Parameter(name="--query-timeout", help="StarRocks query_timeout for each comparison, in seconds."),
@@ -1689,9 +1705,10 @@ def parallel_diff(  # noqa: PLR0913
     ``ol_dbt_cli.lib.parallel_diff`` for how values are compared.
 
     Each result is written to ``<output-dir>/<layer>/<model>.json`` as soon as
-    it is done, and a rerun skips the models that have one, so a lost
-    connection costs only the model in flight. ``report.md`` is rewritten from
-    every result at the end. Logs in with a Vault admin credential, so the
+    it is done, and a rerun skips the models that have one for the same
+    ``--copy-prefix``, unless it errored, so a lost connection costs only the
+    model in flight. ``report.md`` is rewritten from every result for that
+    prefix at the end, also when the run stops early. Logs in with a Vault admin credential, so the
     comparisons run in the batch resource group.
 
     ::
@@ -1715,23 +1732,35 @@ def parallel_diff(  # noqa: PLR0913
         specs = [s for s in specs if s.table in select]
     env_cfg = _ENVS["production"]
     catalog = next(lake.catalog for lake in _LAKE_TARGETS.values() if lake.env == "production")
-    user, password = fetch_vault_db_credentials(
-        env_cfg["vault_addr"], env_cfg["vault_mount"], "production", "admin", "admin"
-    )
-    port = _start_port_forward(env_cfg, local_port)
-    console.print(f"[bold]ol-dbt starrocks parallel-diff[/] — {len(specs)} models as [cyan]{user}[/]")
+
+    def credentials() -> tuple[str, str]:
+        return fetch_vault_db_credentials(env_cfg["vault_addr"], env_cfg["vault_mount"], "production", "admin", "admin")
+
+    login = list(credentials())
+    host = "127.0.0.1" if port_forward else env_cfg["host"]
+    port = _start_port_forward(env_cfg, local_port) if port_forward else _STARROCKS_PORT
+    console.print(f"[bold]ol-dbt starrocks parallel-diff[/] — {len(specs)} models as [cyan]{login[0]}[/]")
 
     def connect() -> Any:  # noqa: ANN401
-        connection = mysql.connector.connect(host="127.0.0.1", port=port, autocommit=True, user=user, password=password)
+        try:
+            connection = mysql.connector.connect(
+                host=host, port=port, autocommit=True, user=login[0], password=login[1]
+            )
+        except mysql.connector.Error:
+            # The admin lease lasts a day, which a full run can outlast.
+            login[:] = credentials()
+            connection = mysql.connector.connect(
+                host=host, port=port, autocommit=True, user=login[0], password=login[1]
+            )
         cursor = connection.cursor()
         cursor.execute("set time_zone = 'UTC'")
         cursor.execute(f"set query_timeout = {int(query_timeout_seconds)}")
         return connection
 
-    connection = connect()
+    session = {"connection": connect()}
 
     def query(sql: str) -> list[dict[str, Any]]:
-        cursor = connection.cursor(dictionary=True)
+        cursor = session["connection"].cursor(dictionary=True)
         try:
             cursor.execute(sql)
         except mysql.connector.Error as exc:
@@ -1740,29 +1769,44 @@ def parallel_diff(  # noqa: PLR0913
             raise
         return cast("list[dict[str, Any]]", cursor.fetchall())
 
-    for index, spec in enumerate(specs, start=1):
-        result_file = output_dir / spec.layer / f"{spec.table}.json"
-        if result_file.exists() and not force:
-            continue
-        started = time.monotonic()
-        try:
-            result = compare_model(spec, query, catalog)
-        except mysql.connector.Error as exc:
-            result = {
-                "unique_id": spec.unique_id,
-                "layer": spec.layer,
-                "table": spec.table,
-                "status": "error",
-                "error": str(exc),
-            }
-            if not connection.is_connected():
-                connection = connect()
-        result["seconds"] = round(time.monotonic() - started, 1)
-        result_file.parent.mkdir(parents=True, exist_ok=True)
-        result_file.write_text(json.dumps(result, indent=2) + "\n")
-        console.print(f"[{index}/{len(specs)}] {spec.layer}.{spec.table}: {result['status']} ({result['seconds']}s)")
-    connection.close()
+    def compared_already(result_file: Path) -> bool:
+        if force or not result_file.exists():
+            return False
+        previous = json.loads(result_file.read_text())
+        return previous["status"] != "error" and previous.get("copy_prefix") == copy_prefix
 
-    results = [json.loads(p.read_text()) for p in sorted(output_dir.glob("*/*.json"))]
-    (output_dir / "report.md").write_text(render_report(results))
-    console.print(f"Report: {output_dir / 'report.md'} ({len(results)} models)")
+    try:
+        for index, spec in enumerate(specs, start=1):
+            result_file = output_dir / spec.layer / f"{spec.table}.json"
+            if compared_already(result_file):
+                continue
+            started = time.monotonic()
+            try:
+                result = compare_model(spec, query, catalog)
+            except mysql.connector.Error as exc:
+                result = {
+                    "unique_id": spec.unique_id,
+                    "layer": spec.layer,
+                    "table": spec.table,
+                    "copy_prefix": copy_prefix,
+                    "status": "error",
+                    "error": str(exc),
+                }
+                if not session["connection"].is_connected():
+                    session["connection"] = connect()
+            result["seconds"] = round(time.monotonic() - started, 1)
+            result_file.parent.mkdir(parents=True, exist_ok=True)
+            result_file.write_text(json.dumps(result, indent=2) + "\n")
+            console.print(
+                f"[{index}/{len(specs)}] {spec.layer}.{spec.table}: {result['status']} ({result['seconds']}s)"
+            )
+    finally:
+        session["connection"].close()
+        results = [
+            r
+            for r in (json.loads(p.read_text()) for p in sorted(output_dir.glob("*/*.json")))
+            if r.get("copy_prefix") == copy_prefix
+        ]
+        output_dir.mkdir(parents=True, exist_ok=True)
+        (output_dir / "report.md").write_text(render_report(results))
+        console.print(f"Report: {output_dir / 'report.md'} ({len(results)} models)")
