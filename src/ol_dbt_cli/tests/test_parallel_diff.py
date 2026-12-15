@@ -34,7 +34,12 @@ def test_spec_names_both_relations():
         ("decimal(38,2)", "decimal(38,5)", "cast(round(cast(`c` as double), 5) + 0.0 as varchar)"),
         ("decimal(38,10)", "decimal(38,10)", "cast(`c` as varchar)"),
         ("map<varchar,int>", "map<varchar,int>", "cast(to_json(`c`) as varchar)"),
-        ("array<varchar>", "array<varchar(10)>", "array_join(cast(`c` as array<varchar>), '|#|', '#NULL#')"),
+        (
+            "array<varchar>",
+            "array<varchar(10)>",
+            "array_join(array_map(e -> concat(cast(length(e) as varchar), ':', e), "
+            "cast(`c` as array<varchar>)), '|', '#NULL#')",
+        ),
         ("array<array<int>>", "array<array<int>>", None),
         ("array<varchar>", "varchar", None),
     ],
@@ -69,8 +74,8 @@ def test_plan_columns_refuses_nothing_to_compare():
 def test_fingerprint_marks_nulls_and_sums_as_largeint():
     plan = plan_columns({"a": "int", "b": "varchar"}, {"a": "int", "b": "varchar"})
     sql = fingerprint_sql(CATALOG, "s.t", plan)
-    assert "coalesce(cast(`a` as varchar), '#NULL#')" in sql
-    assert "sum(cast(xx_hash3_64(concat_ws('|#|'," in sql
+    assert "coalesce(concat(cast(length(cast(`a` as varchar)) as varchar), ':', cast(`a` as varchar)), '#NULL#')" in sql
+    assert "sum(cast(xx_hash3_64(concat_ws('|'," in sql
     assert sql.endswith(f"from {CATALOG}.s.t")
 
 
@@ -263,8 +268,9 @@ def test_keyed_comparison_renders_keys_through_the_value_expressions():
     spec = ModelSpec("m", "mart", "t", ("amount",))
     plan = plan_columns({"amount": "double", "v": "int"}, {"amount": "decimal(38,5)", "v": "int"})
     sql = keyed_comparison_sql(CATALOG, spec, plan)
+    rounded = "cast(round(cast(`amount` as double), 5) + 0.0 as varchar)"
     assert (
-        "concat_ws('|#|', coalesce(cast(round(cast(`amount` as double), 5) + 0.0 as varchar), '#NULL#')) as diff_key"
+        f"concat_ws('|', coalesce(concat(cast(length({rounded}) as varchar), ':', {rounded}), '#NULL#')) as diff_key"
         in sql
     )
 

@@ -29,10 +29,13 @@ PARALLEL_PREFIX = "ol_warehouse_production_starrocks"
 # Columns that differ between any two builds by construction.
 DEFAULT_EXCLUDED_COLUMNS = frozenset({"dbt_scd_id", "dbt_updated_at", "dbt_valid_from", "dbt_valid_to", "_dbt_load_id"})
 
-# Separates column values inside a row's text, and stands in for NULL, so
-# ('a', NULL) and (NULL, 'a') render differently. Plain text: StarRocks string
-# literals know no \x escapes ('\x1f' is the three characters x1f).
-_FIELD_SEPARATOR = "|#|"
+# A row's text is its values, each written as <byte length>:<value> or as
+# _NULL_MARKER, joined by _FIELD_SEPARATOR. The length prefix makes the text
+# decodable whatever the values hold, so two different rows can't render the
+# same, and a NULL (which starts with no digit) can't render as any value.
+# Plain text: StarRocks string literals know no \x escapes ('\x1f' is the
+# three characters x1f).
+_FIELD_SEPARATOR = "|"
 _NULL_MARKER = "#NULL#"
 
 _INTEGER_TYPES = ("tinyint", "smallint", "int", "bigint", "largeint", "boolean")
@@ -100,6 +103,11 @@ def _type_family(data_type: str) -> str:
     return lowered.split("(", 1)[0]
 
 
+def _length_prefixed(expression: str) -> str:
+    """Return *expression* as ``<byte length>:<value>``, NULL when it is NULL."""
+    return f"concat(cast(length({expression}) as varchar), ':', {expression})"
+
+
 def _quote(identifier: str) -> str:
     return "`" + identifier.replace("`", "``") + "`"
 
@@ -133,7 +141,8 @@ def comparison_expression(column: str, canonical_type: str, parallel_type: str) 
             return f"cast({quoted} as varchar)"
         if not (_is_scalar_array(canonical_type) and _is_scalar_array(parallel_type)):
             return None
-        return f"array_join(cast({quoted} as array<varchar>), '{_FIELD_SEPARATOR}', '{_NULL_MARKER}')"
+        elements = f"array_map(e -> {_length_prefixed('e')}, cast({quoted} as array<varchar>))"
+        return f"array_join({elements}, '{_FIELD_SEPARATOR}', '{_NULL_MARKER}')"
     same_type = canonical_type.lower() == parallel_type.lower()
     if families & set(_APPROXIMATE_TYPES) and not same_type:
         return f"cast(round(cast({quoted} as double), {NUMERIC_COMPARISON_SCALE}) + 0.0 as varchar)"
@@ -172,7 +181,7 @@ def plan_columns(
 
 
 def _row_text(expressions: Sequence[str]) -> str:
-    fields = ", ".join(f"coalesce({e}, '{_NULL_MARKER}')" for e in expressions)
+    fields = ", ".join(f"coalesce({_length_prefixed(e)}, '{_NULL_MARKER}')" for e in expressions)
     return f"concat_ws('{_FIELD_SEPARATOR}', {fields})"
 
 
