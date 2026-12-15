@@ -29,6 +29,8 @@ from ml.assets.learn_qdrant_projection import (
 from ml.lib.learn_embeddings import (
     CONTENT_FILE_SOURCES,
     TOPICS_RELATION,
+    PayloadInputs,
+    content_file_documents,
     content_file_payload,
     strategies,
 )
@@ -588,6 +590,42 @@ def test_only_ocw_cleans_descriptions():
         for source, spec in CONTENT_FILE_SOURCES.items()
         if spec.cleans_description
     } == {"ocw"}
+
+
+def test_an_ocw_documents_payload_carries_the_cleaned_description():
+    published = "<p>A student&rsquo;s talk</p>"
+    files = pl.DataFrame(
+        [
+            {
+                **payload_row(description=published),
+                "run_readable_id": RUN,
+                "key": "lecture-1",
+                "content": "text",
+                "file_type": "application/pdf",
+                "file_extension": ".pdf",
+                "extraction_status": "extracted",
+            }
+        ]
+    )
+    runs = pl.DataFrame(
+        [{"run_id": RUN, "readable_id": RESOURCE, "platform_code": "ocw"}]
+    )
+    payload_runs = content_file_runs().with_columns(platform_code=pl.lit("ocw"))
+
+    documents, unmatched = content_file_documents(
+        "ocw",
+        files.select(
+            *CONTENT_FILE_SOURCES["ocw"].file_columns,
+            *CONTENT_FILE_SOURCES["ocw"].payload_columns,
+        ),
+        runs,
+        payload=PayloadInputs(runs=payload_runs, learn_base_url=LEARN_BASE_URL),
+    )
+
+    assert unmatched == 0
+    assert [document.metadata["description"] for document in documents] == [
+        "<p>A student\N{RIGHT SINGLE QUOTATION MARK}s talk</p>"
+    ]
 
 
 def test_content_tags_are_sorted_unique_names():
