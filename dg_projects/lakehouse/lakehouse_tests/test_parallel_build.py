@@ -179,10 +179,10 @@ def _seeded_tables() -> dict[str, set[str]]:
     }
 
 
-def _run(module, starrocks):
+def _run(module, starrocks, config=None):
     with build_op_context() as context:
         module.build_starrocks_parallel_warehouse(
-            context, module.ParallelBuildConfig(), starrocks
+            context, config or module.ParallelBuildConfig(), starrocks
         )
 
 
@@ -249,3 +249,56 @@ def test_vars_carry_the_allowed_deletes():
     _, payload = parallel_build_vars(["raw_history__a"])
     assert json.loads(payload)["raw_history_allow_deletes"] == ["raw_history__a"]
     assert "raw_history_allow_deletes" not in json.loads(parallel_build_vars()[1])
+
+
+RAW_SOURCE = "source.open_learning.ol_warehouse_raw_data."
+
+
+def _with_snapshot_manifest(module, tmp_path, monkeypatch):
+    snapshot = {
+        "name": "snapshot_raw__x__a",
+        "resource_type": "snapshot",
+        "config": {
+            "meta": {"raw_history": {"absence": "deleted"}},
+            "unique_key": "id",
+        },
+        "depends_on": {"nodes": [f"{RAW_SOURCE}raw__x__a"]},
+    }
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(
+        json.dumps({"nodes": {"snapshot.open_learning.snapshot_raw__x__a": snapshot}})
+    )
+    monkeypatch.setattr(
+        module, "dbt_project", types.SimpleNamespace(manifest_path=manifest)
+    )
+
+
+def test_op_passes_the_allowed_deletes_by_raw_table_name(
+    op_module, tmp_path, monkeypatch
+):
+    module, calls, outcome = op_module
+    _with_snapshot_manifest(module, tmp_path, monkeypatch)
+    outcome["run_results"] = {
+        "results": [{"unique_id": "model.p.a", "status": "success"}]
+    }
+    _run(
+        module,
+        _StubStarRocks(_seeded_tables()),
+        module.ParallelBuildConfig(raw_history_allow_deletes=["raw__x__a"]),
+    )
+    (args,) = calls
+    assert args[-2:] == parallel_build_vars(["snapshot_raw__x__a"])
+
+
+def test_op_fails_cleanly_on_an_allowed_delete_naming_no_snapshot(
+    op_module, tmp_path, monkeypatch
+):
+    module, calls, _ = op_module
+    _with_snapshot_manifest(module, tmp_path, monkeypatch)
+    with pytest.raises(Failure, match="raw__x__nope"):
+        _run(
+            module,
+            _StubStarRocks(_seeded_tables()),
+            module.ParallelBuildConfig(raw_history_allow_deletes=["raw__x__nope"]),
+        )
+    assert not calls

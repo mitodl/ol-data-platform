@@ -75,10 +75,13 @@ def build_starrocks_parallel_warehouse(
     if config.raw_history_allow_deletes:
         # Every snapshot is in the build, so resolve against all of them.
         nodes = json.loads(dbt_project.manifest_path.read_text())["nodes"].values()
-        allow_deletes = allowed_delete_snapshots(
-            config.raw_history_allow_deletes,
-            [node for node in nodes if node["resource_type"] == "snapshot"],
-        )
+        try:
+            allow_deletes = allowed_delete_snapshots(
+                config.raw_history_allow_deletes,
+                [node for node in nodes if node["resource_type"] == "snapshot"],
+            )
+        except ValueError as error:
+            raise Failure(description=str(error)) from error
         context.log.warning(
             "Letting raw_history_delete_guard pass this run's deletes for: %s",
             ", ".join(allow_deletes),
