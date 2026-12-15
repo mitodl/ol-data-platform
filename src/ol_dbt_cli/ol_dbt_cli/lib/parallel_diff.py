@@ -168,7 +168,9 @@ def keyed_comparison_sql(catalog: str, spec: ModelSpec, plan: ColumnPlan) -> str
     The result is a single row: ``joined_rows``, ``only_canonical``,
     ``only_parallel``, then ``c<i>`` for each compared column in plan order,
     counting the rows present on both sides whose values differ (NULL on one
-    side only counts as different).
+    side only counts as different). A key that repeats on a side joins every
+    copy with every copy on the other, so those counts include the extra pairs;
+    ``duplicate_keys_sql`` is what tells the two apart.
     """
     selected = ", ".join(f"{plan.expressions[c]} as c{i}" for i, c in enumerate(plan.compared))
     side = "select {key} as diff_key, {selected} from {catalog}.{relation}"
