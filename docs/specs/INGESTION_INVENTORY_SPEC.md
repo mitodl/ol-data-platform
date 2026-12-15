@@ -1396,7 +1396,11 @@ The cutover:
      such a unit the Glue entries are removed by hand, after saving each one's location and
      metadata location to a backup file as the command does.
 5. Merge the cutover change: `production` added to the unit's `<NAME>_DLT_ENVIRONMENTS` in
-   data_loading. The unit file gets `loader: dlt`, loses its `airbyte:` block (§3.3 rule 7) and
+   data_loading. A unit in `QA_FIRST_APP_DATABASES` has no such set yet, so it leaves that
+   table and `QA_FIRST_APP_DATABASE_CRONS` for a set of its own (`ci`, `qa`, `production`)
+   and a schedule that keeps the name `<name>_ingest_schedule`, its cron and its
+   running-in-QA default, so QA's stored schedule state carries over (MicroMasters was the
+   first). The unit file gets `loader: dlt`, loses its `airbyte:` block (§3.3 rule 7) and
    gains a `loader_cutover` marker. The dbt source drops the columns the dlt source does not
    load (for unit 1, `users_user.password`). A unit with keysets retires them in the same
    change, in every environment: its keyset assets in data_loading and their automation

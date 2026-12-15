@@ -14,7 +14,8 @@ loader: dlt
 # connection "MicroMasters Production App DB → S3 Data Lake" that loaded
 # production before it is paused, and its tables were archived into
 # ol_warehouse_production_history (`airbyte_archive` marker below). dlt replaces
-# every table, so raw has one row per primary key.
+# every modeled table, so raw has one row per primary key. The unmodeled tables
+# keep their last Airbyte load, which nothing updates.
 table_prefix: raw__micromasters__app__postgres__
 # A replace load drops a key deleted at the source from raw, so the history
 # snapshots record the delete on the next run. The snapshots went live on the

@@ -1,16 +1,17 @@
 """MicroMasters application-database ingestion via dlt.
 
-Loads the MicroMasters app database into QA raw (RFC 12711), the way
-``mitxonline_app`` loads MITx Online's. QA's copy was a single Airbyte extract
-from 2024-08-28, converted in place to Iceberg on 2026-09-08, and nothing has
-loaded it since. Production stays on the Airbyte connection ``MicroMasters
-Production App DB → S3 Data Lake`` until the unit's dlt cutover.
+Loads the MicroMasters app database the way ``mitxonline_app`` loads MITx
+Online's, in CI, QA and production since the production cutover. It was built
+so QA raw holds data from the QA MicroMasters app (RFC 12711). QA's copy before
+it was a single Airbyte extract from 2024-08-28, converted in place to Iceberg
+on 2026-09-08.
 
 Data flow:
     MicroMasters RDS Postgres  ->  raw__micromasters__app__postgres__<table>
 
 Scope is the 29 tables the inventory unit ``micromasters/app_postgres`` marks
-``modeled: true``; the unit lists 40 production connection streams.
+``modeled: true``. The production Airbyte connection ``MicroMasters Production
+App DB → S3 Data Lake`` that this replaced synced 40.
 
 Every table is loaded with ``write_disposition="replace"`` and no cursor, for
 the reasons ``mitxonline_app`` gives. A replace load has one row per key, and
