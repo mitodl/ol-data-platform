@@ -46,6 +46,7 @@ from ol_orchestrate.lib.embeddings.strategy import (
     EmbeddingStrategy,
     load_strategies,
 )
+from ol_orchestrate.lib.learn_html import learn_clean_data
 
 STRATEGIES_PATH = Path(__file__).parents[1] / "embedding_strategies.yaml"
 # The model and vector space of the vectors in Learn's collections. A vector row
@@ -61,6 +62,8 @@ TOPICS_RELATION = (
 # The integrations model with each content-file run's run- and resource-level
 # payload fields, as Learn's loaders store them, for every source but Canvas.
 CONTENT_FILE_RUNS_RELATION = "integrations__learn__content_file_runs"
+# Learn's CONTENT_TYPE_PAGE: an OCW page, whose description Learn stores as it is.
+PAGE_CONTENT_TYPE = "page"
 
 
 @dataclass(frozen=True)
@@ -82,6 +85,9 @@ class ContentFileSource:
         tags as a JSON list, or ``None`` when Learn sets none for the source
     :param payload_runs_relation: the integrations model with each run's run- and
         resource-level payload fields
+    :param cleans_description: whether Learn's loader cleans each file's
+        description with ``clean_data`` (every file but a page), because the files
+        model carries the HTML the source published
     """
 
     platform_code: str | None
@@ -91,6 +97,7 @@ class ContentFileSource:
     waiting_runs_relation: str | None = None
     content_tags_column: str | None = None
     payload_runs_relation: str = CONTENT_FILE_RUNS_RELATION
+    cleans_description: bool = False
 
     @property
     def relations(self) -> tuple[str, ...]:
@@ -220,6 +227,8 @@ def content_file_payload(
     row: Mapping[str, Any],
     learn_base_url: str,
     content_tags_column: str | None = None,
+    *,
+    clean_description: bool = False,
 ) -> dict[str, Any]:
     """Return the payload fields of a content file, as Learn's ContentFileSerializer.
 
@@ -231,13 +240,19 @@ def content_file_payload(
     :param learn_base_url: Learn's frontend URL, for the offeror's channel URL
     :param content_tags_column: the files model's JSON list of content tags, or
         ``None`` when Learn sets none for the source
+    :param clean_description: clean a file's description as Learn's loader does
+        (``ContentFileSource.cleans_description``); a page's is stored as it is
     :rtype: dict[str, Any]
     """
     content_tags = (
         json.loads(row[content_tags_column] or "[]") if content_tags_column else []
     )
+    description = row["description"]
+    if clean_description and row["content_type"] != PAGE_CONTENT_TYPE:
+        description = learn_clean_data(description)
     return {
         **{name: row[name] for name in CONTENT_FILE_PAYLOAD_COLUMNS},
+        "description": description,
         "platform": {"code": row["platform_code"], "name": row["platform_name"]},
         "offered_by": offered_by_payload(row, learn_base_url),
         "course_number": list(row["course_numbers"] or []),
@@ -280,6 +295,8 @@ CONTENT_FILE_SOURCES = {
         runs_relation="integrations__learn__ocw_courses",
         source_path_column="key",
         content_tags_column="content_tags",
+        # transform_ocw_row in mit-learn's warehouse_content_files.py.
+        cleans_description=True,
     ),
     "oll": ContentFileSource(
         platform_code="oll",
@@ -524,7 +541,10 @@ def content_file_documents(
             file_type=row["file_type"],
             file_extension=row["file_extension"],
             payload=content_file_payload(
-                row, payload.learn_base_url, source.content_tags_column
+                row,
+                payload.learn_base_url,
+                source.content_tags_column,
+                clean_description=source.cleans_description,
             )
             if payload is not None
             else {},

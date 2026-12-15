@@ -26,7 +26,12 @@ from ml.assets.learn_qdrant_projection import (
     projected_strategies,
     topic_qdrant_projection,
 )
-from ml.lib.learn_embeddings import TOPICS_RELATION, content_file_payload, strategies
+from ml.lib.learn_embeddings import (
+    CONTENT_FILE_SOURCES,
+    TOPICS_RELATION,
+    content_file_payload,
+    strategies,
+)
 from ml.lib.learn_projection import plan_projection
 from ml.resources.learn_vectors import LearnVectorsResource
 from ml_tests import test_learn_embeddings as embedding_tests
@@ -554,6 +559,35 @@ def test_an_unpublished_channel_has_no_url():
     )
 
     assert payload["offered_by"]["channel_url"] is None
+
+
+def test_a_cleaned_sources_file_description_is_cleaned_as_learns_loader_does():
+    # Learn's warehouse loader stores clean_data(description) for an OCW file:
+    # character references decoded, tags off the allowlist dropped.
+    published = '<p>A student&rsquo;s <a href="/x">talk</a></p>'
+    file_row = payload_row(description=published)
+    page_row = payload_row(description=published, content_type="page")
+
+    def description(row: dict[str, Any], *, clean: bool) -> str | None:
+        return content_file_payload(row, LEARN_BASE_URL, clean_description=clean)[
+            "description"
+        ]
+
+    assert (
+        description(file_row, clean=True)
+        == "<p>A student\N{RIGHT SINGLE QUOTATION MARK}s talk</p>"
+    )
+    assert description(payload_row(), clean=True) == ""
+    assert description(page_row, clean=True) == published
+    assert description(file_row, clean=False) == published
+
+
+def test_only_ocw_cleans_descriptions():
+    assert {
+        source
+        for source, spec in CONTENT_FILE_SOURCES.items()
+        if spec.cleans_description
+    } == {"ocw"}
 
 
 def test_content_tags_are_sorted_unique_names():
