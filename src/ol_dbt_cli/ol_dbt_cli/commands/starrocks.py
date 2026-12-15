@@ -1729,6 +1729,9 @@ def parallel_diff(  # noqa: PLR0913
         sys.exit(1)
     specs = model_specs(json.loads(manifest_file.read_text()), layer or None, copy_prefix)
     if select:
+        if unknown := sorted(set(select) - {s.table for s in specs}):
+            console.print(f"[red]No table or incremental model named {', '.join(unknown)}[/] in {manifest_file}.")
+            sys.exit(1)
         specs = [s for s in specs if s.table in select]
     env_cfg = _ENVS["production"]
     catalog = next(lake.catalog for lake in _LAKE_TARGETS.values() if lake.env == "production")
@@ -1769,10 +1772,19 @@ def parallel_diff(  # noqa: PLR0913
             raise
         return cast("list[dict[str, Any]]", cursor.fetchall())
 
+    def read_result(path: Path) -> dict[str, Any] | None:
+        try:
+            return cast("dict[str, Any]", json.loads(path.read_text()))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            err_console.print(f"[yellow]Ignoring {path}: not a result file.[/]")
+            return None
+
     def compared_already(result_file: Path) -> bool:
         if force or not result_file.exists():
             return False
-        previous = json.loads(result_file.read_text())
+        previous = read_result(result_file)
+        if previous is None:
+            return False
         return previous["status"] != "error" and previous.get("copy_prefix") == copy_prefix
 
     try:
@@ -1796,7 +1808,11 @@ def parallel_diff(  # noqa: PLR0913
                     session["connection"] = connect()
             result["seconds"] = round(time.monotonic() - started, 1)
             result_file.parent.mkdir(parents=True, exist_ok=True)
-            result_file.write_text(json.dumps(result, indent=2) + "\n")
+            # Written whole, then moved into place, so an interrupted run never
+            # leaves a truncated result for the next run or the report to read.
+            partial = result_file.with_suffix(".json.partial")
+            partial.write_text(json.dumps(result, indent=2) + "\n")
+            partial.replace(result_file)
             console.print(
                 f"[{index}/{len(specs)}] {spec.layer}.{spec.table}: {result['status']} ({result['seconds']}s)"
             )
@@ -1804,8 +1820,8 @@ def parallel_diff(  # noqa: PLR0913
         session["connection"].close()
         results = [
             r
-            for r in (json.loads(p.read_text()) for p in sorted(output_dir.glob("*/*.json")))
-            if r.get("copy_prefix") == copy_prefix
+            for r in (read_result(p) for p in sorted(output_dir.glob("*/*.json")))
+            if r and r.get("copy_prefix") == copy_prefix
         ]
         output_dir.mkdir(parents=True, exist_ok=True)
         (output_dir / "report.md").write_text(render_report(results))

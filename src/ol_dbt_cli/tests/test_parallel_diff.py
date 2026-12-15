@@ -8,6 +8,7 @@ from ol_dbt_cli.lib.parallel_diff import (
     compare_model,
     comparison_expression,
     fingerprint_sql,
+    key_profile_sql,
     keyed_comparison_sql,
     model_specs,
     plan_columns,
@@ -288,3 +289,15 @@ def test_missing_relation_matches_only_an_absent_table_or_database(message, miss
     from ol_dbt_cli.commands.starrocks import _MISSING_RELATION  # noqa: PLC0415
 
     assert bool(_MISSING_RELATION.search(message)) is missing
+
+
+def test_model_specs_refuses_a_name_that_is_not_an_identifier():
+    manifest = {"nodes": {"model.p.a": _model("a; drop table x", "mart")}}
+    with pytest.raises(ValueError, match="not a plain identifier"):
+        model_specs(manifest)
+
+
+def test_key_profile_counts_keys_as_the_join_renders_them():
+    plan = plan_columns({"amount": "double", "v": "int"}, {"amount": "decimal(38,5)", "v": "int"})
+    sql = key_profile_sql(CATALOG, "s.t", ("amount",), plan)
+    assert "count(distinct cast(round(cast(`amount` as double), 5) + 0.0 as varchar))" in sql

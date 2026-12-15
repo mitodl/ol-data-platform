@@ -207,14 +207,15 @@ def _key_is_complete(key: Sequence[str]) -> str:
     return " and ".join(f"{_quote(k)} is not null" for k in key)
 
 
-def key_profile_sql(catalog: str, relation: str, key: Sequence[str]) -> str:
+def key_profile_sql(catalog: str, relation: str, key: Sequence[str], plan: ColumnPlan) -> str:
     """Return a query counting *relation*'s rows with a NULL key part, and its repeated keys.
 
-    ``duplicate_keys`` counts the rows beyond the first for each complete key,
-    so 0 means the key is unique among the rows the keyed join reads.
+    ``duplicate_keys`` counts the rows beyond the first for each complete key
+    as the keyed join renders it (two doubles that round to the same value are
+    one key there), so 0 means the join pairs each row with at most one.
     """
     complete = _key_is_complete(key)
-    columns = ", ".join(_quote(k) for k in key)
+    columns = ", ".join(_key_parts(key, plan))
     return (
         f"select sum(case when {complete} then 0 else 1 end) as null_keys, "  # noqa: S608
         f"sum(case when {complete} then 1 else 0 end) - count(distinct {columns}) as duplicate_keys "
@@ -300,6 +301,9 @@ def model_specs(
     uniqueness test attached to it. A model with neither is compared by count
     and fingerprint only. Models tagged ``starrocks`` exist only in a
     StarRocks build and are left out.
+
+    :raises ValueError: for a model whose schema or table name is not a plain
+        identifier.
     """
     nodes = manifest["nodes"]
     test_keys: dict[str, list[tuple[str, ...]]] = {}
@@ -323,9 +327,14 @@ def model_specs(
         layer = config.get("schema")
         if not layer or (layers and layer not in layers):
             continue
+        table = node.get("alias") or node["name"]
+        # Both go into SQL as bare identifiers and into result file paths.
+        if not all(isinstance(part, str) and _IDENTIFIER.fullmatch(part) for part in (layer, table)):
+            msg = f"{unique_id}: schema {layer!r} or table {table!r} is not a plain identifier"
+            raise ValueError(msg)
         candidates = test_keys.get(unique_id, [])
         key = _config_key(config.get("unique_key")) or (min(candidates, key=len) if candidates else ())
-        specs.append(ModelSpec(unique_id, layer, node.get("alias") or node["name"], key, copy_prefix))
+        specs.append(ModelSpec(unique_id, layer, table, key, copy_prefix))
     return specs
 
 
@@ -405,7 +414,7 @@ def compare_model(
         result["unkeyed_reason"] = "a key column is missing or not comparable on a side"
         return result
     profiles = {
-        side: query(key_profile_sql(catalog, relation, spec.key))[0]
+        side: query(key_profile_sql(catalog, relation, spec.key, plan))[0]
         for side, relation in (("canonical", spec.canonical), ("parallel", spec.parallel))
     }
     result["null_keys"] = {side: _int(p["null_keys"]) for side, p in profiles.items()}
