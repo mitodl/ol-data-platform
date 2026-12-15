@@ -1,4 +1,4 @@
--- Program and Course Search campaigns with clicks in the last 30 days that no
+-- Program, Course and Course in Program Search campaigns with clicks in the last 30 days that no
 -- google_ads_campaign_courses row maps, so the optimizer leaves them out: usually a new
 -- course code that needs a row.
 {{ config(severity='warn', meta={'dagster': {'ref': {'name': 'int__google_ads__campaign_courses'}}}) }}
@@ -11,7 +11,11 @@ left join {{ ref('int__google_ads__campaign_courses') }} as courses
     on names.account_id = courses.account_id and names.campaign_id = courses.campaign_id
 where
     names.name = names.latest_name
-    and (names.latest_name like 'Program - %' or names.latest_name like 'Course - %')
+    and (
+        names.latest_name like 'Program - %'
+        or names.latest_name like 'Course - %'
+        or names.latest_name like 'Course in Program - %'
+    )
     and campaign_daily.campaign_channel_type = 'SEARCH'
     and campaign_daily.report_date >= {{ dbt.dateadd('day', -30, 'current_date') }}
     and courses.campaign_id is null
