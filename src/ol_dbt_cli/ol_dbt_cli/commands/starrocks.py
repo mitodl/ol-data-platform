@@ -1628,3 +1628,141 @@ def orphan_grants(
         list_orphan_grants(cursor, governed, tables_from=catalog)
     finally:
         connection.close()
+
+
+# How StarRocks reports a DESCRIBE of a table, or a database, the catalog lacks.
+_MISSING_RELATION = re.compile(r"unknown table|unknown database|not exist|not found", re.IGNORECASE)
+
+
+@starrocks_app.command(name="parallel-diff")
+def parallel_diff(  # noqa: PLR0913
+    *,
+    output_dir: Annotated[
+        Path,
+        Parameter(name="--output-dir", help="Where each model's JSON result and report.md go."),
+    ] = Path("parallel-diff"),
+    layer: Annotated[
+        tuple[str, ...],
+        Parameter(name="--layer", help="Only models in these layers (repeatable). Default: every layer."),
+    ] = (),
+    select: Annotated[
+        tuple[str, ...],
+        Parameter(name="--select", help="Only these models, by table name (repeatable)."),
+    ] = (),
+    manifest_path: Annotated[
+        Path | None,
+        Parameter(name="--manifest", help="manifest.json to read models and keys from (default: src/ol_dbt/target)."),
+    ] = None,
+    copy_prefix: Annotated[
+        str,
+        Parameter(
+            name="--copy-prefix",
+            help="Schema prefix of the copy to compare with canonical, e.g. a developer copy's "
+            "ol_warehouse_production_<name>[_<label>] (default: the parallel run's).",
+        ),
+    ] = "ol_warehouse_production_starrocks",
+    force: Annotated[
+        bool,
+        Parameter(name="--force", help="Compare models that already have a result in --output-dir again."),
+    ] = False,
+    query_timeout_seconds: Annotated[
+        int,
+        Parameter(name="--query-timeout", help="StarRocks query_timeout for each comparison, in seconds."),
+    ] = 3600,
+    local_port: Annotated[
+        int | None,
+        Parameter(
+            name="--local-port",
+            help="Local end of the port-forward (see `ol-dbt starrocks --help`).",
+            show_default=False,
+        ),
+    ] = None,
+) -> None:
+    """Compare the parallel run's StarRocks-built tables with the Trino-built ones.
+
+    For each table and incremental model in the manifest, reads
+    ``ol_warehouse_production_<layer>.<model>`` (Trino) and
+    ``ol_warehouse_production_starrocks_<layer>.<model>`` (the parallel build)
+    on production StarRocks and records column and type differences, row
+    counts and a fingerprint of each side, and, where the fingerprints differ
+    and the model has a key, the rows per column whose values differ. See
+    ``ol_dbt_cli.lib.parallel_diff`` for how values are compared.
+
+    Each result is written to ``<output-dir>/<layer>/<model>.json`` as soon as
+    it is done, and a rerun skips the models that have one, so a lost
+    connection costs only the model in flight. ``report.md`` is rewritten from
+    every result at the end. Logs in with a Vault admin credential, so the
+    comparisons run in the batch resource group.
+
+    ::
+
+        ol-dbt starrocks parallel-diff --layer dimensional --layer mart
+    """
+    import mysql.connector  # noqa: PLC0415
+
+    from ol_dbt_cli.lib.parallel_diff import compare_model, model_specs, render_report  # noqa: PLC0415
+
+    dbt_dir = _find_dbt_dir(None)
+    manifest_file = manifest_path or dbt_dir / "target" / "manifest.json"
+    if not manifest_file.exists():
+        console.print(f"[red]No manifest at {manifest_file}.[/] Run `dbt parse` in {dbt_dir} first.")
+        sys.exit(1)
+    if not _GLUE_DATABASE_NAME.fullmatch(copy_prefix) or not copy_prefix.startswith("ol_warehouse_production_"):
+        console.print(f"[red]--copy-prefix {copy_prefix!r} is not an ol_warehouse_production_* schema prefix.[/]")
+        sys.exit(1)
+    specs = model_specs(json.loads(manifest_file.read_text()), layer or None, copy_prefix)
+    if select:
+        specs = [s for s in specs if s.table in select]
+    env_cfg = _ENVS["production"]
+    catalog = next(lake.catalog for lake in _LAKE_TARGETS.values() if lake.env == "production")
+    user, password = fetch_vault_db_credentials(
+        env_cfg["vault_addr"], env_cfg["vault_mount"], "production", "admin", "admin"
+    )
+    port = _start_port_forward(env_cfg, local_port)
+    console.print(f"[bold]ol-dbt starrocks parallel-diff[/] — {len(specs)} models as [cyan]{user}[/]")
+
+    def connect() -> Any:  # noqa: ANN401
+        connection = mysql.connector.connect(host="127.0.0.1", port=port, autocommit=True, user=user, password=password)
+        cursor = connection.cursor()
+        cursor.execute("set time_zone = 'UTC'")
+        cursor.execute(f"set query_timeout = {int(query_timeout_seconds)}")
+        return connection
+
+    connection = connect()
+
+    def query(sql: str) -> list[dict[str, Any]]:
+        cursor = connection.cursor(dictionary=True)
+        try:
+            cursor.execute(sql)
+        except mysql.connector.Error as exc:
+            if sql.startswith("describe") and _MISSING_RELATION.search(str(exc)):
+                raise LookupError(str(exc)) from exc
+            raise
+        return cast("list[dict[str, Any]]", cursor.fetchall())
+
+    for index, spec in enumerate(specs, start=1):
+        result_file = output_dir / spec.layer / f"{spec.table}.json"
+        if result_file.exists() and not force:
+            continue
+        started = time.monotonic()
+        try:
+            result = compare_model(spec, query, catalog)
+        except mysql.connector.Error as exc:
+            result = {
+                "unique_id": spec.unique_id,
+                "layer": spec.layer,
+                "table": spec.table,
+                "status": "error",
+                "error": str(exc),
+            }
+            if not connection.is_connected():
+                connection = connect()
+        result["seconds"] = round(time.monotonic() - started, 1)
+        result_file.parent.mkdir(parents=True, exist_ok=True)
+        result_file.write_text(json.dumps(result, indent=2) + "\n")
+        console.print(f"[{index}/{len(specs)}] {spec.layer}.{spec.table}: {result['status']} ({result['seconds']}s)")
+    connection.close()
+
+    results = [json.loads(p.read_text()) for p in sorted(output_dir.glob("*/*.json"))]
+    (output_dir / "report.md").write_text(render_report(results))
+    console.print(f"Report: {output_dir / 'report.md'} ({len(results)} models)")
