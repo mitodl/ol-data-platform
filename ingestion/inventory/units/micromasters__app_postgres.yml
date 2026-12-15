@@ -15,7 +15,8 @@ loader: dlt
 # production before it is paused, and its tables were archived into
 # ol_warehouse_production_history (`airbyte_archive` marker below). dlt replaces
 # every modeled table, so raw has one row per primary key. The unmodeled tables
-# keep their last Airbyte load, which nothing updates.
+# keep their last Airbyte load, which nothing updates (`unregister-airbyte`
+# leaves them registered), so each declares Airbyte's metadata column.
 table_prefix: raw__micromasters__app__postgres__
 # A replace load drops a key deleted at the source from raw, so the history
 # snapshots record the delete on the next run. The snapshots went live on the
@@ -97,6 +98,7 @@ tables:
   primary_key:
   - - id
   modeled: false
+  raw_metadata_column: _airbyte_extracted_at
 - name: courses_topic
   raw_table: raw__micromasters__app__postgres__courses_topic
   sync_mode: full_refresh_overwrite
@@ -104,6 +106,7 @@ tables:
   primary_key:
   - - id
   modeled: false
+  raw_metadata_column: _airbyte_extracted_at
 - name: dashboard_programenrollment
   raw_table: raw__micromasters__app__postgres__dashboard_programenrollment
   sync_mode: full_refresh_overwrite
@@ -132,6 +135,7 @@ tables:
   primary_key:
   - - id
   modeled: false
+  raw_metadata_column: _airbyte_extracted_at
 - name: ecommerce_couponinvoice
   raw_table: raw__micromasters__app__postgres__ecommerce_couponinvoice
   sync_mode: full_refresh_overwrite
@@ -146,6 +150,7 @@ tables:
   primary_key:
   - - id
   modeled: false
+  raw_metadata_column: _airbyte_extracted_at
 - name: ecommerce_line
   raw_table: raw__micromasters__app__postgres__ecommerce_line
   sync_mode: full_refresh_overwrite
@@ -167,6 +172,7 @@ tables:
   primary_key:
   - - id
   modeled: false
+  raw_metadata_column: _airbyte_extracted_at
 - name: ecommerce_receipt
   raw_table: raw__micromasters__app__postgres__ecommerce_receipt
   sync_mode: full_refresh_overwrite
@@ -188,6 +194,7 @@ tables:
   primary_key:
   - - id
   modeled: false
+  raw_metadata_column: _airbyte_extracted_at
 - name: ecommerce_usercoupon
   raw_table: raw__micromasters__app__postgres__ecommerce_usercoupon
   sync_mode: full_refresh_overwrite
@@ -202,6 +209,7 @@ tables:
   primary_key:
   - - id
   modeled: false
+  raw_metadata_column: _airbyte_extracted_at
 - name: exams_examrun
   raw_table: raw__micromasters__app__postgres__exams_examrun
   sync_mode: full_refresh_overwrite
@@ -223,6 +231,7 @@ tables:
   primary_key:
   - - id
   modeled: false
+  raw_metadata_column: _airbyte_extracted_at
 - name: grades_finalgrade
   raw_table: raw__micromasters__app__postgres__grades_finalgrade
   sync_mode: full_refresh_overwrite
@@ -251,6 +260,7 @@ tables:
   primary_key:
   - - id
   modeled: false
+  raw_metadata_column: _airbyte_extracted_at
 - name: grades_proctoredexamgrade
   raw_table: raw__micromasters__app__postgres__grades_proctoredexamgrade
   sync_mode: full_refresh_overwrite
@@ -265,6 +275,7 @@ tables:
   primary_key:
   - - id
   modeled: false
+  raw_metadata_column: _airbyte_extracted_at
 - name: profiles_country
   raw_table: raw__micromasters__app__postgres__profiles_country
   sync_mode: full_refresh_overwrite
@@ -272,6 +283,7 @@ tables:
   primary_key:
   - - id
   modeled: false
+  raw_metadata_column: _airbyte_extracted_at
 - name: profiles_education
   raw_table: raw__micromasters__app__postgres__profiles_education
   sync_mode: full_refresh_overwrite
