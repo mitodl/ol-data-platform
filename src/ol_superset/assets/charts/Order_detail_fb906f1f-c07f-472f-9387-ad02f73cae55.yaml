@@ -49,6 +49,7 @@ params:
   - b2border_contract_number
   - redeemed_email
   - order_type
+  - order_payment_processor
   allow_rearrange_columns: true
   allow_render_html: true
   color_pn: false
@@ -121,15 +122,11 @@ params:
   - '["order_state", true]'
   - '["order_created_on", false]'
   - '["order_tax_amount", false]'
-  order_desc: true
-  percent_metric_calculation: row_limit
   percent_metrics: []
   query_mode: raw
   row_limit: 100000
-  server_page_length: 10
   server_pagination: false
   show_cell_bars: false
-  show_totals: false
   table_timestamp_format: smart_date
   temporal_columns_lookup: {}
   viz_type: table
