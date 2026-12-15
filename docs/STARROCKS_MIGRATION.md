@@ -206,10 +206,18 @@ code location builds the whole project on StarRocks every day at 13:00 UTC
 `ol_warehouse_production_starrocks_<layer>` beside the canonical schemas, through the
 `starrocks_production_parallel` target, with the same Vault login the canonical
 StarRocks build will use. It reads the canonical raw schema and the canonical
-tables Dagster assets write (the `dagster_source_schema` var), and applies no grants,
-so nothing outside the build reads these tables. The schedule starts STOPPED.
+tables Dagster assets write (the `dagster_source_schema` var). It applies no
+per-model grants, so of the consumer roles only those granted the whole catalog
+(e.g. `ol_data_engineer`) can read these tables. The schedule starts STOPPED.
 
-The eight models in `SEEDED_MODELS` (`lakehouse.lib.parallel_build`) can't build from
+A run that leaves any node failed fails, and is not retried (`dagster/max_retries`
+is 0 on the job), so it can't run into the 00:00-08:00 UTC quiet window. A run is
+skipped while the schedule's last run is in flight; a run launched by hand doesn't
+count, so don't launch one near 13:00. A loader cutover that trips
+`raw_history_delete_guard` in the parallel `_history` schema is cleared the same way
+as in the canonical build, with `raw_history_allow_deletes` in the run config.
+
+The ten models in `SEEDED_MODELS` (`lakehouse.lib.parallel_build`) can't build from
 raw in one query, so the cutover continues them from the tables Trino built, and the
 parallel run does the same: each is copied into the parallel schema once, before the
 first build. The job refuses to start while any is missing. To seed one:
@@ -225,6 +233,10 @@ From the first build on, each continues incrementally on StarRocks, which is how
 these models were validated on 2026-11-19 (MITx Online, residential MITx and edX.org
 tracking logs and residential studentmodulehistoryextended).
 `tfact_problem_events` ran out of CN memory in that check, which #3451 addressed.
+
+The raw history snapshots (`_history`) and the dimensional snapshots start their
+history at the first parallel run, so they won't match Trino's, which goes back
+further. Compare their current rows (`dbt_valid_to is null`) instead.
 
 ## Trino stays the production engine until M3
 

@@ -8,11 +8,13 @@ cutover, and nothing should materialize downstream of these tables.
 import json
 
 import yaml
-from dagster import Failure, OpExecutionContext, job, op
+from dagster import Config, Failure, OpExecutionContext, job, op
 from dagster_dbt import DbtCliResource
+from pydantic import Field
 
-from lakehouse.assets.lakehouse.dbt import DBT_REPO_DIR
+from lakehouse.assets.lakehouse.dbt import DBT_REPO_DIR, dbt_project
 from lakehouse.lib.dbt_environment import SKIP_UNIT_TESTS_ARGS
+from lakehouse.lib.history_load_guard import allowed_delete_snapshots
 from lakehouse.lib.parallel_build import (
     PARALLEL_CATALOG,
     PARALLEL_TARGET,
@@ -34,6 +36,21 @@ MAX_LOGGED_FAILURES = 200
 PARALLEL_BUILD_MAX_RUNTIME_SECONDS = 10 * 60 * 60
 
 
+class ParallelBuildConfig(Config):
+    """Run config for one parallel build, never a default."""
+
+    raw_history_allow_deletes: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Raw history snapshots (or their raw tables) whose delete guard this "
+            "run lets through in the parallel _history schema, as for the "
+            "canonical build's DbtBuildConfig. The parallel snapshots keep their "
+            "own open keys, so a mass delete cleared for the canonical build "
+            "fails here until a run passes it too."
+        ),
+    )
+
+
 def _tables_in(
     starrocks: StarRocksResource, databases: set[str], database: str
 ) -> set[str]:
@@ -50,8 +67,22 @@ def _tables_in(
     )
 )
 def build_starrocks_parallel_warehouse(
-    context: OpExecutionContext, starrocks: StarRocksResource
+    context: OpExecutionContext,
+    config: ParallelBuildConfig,
+    starrocks: StarRocksResource,
 ) -> None:
+    allow_deletes: list[str] = []
+    if config.raw_history_allow_deletes:
+        # Every snapshot is in the build, so resolve against all of them.
+        nodes = json.loads(dbt_project.manifest_path.read_text())["nodes"].values()
+        allow_deletes = allowed_delete_snapshots(
+            config.raw_history_allow_deletes,
+            [node for node in nodes if node["resource_type"] == "snapshot"],
+        )
+        context.log.warning(
+            "Letting raw_history_delete_guard pass this run's deletes for: %s",
+            ", ".join(allow_deletes),
+        )
     databases = {
         next(iter(row.values()))
         for row in starrocks.fetch(f"SHOW DATABASES FROM `{PARALLEL_CATALOG}`")
@@ -82,7 +113,7 @@ def build_starrocks_parallel_warehouse(
     )
     with starrocks_credentials(starrocks):
         invocation = dbt.cli(
-            ["build", *SKIP_UNIT_TESTS_ARGS, *parallel_build_vars()],
+            ["build", *SKIP_UNIT_TESTS_ARGS, *parallel_build_vars(allow_deletes)],
             raise_on_error=False,
         )
     invocation.wait()
@@ -96,9 +127,12 @@ def build_starrocks_parallel_warehouse(
     context.log.info("Parallel build results by status: %s", dict(counts))
     for line in failed[:MAX_LOGGED_FAILURES]:
         context.log.warning("Failed: %s", line)
-    if failed:
+    if failed or not invocation.is_successful():
         raise Failure(
-            description=f"{len(failed)} nodes failed in the parallel build.",
+            description=(
+                f"{len(failed)} nodes failed in the parallel build"
+                + ("." if failed else ", and dbt exited non-zero; see the step log.")
+            ),
             metadata={"counts": json.dumps(dict(counts))},
         )
 
@@ -108,7 +142,14 @@ def build_starrocks_parallel_warehouse(
         "Build the whole dbt project on StarRocks into the parallel run's schemas, "
         "ol_warehouse_production_starrocks_<layer>."
     ),
-    tags={"dagster/max_runtime": str(PARALLEL_BUILD_MAX_RUNTIME_SECONDS)},
+    tags={
+        "dagster/max_runtime": str(PARALLEL_BUILD_MAX_RUNTIME_SECONDS),
+        # The instance retries a failed run 3 times (ol-infrastructure
+        # dagster_instance.yaml run_retries). A build that leaves any node
+        # failed would then run up to 4 times in a row, into the quiet window.
+        # A missed night costs the rehearsal nothing.
+        "dagster/max_retries": "0",
+    },
 )
 def starrocks_parallel_build_job() -> None:
     build_starrocks_parallel_warehouse()

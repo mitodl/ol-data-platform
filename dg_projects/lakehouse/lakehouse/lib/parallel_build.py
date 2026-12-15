@@ -11,7 +11,7 @@ Lives in ``lakehouse.lib`` so it can be tested without a parsed manifest.
 
 import json
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 PARALLEL_TARGET = "starrocks_production_parallel"
@@ -34,6 +34,8 @@ SEEDED_MODELS: Mapping[str, tuple[str, ...]] = {
         "stg__mitxresidential__openedx__tracking_logs__user_activity",
         "stg__edxorg__s3__courseware_studentmodule",
         "stg__edxorg__s3__program_learner_report",
+        "stg__mitxonline__openedx__courseware_studentmodulehistoryextended",
+        "stg__mitxpro__openedx__courseware_studentmodulehistoryextended",
         "stg__mitxresidential__openedx__courseware_studentmodulehistoryextended",
     ),
     "dimensional": ("tfact_problem_events",),
@@ -48,24 +50,25 @@ def parallel_schema(layer: str) -> str:
     return f"{PARALLEL_SCHEMA}_{layer}"
 
 
-def parallel_build_vars() -> list[str]:
-    """Return the ``--vars`` every parallel-build invocation needs.
+def parallel_build_vars(allow_deletes: Sequence[str] = ()) -> list[str]:
+    """Return the ``--vars`` for a parallel-build invocation.
 
     ``schema_suffix`` is what the raw sources strip from the profile schema to
     find ol_warehouse_production_raw. ``dagster_source_schema`` points the
     sources Dagster assets write (courseware and feedback intermediate tables,
     the risk scores in reporting) at the canonical schemas, the only ones
     Dagster writes.
+
+    :param allow_deletes: snapshots whose ``raw_history_delete_guard`` this run
+        lets through, already resolved by ``allowed_delete_snapshots``.
     """
-    return [
-        "--vars",
-        json.dumps(
-            {
-                "schema_suffix": PARALLEL_SCHEMA_SUFFIX,
-                "dagster_source_schema": CANONICAL_SCHEMA,
-            }
-        ),
-    ]
+    project_vars: dict[str, Any] = {
+        "schema_suffix": PARALLEL_SCHEMA_SUFFIX,
+        "dagster_source_schema": CANONICAL_SCHEMA,
+    }
+    if allow_deletes:
+        project_vars["raw_history_allow_deletes"] = list(allow_deletes)
+    return ["--vars", json.dumps(project_vars)]
 
 
 def create_profile_schema_sql(location_roots: Mapping[str, str]) -> str:

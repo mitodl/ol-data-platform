@@ -1,7 +1,14 @@
+import importlib
 import json
+import sys
+import types
+from contextlib import nullcontext
 from pathlib import Path
+from typing import Any
 
+import pytest
 import yaml
+from dagster import Failure, build_op_context
 from lakehouse.lib.parallel_build import (
     PARALLEL_SCHEMA,
     PARALLEL_TARGET,
@@ -90,3 +97,155 @@ def test_profile_schema_gets_the_project_location():
         f"CREATE DATABASE IF NOT EXISTS `ol_data_lake_production`.`{schema}` "
         f'PROPERTIES ("location" = "{location}")'
     )
+
+
+DBT_MODULE = "lakehouse.assets.lakehouse.dbt"
+OP_MODULE = "lakehouse.assets.lakehouse.dbt_parallel"
+
+
+class _StubStarRocks:
+    def __init__(self, tables: dict[str, set[str]]):
+        self.tables = tables
+        self.executed: list[str] = []
+
+    def fetch(self, sql: str) -> list[dict[str, str]]:
+        if sql.startswith("SHOW DATABASES"):
+            return [{"Database": name} for name in self.tables]
+        database = sql.rsplit("`.`", 1)[1].rstrip("`")
+        return [{"Tables_in_db": name} for name in self.tables[database]]
+
+    def execute(self, sql: str) -> None:
+        self.executed.append(sql)
+
+
+class _StubInvocation:
+    def __init__(
+        self, target_path: Path, run_results: dict[str, Any] | None, *, success: bool
+    ):
+        self.target_path = target_path
+        if run_results is not None:
+            (target_path / "run_results.json").write_text(json.dumps(run_results))
+        self.success = success
+
+    def wait(self) -> "_StubInvocation":
+        return self
+
+    def is_successful(self) -> bool:
+        return self.success
+
+
+@pytest.fixture
+def op_module(tmp_path, monkeypatch):
+    """Import the op module without a dbt manifest, with dbt stood in for.
+
+    Importing the dbt asset module reads target/manifest.json, which the pytest
+    job lacks, so it is replaced by the two names the op module takes from it.
+    """
+
+    monkeypatch.setitem(
+        sys.modules,
+        DBT_MODULE,
+        types.SimpleNamespace(DBT_REPO_DIR=DBT_DIR, dbt_project=None),
+    )
+    monkeypatch.delitem(sys.modules, OP_MODULE, raising=False)
+    module = importlib.import_module(OP_MODULE)
+    calls: list[list[str]] = []
+    outcome: dict[str, Any] = {}
+
+    class _StubDbt:
+        def __init__(self, **kwargs):
+            assert kwargs["target"] == PARALLEL_TARGET
+
+        def cli(self, args, *, raise_on_error):
+            assert raise_on_error is False
+            calls.append(args)
+            return _StubInvocation(
+                tmp_path,
+                outcome.get("run_results"),
+                success=outcome.get("success", True),
+            )
+
+    monkeypatch.setattr(module, "DbtCliResource", _StubDbt)
+    monkeypatch.setattr(
+        module, "starrocks_credentials", lambda _starrocks: nullcontext()
+    )
+    yield module, calls, outcome
+    sys.modules.pop(OP_MODULE, None)
+
+
+def _seeded_tables() -> dict[str, set[str]]:
+    return {
+        parallel_schema(layer): set(models) for layer, models in SEEDED_MODELS.items()
+    }
+
+
+def _run(module, starrocks):
+    with build_op_context() as context:
+        module.build_starrocks_parallel_warehouse(
+            context, module.ParallelBuildConfig(), starrocks
+        )
+
+
+def test_op_refuses_to_build_without_the_seeded_tables(op_module):
+    module, calls, _ = op_module
+    tables = _seeded_tables()
+    tables.pop(parallel_schema("dimensional"))
+    starrocks = _StubStarRocks(tables)
+    with pytest.raises(Failure) as failure:
+        _run(module, starrocks)
+    assert "tfact_problem_events" in str(failure.value.metadata["missing"])
+    assert not calls
+    assert not starrocks.executed
+
+
+def test_op_creates_the_profile_schema_and_builds(op_module):
+    module, calls, outcome = op_module
+    outcome["run_results"] = {
+        "results": [{"unique_id": "model.p.a", "status": "success"}]
+    }
+    starrocks = _StubStarRocks(_seeded_tables())
+    _run(module, starrocks)
+    assert starrocks.executed == [
+        create_profile_schema_sql(
+            yaml.safe_load((DBT_DIR / "dbt_project.yml").read_text())["vars"][
+                "iceberg_schema_location_roots"
+            ]
+        )
+    ]
+    (args,) = calls
+    assert args[0] == "build"
+    assert args[-2:] == parallel_build_vars()
+
+
+@pytest.mark.parametrize(
+    ("run_results", "success", "expected"),
+    [
+        (
+            {
+                "results": [
+                    {"unique_id": "model.p.a", "status": "error", "message": "boom"}
+                ]
+            },
+            False,
+            "1 nodes failed",
+        ),
+        (
+            {"results": [{"unique_id": "model.p.a", "status": "success"}]},
+            False,
+            "exited non-zero",
+        ),
+        (None, False, "before writing run_results.json"),
+    ],
+)
+def test_op_fails_on_a_failed_node_or_exit(op_module, run_results, success, expected):
+    module, _, outcome = op_module
+    outcome["run_results"] = run_results
+    outcome["success"] = success
+    with pytest.raises(Failure, match=expected):
+        _run(module, _StubStarRocks(_seeded_tables()))
+
+
+def test_vars_carry_the_allowed_deletes():
+    _, payload = parallel_build_vars(["raw_history__a"])
+    assert json.loads(payload)["raw_history_allow_deletes"] == ["raw_history__a"]
+    assert "raw_history_allow_deletes" not in json.loads(parallel_build_vars()[1])
