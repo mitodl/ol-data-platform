@@ -149,6 +149,7 @@ SCHEDULE_ENVIRONMENTS: Mapping[str, frozenset[str]] = {
     # the source reads the production landing zone and no QA PostHog raw table
     # exists to build from.
     "posthog_staging_hourly": frozenset({"production"}),
+    "starrocks_parallel_build_daily": frozenset({"production"}),
     # The same gap for every other staging model whose raw table has a
     # non-Airbyte loader (see lakehouse.lib.non_airbyte_staging). Production
     # only: most of these units are `qa: omit` or `qa: mirror` in the inventory,

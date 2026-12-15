@@ -197,6 +197,35 @@ watermark by then, is never read again. A full refresh keeps the tracking-log
 event. Open edX logs the event before it writes the save, so expect this to be
 rare. It hasn't been counted.
 
+## The production parallel run
+
+Before any production consumer moves, the StarRocks build has to produce what the
+Trino build produces, table by table, on production data. The production lakehouse
+code location builds the whole project on StarRocks every day at 13:00 UTC
+(`starrocks_parallel_build_job`, schedule `starrocks_parallel_build_daily`). It writes
+`ol_warehouse_production_starrocks_<layer>` beside the canonical schemas, through the
+`starrocks_production_parallel` target, with the same Vault login the canonical
+StarRocks build will use. It reads the canonical raw schema and the canonical
+tables Dagster assets write (the `dagster_source_schema` var), and applies no grants,
+so nothing outside the build reads these tables. The schedule starts STOPPED.
+
+The eight models in `SEEDED_MODELS` (`lakehouse.lib.parallel_build`) can't build from
+raw in one query, so the cutover continues them from the tables Trino built, and the
+parallel run does the same: each is copied into the parallel schema once, before the
+first build. The job refuses to start while any is missing. To seed one:
+
+1. Create its layer's database from StarRocks, with a location, so Glue and Iceberg
+   can both load it:
+   `CREATE DATABASE IF NOT EXISTS ol_data_lake_production.ol_warehouse_production_starrocks_<layer> PROPERTIES ("location" = "s3://ol-data-lake-staging-production/processed/ol_warehouse_production_starrocks_<layer>")`.
+2. Copy the canonical table from Galaxy with a Trino CTAS that keeps its partitioning
+   (read it from `SHOW CREATE TABLE`):
+   `CREATE TABLE ol_data_lake_production.ol_warehouse_production_starrocks_<layer>.<model> WITH (format = 'PARQUET', partitioning = ARRAY[...]) AS SELECT * FROM ol_data_lake_production.ol_warehouse_production_<layer>.<model>`.
+
+From the first build on, each continues incrementally on StarRocks, which is how
+these models were validated on 2026-11-19 (MITx Online, residential MITx and edX.org
+tracking logs and residential studentmodulehistoryextended).
+`tfact_problem_events` ran out of CN memory in that check, which #3451 addressed.
+
 ## Trino stays the production engine until M3
 
 Until production consumers move and the Trino build is disabled, every model change
