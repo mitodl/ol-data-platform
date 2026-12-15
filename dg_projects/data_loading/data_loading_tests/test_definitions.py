@@ -22,6 +22,7 @@ from data_loading.definitions import defs
 from data_loading.defs.ingestion.assets import (
     HUBSPOT_DLT_ENVIRONMENTS,
     MAILGUN_DLT_ENVIRONMENTS,
+    MICROMASTERS_APP_DLT_ENVIRONMENTS,
     MITXONLINE_APP_DLT_ENVIRONMENTS,
     QA_FIRST_APP_DATABASE_ENVIRONMENTS,
     QA_FIRST_APP_DATABASES,
@@ -290,7 +291,6 @@ _QA_FIRST_SPECS = {
     "mitlearn_app": mitlearn_app.MITLEARN_APP_SPEC,
     "learn_ai_app": learn_ai_app.LEARN_AI_APP_SPEC,
     "ocw_studio_app": ocw_studio_app.OCW_STUDIO_APP_SPEC,
-    "micromasters_app": micromasters_app.MICROMASTERS_APP_SPEC,
     "ovs_app": ovs_app.OVS_APP_SPEC,
     **{spec.name: spec for spec in edxapp.EDXAPP_SPECS.values()},
 }
@@ -369,6 +369,44 @@ def test_xpro_app_assets_load_where_dlt_owns_the_unit(environment: str) -> None:
         # with the Airbyte archive before the schedule starts (cutover recipe,
         # steps 6 to 10), so the schedule deploys stopped.
         assert schedule.default_status == dg.DefaultScheduleStatus.STOPPED
+
+
+@pytest.mark.parametrize("environment", sorted(MICROMASTERS_APP_DLT_ENVIRONMENTS))
+def test_micromasters_app_assets_load_where_dlt_owns_the_unit(
+    environment: str,
+) -> None:
+    spec = micromasters_app.MICROMASTERS_APP_SPEC
+    expected = {
+        f"ol_warehouse_raw_data/{spec.raw_table_name(table)}" for table in spec.tables
+    }
+    with _repository_for(environment) as repo:
+        asset_keys = {key.to_user_string() for key in repo.assets_defs_by_key}
+        assert expected <= asset_keys
+        schedule = repo.get_schedule_def("micromasters_app_ingest_schedule")
+        scheduled = {
+            key.to_user_string()
+            for key in repo.get_job(schedule.job_name).asset_layer.selected_asset_keys
+        }
+        assert scheduled == expected
+        # QA keeps loading as it did before the cutover. Production loads the
+        # unit by hand first and compares it with the Airbyte archive before
+        # the schedule starts (cutover recipe, steps 6 to 10).
+        assert schedule.default_status == (
+            dg.DefaultScheduleStatus.RUNNING
+            if environment == "qa"
+            else dg.DefaultScheduleStatus.STOPPED
+        )
+
+
+def test_micromasters_app_dlt_does_not_run_in_dev() -> None:
+    """The unit is `strategies.local: fixture`: the local lake loads fixtures."""
+    with _repository_for("dev") as repo:
+        asset_keys = {key.to_user_string() for key in repo.assets_defs_by_key}
+        assert asset_keys, "code location exposed no assets under dev"
+        assert not [key for key in asset_keys if "raw__micromasters__app__" in key]
+        assert "micromasters_app_ingest_schedule" not in {
+            s.name for s in repo.schedule_defs
+        }
 
 
 _MAILGUN_ASSET_KEYS = {
