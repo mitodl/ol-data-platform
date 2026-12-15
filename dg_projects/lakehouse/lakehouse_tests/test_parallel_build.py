@@ -8,15 +8,18 @@ from typing import Any
 
 import pytest
 import yaml
-from dagster import Failure, build_op_context
+from dagster import DagsterInstance, Failure
 from lakehouse.lib.parallel_build import (
     PARALLEL_SCHEMA,
     PARALLEL_TARGET,
+    PARTIAL_DELETE_TAG,
+    PARTIAL_DELETE_UNKNOWN,
     SEEDED_MODELS,
     create_profile_schema_sql,
     missing_seeded_tables,
     parallel_build_vars,
     parallel_schema,
+    partial_delete_models,
     summarize_run_results,
 )
 
@@ -159,6 +162,12 @@ def op_module(tmp_path, monkeypatch):
         def cli(self, args, *, raise_on_error):
             assert raise_on_error is False
             calls.append(args)
+            if "interrupt" in outcome:
+                raise outcome["interrupt"]
+            if "manifest_nodes" in outcome:
+                (tmp_path / "manifest.json").write_text(
+                    json.dumps({"nodes": outcome["manifest_nodes"]})
+                )
             return _StubInvocation(
                 tmp_path,
                 outcome.get("run_results"),
@@ -179,11 +188,14 @@ def _seeded_tables() -> dict[str, set[str]]:
     }
 
 
-def _run(module, starrocks, config=None):
-    with build_op_context() as context:
-        module.build_starrocks_parallel_warehouse(
-            context, config or module.ParallelBuildConfig(), starrocks
-        )
+def _run(module, starrocks, config=None, instance=None):
+    return module.starrocks_parallel_build_job.execute_in_process(
+        run_config={
+            "ops": {"build_starrocks_parallel_warehouse": {"config": config or {}}}
+        },
+        resources={"starrocks": starrocks},
+        instance=instance or DagsterInstance.ephemeral(),
+    )
 
 
 def test_op_refuses_to_build_without_the_seeded_tables(op_module):
@@ -284,7 +296,7 @@ def test_op_passes_the_allowed_deletes_by_raw_table_name(
     _run(
         module,
         _StubStarRocks(_seeded_tables()),
-        module.ParallelBuildConfig(raw_history_allow_deletes=["raw__x__a"]),
+        {"raw_history_allow_deletes": ["raw__x__a"]},
     )
     (args,) = calls
     assert args[-2:] == parallel_build_vars(["snapshot_raw__x__a"])
@@ -299,6 +311,92 @@ def test_op_fails_cleanly_on_an_allowed_delete_naming_no_snapshot(
         _run(
             module,
             _StubStarRocks(_seeded_tables()),
-            module.ParallelBuildConfig(raw_history_allow_deletes=["raw__x__nope"]),
+            {"raw_history_allow_deletes": ["raw__x__nope"]},
         )
     assert not calls
+
+
+def _model(name: str, strategy: str | None) -> dict[str, Any]:
+    return {"name": name, "config": {"incremental_strategy": strategy}}
+
+
+NODES = {
+    "model.p.tfact_problem_events": _model("tfact_problem_events", "delete+insert"),
+    "model.p.dim_user": _model("dim_user", None),
+    "model.p.stg_x": _model("stg_x", "insert_then_delete"),
+}
+
+
+def _results(**statuses: str) -> dict[str, Any]:
+    return {
+        "results": [
+            {"unique_id": f"model.p.{name}", "status": status}
+            for name, status in statuses.items()
+        ]
+    }
+
+
+def test_partial_delete_models_are_the_failed_delete_insert_ones():
+    results = _results(tfact_problem_events="error", dim_user="error", stg_x="error")
+    assert partial_delete_models(results, NODES) == ["tfact_problem_events"]
+    assert partial_delete_models(_results(tfact_problem_events="success"), NODES) == []
+
+
+def _last_tag(instance: DagsterInstance) -> str | None:
+    return instance.get_runs(limit=1)[0].tags.get(PARTIAL_DELETE_TAG)
+
+
+def test_a_partial_delete_blocks_later_builds_until_checked(op_module):
+    module, calls, outcome = op_module
+    instance = DagsterInstance.ephemeral()
+    starrocks = _StubStarRocks(_seeded_tables())
+    outcome["manifest_nodes"] = NODES
+    outcome["run_results"] = _results(tfact_problem_events="error")
+    outcome["success"] = False
+    with pytest.raises(Failure, match="1 nodes failed"):
+        _run(module, starrocks, instance=instance)
+    assert _last_tag(instance) == "tfact_problem_events"
+
+    outcome["run_results"] = _results(tfact_problem_events="success")
+    outcome["success"] = True
+    for _ in range(2):
+        with pytest.raises(Failure, match="previous_run_checked"):
+            _run(module, starrocks, instance=instance)
+        # The refused run carries the models forward.
+        assert _last_tag(instance) == "tfact_problem_events"
+    assert len(calls) == 1
+
+    _run(module, starrocks, {"previous_run_checked": True}, instance)
+    _run(module, starrocks, instance=instance)
+    assert len(calls) == 3
+
+
+def test_a_build_stopped_inside_dbt_blocks_the_next_one(op_module):
+    module, calls, outcome = op_module
+    instance = DagsterInstance.ephemeral()
+    starrocks = _StubStarRocks(_seeded_tables())
+    outcome["interrupt"] = RuntimeError("pod evicted")
+    with pytest.raises(RuntimeError):
+        _run(module, starrocks, instance=instance)
+    assert _last_tag(instance) == PARTIAL_DELETE_UNKNOWN
+
+    del outcome["interrupt"]
+    with pytest.raises(Failure, match="unknown"):
+        _run(module, starrocks, instance=instance)
+    assert len(calls) == 1
+
+
+def test_a_failure_outside_delete_insert_models_does_not_block(op_module):
+    module, calls, outcome = op_module
+    instance = DagsterInstance.ephemeral()
+    starrocks = _StubStarRocks(_seeded_tables())
+    outcome["manifest_nodes"] = NODES
+    outcome["run_results"] = _results(dim_user="error", stg_x="error")
+    outcome["success"] = False
+    with pytest.raises(Failure, match="2 nodes failed"):
+        _run(module, starrocks, instance=instance)
+
+    outcome["run_results"] = _results(dim_user="success")
+    outcome["success"] = True
+    _run(module, starrocks, instance=instance)
+    assert len(calls) == 2

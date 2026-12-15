@@ -8,7 +8,15 @@ cutover, and nothing should materialize downstream of these tables.
 import json
 
 import yaml
-from dagster import Config, Failure, OpExecutionContext, job, op
+from dagster import (
+    Config,
+    DagsterRunStatus,
+    Failure,
+    OpExecutionContext,
+    RunsFilter,
+    job,
+    op,
+)
 from dagster_dbt import DbtCliResource
 from pydantic import Field
 
@@ -18,10 +26,15 @@ from lakehouse.lib.history_load_guard import allowed_delete_snapshots
 from lakehouse.lib.parallel_build import (
     PARALLEL_CATALOG,
     PARALLEL_TARGET,
+    PARTIAL_DELETE_TAG,
+    PARTIAL_DELETE_UNKNOWN,
     create_profile_schema_sql,
     missing_seeded_tables,
     parallel_build_vars,
+    partial_delete_models,
+    partial_delete_tag,
     summarize_run_results,
+    uncleared_partial_deletes,
 )
 from lakehouse.lib.starrocks_dbt import starrocks_credentials
 from lakehouse.resources.starrocks import StarRocksResource
@@ -49,6 +62,41 @@ class ParallelBuildConfig(Config):
             "fails here until a run passes it too."
         ),
     )
+    previous_run_checked: bool = Field(
+        default=False,
+        description=(
+            "Start although the last finished build may have left delete+insert "
+            "models with deleted keys (its parallel_build/partial_delete_models "
+            "run tag). Set it only after reseeding each one in SEEDED_MODELS "
+            "from Trino and dropping each other one's parallel table "
+            "(docs/STARROCKS_MIGRATION.md, the production parallel run)."
+        ),
+    )
+
+
+def _previous_run_tag(context: OpExecutionContext) -> str | None:
+    """Return the PARTIAL_DELETE_TAG of this job's last finished run.
+
+    :returns: None when that run succeeded, or there is none.
+    """
+    runs = context.instance.get_runs(
+        filters=RunsFilter(
+            job_name=context.job_name,
+            statuses=[
+                DagsterRunStatus.SUCCESS,
+                DagsterRunStatus.FAILURE,
+                DagsterRunStatus.CANCELED,
+            ],
+        ),
+        limit=1,
+    )
+    if not runs or runs[0].status == DagsterRunStatus.SUCCESS:
+        return None
+    return runs[0].tags.get(PARTIAL_DELETE_TAG)
+
+
+def _tag_run(context: OpExecutionContext, value: str) -> None:
+    context.instance.add_run_tags(context.run_id, {PARTIAL_DELETE_TAG: value})
 
 
 def _tables_in(
@@ -71,6 +119,20 @@ def build_starrocks_parallel_warehouse(
     config: ParallelBuildConfig,
     starrocks: StarRocksResource,
 ) -> None:
+    uncleared = uncleared_partial_deletes(_previous_run_tag(context))
+    if uncleared and not config.previous_run_checked:
+        # Carried forward, so a night this refuses doesn't clear it.
+        _tag_run(context, uncleared)
+        raise Failure(
+            description=(
+                "The last build may have left delete+insert models with keys "
+                f"deleted and not reinserted ({uncleared}; 'unknown' means it "
+                "stopped before dbt finished, so any of them). Reseed the seeded "
+                "ones from Trino, drop the others' parallel tables, then run with "
+                "previous_run_checked: true."
+            ),
+            metadata={"partial_delete_models": uncleared},
+        )
     allow_deletes: list[str] = []
     if config.raw_history_allow_deletes:
         # Every snapshot is in the build, so resolve against all of them.
@@ -114,6 +176,7 @@ def build_starrocks_parallel_warehouse(
         profiles_dir=str(DBT_REPO_DIR),
         target=PARALLEL_TARGET,
     )
+    _tag_run(context, PARTIAL_DELETE_UNKNOWN)
     with starrocks_credentials(starrocks):
         invocation = dbt.cli(
             ["build", *SKIP_UNIT_TESTS_ARGS, *parallel_build_vars(allow_deletes)],
@@ -126,7 +189,18 @@ def build_starrocks_parallel_warehouse(
         raise Failure(
             description="dbt exited before writing run_results.json; see the step log."
         )
-    counts, failed = summarize_run_results(json.loads(run_results_path.read_text()))
+    run_results = json.loads(run_results_path.read_text())
+    manifest_path = invocation.target_path / "manifest.json"
+    if manifest_path.exists():
+        _tag_run(
+            context,
+            partial_delete_tag(
+                partial_delete_models(
+                    run_results, json.loads(manifest_path.read_text())["nodes"]
+                )
+            ),
+        )
+    counts, failed = summarize_run_results(run_results)
     context.log.info("Parallel build results by status: %s", dict(counts))
     for line in failed[:MAX_LOGGED_FAILURES]:
         context.log.warning("Failed: %s", line)

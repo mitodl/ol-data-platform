@@ -234,6 +234,22 @@ these models were validated on 2026-11-19 (MITx Online, residential MITx and edX
 tracking logs and residential studentmodulehistoryextended).
 `tfact_problem_events` ran out of CN memory in that check, which #3451 addressed.
 
+A `delete+insert` model's DELETE and INSERT are two Iceberg commits
+(`macros/starrocks_incremental_delete_insert.sql`), so a build that fails between
+them leaves that model's reprocessed keys deleted, and the next run doesn't always
+select them again (`tfact_problem_events`'s watermark is its newest stored event, so
+deleted events older than that are never reprocessed). The job records the
+`delete+insert` models that failed in the run's `parallel_build/partial_delete_models`
+tag, and refuses every later run until they are cleared. The tag is `unknown` when
+the build stopped before dbt finished; the step log shows which `delete+insert` models
+had started. To clear them:
+
+1. Reseed each listed model that is in `SEEDED_MODELS`: drop its parallel table and
+   copy it from Galaxy again (step 2 above).
+2. Drop each other listed model's parallel table, so the next build creates it in
+   full.
+3. Launch the job with `previous_run_checked: true` in the op config.
+
 The raw history snapshots (`_history`) and the dimensional snapshots start their
 history at the first parallel run, so they won't match Trino's, which goes back
 further. Compare their current rows (`dbt_valid_to is null`) instead.

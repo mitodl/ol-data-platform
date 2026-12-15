@@ -44,6 +44,16 @@ SEEDED_MODELS: Mapping[str, tuple[str, ...]] = {
 # dbt statuses that leave a node unbuilt or a test unmet.
 FAILED_STATUSES = frozenset({"error", "fail", "runtime error"})
 
+# Run tag naming the delete+insert models a build may have left half-replaced.
+# Their DELETE and INSERT are two Iceberg commits
+# (macros/starrocks_incremental_delete_insert.sql), so one that fails after its
+# DELETE leaves keys deleted, and the next run doesn't always select them again
+# (tfact_problem_events' watermark is its newest stored event). "unknown" while
+# dbt runs, so a run killed mid-build keeps it.
+PARTIAL_DELETE_TAG = "parallel_build/partial_delete_models"
+PARTIAL_DELETE_UNKNOWN = "unknown"
+PARTIAL_DELETE_NONE = "none"
+
 
 def parallel_schema(layer: str) -> str:
     """Return the parallel run's Glue database for *layer*."""
@@ -122,3 +132,40 @@ def summarize_run_results(
             message = (result.get("message") or "").splitlines()
             failed.append(f"{result['unique_id']}: {message[0] if message else ''}")
     return counts, failed
+
+
+def partial_delete_models(
+    run_results: Mapping[str, Any], manifest_nodes: Mapping[str, Mapping[str, Any]]
+) -> list[str]:
+    """Return the delete+insert models that failed in a build, by name.
+
+    :param run_results: the build's run_results.json.
+    :param manifest_nodes: the ``nodes`` of the build's manifest.json.
+    :returns: their names, sorted.
+    :rtype: list[str]
+    """
+    return sorted(
+        manifest_nodes[result["unique_id"]]["name"]
+        for result in run_results["results"]
+        if result["status"] in FAILED_STATUSES
+        and result["unique_id"] in manifest_nodes
+        and manifest_nodes[result["unique_id"]]["config"].get("incremental_strategy")
+        == "delete+insert"
+    )
+
+
+def partial_delete_tag(models: Sequence[str]) -> str:
+    """Return the PARTIAL_DELETE_TAG value for a build whose dbt run finished."""
+    return ",".join(models) or PARTIAL_DELETE_NONE
+
+
+def uncleared_partial_deletes(previous_tag: str | None) -> str | None:
+    """Return what the last finished build left uncleared, or None.
+
+    :param previous_tag: PARTIAL_DELETE_TAG of the last finished run that did
+        not succeed, None when that run succeeded, never got as far as dbt, or
+        there is none.
+    """
+    if previous_tag in (None, PARTIAL_DELETE_NONE):
+        return None
+    return previous_tag
