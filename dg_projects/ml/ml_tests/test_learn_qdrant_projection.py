@@ -26,7 +26,14 @@ from ml.assets.learn_qdrant_projection import (
     projected_strategies,
     topic_qdrant_projection,
 )
-from ml.lib.learn_embeddings import TOPICS_RELATION, content_file_payload, strategies
+from ml.lib.learn_embeddings import (
+    CONTENT_FILE_SOURCES,
+    TOPICS_RELATION,
+    PayloadInputs,
+    content_file_documents,
+    content_file_payload,
+    strategies,
+)
 from ml.lib.learn_projection import plan_projection
 from ml.resources.learn_vectors import LearnVectorsResource
 from ml_tests import test_learn_embeddings as embedding_tests
@@ -554,6 +561,71 @@ def test_an_unpublished_channel_has_no_url():
     )
 
     assert payload["offered_by"]["channel_url"] is None
+
+
+def test_a_cleaned_sources_file_description_is_cleaned_as_learns_loader_does():
+    # Learn's warehouse loader stores clean_data(description) for an OCW file:
+    # character references decoded, tags off the allowlist dropped.
+    published = '<p>A student&rsquo;s <a href="/x">talk</a></p>'
+    file_row = payload_row(description=published)
+    page_row = payload_row(description=published, content_type="page")
+
+    def description(row: dict[str, Any], *, clean: bool) -> str | None:
+        return content_file_payload(row, LEARN_BASE_URL, clean_description=clean)[
+            "description"
+        ]
+
+    assert (
+        description(file_row, clean=True)
+        == "<p>A student\N{RIGHT SINGLE QUOTATION MARK}s talk</p>"
+    )
+    assert description(payload_row(), clean=True) == ""
+    assert description(page_row, clean=True) == published
+    assert description(file_row, clean=False) == published
+
+
+def test_only_ocw_cleans_descriptions():
+    assert {
+        source
+        for source, spec in CONTENT_FILE_SOURCES.items()
+        if spec.cleans_description
+    } == {"ocw"}
+
+
+def test_an_ocw_documents_payload_carries_the_cleaned_description():
+    published = "<p>A student&rsquo;s talk</p>"
+    files = pl.DataFrame(
+        [
+            {
+                **payload_row(description=published),
+                "run_readable_id": RUN,
+                "key": "lecture-1",
+                "content": "text",
+                "file_type": "application/pdf",
+                "file_extension": ".pdf",
+                "extraction_status": "extracted",
+            }
+        ]
+    )
+    runs = pl.DataFrame(
+        [{"run_id": RUN, "readable_id": RESOURCE, "platform_code": "ocw"}]
+    )
+    payload_runs = content_file_runs().with_columns(platform_code=pl.lit("ocw"))
+
+    documents, unmatched = content_file_documents(
+        "ocw",
+        files.select(
+            *CONTENT_FILE_SOURCES["ocw"].file_columns,
+            *CONTENT_FILE_SOURCES["ocw"].payload_columns,
+        ),
+        runs,
+        payload=PayloadInputs(runs=payload_runs, learn_base_url=LEARN_BASE_URL),
+    )
+
+    assert unmatched == 0
+    assert [document.metadata["description"] for document in documents] == [
+        "<p>A student\N{RIGHT SINGLE QUOTATION MARK}s talk</p>"
+    ]
 
 
 def test_content_tags_are_sorted_unique_names():

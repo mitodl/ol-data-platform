@@ -92,7 +92,7 @@ TOPIC_PROJECTION_KEY = AssetKey([LAYER, "qdrant_projected_points__topic"])
 PROJECTED_CHECK_NAME = "projected_points_are_in_qdrant"
 # Each moves when what its points carry changes (their payload fields), so every
 # partition of that projection is projected again.
-CONTENT_FILE_PROJECTION_VERSION = "2"
+CONTENT_FILE_PROJECTION_VERSION = "3"
 TOPIC_PROJECTION_VERSION = "1"
 # Upserting 1,000 points of 3,072 floats is a request of about 12 MB.
 WRITE_TIMEOUT_SECONDS = 60
