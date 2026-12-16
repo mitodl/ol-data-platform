@@ -30,7 +30,7 @@ RUN --mount=type=secret,id=github_token,env=GITHUB_TOKEN \
     GIT_CONFIG_COUNT=1 \
     GIT_CONFIG_KEY_0="url.https://x-access-token:${GITHUB_TOKEN}@github.com/mitodl/ads-optimizer.insteadOf" \
     GIT_CONFIG_VALUE_0=https://github.com/mitodl/ads-optimizer \
-    uv sync --locked --no-install-project --no-dev --no-editable
+    uv sync --locked --no-install-project --no-dev --no-editable --extra google-ads
 
 # Sync the project itself
 RUN --mount=type=secret,id=github_token,env=GITHUB_TOKEN \
@@ -38,7 +38,7 @@ RUN --mount=type=secret,id=github_token,env=GITHUB_TOKEN \
     GIT_CONFIG_COUNT=1 \
     GIT_CONFIG_KEY_0="url.https://x-access-token:${GITHUB_TOKEN}@github.com/mitodl/ads-optimizer.insteadOf" \
     GIT_CONFIG_VALUE_0=https://github.com/mitodl/ads-optimizer \
-    uv sync --locked --no-dev --no-editable
+    uv sync --locked --no-dev --no-editable --extra google-ads
 
 # tiktoken downloads an encoding on first use. The embedding assets count chunk and
 # request sizes in cl100k_base, so it is fetched here into a cache the final image

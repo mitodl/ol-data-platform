@@ -29,8 +29,12 @@ dependencies = [
     "azure-identity>=1.25.3",
     "networkit>=11.2",
     "ahocorasick-rs>=1.0.3",
-    "ads-optimizer",
 ]
+
+[project.optional-dependencies]
+# A private repo: only the image build and pytest CI, which have a token, install it.
+# The ol-llm evaluation and prompt-promotion workflows sync without extras.
+google-ads = ["ads-optimizer"]
 
 [project.entry-points]
 "dagster.components" = { ml = "ml.lib"}
