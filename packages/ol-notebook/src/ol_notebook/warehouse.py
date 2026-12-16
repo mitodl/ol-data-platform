@@ -48,7 +48,7 @@ from mysql.connector.abstracts import MySQLConnectionAbstract
 from sqlalchemy.pool import NullPool
 
 ACCESS_TOKEN_HEADER = "x-access-token"  # noqa: S105  # a header name
-# Set by the user's Keycloak client mapper from the saml_uid attribute. StarRocks'
+# Set by the client's starrocks-username mapper in Keycloak. StarRocks'
 # keycloak_jwt integration requires it to equal the login name.
 PRINCIPAL_CLAIM = "starrocks_username"
 DEFAULT_MYSQL_PORT = 9030

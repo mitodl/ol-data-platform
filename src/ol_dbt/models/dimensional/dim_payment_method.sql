@@ -4,7 +4,9 @@
 -- normalization to these codes is applied in the intermediate transaction/receipt models.
 -- NOTE: refund transactions and zero-dollar payments have no req_payment_method value;
 -- tfact_payment.payment_method_fk is NULL for those rows and that is expected/valid.
-select 1 as payment_method_pk, 'credit_card' as payment_method_code, 'Credit Card' as payment_method_name, 'card' as payment_method_type, 'cybersource' as payment_method_provider
+-- StarRocks types a union's columns NOT NULL when the first branch selects a literal, and
+-- then rejects the NULL providers below; nullif() makes the first branch's provider nullable.
+select 1 as payment_method_pk, 'credit_card' as payment_method_code, 'Credit Card' as payment_method_name, 'card' as payment_method_type, nullif('cybersource', '') as payment_method_provider
 union all
 select 2 as payment_method_pk, 'paypal' as payment_method_code, 'PayPal' as payment_method_name, 'wallet' as payment_method_type, 'paypal' as payment_method_provider
 union all

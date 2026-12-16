@@ -5,8 +5,6 @@ expects ``Authorization: JWT <token>`` (not Bearer).
 
 Data flow:
     edX Programs API (JWT)
-        -> raw__edxorg__discovery__api__programs        (MIT, active, not
-           MicroMasters; nested, merged on uuid)
         -> raw__edxorg__discovery__api__program         (every program,
            flattened, appended per extraction)
         -> raw__edxorg__discovery__api__program_course  (each program's courses)
@@ -49,28 +47,12 @@ from ol_dlt import config, oauth
 
 logger = logging.getLogger(__name__)
 
-# The Dagster deployment carries no EDX_API_* environment, so until this was
-# read from Vault every deployed run failed on missing credentials and
-# raw__edxorg__discovery__api__programs was never created.
+# The Dagster deployment carries no EDX_API_* environment, so the OAuth client
+# is read from Vault.
 EDX_OAUTH_VAULT_PATH = "pipelines/edx/edxorg/edx-oauth-client"
 EDX_PROGRAMS_API_URL = "https://discovery.edx.org/api/v1/programs/"
 # Catalog 10 is edX's MITx catalog.
 EDX_MITX_COURSES_API_URL = "https://discovery.edx.org/api/v1/catalogs/10/courses/"
-
-# Owner keys that mark edX.org content as MIT-authored.
-_MIT_OWNER_KEYS = frozenset(
-    [
-        "MITx",
-        "MITx_PRO",
-        "mitx",
-        "mitxpro",
-        "MITProfessionalX",
-        "MITgcfx",
-        "MITOCWx",
-        "MITLinkedInDataScienceProf",
-        "MITx_CMS",
-    ]
-)
 
 
 def _columns(text: tuple[str, ...], **typed: str) -> dict[str, dict[str, Any]]:
@@ -167,16 +149,6 @@ _MITX_COURSE_RUN_COLUMNS = _columns(
     weeks_to_complete="bigint",
     estimated_hours="double",
 )
-
-
-def _is_mit_program(program: dict[str, Any]) -> bool:
-    """Return True if ``program`` is a live, non-MicroMasters MIT program."""
-    orgs = program.get("authoring_organizations") or []
-    return (
-        any(org.get("key") in _MIT_OWNER_KEYS for org in orgs)
-        and "micromasters" not in (program.get("type") or "").lower()
-        and program.get("status") == "active"
-    )
 
 
 def _json(value: Any) -> str:  # noqa: ANN401
@@ -376,20 +348,6 @@ def mit_edx_programs_source(
 
     @dlt.transformer(
         data_from=edx_programs,
-        name="raw__edxorg__discovery__api__programs",
-        # merge (not replace) so a paginated fetch that fails partway through
-        # upserts what it got rather than truncating the table to a short page.
-        primary_key="uuid",
-        write_disposition="merge",
-        table_format=config.active_table_format(),
-        schema_contract=config.JSON_API_SCHEMA_CONTRACT,
-    )
-    def mit_programs(extracted: dict[str, Any]) -> Iterator[dict[str, Any]]:
-        if _is_mit_program(extracted["item"]):
-            yield extracted["item"]
-
-    @dlt.transformer(
-        data_from=edx_programs,
         name="raw__edxorg__discovery__api__program",
         write_disposition="append",
         table_format=config.active_table_format(),
@@ -444,7 +402,6 @@ def mit_edx_programs_source(
 
     yield edx_programs
     yield edx_mitx_courses
-    yield mit_programs
     yield program
     yield program_course
     yield mitx_course

@@ -40,8 +40,11 @@ def _(mo):
     # Warehouse notebook
 
     A minimal starting point: connects you to the StarRocks data warehouse and
-    gives you an `engine` to query. Everything below the connection cell is
-    yours to replace.
+    gives you an `engine` to query. Make a copy to work in (right-click the file
+    in the file browser, then Duplicate) and replace everything below the
+    connection cell there. This file is replaced with the current template each
+    time your server starts; if you changed it, your version is moved to
+    `notebooks/template-backups/`.
 
     See `demo.py` for a tour of what this environment can do, and `README.md`
     for the data model.
@@ -67,7 +70,7 @@ def _(mo):
     |---|---|
     | `STARROCKS_HOST` | StarRocks frontend for this environment |
     | `STARROCKS_PORT` | Unset; `ol-notebook` defaults to 9030 |
-    | `STARROCKS_CATALOG` | This environment's data lake catalog, e.g. `ol_data_lake_production` |
+    | `STARROCKS_CATALOG` | This environment's data lake catalog, e.g. `ol_governed_lake_production` |
 
     There is no token to manage and no login step. Queries run as you, with
     the Keycloak token JupyterHub got when you signed in to it, and the hub
@@ -97,10 +100,10 @@ def _():
 
     # A StarRocks connection starts in default_catalog, not the lake, so every
     # table name in a SQL cell is catalog.schema.table. dbt names the schemas
-    # after the same environment as the catalog: ol_data_lake_qa holds
-    # ol_warehouse_qa_dimensional.
+    # after the environment the catalog name ends in: ol_governed_lake_qa
+    # holds ol_warehouse_qa_dimensional.
     catalog = os.environ["STARROCKS_CATALOG"]
-    schema_prefix = f"ol_warehouse_{catalog.removeprefix('ol_data_lake_')}"
+    schema_prefix = f"ol_warehouse_{catalog.rsplit('_', 1)[-1]}"
     dimensional = f"{catalog}.{schema_prefix}_dimensional"
     return dimensional, engine
 

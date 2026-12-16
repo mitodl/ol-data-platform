@@ -76,43 +76,43 @@ with ocw_table_headers as (
 -- OCW publishes one file under several resources; a copy of a key is a key
 , ocw_solution_texts as (
     select distinct
-        files.courserun_readable_id
-        , {{ dbt.hash('files.body') }} as text_hash
-    from {{ ref('int__courseware__ocw_files') }} as files
+        ocw_file.courserun_readable_id
+        , {{ dbt.hash('ocw_file.body') }} as text_hash
+    from {{ ref('int__courseware__ocw_files') }} as ocw_file
     inner join ocw_solution_resources as solution_resources
         on
-            files.courserun_readable_id = solution_resources.courserun_readable_id
-            and files.content_file_key = solution_resources.content_file_key
+            ocw_file.courserun_readable_id = solution_resources.courserun_readable_id
+            and ocw_file.content_file_key = solution_resources.content_file_key
     -- a scan with no text layer reads as its file name, which a problem set can share
-    where {{ char_length('files.body') }} > 200
+    where {{ char_length('ocw_file.body') }} > 200
 )
 
 select
-    files.courserun_readable_id
-    , files.content_file_key
-    , files.content_type
-    , files.file_extension
-    , files.title
-    , files.body as resource_text
+    ocw_file.courserun_readable_id
+    , ocw_file.content_file_key
+    , ocw_file.content_type
+    , ocw_file.file_extension
+    , ocw_file.title
+    , ocw_file.body as resource_text
     , case
         when
-            files.content_type = 'video'
-            or files.file_extension in ('{{ ocw_transcript_extensions | join("', '") }}')
-            or lower(files.title) like '%transcript'
+            ocw_file.content_type = 'video'
+            or ocw_file.file_extension in ('{{ ocw_transcript_extensions | join("', '") }}')
+            or lower(ocw_file.title) like '%transcript'
             then 'video_transcript'
         else 'document'
     end as source_kind
-from {{ ref('int__courseware__ocw_files') }} as files
+from {{ ref('int__courseware__ocw_files') }} as ocw_file
 left join ocw_solution_resources as solution_resources
     on
-        files.courserun_readable_id = solution_resources.courserun_readable_id
-        and files.content_file_key = solution_resources.content_file_key
+        ocw_file.courserun_readable_id = solution_resources.courserun_readable_id
+        and ocw_file.content_file_key = solution_resources.content_file_key
 left join ocw_solution_texts as solution_texts
     on
-        files.courserun_readable_id = solution_texts.courserun_readable_id
-        and {{ dbt.hash('files.body') }} = solution_texts.text_hash
+        ocw_file.courserun_readable_id = solution_texts.courserun_readable_id
+        and {{ dbt.hash('ocw_file.body') }} = solution_texts.text_hash
 where
-    files.content_type != 'page'
-    and files.body is not null
+    ocw_file.content_type != 'page'
+    and ocw_file.body is not null
     and solution_resources.content_file_key is null
     and solution_texts.text_hash is null

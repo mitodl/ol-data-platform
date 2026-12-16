@@ -268,7 +268,12 @@ class TestRules:
         # whose production load is still Airbyte can already ingest locally.
         unit = copy.deepcopy(APP_UNIT)
         unit["strategies"] = {"qa": "ingest", "local": "ingest"}
-        unit["dlt"] = {"source_module": "ol_dlt.sources.mitxonline_app", "write_disposition": "replace"}
+        # Its 12-hour connection also needs after-load staging.
+        unit["dlt"] = {
+            "source_module": "ol_dlt.sources.mitxonline_app",
+            "write_disposition": "replace",
+            "staging": "after_load",
+        }
         _write(inventory, "mitxonline__mysql", unit)
         report = _run(inventory)
         assert report.errors == [], _messages(report)
@@ -410,6 +415,32 @@ class TestRules:
         _write(inventory, "edxorg__s3", unit)
         report = _run(inventory)
         assert "`airbyte:` is present but loader is 'dlt'" in _messages(report)
+
+    def test_a_sub_daily_unit_with_a_dlt_source_must_stage_after_load(self, inventory: Path) -> None:
+        # APP_UNIT's first production connection syncs every 12 hours.
+        unit = copy.deepcopy(APP_UNIT)
+        unit["dlt"] = {"source_module": "ol_dlt.sources.edxapp", "write_disposition": "replace"}
+        _write(inventory, "mitxonline__mysql", unit)
+        assert "staging would drop to daily" in _messages(_run(inventory))
+
+        unit["dlt"]["staging"] = "after_load"
+        _write(inventory, "mitxonline__mysql", unit)
+        assert "staging would drop to daily" not in _messages(_run(inventory))
+
+    def test_a_paused_sub_daily_connection_still_needs_after_load_staging(self, inventory: Path) -> None:
+        # The cutover pauses the connection before it removes the block.
+        unit = copy.deepcopy(APP_UNIT)
+        unit["dlt"] = {"source_module": "ol_dlt.sources.edxapp", "write_disposition": "replace"}
+        unit["airbyte"]["connections"][0]["status"] = "inactive"
+        _write(inventory, "mitxonline__mysql", unit)
+        assert "staging would drop to daily" in _messages(_run(inventory))
+
+    def test_daily_connections_need_no_after_load_staging(self, inventory: Path) -> None:
+        unit = copy.deepcopy(APP_UNIT)
+        unit["dlt"] = {"source_module": "ol_dlt.sources.edxapp", "write_disposition": "replace"}
+        unit["airbyte"]["connections"][0]["sync_interval_hours"] = 24
+        _write(inventory, "mitxonline__mysql", unit)
+        assert "staging would drop to daily" not in _messages(_run(inventory))
 
     def test_dlt_block_is_rejected_on_a_dagster_unit(self, inventory: Path) -> None:
         unit = copy.deepcopy(DLT_UNIT)
@@ -669,7 +700,7 @@ class TestRawMetadataColumn:
         # A dlt unit carrying no override takes the new default, which is what
         # makes the edxorg entry above removable rather than permanent.
         mapping = raw_metadata_columns(load_units(REAL_INVENTORY))
-        assert mapping["raw__keycloak__app__postgres__client"] == "_dlt_load_id"
+        assert mapping["raw__google_ads__api__ad_group_snapshots"] == "_dlt_load_id"
 
     def test_dlt_first_unit_takes_the_dlt_column_where_its_strategy_ingests(self) -> None:
         # Production is still Airbyte, but the unit's dlt source loads QA, so a
@@ -762,24 +793,27 @@ class TestKeysetTables:
         """The keyset assets' freshness window, as the delete filter's stale bound."""
         rendered = json.loads(render_keyset_tables(load_units(REAL_INVENTORY)))
         assert rendered["max_age_hours"].keys() == rendered["units"].keys()
-        assert rendered["max_age_hours"]["mitxonline/app_postgres"] == 12  # noqa: PLR2004
+        assert rendered["max_age_hours"]["ovs/app_postgres"] == 12  # noqa: PLR2004
 
     def test_the_real_inventory_selects_bucket_1(self) -> None:
-        """The 124 tables the 826b18 decision doc measured, plus courses_paidcourserun."""
+        """The 124 tables the 826b18 decision doc measured, plus courses_paidcourserun.
+
+        Less mitxonline/app_postgres's 29 and xpro/app_postgres's, which retired with their
+        dlt cutovers. Plus mitlearn/app_postgres's offeror, platform, channel and
+        channel unit tables once they were modeled.
+        """
         selected = keyset_tables(load_units(REAL_INVENTORY))
         assert sorted(selected) == [
             "learn_ai/app_postgres",
             "micromasters/app_postgres",
             "mitlearn/app_postgres",
             "mitx/mysql",
-            "mitxonline/app_postgres",
             "mitxonline/mysql",
             "ocw/app_postgres",
             "ovs/app_postgres",
-            "xpro/app_postgres",
             "xpro/mysql",
         ]
-        assert sum(len(rows) for rows in selected.values()) == 126  # noqa: PLR2004
+        assert sum(len(rows) for rows in selected.values()) == 62  # noqa: PLR2004
 
     def test_learner_activity_tables_get_no_keyset(self) -> None:
         units = load_units(REAL_INVENTORY)

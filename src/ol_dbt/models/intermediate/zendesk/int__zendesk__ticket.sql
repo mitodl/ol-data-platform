@@ -21,7 +21,7 @@ with ticket as (  -- noqa: PRS
     select * from {{ ref('stg__zendesk__ticket_field') }}
 )
 
-, groups as (
+, zendesk_group as (
     select * from {{ ref('stg__zendesk__group') }}
 )
 
@@ -89,11 +89,11 @@ select
     , collaborators.collaborators as ticket_collaborators
     , brand.brand_name
     , brand.brand_subdomain
-    , groups.group_name
+    , zendesk_group.group_name
     -- MIT Learn by group: support routes it to three groups, two with their own
     -- brand. Others by brand: their groups are support teams that span platforms.
     , case
-        when groups.group_name in ('MIT Learn', 'Universal AI', 'upGrad UAI')
+        when zendesk_group.group_name in ('MIT Learn', 'Universal AI', 'upGrad UAI')
             then 'mitlearn'
         when brand.brand_subdomain = 'mitxonline' then 'mitxonline'
         when brand.brand_subdomain = 'xpro' then 'mitxpro'
@@ -117,8 +117,8 @@ left join organization
     on ticket.organization_id = organization.organization_id
 left join brand
     on ticket.brand_id = brand.brand_id
-left join groups
-    on ticket.group_id = groups.group_id
+left join zendesk_group
+    on ticket.group_id = zendesk_group.group_id
 left join users as submitter
     on ticket.ticket_submitter_user_id = submitter.user_id
 left join users as requester

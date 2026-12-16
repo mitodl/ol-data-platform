@@ -6,9 +6,9 @@ models:
   description: >
     Salesforce opportunity data which can be a sale or pending deal.
 
-    WARNING: The Salesforce seat license used for the Airbyte integration is
-    periodically revoked for cost reasons, causing syncs to fail and data to go
-    stale. This model should not be used as a hard dependency in downstream logic.
+    Frozen as of 2026-06-16: the Salesforce Airbyte connection was retired and
+    nothing loads the raw table any more (ingestion/inventory/retired.yml). This
+    model should not be used as a hard dependency in downstream logic.
   columns:
   - name: opportunity_id
     description: string, globally unique string that identifies an opportunity
@@ -104,9 +104,9 @@ models:
   description: >
     Salesforce opportunity product line items.
 
-    WARNING: The Salesforce seat license used for the Airbyte integration is
-    periodically revoked for cost reasons, causing syncs to fail and data to go
-    stale. This model should not be used as a hard dependency in downstream logic.
+    Frozen as of 2026-06-16: the Salesforce Airbyte connection was retired and
+    nothing loads the raw table any more (ingestion/inventory/retired.yml). This
+    model should not be used as a hard dependency in downstream logic.
   columns:
   - name: opportunitylineitem_id
     description: string, unique string that identifies this opportunity product line

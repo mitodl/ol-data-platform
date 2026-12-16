@@ -223,6 +223,7 @@ models:
   - name: updated_at
     description: str, ISO8601 timestamp the feedback record was last updated.
   - name: text
+    quote: true
     description: str, the learner's raw comment. The only text this source populates.
       Masking happens downstream, in the feedback_redacted Dagster asset.
     tests:
@@ -313,6 +314,7 @@ models:
     description: str, ISO8601 timestamp of the latest update to any post in the thread,
       staff posts included, so a new reply re-enters the whole thread.
   - name: text
+    quote: true
     description: str, the post body as plain text, with HTML tags removed and common
       entities decoded. The first kept turn starts with the thread title, unless a
       retired learner wrote it. Masking happens downstream, in the feedback_redacted

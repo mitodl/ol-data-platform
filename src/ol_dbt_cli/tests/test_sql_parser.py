@@ -118,6 +118,11 @@ class TestParseModelSql:
         assert result.output_columns == {"user_id", "user_email", "user_is_active"}
         assert not result.has_star
 
+    def test_adapter_quoted_column_keeps_its_name(self) -> None:
+        sql = "select id, {{ adapter.quote('key') }}, t.{{ adapter.quote('text') }} from t"
+        result = parse_model_sql("my_model", sql)
+        assert result.output_columns == {"id", "key", "text"}
+
     def test_detects_star_from_external_table(self) -> None:
         """SELECT * from a raw table stays unresolved."""
         sql = "select * from raw_users"

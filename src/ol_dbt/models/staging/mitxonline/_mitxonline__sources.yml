@@ -628,8 +628,6 @@ sources:
           openmetadata:
             tags:
             - PII.Sensitive
-    - name: password
-      description: str, hashed password
     - name: username
       description: str, name chosen by user
       config:

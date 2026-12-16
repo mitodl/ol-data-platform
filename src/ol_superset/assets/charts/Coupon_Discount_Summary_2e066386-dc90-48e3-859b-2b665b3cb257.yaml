@@ -30,7 +30,8 @@ params:
     label: valid_now
     sqlExpression: "case when cast(now() as date)>=cast(substring(discount_activated_on,\
       \ 1, 10) as date) \nand cast(now() as date)<=cast(substring(discount_expires_on,\
-      \ 1, 10) as date) \nthen TRUE else FALSE end"
+      \ 1, 10) as date) \nand not coalesce(discount_is_deleted_at_source, false) \n\
+      then TRUE else FALSE end"
   - expressionType: SQL
     label: total_nr_coupons
     sqlExpression: num_discount_codes*discount_max_redemptions

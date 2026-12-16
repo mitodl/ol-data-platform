@@ -19,12 +19,3 @@ from  navigation_events
 inner join course_runs
     on navigation_events.courserun_readable_id = course_runs.courserun_readable_id
     and navigation_events.platform = course_runs.platform
-group by
-    navigation_events.platform
-    , course_runs.course_title
-    , navigation_events.courserun_readable_id
-    , navigation_events.user_username
-    , navigation_events.event_type
-    , navigation_events.starting_position
-    , navigation_events.ending_position
-    , navigation_events.event_timestamp

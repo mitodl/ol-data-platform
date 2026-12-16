@@ -10,7 +10,7 @@ sources:
     Which catalog is read comes from DBT_DATA_LAKE_ENV, NOT from the target
     name. The target names a CLUSTER and its auth; this names the lake the
     cluster reads through its external catalog, and the two axes diverge: the
-    `ci` environment's target is starrocks_production but it reads the QA
+    `ci` environment's target is starrocks_production but it reads the CI
     lake. Inferring the lake from `'qa' in target.name` conflated them
     (RFC 12711 step 1). Set from a per-environment map that raises on an unknown
     environment by lakehouse/assets/lakehouse/dbt.py (Dagster) and

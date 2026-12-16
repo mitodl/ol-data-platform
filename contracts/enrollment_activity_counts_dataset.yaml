@@ -2,7 +2,7 @@
 # OpenMetadata data contract for enrollment_activity_counts_dataset. See README.md in this directory.
 entity:
   type: table
-  dbt_model: Enrollment_Activity_Counts_Dataset
+  dbt_model: enrollment_activity_counts_dataset
 contract:
   name: enrollment_activity_counts_dataset
   displayName: enrollment_activity_counts_dataset

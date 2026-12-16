@@ -9,12 +9,7 @@ with source as (
 , renamed as (
 
     select
-        id as discountproduct_id
-        , product_id
-        , discount_id
-        ,{{ cast_timestamp_to_iso8601('created_on') }} as discountproduct_created_on
-        ,{{ cast_timestamp_to_iso8601('updated_on') }} as discountproduct_updated_on
-
+        {{ mitxonline_discountproduct_columns() }}
     from most_recent_source
 
 )

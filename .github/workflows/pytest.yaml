@@ -13,10 +13,13 @@ on:
     - "services/**"
     - "src/**/*.py"
     - "src/ol_dbt_cli/**"
+    - "bin/starrocks-auth"
     - "src/ol_dlt/**"
     - "src/ol_orchestrate/**"
     - "src/ol_superset/**"
     - "src/ol_dbt/macros/_raw_metadata_columns.sql"
+    # test_raw_history.py holds the generator's column rules to this macro's.
+    - "src/ol_dbt/macros/raw_history_snapshot.sql"
     - "src/ol_dbt/openmetadata_domains.yml"
     # Read by ol_dbt_cli's test_dimensional_fixtures.py.
     - "src/ol_dbt/models/b2b_analytics/**"
@@ -36,10 +39,13 @@ on:
     - "services/**"
     - "src/**/*.py"
     - "src/ol_dbt_cli/**"
+    - "bin/starrocks-auth"
     - "src/ol_dlt/**"
     - "src/ol_orchestrate/**"
     - "src/ol_superset/**"
     - "src/ol_dbt/macros/_raw_metadata_columns.sql"
+    # test_raw_history.py holds the generator's column rules to this macro's.
+    - "src/ol_dbt/macros/raw_history_snapshot.sql"
     - "src/ol_dbt/openmetadata_domains.yml"
     # Read by ol_dbt_cli's test_dimensional_fixtures.py.
     - "src/ol_dbt/models/b2b_analytics/**"

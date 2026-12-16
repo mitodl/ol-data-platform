@@ -1,0 +1,139 @@
+---
+version: 2
+
+models:
+- name: int__youtube__video_transcripts
+  description: One row per YouTube video with transcript text, from OCW's transcript
+    file when an OCW resource of the video has extracted text, else from a YouTube
+    caption track, with the source each text came from. A caption track the video's
+    owner deleted stays in raw until it is downloaded again, so a YouTube transcript
+    can be the text of a track the video no longer lists.
+  config:
+    meta:
+      # YouTube caption tracks load only where the captions OAuth client and
+      # channel tokens are in Vault, and QA has no raw__youtube__api__transcripts.
+      qa_buildable: false
+  columns:
+  - name: youtube_id
+    description: str, YouTube's video id
+    tests:
+    - not_null
+    - unique
+  - name: transcript_source
+    description: str, where the text came from, ocw (the transcript file of an OCW
+      resource) or youtube (a caption track from the YouTube Data API)
+    tests:
+    - not_null
+    - accepted_values:
+        values: [ocw, youtube]
+  - name: transcript_text
+    description: str, the transcript text. From OCW, the text Tika extracted from
+      the transcript file; from YouTube, the track's cues, one per line.
+    tests:
+    - not_null
+  - name: transcript_language
+    description: str, the transcript's language as its source gives it, e.g. en or
+      pt-BR. Null for an OCW transcript whose resource names a single file with no
+      language, or whose course was loaded before OCW transcript rows existed.
+  - name: transcript_is_generated
+    description: boolean, for a YouTube transcript, true when it is YouTube's automatic
+      speech recognition (ASR) track. Null for an OCW transcript.
+  - name: ocw_course_slug
+    description: str, the OCW course whose resource gave the text; null for a YouTube
+      transcript
+  - name: ocw_content_file_key
+    description: str, the OCW resource that gave the text (int__ocw__content_files.content_file_key);
+      null for a YouTube transcript
+  - name: ocw_retrieved_on
+    description: str, when that OCW course was last read from the bucket; null for
+      a YouTube transcript
+  - name: ocw_resource_count
+    description: int, how many OCW resources of the video have transcript text; 0
+      for a YouTube transcript
+    tests:
+    - not_null
+  - name: youtube_caption_id
+    description: str, YouTube's id of the caption track that gave the text; null for
+      an OCW transcript
+  - name: youtube_fetched_at
+    description: timestamp, when that caption track was downloaded; null for an OCW
+      transcript
+  - name: youtube_track_count
+    description: int, how many fetched YouTube caption tracks the video has, also
+      for an OCW transcript, where YouTube's tracks are the fallback not used. YouTube
+      captions are fetched only for videos OCW has no text for, so this is usually
+      0 for an OCW transcript.
+    tests:
+    - not_null
+
+unit_tests:
+- name: test_int__youtube__video_transcripts_prefers_ocw_then_picks_a_track
+  description: >
+    A video with OCW text takes it, from the newest course when several resources
+    show it, even when YouTube has a track. A video with no OCW text takes a YouTube
+    track: the one in the video's language first, an uploaded track before an ASR
+    one, then English. A track of a video the YouTube ingest no longer lists, a
+    status row and an OCW resource with no text are not used.
+  model: int__youtube__video_transcripts
+  given:
+  - input: ref('int__ocw__live_courses')
+    rows:
+    - {course_slug: old-course, course_year: '2010'}
+    - {course_slug: new-course, course_year: '2013'}
+  - input: ref('int__ocw__content_files')
+    rows:
+    - {course_slug: old-course, content_file_key: courses/old-course/resources/v1/,
+      youtube_id: shared, content: old text, transcript_language: en, retrieved_on: '2026-11-24T05:15:16'}
+    - {course_slug: new-course, content_file_key: courses/new-course/resources/v1/,
+      youtube_id: shared, content: new text, transcript_language: en, retrieved_on: '2026-11-24T05:15:50'}
+    - {course_slug: new-course, content_file_key: courses/new-course/resources/empty/,
+      youtube_id: no-ocw-text, content: '', transcript_language: null, retrieved_on: '2026-11-24T05:15:50'}
+    - {course_slug: new-course, content_file_key: courses/new-course/resources/page/,
+      youtube_id: null, content: a page, transcript_language: null, retrieved_on: '2026-11-24T05:15:50'}
+  - input: ref('stg__youtube__api__videos')
+    rows:
+    - {video_id: shared, video_default_audio_language: en, video_default_language: en}
+    - {video_id: no-ocw-text, video_default_audio_language: null, video_default_language: fr}
+    - {video_id: english, video_default_audio_language: en-US, video_default_language: en}
+  - input: ref('stg__youtube__api__transcripts')
+    rows:
+    - {video_id: shared, transcript_is_status_row: false, transcript_language_code: en,
+      transcript_is_generated: false, transcript_caption_id: c1, transcript_fetch_status: fetched,
+      transcript_text: youtube text}
+    # French is the video's language, so its ASR track beats an uploaded English
+    # one.
+    - {video_id: no-ocw-text, transcript_is_status_row: false, transcript_language_code: en,
+      transcript_is_generated: false, transcript_caption_id: c2, transcript_fetch_status: fetched,
+      transcript_text: english captions}
+    - {video_id: no-ocw-text, transcript_is_status_row: false, transcript_language_code: fr-FR,
+      transcript_is_generated: true, transcript_caption_id: c3, transcript_fetch_status: fetched,
+      transcript_text: sous-titres auto}
+    - {video_id: no-ocw-text, transcript_is_status_row: true, transcript_language_code: null,
+      transcript_is_generated: false, transcript_caption_id: null, transcript_fetch_status: fetched,
+      transcript_text: null}
+    # An uploaded track beats ASR in the same language, and of two uploaded
+    # tracks the video's exact language (en-US) beats the bare subtag (en).
+    - {video_id: english, transcript_is_status_row: false, transcript_language_code: en,
+      transcript_is_generated: true, transcript_caption_id: c4, transcript_fetch_status: fetched,
+      transcript_text: asr}
+    - {video_id: english, transcript_is_status_row: false, transcript_language_code: en-US,
+      transcript_is_generated: false, transcript_caption_id: c5, transcript_fetch_status: fetched,
+      transcript_text: uploaded}
+    - {video_id: english, transcript_is_status_row: false, transcript_language_code: en,
+      transcript_is_generated: false, transcript_caption_id: c7, transcript_fetch_status: fetched,
+      transcript_text: uploaded en}
+    # Not in stg__youtube__api__videos any more.
+    - {video_id: gone, transcript_is_status_row: false, transcript_language_code: en,
+      transcript_is_generated: false, transcript_caption_id: c6, transcript_fetch_status: fetched,
+      transcript_text: stale}
+  expect:
+    rows:
+    - {youtube_id: shared, transcript_source: ocw, transcript_text: new text, transcript_language: en,
+      transcript_is_generated: null, ocw_course_slug: new-course, ocw_content_file_key: courses/new-course/resources/v1/,
+      ocw_resource_count: 2, youtube_caption_id: null, youtube_track_count: 1}
+    - {youtube_id: no-ocw-text, transcript_source: youtube, transcript_text: sous-titres
+        auto, transcript_language: fr-FR, transcript_is_generated: true, ocw_course_slug: null,
+      ocw_content_file_key: null, ocw_resource_count: 0, youtube_caption_id: c3, youtube_track_count: 2}
+    - {youtube_id: english, transcript_source: youtube, transcript_text: uploaded,
+      transcript_language: en-US, transcript_is_generated: false, ocw_course_slug: null,
+      ocw_content_file_key: null, ocw_resource_count: 0, youtube_caption_id: c5, youtube_track_count: 3}

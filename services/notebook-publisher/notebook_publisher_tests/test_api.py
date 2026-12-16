@@ -1,46 +1,9 @@
-from typing import Any
-
 import pytest
 from fastapi.testclient import TestClient
-from jupyterhub.services.auth import check_scopes
-from notebook_publisher.main import create_app
-from notebook_publisher.service import Publisher
-from notebook_publisher.settings import Settings
 
 from notebook_publisher_tests.conftest import NOTEBOOK
 
-SCOPE = "access:services!service=notebook-publisher"
 BASE = "/services/notebook-publisher/api/notebooks"
-TOKENS: dict[str, dict[str, Any]] = {
-    "alice-token": {"kind": "user", "name": "alice@mit.edu", "scopes": [SCOPE]},
-    "bob-token": {"kind": "user", "name": "bob@mit.edu", "scopes": [SCOPE]},
-    # A server token from a hub that didn't grant the publisher's scope.
-    "unscoped-token": {
-        "kind": "user",
-        "name": "alice@mit.edu",
-        "scopes": ["access:servers!server=alice@mit.edu/"],
-    },
-    "service-token": {"kind": "service", "name": "other", "scopes": [SCOPE]},
-}
-
-
-class StubHubAuth:
-    """Answers like HubAuth for a fixed set of tokens."""
-
-    access_scopes = frozenset({SCOPE})
-
-    async def user_for_token(self, token: str, *, sync: bool) -> dict[str, Any] | None:
-        assert sync is False
-        return TOKENS.get(token)
-
-    def check_scopes(self, required: frozenset[str], model: dict[str, Any]) -> set[str]:
-        return check_scopes(required, set(model["scopes"]))
-
-
-@pytest.fixture
-def api(settings: Settings, publisher: Publisher) -> TestClient:
-    app = create_app(settings, publisher, StubHubAuth())
-    return TestClient(app)
 
 
 def _auth(token: str) -> dict[str, str]:

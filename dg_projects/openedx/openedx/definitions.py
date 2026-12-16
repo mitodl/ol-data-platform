@@ -26,6 +26,7 @@ from ol_orchestrate.resources.api_client_factory import ApiClientFactory
 from ol_orchestrate.resources.tika import TikaResource
 
 from openedx.components import OpenEdxDeploymentComponent
+from openedx.components.oll_archives import build_oll_definitions
 from openedx.jobs.normalize_logs import (
     jsonify_tracking_logs,
     normalize_tracking_logs,
@@ -60,13 +61,16 @@ dagster_env: Literal["dev", "ci", "qa", "production"] = cast(
 
 # Tika text extraction. Only the host varies by environment; see
 # ol_orchestrate/resources/tika.py and ol-infrastructure applications/tika/.
-# Only production has its own deployment -- everything else points at QA, which
-# is deliberate: a dev run extracting text is harmless, and standing up a third
-# Tika for it would not change the result.
+# These are the platform's own Tika release, not MIT Learn's. Only production has
+# its own deployment -- everything else points at QA, which is deliberate: a dev
+# run extracting text is harmless, and standing up a third Tika for it would not
+# change the result.
 TIKA_ENVIRONMENTS = {
-    "production": "https://tika-production.ol.mit.edu",
+    "production": "https://tika-platform-production.ol.mit.edu",
 }
-TIKA_BASE_URL = TIKA_ENVIRONMENTS.get(DAGSTER_ENV, "https://tika-qa.ol.mit.edu")
+TIKA_BASE_URL = TIKA_ENVIRONMENTS.get(
+    DAGSTER_ENV, "https://tika-platform-qa.ol.mit.edu"
+)
 
 # Read at definition time, matching how this code location already loads other
 # static secrets. An unauthenticated Vault yields an empty token rather than
@@ -289,6 +293,29 @@ def _create_deployment_repository(
 mitx_openedx = _create_deployment_repository("mitx")
 mitxonline_openedx = _create_deployment_repository("mitxonline")
 xpro_openedx = _create_deployment_repository("xpro")
+
+
+def _create_oll_repository():
+    """Create the repository for OLL's course archives.
+
+    Built in a function so the module holds no Definitions object, which the
+    code server would load in place of the repositories.
+    """
+    oll_defs = build_oll_definitions(
+        landing_bucket=s3_uploads_bucket(dagster_env)["bucket"],
+        shared_resources=shared_resources,
+    )
+    return create_repository_using_definitions_args(
+        name="oll_openedx",
+        assets=with_failure_hooks(oll_defs.assets or []),
+        asset_checks=oll_defs.asset_checks,
+        schedules=oll_defs.schedules,
+        sensors=oll_defs.sensors,
+        resources=oll_defs.resources,
+    )
+
+
+oll_openedx = _create_oll_repository()
 
 # Create a repository for shared jobs
 openedx_shared_jobs = create_repository_using_definitions_args(

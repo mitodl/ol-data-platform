@@ -10,7 +10,7 @@ with user_course_roles as (
 )
 
 , dim_user as (
-    select user_pk, email
+    select user_pk, platform_email as email
     from {{ ref('dim_user') }}
 )
 

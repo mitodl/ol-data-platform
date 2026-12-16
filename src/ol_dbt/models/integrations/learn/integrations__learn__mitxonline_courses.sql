@@ -113,26 +113,6 @@ with courses as (
     group by course_departments.course_id
 )
 
--- CourseSerializer.get_certificate_type reads the first of the course's programs that are
--- live with a live page. The API does not order them, so the lowest program id stands in
--- for first.
-, program_certificate_types as (
-    select
-        requirements.course_id
-        , programs.program_certification_type
-        , row_number() over (partition by requirements.course_id order by programs.program_id nulls last) as program_rank
-    from {{ ref('stg__mitxonline__app__postgres__courses_programrequirement') }} as requirements
-    inner join {{ ref('stg__mitxonline__app__postgres__courses_program') }} as programs
-        on requirements.program_id = programs.program_id
-    inner join {{ ref('int__mitxonline__catalog_pages') }} as program_pages
-        on programs.program_id = program_pages.program_id
-    where
-        requirements.programrequirement_node_type = 'course'
-        and requirements.course_id is not null
-        and programs.program_is_live
-        and program_pages.page_is_live
-)
-
 select
     courses.course_readable_id as readable_id
     , courses.course_title as title
@@ -163,8 +143,9 @@ select
     , departments.departments
     , course_numbers.course_numbers
     , coalesce(run_rollup.certification, false) as certification
-    , coalesce(program_certificate_types.program_certification_type, 'Certificate of Completion')
-        as certification_type
+    -- A course certificate is a certificate of completion even in a MicroMasters
+    -- program; only the program awards the credential (mitxonline#4213).
+    , 'Certificate of Completion' as certification_type
     , if(dated_courses.course_id is not null, 'dated', 'anytime') as availability
     , run_rollup.pace
     , pages.page_length as duration
@@ -182,5 +163,3 @@ left join dated_courses on courses.course_id = dated_courses.course_id
 left join course_numbers on courses.course_id = course_numbers.course_id
 left join topics on courses.course_id = topics.course_id
 left join departments on courses.course_id = departments.course_id
-left join program_certificate_types
-    on courses.course_id = program_certificate_types.course_id and program_certificate_types.program_rank = 1

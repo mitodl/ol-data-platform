@@ -15,6 +15,10 @@ table_prefix: raw__ocw__studio__postgres__
 dlt:
   source_module: ol_dlt.sources.ocw_studio_app
   write_disposition: replace
+  # Airbyte syncs it more often than daily, so staging is built after each
+  # load (dlt_staging_automation_sensor) once the unit is `loader: dlt`.
+  # Until then its Airbyte sync_and_stage job builds staging.
+  staging: after_load
 airbyte:
   source_kind: source-postgres
   replication_method: xmin

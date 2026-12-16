@@ -16,10 +16,6 @@ dlt:
   source_module: ol_dlt.sources.mit_edx_programs
   write_disposition: replace
 tables:
-- name: raw__edxorg__discovery__api__programs
-  raw_table: raw__edxorg__discovery__api__programs
-  sync_mode: full_refresh_overwrite
-  modeled: true
 # The flattened catalog tables below replaced edxorg/s3's raw__edxorg__s3__{program,
 # program_course,mitx_course,mitx_course_run}, which an Airbyte connection loaded
 # from files the edxorg code location wrote. One row per record per extraction;

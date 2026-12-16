@@ -29,7 +29,7 @@ select
     'content_feedback' as source_slug
     , content_feedback.contentfeedback_created_on as occurred_at
     , cast(content_feedback.contentfeedback_id as varchar) as source_record_ref
-    , content_feedback.contentfeedback_comment as text
+    , content_feedback.contentfeedback_comment as {{ adapter.quote('text') }}
     -- Block and unit names are course metadata, not learner text, so they go in
     -- source_metadata instead of through redaction as a title.
     , cast(null as varchar) as title

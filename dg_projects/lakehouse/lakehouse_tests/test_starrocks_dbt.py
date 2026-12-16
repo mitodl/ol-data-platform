@@ -526,6 +526,16 @@ BASE_TABLE_RECREATED_FAILURE = (
     "not supported for automatic meta repair. Only Hive tables support automatic "
     'repair. Please manually refresh the MV.")'
 )
+# Verbatim (stack trace trimmed) from the 2026-12-03 b2b_analytics_starrocks_job
+# run d94177b9, whose retry overlapped a Trino rebuild of bridge_user_contract.
+BASE_TABLE_DISAPPEARED_FAILURE = (
+    "(1064, 'execute task mv-2311936 failed: Refresh mv "
+    "mv_b2b_contract_member_enrollment failed after 1 times, try lock failed: 0, "
+    "error-msg : com.starrocks.sql.common.DmlException: Materialized view "
+    "b2b_learner_records.mv_b2b_contract_member_enrollment refresh failed: base "
+    "table ol_data_lake_production.ol_warehouse_production_dimensional."
+    "bridge_user_contract disappeared after metadata refresh')"
+)
 # Verbatim (stack trace trimmed) from a StarRocks 4.1.7 REFRESH ... WITH SYNC MODE
 # while another INSERT held the batch group's only slot (2026-11-25).
 BATCH_QUEUE_PENDING_TIMEOUT_FAILURE = (
@@ -568,6 +578,7 @@ class TestRefreshMaterializedViews:
         "message",
         [
             BASE_TABLE_MID_SWAP_FAILURE,
+            BASE_TABLE_DISAPPEARED_FAILURE,
             BASE_TABLE_RECREATED_FAILURE,
             BATCH_QUEUE_PENDING_TIMEOUT_FAILURE,
         ],
@@ -598,7 +609,23 @@ class TestRefreshMaterializedViews:
             }
         )
         _refresh(starrocks, ["b2b_analytics.mv_a"], [])
-        assert len(starrocks.statements) == MAX_MV_REFRESH_ATTEMPTS
+        assert len(starrocks.statements) == 3
+
+    def test_two_base_tables_rebuilt_under_one_refresh(self):
+        """The 12-03 sequence on one MV: dim_user recreated, then
+        bridge_user_contract mid-swap, then its recreate on the next REFRESH.
+        """
+        starrocks = ScriptedStarRocks(
+            {
+                "b2b_analytics.mv_a": [
+                    BASE_TABLE_RECREATED_FAILURE,
+                    BASE_TABLE_DISAPPEARED_FAILURE,
+                    BASE_TABLE_RECREATED_FAILURE,
+                ]
+            }
+        )
+        _refresh(starrocks, ["b2b_analytics.mv_a"], [])
+        assert len(starrocks.statements) == 4
 
     def test_an_unrelated_error_is_not_retried(self):
         starrocks = ScriptedStarRocks(

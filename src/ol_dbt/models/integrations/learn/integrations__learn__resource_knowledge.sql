@@ -18,7 +18,7 @@ with published as (
 )
 
 , knowledge as (
-    select * from {{ source('courseware_intermediate', 'courseware_release_resource_knowledge') }}
+    {{ courseware_ml_source('courseware_release_resource_knowledge') }}
 )
 
 select

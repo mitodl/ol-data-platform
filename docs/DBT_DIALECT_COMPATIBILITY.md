@@ -34,6 +34,36 @@ goes through a macro. DuckDB, which PR CI compiles and unit tests on, accepts
 `is [not] distinct from`, so the `distinct_from` check of `ol-dbt validate` (run in dbt
 PR CI) fails on it instead.
 
+`trim(both '"' from col)` does not parse on StarRocks; use `{{ trim_characters('col', "'\"'") }}`.
+
+## Reserved words as column names
+
+StarRocks reserves words Trino accepts as bare identifiers, e.g. `key` and `text`
+(`1064 Unexpected input 'key'`, even after a table alias as in `t.text`). Quote them
+with `{{ adapter.quote('key') }}`, which renders `"key"` on Trino and DuckDB and
+`` `key` `` on StarRocks. For a table or CTE alias, pick a name that isn't reserved
+(`files` and `row_number` are). A YAML column with one of these names and data tests
+sets `quote: true`, since generic tests render the column name bare.
+
+The `starrocks_reserved_words` check of `ol-dbt validate` (run in dbt PR CI) fails on a
+reserved word after a qualifier (`t.key`), as an alias with or without `as`
+(`as text`, `select a key from t`), as a column where an expression starts
+(`select key`, `, text`, `by key`), or as a CTE or table name (`with files as`,
+`join files`), and on such a YAML column without `quote: true`. Its list is every
+keyword StarRocks' grammar leaves out of `nonReserved` (StarRocks 4.1.8,
+`ol_dbt_cli/lib/reserved_words.py`). It reads source files, so it misses a column
+passed to a macro or a YAML test argument as a one-word string, e.g.
+`generate_surrogate_key(['key'])` or `field: key`. Double quotes are not a fix on
+StarRocks: it reads `"key"` as a string literal, which works only as an alias
+(`as "key"`).
+
+## A literal union's first branch sets nullability
+
+StarRocks types a `union all` column NOT NULL when its first branch selects a non-null
+literal, so `create table ... as` fails with `NULL value in non-nullable column` on a
+later branch's NULL. A cast keeps it NOT NULL and so does a `values` list; wrap the
+first branch's literal in `nullif('x', '')`, as `dim_payment_method` does.
+
 ## Ascending sort keys say `nulls last`
 
 An ascending ORDER BY puts NULLs last on Trino and DuckDB and first on StarRocks, so
@@ -97,6 +127,17 @@ both, or delete+insert stops replacing rows and a `group by` splits one value in
   parsed value, which can still differ from Trino in key order. Measured 2026-11-20
   against Trino-built rows, that was 0.055% of a week's tracking-log `answers`, and 0.08%
   of `answers` and 0.055% of `correct_map` for a week of MITx Online studentmodule rows.
+
+## Overriding a package macro on one engine
+
+A package macro that dispatches (e.g. `dbt_utils.test_equal_rowcount`) can be replaced
+on one engine by defining `<engine>__<macro name>` under `src/ol_dbt/macros/`.
+`dbt_project.yml` sets a dispatch search order only for `dbt_date`, and with no search
+order dbt looks in this project before the package, so the override applies on that
+engine and the others keep the package's version. `macros/equal_rowcount.sql` does this
+for Trino, which cannot group by a select alias the way dbt_utils' version does. Copy
+the package macro's signature, and check it again when `packages.yml` moves the package
+to a new version.
 
 ## Examples
 

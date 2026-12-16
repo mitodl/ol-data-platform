@@ -136,15 +136,19 @@ with mitxonline_payments as (
 -- Snapshot of the target's current rows, used to re-select any whose user_fk has gone
 -- stale after a dim_user re-key, or whose amount or is_successful no longer match the
 -- rule. The source row itself did not change, so the created_on watermark alone would
--- never catch them.
+-- never catch them. One row per key: a key a past run wrote twice would otherwise match
+-- each source row twice and be written twice again. It is re-selected instead, so
+-- delete+insert leaves one copy.
 , stale_user_fk_lookup as (
     select
         payment_key
-        , user_fk as stored_user_fk
-        , transaction_amount as stored_transaction_amount
-        , {% if target_has_is_successful %}is_successful{% else %}cast(null as boolean){% endif %}
+        , max(user_fk) as stored_user_fk
+        , max(transaction_amount) as stored_transaction_amount
+        , {% if target_has_is_successful %}max(is_successful){% else %}cast(null as boolean){% endif %}
             as stored_is_successful
+        , count(*) > 1 as stored_has_copies
     from {{ this }}
+    group by payment_key
 )
 {% endif %}
 
@@ -178,15 +182,21 @@ with mitxonline_payments as (
         ]) }}
     where (
         w.max_created_on is null  -- platform not yet in target, include all
-        or pwf.transaction_created_on > w.max_created_on
+        -- >= re-reads the payments created in the watermark's own instant, which a
+        -- later load can add to; delete+insert on payment_key replaces them
+        or pwf.transaction_created_on >= w.max_created_on
         or pwf.transaction_created_on is null
         -- dim_user re-key: re-select rows whose resolved user_fk no longer matches the target
         or {{ is_distinct_from('sufk.stored_user_fk', 'pwf.user_fk') }}
         -- the amount or the flag's rule changed, including every row on the run that adds the flag
         or {{ is_distinct_from('sufk.stored_transaction_amount', 'pwf.transaction_amount') }}
         or {{ is_distinct_from('sufk.stored_is_successful', 'pwf.is_successful') }}
+        or sufk.stored_has_copies
     )
     {% endif %}
 )
 
+-- No dedup here: each lookup above is unique on its join key, so a duplicate payment_key
+-- means a source or a lookup lost its grain. The error-severity unique test on
+-- payment_key reports it. A row_number here would keep one copy's FKs at random.
 select * from final

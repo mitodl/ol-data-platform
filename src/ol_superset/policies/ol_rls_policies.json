@@ -23,13 +23,14 @@
         "discussion_detail_report",
         "engagement_problem_completion_raw",
         "page_engagement_views_report",
-        "course_staff_report"
+        "course_staff_report",
+        "course_feedback_report"
       ],
       "roles": ["ol_instructor"]
     },
     {
       "name": "instructor_enrollment_scope_with_term_expiry",
-      "description": "Restricts enrollment-detail, certificate and problem-submission mart datasets to the course runs the user may see in int__combined__user_courserun_access. The name is historical: the clause has no term expiry, and apply-rls matches filters by name, so renaming it would leave the old filter behind.",
+      "description": "Restricts enrollment-detail, enrollment-activity, certificate and problem-submission datasets to the course runs the user may see in int__combined__user_courserun_access. The name is historical: the clause has no term expiry, and apply-rls matches filters by name, so renaming it would leave the old filter behind.",
       "filter_type": "Regular",
       "group_key": "course_scope",
       "clause": "courserun_readable_id IN (SELECT courserun_readable_id FROM ol_data_lake_production.ol_warehouse_production_intermediate.int__combined__user_courserun_access WHERE user_email IN {{ [current_user_email()] | where_in }} AND (expires_on IS NULL OR expires_on >= current_date))",
@@ -39,7 +40,8 @@
         "marts__combined_course_engagements",
         "marts__combined_problem_submissions",
         "marts__mitxonline_course_certificates",
-        "marts__micromasters_course_certificates"
+        "marts__micromasters_course_certificates",
+        "courserun_enrollment_activity_report"
       ],
       "roles": ["ol_instructor"]
     },
@@ -82,12 +84,14 @@
         "engagement_problem_completion_raw",
         "page_engagement_views_report",
         "course_staff_report",
+        "course_feedback_report",
         "marts__combined_course_enrollment_detail",
         "enrollment_detail_report",
         "marts__combined_course_engagements",
         "marts__combined_problem_submissions",
         "marts__mitxonline_course_certificates",
-        "marts__micromasters_course_certificates"
+        "marts__micromasters_course_certificates",
+        "courserun_enrollment_activity_report"
       ],
       "roles": ["Admin", "ol_data_engineer", "ol_data_analyst"]
     }

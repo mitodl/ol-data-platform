@@ -7,7 +7,7 @@ with source as (
 
     select
         course_id as courserun_readable_id
-        , trim(both '"' from display_coursenumber) as display_coursenumber -- noqa: PRS
+        , {{ trim_characters('display_coursenumber', "'\"'") }} as display_coursenumber
         , self_paced as courserun_is_self_paced
         , nullif(tabs, '[]') as courserun_tabs_array
         , nullif(advanced_modules, '[]') as course_advanced_module_array

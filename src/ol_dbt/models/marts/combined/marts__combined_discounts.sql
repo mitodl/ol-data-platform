@@ -90,6 +90,7 @@ select
     , null as b2bcoupon_id
     , mitxonline_discount.discount_id
     , null as couponpaymentversion_id
+    , mitxonline_discount.discount_is_deleted_at_source
 from mitxonline_discount
 left join mitxonline_product_joins
     on mitxonline_discount.discount_id = mitxonline_product_joins.discount_id
@@ -127,6 +128,8 @@ select
     , mitxpro_all_coupons.b2bcoupon_id
     , mitxpro_all_coupons.coupon_id as discount_id
     , mitxpro_all_coupons.couponpaymentversion_id
+    -- deletes are only tracked for MITx Online
+    , cast(null as boolean) as discount_is_deleted_at_source
 from mitxpro_all_coupons
 left join combined_products
     on mitxpro_all_coupons.product_readable_id = combined_products.product_readable_id

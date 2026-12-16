@@ -22,7 +22,7 @@ with xpro_migration_runs as (
         , {{ from_iso8601_timestamp('runs.courserun_created_on') }} as created_on
     from {{ ref('dim_course_run') }} as runs
     inner join xpro_migration_runs
-        on runs.courserun_readable_id = xpro_migration_runs.courserun_readable_id
+        on {{ xpro_to_mitxonline_readable_id('runs.courserun_readable_id') }} = xpro_migration_runs.courserun_readable_id
     left join {{ ref('dim_course') }} as courses
         on
             runs.course_fk = courses.course_pk
@@ -30,14 +30,62 @@ with xpro_migration_runs as (
     where runs.platform = 'mitxpro' and runs.is_current = true
 )
 
+-- A few runs changed signatories mid-run; the newest certificate's set stands for the whole run.
+-- mitxonline_migration_course_enrollments picks the same revision.
+, xpro_run_revisions as (
+    select
+        courserun_id
+        , certificate_page_revision_id
+        , row_number() over (
+            partition by courserun_id
+            order by courseruncertificate_created_on desc nulls last, courseruncertificate_id desc
+        ) as row_num
+    from {{ ref('stg__mitxpro__app__postgres__courses_courseruncertificate') }}
+    where certificate_page_revision_id is not null
+)
+
+, xpro_run_signatory_ids as (
+    select
+        runs.courserun_readable_id
+        , {{ json_array_field_values(
+            json_query_string('revisions.wagtailcore_revision_content', "'$.signatories'"), 'value', 'integer'
+        ) }} as signatory_ids
+    from xpro_run_revisions
+    inner join {{ ref('stg__mitxpro__app__postgres__courses_courserun') }} as runs
+        on xpro_run_revisions.courserun_id = runs.courserun_id
+    inner join {{ ref('stg__mitxpro__app__postgres__cms_wagtailcore_revision') }} as revisions
+        on xpro_run_revisions.certificate_page_revision_id = revisions.wagtailcore_revision_id
+    where xpro_run_revisions.row_num = 1
+)
+
+-- These names must exist as MITx Online signatory pages first
+, xpro_signatories as (
+    select
+        xpro_run_signatory_ids.courserun_readable_id
+        , {{ array_agg_filter(
+            'signatories.cms_signatorypage_name'
+            , "signatories.cms_signatorypage_name <> ''"
+            , order_by='signatories.cms_signatorypage_name nulls last'
+            , distinct=true
+        ) }} as signatory_names
+    from xpro_run_signatory_ids
+    cross join
+        {{ unnest_sequence(array_length('xpro_run_signatory_ids.signatory_ids'), 'signatory_positions', 'position') }}
+    inner join {{ ref('stg__mitxpro__app__postgres__cms_signatorypage') }} as signatories
+        on {{ element_at_array('xpro_run_signatory_ids.signatory_ids', 'signatory_positions.position') }} = signatories.wagtail_page_id
+    -- unnest_sequence needs a length of 1 or more
+    where {{ array_length('xpro_run_signatory_ids.signatory_ids') }} > 0
+    group by xpro_run_signatory_ids.courserun_readable_id
+)
+
 , xpro_course_runs as (
     select
         'xpro' as source
         , mitxonline_courses.source_id as mitxonline_course_id
-        , xpro_runs.course_readable_id
+        , {{ xpro_to_mitxonline_readable_id('xpro_runs.course_readable_id') }} as course_readable_id
         , xpro_runs.course_title
         , xpro_runs.courserun_title
-        , xpro_runs.courserun_readable_id as courseware_id
+        , {{ xpro_to_mitxonline_readable_id('xpro_runs.courserun_readable_id') }} as courseware_id
         , {{ regexp_extract_or_null('xpro_runs.courserun_readable_id', "'[^+]+$'") }} as run_tag
         , xpro_runs.enrollment_start
         -- Closed on MITx Online while xPRO still sells the run: an open run ends at a
@@ -52,15 +100,18 @@ with xpro_migration_runs as (
         -- xPRO has no self-paced flag; its runs are instructor-paced
         , false as is_self_paced
         , xpro_runs.courserun_is_live as is_published
+        , xpro_signatories.signatory_names
     from xpro_runs
+    left join xpro_signatories
+        on xpro_runs.courserun_readable_id = xpro_signatories.courserun_readable_id
     left join {{ ref('dim_course_run') }} as mitxonline_runs
         on
-            xpro_runs.courserun_readable_id = mitxonline_runs.courserun_readable_id
+            {{ xpro_to_mitxonline_readable_id('xpro_runs.courserun_readable_id') }} = mitxonline_runs.courserun_readable_id
             and mitxonline_runs.platform = 'mitxonline'
             and mitxonline_runs.is_current = true
     left join {{ ref('dim_course') }} as mitxonline_courses
         on
-            xpro_runs.course_readable_id = mitxonline_courses.course_readable_id
+            {{ xpro_to_mitxonline_readable_id('xpro_runs.course_readable_id') }} = mitxonline_courses.course_readable_id
             and mitxonline_courses.primary_platform = 'mitxonline'
             and mitxonline_courses.is_current = true
     -- Only runs not in MITx Online yet; the task does not update existing runs
@@ -82,4 +133,5 @@ select
     , end_date
     , is_self_paced
     , is_published
+    , signatory_names
 from xpro_course_runs

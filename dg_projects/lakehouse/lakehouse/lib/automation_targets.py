@@ -1,6 +1,9 @@
-"""What dbt_automation_sensor and ocw_learn_automation_sensor each build.
+"""What each dbt automation sensor builds.
 
-An asset belongs to one automation sensor, so the two targets must not overlap.
+dbt_automation_sensor, ocw_learn_automation_sensor and
+dlt_staging_automation_sensor each have a target here.
+
+An asset belongs to one automation sensor, so the targets must not overlap.
 They live here rather than in definitions.py so a test can resolve both against
 a synthetic manifest: definitions.py builds them over ``full_dbt_project``, and
 importing that needs a parsed manifest, which only the image has. The
@@ -42,6 +45,35 @@ def ocw_learn_target(dbt_assets: AssetsDefinition) -> AssetSelection:
     return build_dbt_asset_selection(
         [dbt_assets], dbt_select=" ".join(OCW_LEARN_MODELS)
     )
+
+
+def staging_after_load_target(
+    dbt_assets: AssetsDefinition, models: Iterable[str]
+) -> AssetSelection:
+    """dlt_staging_automation_sensor's target.
+
+    The staging models of the dlt units that set ``dlt.staging: after_load``
+    (``staged_after_load_raw_tables``). An Airbyte unit's staging is built by its
+    ``sync_and_stage_*`` job after every sync; once a unit moves to dlt nothing
+    here runs its load, so this sensor builds the staging on the tick after
+    each load instead of non_airbyte_staging_daily's once a day. dbt_automation
+    target leaves out staging and ocw_learn_target owns the OCW model, so the
+    three targets are disjoint.
+
+    :param dbt_assets: the main (layered warehouse) dbt project's assets.
+    :param models: the staging model names.
+    :returns: those models, less any OCW Learn model.
+    :rtype: AssetSelection
+    :raises ValueError: when ``models`` is empty, since an empty dbt selection
+        selects the whole project.
+    """
+    selected = " ".join(models)
+    if not selected:
+        msg = "staging_after_load_target needs at least one model"
+        raise ValueError(msg)
+    return build_dbt_asset_selection(
+        [dbt_assets], dbt_select=selected
+    ) - ocw_learn_target(dbt_assets)
 
 
 def dbt_automation_target(dbt_assets: AssetsDefinition) -> AssetSelection:

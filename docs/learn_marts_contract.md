@@ -71,7 +71,7 @@ MIT Learn matches an OCW course on `url`, not `readable_id`; both are unique her
 | Column | Type | Description |
 |--------|------|-------------|
 | `readable_id` | string | Primary course number, `+` slugified term, `_` year, e.g. `6.1810+fall_2023` |
-| `last_modified` | string | When the platform last read the course from the bucket. A course is read again when one of its objects changes, or to retry a file Tika failed on. MIT Learn's ETL stores the S3 modification time of `data.json` |
+| `last_modified` | string | When ocw-studio last published the course live (its `publish_date`), from Studio or the `mass_publish` command. MIT Learn's ETL stores the S3 modification time of `data.json`, which every Concourse mass build moves |
 | `description` | string | Rendered HTML (`course_description_html`) |
 | `url` | string | Course URL on ocw.mit.edu, with a trailing slash |
 | `image_url`, `image_alt`, `image_description` | string | The course image; `image_url` is absolute |
@@ -170,7 +170,7 @@ courses titled "Proctored Exam", which the ETL drops. Beyond the required column
 | `departments` | array(string) | Department names, sorted. MIT Learn maps names to department ids and drops a name it does not know |
 | `course_numbers` | array(string) | Course numbers of the runs, latest run first; the first is primary |
 | `certification` | boolean | Whether a published, current run offers the verified mode |
-| `certification_type` | string | `MicroMasters Credential` or `Certificate of Completion`; used only when `certification` is true |
+| `certification_type` | string | Always `Certificate of Completion`: only a program awards the MicroMasters credential; used only when `certification` is true |
 | `availability` | string | `dated` when any run is enrollable and not self-paced, else `anytime` |
 | `pace` | array(string) | Distinct `pace` of the course's runs |
 | `duration`, `time_commitment` | string | Free text from the page |
@@ -295,12 +295,12 @@ pull filters and prunes on; see
 | `edx_module_id` | string | Same value as `key` |
 | `title` | string | Display name, video name for a transcript, or a title made from the file name |
 | `url` | string | Jump URL in the LMS, or the asset URL; null where Learn has none |
-| `content` | string | Extracted text; null when extraction failed |
+| `content` | string | Extracted text; null when extraction failed. Tika OCRs each PDF page with no text layer (scans, image-only slides) and Learn sends `no_ocr`, so a PDF's text can differ from Learn's `ContentFile` |
 | `content_title` | string | Always `''`, as in Learn's production content files (Learn's lookup of Tika's metadata title finds none) |
 | `content_type` | string | Always `file` |
 | `source_path` | string | Path within the course export, e.g. `course/static/handout.pdf` |
 | `file_extension` | string | File extension with its dot, e.g. `.pdf` |
-| `checksum` | string | MD5 of `content` |
+| `checksum` | string | MD5 of `content`, so it differs from Learn's for a PDF whose text differs |
 | `extraction_status` | string | `extracted`, or `failed` for a file whose text could not be read |
 | `published` | boolean | Always true |
 | `last_modified` | string | ISO 8601 time the file's text was extracted |
@@ -344,11 +344,11 @@ from the `data.json` files of the OCW live bucket as Learn's OCW ETL reads them:
 | `description` | string | A page's description, or a resource's HTML body. Not sanitized: Learn passes it through `clean_data` |
 | `url` | string | `https://ocw.mit.edu/` followed by `key` |
 | `file_type` | string | MIME type of a resource's file; null for a page |
-| `content` | string | A page's HTML, or the text Tika extracts from a resource's file |
+| `content` | string | A page's HTML, or the text Tika extracts from a resource's file. Tika OCRs each PDF page with no text layer and Learn sends `no_ocr`, so a PDF's text can differ from Learn's `ContentFile` |
 | `content_type` | string | `page`, `video`, `pdf` or `file` |
 | `image_src` | string | Thumbnail of a video resource |
 | `file_extension` | string | Extension of a resource's file with its dot |
-| `checksum` | string | MD5 of `content`, null when it is null or empty; equals `ContentFile.checksum` |
+| `checksum` | string | MD5 of `content`, null when it is null or empty; equals `ContentFile.checksum` except for a PDF whose OCR text differs |
 | `extraction_status` | string | `extracted`, `empty` or `failed`; null for a page and for a file Learn reads no text from |
 | `published` | boolean | Always true |
 | `last_modified` | string | ISO 8601 time the course was last read from the bucket |
@@ -357,6 +357,31 @@ from the `data.json` files of the OCW live bucket as Learn's OCW ETL reads them:
 
 `content_author`, `content_language`, `uid`, `edx_module_id` and `source_path` are
 present and null, as Learn's OCW ETL leaves them unset.
+
+`integrations__learn__content_file_runs` (MITx Online, xPRO, OCW and OLL) and
+`integrations__learn__canvas_content_file_runs` (Canvas) are one row per run of the
+content-file models, with the run- and resource-level fields MIT Learn writes into
+every content-file point in Qdrant (`ContentFileSerializer`, the keys of
+`QDRANT_CONTENT_FILE_PARAM_MAP`). The ml location's Qdrant projection joins a run's
+files to its row. They have the same scope key.
+
+| Column | Type | Description |
+|--------|------|-------------|
+| `etl_source` | string | `mitxonline`, `xpro`, `ocw` or `oll`; always `canvas` in the Canvas model |
+| `run_readable_id` | string | Course run id, as the source's content-file model has it |
+| `resource_readable_id` | string | Readable id of the run's course in Learn |
+| `run_title` | string | The run's title in Learn; `''` for Canvas |
+| `course_numbers` | array | The course's primary course number, then its cross-listed ones; the course readable id for xPRO; empty for Canvas |
+| `platform_code` | string | Learn's platform code; null for an xPRO run on a platform Learn skips |
+| `platform_name` | string | Learn's name for the platform |
+| `offered_by_code` | string | Learn's offeror code; null for Canvas, whose loader sets no offeror |
+| `offered_by_name` | string | Learn's name for the offeror |
+| `offered_by_display_facet` | boolean | Whether Learn shows the offeror as a search facet |
+| `offered_by_channel_type`, `offered_by_channel_name` | string | Type and URL name of the offeror's first unit channel by id |
+| `offered_by_channel_is_published` | boolean | Whether that channel is published. Learn gives the offeror no channel URL when it is not |
+
+The offeror's channel URL is not a column, because it starts with Learn's base URL,
+which differs by environment. The projection builds it from the channel columns.
 
 ### Media Sources (YouTube, podcasts)
 
@@ -401,17 +426,38 @@ Only `_youtube_videos` and `_podcasts` have a `last_modified` column. The other
 columns are described in
 `src/ol_dbt/models/integrations/learn/_integrations__learn__cohort3__schema.yml`.
 
+### Learning resource view counts
+
+`integrations__learn__resource_view_counts` gives, per `learning_resource_id`
+(MIT Learn's `LearningResource` primary key), the PostHog counts Learn writes to
+`LearningResource.view_count`. It is not a catalog model and is exempt from the
+required columns.
+
+| Column | Type | Description | Nullability |
+|--------|------|-------------|-------------|
+| `learning_resource_id` | bigint | Learn's `LearningResource` primary key; unique | NOT NULL |
+| `view_count` | bigint | Distinct PostHog events naming the resource, of any event name, as Learn's `learning_resources/etl/posthog.py` counts them | NOT NULL |
+| `drawer_view_count` | bigint | Distinct `lrd_view` events naming the resource | NOT NULL |
+
+`view_count` is about eleven times `drawer_view_count`, because Learn's rule also
+counts the feature-flag, page-view and web-vitals events captured while a
+resource's drawer is open. The model carries an id Learn no longer has; Learn
+skips it. Counts start at 2026-09-18, the first hour loaded into
+`raw__posthog__learn__s3__events`, until the older export hours are loaded.
+
 ## Grain Expectations
 
 - **Catalog models** (`integrations__learn__<source>_courses`, `integrations__learn__<source>_programs`): One row per resource
 - **Content file models** (`integrations__learn__content_files`, `integrations__learn__ocw_content_files`, `integrations__learn__canvas_content_files`): One row per content file
 - **Content file units** (`integrations__learn__content_file_units`): One row per unit of a run, keyed by (`etl_source`, `run_readable_id`, `unit_order`)
+- **Content file runs** (`integrations__learn__content_file_runs`, `integrations__learn__canvas_content_file_runs`): One row per run, keyed by (`etl_source`, `run_readable_id`)
 - **Media models**: One row per channel, playlist, video, podcast or episode; `integrations__learn__youtube_playlist_videos` is one row per video in a playlist
+- **View counts** (`integrations__learn__resource_view_counts`): One row per learning resource any PostHog event has named
 
 ## Nullability Rules
 
 1. All required columns must be `NOT NULL` in catalog models
-2. Content file models are exempt from the resource-level required columns; their non-null columns are `etl_source`, `run_readable_id` and `key`, plus `source_path` and `extraction_status` in `integrations__learn__content_files` and `integrations__learn__canvas_content_files`, and `url` and `content_type` in `integrations__learn__ocw_content_files`
+2. Content file models are exempt from the resource-level required columns; their non-null columns are `etl_source`, `run_readable_id` and `key`, plus `source_path` and `extraction_status` in `integrations__learn__content_files` and `integrations__learn__canvas_content_files`, and `url` and `content_type` in `integrations__learn__ocw_content_files`. The content file run models' non-null columns are `etl_source`, `run_readable_id` and `resource_readable_id`, plus `offered_by_code` in `integrations__learn__content_file_runs`
 3. Media models are exempt from the resource-level required columns; their keys and non-null columns are in the table under Media Sources
 4. Aggregated columns (`topics`, `instructors`, and `courses` in `integrations__learn__xpro_programs`) may be `NULL` when no data exists; consumers should treat `NULL` as empty. `topics` is an array except in `integrations__learn__podcasts` and `integrations__learn__podcast_episodes`, where it is a comma-separated string, as is `courses`
 5. Text columns (`description`, `url`, `image_url`) may be `NULL` when no data exists
@@ -453,3 +499,8 @@ The `etl_source` column must match one of the following `ETLSource` enum values 
 | 2026-11-04 | Matt Bertrand | Drop MIT edX programs. MIT Learn removed its `mit_edx` program ETL (mit-learn#4193), so `integrations__learn__mit_edx_programs` and `integrations__learn__mit_edx_program_instructors` are gone, along with the MIT edX programs columns and `mit_edx` from the source values. |
 | 2026-11-09 | Tobias Macey | Added `integrations__learn__content_file_units`, the units of the MITx Online and xPRO runs in `integrations__learn__content_files` (mit-learn#4095). |
 | 2026-11-30 | Tobias Macey | `integrations__learn__canvas_content_files` and `integrations__learn__canvas_courses` rebuilt on the member-level `stg__canvas__s3__course_content`, which lands every member of a course's export; the Learn rules the load no longer applies (text types, the `draft` folder test, unreadable PDFs, one file per key, the run id) move into these models. A key's file is the one with the best outcome of the read, then the last by path. A course with no title is `canvas course <id>`, and a missing course code, domain or Canvas id reads `None`, as Learn writes them. No column changes. |
+| 2026-12-03 | Tobias Macey | `integrations__learn__mitxonline_courses.certification_type` is always `Certificate of Completion`. MITx Online stopped giving a course its program's certificate type (mitxonline#4213), so the course of a MicroMasters program no longer reads `MicroMasters Credential`. |
+| 2026-12-03 | Tobias Macey | `integrations__learn__ocw_courses.last_modified` is ocw-studio's `publish_date`, not the time the platform last read the course from the bucket. |
+| 2026-12-03 | Tobias Macey | Added `integrations__learn__resource_view_counts`, the PostHog view counts Learn writes to `LearningResource.view_count`, with `view_count` counted by Learn's rule and `drawer_view_count` counting only `lrd_view`. |
+| 2026-12-04 | Tobias Macey | `integrations__learn__podcasts` keeps a podcast while a config file read by the newest load names its feed, and drops it when it is removed from open-podcast-data or its feed has failed 7 loads in a row. It replaces the 60-hour window, which dropped a feed that failed once at the first load after a loader outage. `integrations__learn__podcast_episodes` keeps the episodes carrying their feed's newest load. |
+| 2026-12-14 | Tobias Macey | Added `integrations__learn__content_file_runs` and `integrations__learn__canvas_content_file_runs`, the run title, course numbers, platform and offeror Learn writes into each content-file point in Qdrant. |

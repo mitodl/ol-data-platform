@@ -14,7 +14,7 @@ from cyclopts import App, Parameter
 from rich.console import Console
 from rich.markup import escape
 
-from ol_dbt_cli.commands._openmetadata_output import apply_patch, say
+from ol_dbt_cli.commands._openmetadata_output import DatabaseOption, apply_patch, say
 from ol_dbt_cli.lib.article_registry import DEFAULT_ARTICLES_DIR, Article, load_articles
 from ol_dbt_cli.lib.article_sync import (
     PAGE_FIELDS,
@@ -94,7 +94,7 @@ def sync(  # noqa: PLR0913
         str,
         Parameter(
             name=["--service"],
-            help='OpenMetadata database service that dbt relations live under, e.g. "Starburst Galaxy".',
+            help='OpenMetadata database service that dbt relations live under, e.g. "Data Lake".',
         ),
     ],
     starrocks_service: Annotated[
@@ -104,6 +104,7 @@ def sync(  # noqa: PLR0913
             help="OpenMetadata database service that the StarRocks views (dbt models tagged starrocks) live under.",
         ),
     ] = "StarRocks",
+    database: DatabaseOption = None,
     manifest_path: Annotated[
         str | None,
         Parameter(
@@ -140,7 +141,7 @@ def sync(  # noqa: PLR0913
     source_root = articles_dir.parent
     try:
         articles = load_articles(articles_dir, source_root)
-        manifest = load_catalog_manifest(repo_root / dbt_dir, manifest_path)
+        manifest = load_catalog_manifest(repo_root / dbt_dir, manifest_path, database)
     except ValueError as exc:
         err_console.print(f"[red]Error:[/] {escape(str(exc))}")
         sys.exit(1)

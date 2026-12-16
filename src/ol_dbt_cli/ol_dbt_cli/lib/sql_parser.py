@@ -8,7 +8,7 @@ sqlglot to analyse the SQL structure. This is an offline fallback; when
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -52,6 +52,17 @@ class _SqlSafeUndefined(jinja2.Undefined):
 
     def __bool__(self) -> bool:
         return False
+
+
+class _UndefinedAdapter(_SqlSafeUndefined):
+    """Stand-in for dbt's ``adapter``: undefined, except that ``quote()`` quotes.
+
+    A column named by ``adapter.quote('key')`` (a reserved word on StarRocks) then
+    keeps its name in the parsed SQL instead of becoming a placeholder.
+    """
+
+    def quote(self, identifier: str) -> str:
+        return f'"{identifier}"'
 
 
 def _make_jinja_env(
@@ -127,7 +138,7 @@ def _make_jinja_env(
             # Common dbt utils / adapter namespaces — render as safe undefined
             "dbt_utils": _SqlSafeUndefined(name="dbt_utils"),
             "dbt": _SqlSafeUndefined(name="dbt"),
-            "adapter": _SqlSafeUndefined(name="adapter"),
+            "adapter": _UndefinedAdapter(name="adapter"),
             "modules": _SqlSafeUndefined(name="modules"),
             "this": _SqlSafeUndefined(name="this"),
             "model": _SqlSafeUndefined(name="model"),
@@ -153,7 +164,7 @@ def read_macro_sources(dbt_dir: Path) -> dict[str, str]:
     return {path.relative_to(dbt_dir).as_posix(): path.read_text() for path in sorted(macros_dir.rglob("*.sql"))}
 
 
-class _DispatchingAdapter:
+class _DispatchingAdapter(_UndefinedAdapter):
     """Stand-in for dbt's ``adapter`` whose ``dispatch()`` result can be called.
 
     A dispatching macro calls ``adapter.dispatch(name, package)(*args)``. The
@@ -179,7 +190,7 @@ def _register_project_macros(env: jinja2.Environment, macro_sources: MacroSource
     collect lineage.
     """
     reserved = set(env.globals)
-    env.globals["adapter"] = _DispatchingAdapter()
+    env.globals["adapter"] = _DispatchingAdapter(name="adapter")
     env.globals["return"] = _return
     for source in macro_sources.values():
         try:
@@ -188,11 +199,27 @@ def _register_project_macros(env: jinja2.Environment, macro_sources: MacroSource
             continue
         for name, value in vars(module).items():
             if isinstance(value, jinja2.runtime.Macro) and name not in reserved:
-                env.globals[name] = value
+                env.globals[name] = _stripped(value)
+
+
+def _stripped(macro: jinja2.runtime.Macro) -> Callable[..., str]:
+    """Return *macro* with the whitespace around its output removed.
+
+    dbt's ``return()`` hands back a dispatching macro's value without the newlines
+    of the macro body. Kept, they leave the placeholder on a line of its own, which
+    the clean-up in :func:`_render_jinja` reads as a CTE or a broken column.
+    """
+
+    def call(*args: object, **kwargs: object) -> str:
+        return str(macro(*args, **kwargs)).strip()
+
+    return call
 
 
 _SQL_COMMENT_RE = re.compile(r"/\*.*?\*/|--[^\n]*", re.DOTALL)
 _ONLY_MACRO_CALLS_RE = re.compile(r"__macro__|__undefined__|[\s;]")
+# A select list that is one macro call, e.g. `select {{ mitxonline_discount_columns() }} from ...`.
+_MACRO_SELECT_LIST_RE = re.compile(r"(?i)\bselect\s*/\* __jinja_macro__ \*/\s*from\b")
 
 
 def _is_only_macro_calls(rendered: str) -> bool:
@@ -445,7 +472,7 @@ def strip_jinja(sql: str, macro_sources: MacroSources | None = None) -> JinjaStr
     try:
         rendered, ref_names, source_names, ref_placeholder_map, source_placeholder_map = _render_jinja(sql)
         macros_expanded = False
-        if macro_sources is not None and _is_only_macro_calls(rendered):
+        if macro_sources is not None and (_is_only_macro_calls(rendered) or _MACRO_SELECT_LIST_RE.search(rendered)):
             try:
                 rendered, ref_names, source_names, ref_placeholder_map, source_placeholder_map = _render_jinja(
                     sql, macro_sources

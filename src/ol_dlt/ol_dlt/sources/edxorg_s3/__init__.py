@@ -26,13 +26,12 @@ from pathlib import Path
 from typing import Any
 
 import dlt
-import s3fs
 from dlt.common.storages.fsspec_filesystem import FileItem
 from dlt.sources import incremental
 from dlt.sources.filesystem import FileItemDict
 from dlt.sources.filesystem.helpers import fetch_arrow
 
-from ol_dlt import config
+from ol_dlt import config, s3
 from ol_dlt.file_metadata import FILE_METADATA_COLUMNS, add_file_metadata
 
 logger = logging.getLogger(__name__)
@@ -607,26 +606,12 @@ def edxorg_s3_source(
         # Match ONLY prod TSV files for this table; exclude edge staging files.
         file_glob = f"db_table/{table_name}/prod/**/*.tsv"
 
-        # Create an s3fs filesystem WITHOUT explicit credentials.
-        #
-        # dlt's AwsCredentials.to_session_credentials() snapshots the live IRSA
-        # RefreshableCredentials object as static strings and passes them to
-        # s3fs.S3FileSystem(key=..., secret=..., token=...). Once s3fs holds
-        # static strings there is no refresh path: when the STS token expires
-        # (~1h) every subsequent GetObject fails with ExpiredToken.
-        #
-        # By constructing S3FileSystem with no explicit key/secret/token we
-        # bypass dlt's credential snapshotting. aiobotocore then uses its own
-        # credential chain which, for IRSA pods, wraps the result in
-        # AioRefreshableCredentials that re-assume the role on expiry, so the
-        # pipeline can run indefinitely.
-        #
         # Do NOT pass extract_content=True: that reads the whole file into bytes
         # in one blocking request (can exceed a token lifetime for big tables),
         # and _local_copy would then copy those bytes back out of memory --
         # reinstating the whole-file-in-RAM read it exists to avoid. Leaving it
         # False lets item.open() stream chunk-by-chunk.
-        fs = s3fs.S3FileSystem()
+        fs = s3.filesystem()
 
         # edxorg_files owns the modification_date cursor and the per-batch
         # byte budget; only files the cursor has not covered are processed,

@@ -12,8 +12,7 @@ params:
   - user_edxorg_username
   - user_mitxonline_username
   - user_full_name
-  - user_micromasters_email
-  - user_mitxonline_email
+  - user_email
   - proctoredexamgrade_passing_grade
   - proctoredexamgrade_percentage_grade
   - proctoredexamgrade_created_on

@@ -376,6 +376,7 @@ unit_tests:
     rows:
     - user_pk: "NEW_USER_PK"
       email: "learner@example.com"
+      platform_email: "learner@example.com"
   - input: source('feedback_intermediate', 'feedback_redacted')
     rows:
     - source_slug: "zendesk"
@@ -480,6 +481,7 @@ unit_tests:
     rows:
     - user_pk: "USER_PK"
       email: "learner@example.com"
+      platform_email: "learner@example.com"
   - input: source('feedback_intermediate', 'feedback_redacted')
     rows:
     - source_slug: "zendesk"
@@ -558,6 +560,7 @@ unit_tests:
     rows:
     - user_pk: "USER_PK"
       email: "someone@example.com"
+      platform_email: "someone@example.com"
   - input: source('feedback_intermediate', 'feedback_redacted')
     rows:
     - source_slug: "learn_ai_tutor"
@@ -631,6 +634,7 @@ unit_tests:
     rows:
     - user_pk: "USER_PK"
       email: "someone@example.com"
+      platform_email: "someone@example.com"
   - input: source('feedback_intermediate', 'feedback_redacted')
     rows:
     - source_slug: "learn_ai_tutor"
@@ -699,6 +703,7 @@ unit_tests:
     rows:
     - user_pk: "USER_PK"
       email: "someone@example.com"
+      platform_email: "someone@example.com"
   - input: source('feedback_intermediate', 'feedback_redacted')
     rows: []
   - input: ref('dim_course_run')

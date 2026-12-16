@@ -12,6 +12,13 @@ including how the environment is deployed and operated, lives at
 | `demo.py` | Full tour: finding tables, both query styles, star-schema joins, reactive inputs, charts, and the traps. Read once, then raid for patterns. |
 | `README.md` | This file. |
 
+The platform keeps these files current: each time your server starts, any of
+them that differs from the version the platform ships is replaced, and one the
+platform stops shipping is removed. If you had changed one, your version is
+moved to `notebooks/template-backups/<date and time>/` first. Work in a copy
+(right-click > Duplicate in the file browser) or a notebook of your own. Those
+are never replaced, even if a later template shares the name.
+
 ## Signing in
 
 You sign in once, to JupyterHub. The warehouse is StarRocks, and the
@@ -41,11 +48,11 @@ Configured for you:
 |---|---|
 | `STARROCKS_HOST` | StarRocks frontend for this environment. `ol-notebook` connects to it. |
 | `STARROCKS_PORT` | Not set; `ol-notebook` defaults to `9030`. |
-| `STARROCKS_CATALOG` | The data lake catalog, e.g. `ol_data_lake_production`. `ol-notebook` doesn't read it; the templates use it to qualify table names. |
+| `STARROCKS_CATALOG` | The data lake catalog, e.g. `ol_governed_lake_production`. `ol-notebook` doesn't read it; the templates use it to qualify table names. |
 
 A StarRocks connection starts in `default_catalog`, not the lake, so every table
 name is `catalog.schema.table`. The templates build `dimensional` (e.g.
-`ol_data_lake_production.ol_warehouse_production_dimensional`) from
+`ol_governed_lake_production.ol_warehouse_production_dimensional`) from
 `STARROCKS_CATALOG`, so the same notebook runs in QA and production.
 
 If a query raises `WarehouseAccessError`, the message says which of two things
@@ -180,7 +187,9 @@ applies to what you put in a prompt too.
 ## Limits
 
 Standard is 2 CPU / 8 GB, Large is 4 CPU / 32 GB. Home is 5 GB and persists.
-Kernels are culled after 4 hours idle; there is no absolute session limit.
+After 4 hours idle your whole server is stopped, not only its kernels; there is
+no absolute session limit. Your home directory survives; anything only in memory
+doesn't.
 
 ## Troubleshooting
 
@@ -197,14 +206,30 @@ Kernels are culled after 4 hours idle; there is no absolute session limit.
 
 ## Sharing
 
-`marimo run --sandbox <file>.py` serves the notebook as an app with the code
-hidden. Export to self-contained HTML, or to `.ipynb` for a Jupyter
-collaborator. The notebook is a `.py` file, so it commits and code-reviews like
-source.
+**A link, for someone with a server here.** `~/shared_nb/` has one folder per
+user, and you can write only to yours (named from your username, e.g.
+`jdoe-mit-edu---1a2b3c4d`). Copy the notebook there and send
+`https://<this hub>/hub/user-redirect/marimo/?file=shared_nb/<your folder>/<notebook>.py`.
+It opens in the viewer's own server and runs as them.
 
-`--sandbox` is what builds the environment from the `/// script` header. Without
-it marimo runs in the base environment, which has none of the notebook
-packages.
+**A published app, for anyone with an MIT OL login.** Click **Publish** on the
+marimo editor tab's toolbar, right-click a `.py` file > **Publish notebook…**,
+or run `ol-notebook publish <file>.py --name <name>` in a terminal. The app is
+served at `https://apps.<this hub>/<name>/` with its code hidden, behind SSO.
+Publishing waits until it serves, up to a few minutes while it installs the
+`/// script` packages. Publishing again under the same app name updates it.
+
+- Queries in the app run as the viewer, with their StarRocks roles, so they may
+  see less than you do. The app's code runs with each viewer's token, so publish
+  only code you would run on a colleague's behalf.
+- Apps have no home directory: read data from the warehouse, not from files.
+- Up to ten apps each. Manage them at `/services/notebook-publisher/` on the
+  hub (status, logs, unpublish), or with `ol-notebook list`, `status`, `logs`
+  and `unpublish`.
+- Public apps (no login) aren't available yet.
+
+You can also export to self-contained HTML, or to `.ipynb` for a Jupyter
+collaborator.
 
 ## Versioning with GitHub
 

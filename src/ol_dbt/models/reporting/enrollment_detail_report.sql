@@ -1,16 +1,7 @@
 with enrollment as (
     select
         *
-        , case platform
-            when 'bootcamps' then '{{ var("bootcamps") }}'
-            when 'edxorg' then '{{ var("edxorg") }}'
-            when 'emeritus' then '{{ var("emeritus") }}'
-            when 'global_alumni' then '{{ var("global_alumni") }}'
-            when 'mitxonline' then '{{ var("mitxonline") }}'
-            when 'mitxpro' then '{{ var("mitxpro") }}'
-            when 'residential' then '{{ var("residential") }}'
-            else platform
-        end as platform_display
+        , {{ platform_display_name('platform') }} as platform_display
     from {{ ref('tfact_enrollment') }}
 )
 
@@ -28,7 +19,7 @@ with enrollment as (
     select * from {{ ref('tfact_certificate') }}
     where certificate_scope = 'course'
         and certificate_is_revoked = false
-        and is_current
+        and is_current = true
 )
 
 , grade as (
@@ -126,6 +117,7 @@ with enrollment as (
         , courserun_readable_id
         , user_email
         , redeemed_email
+        , order_type
     from combined__orders
     group by
         order_id
@@ -133,6 +125,7 @@ with enrollment as (
         , courserun_readable_id
         , user_email
         , redeemed_email
+        , order_type
 )
 
 , combined_enrollment_detail as (
@@ -183,21 +176,8 @@ select
     , f_certificate.certificate_created_on as courseruncertificate_created_on
     , f_certificate.certificate_issued_on as courseruncertificate_issued_on
     , case when f_certificate.certificate_issued_on is not null then true else false end as courseruncertificate_is_earned
-    , case enrollment.platform
-        when 'mitxonline' then
-            case when f_certificate.certificate_uuid is not null
-            then concat('{{ var("mitlearn_url") }}', '/certificate/course/', f_certificate.certificate_uuid)
-            else null end
-        when 'mitxpro' then
-            case when f_certificate.certificate_uuid is not null
-            then concat('https://xpro.mit.edu/certificate/', f_certificate.certificate_uuid)
-            else null end
-        when 'bootcamps' then
-            case when f_certificate.certificate_uuid is not null
-            then concat('https://bootcamps.mit.edu/certificate/', f_certificate.certificate_uuid)
-            else null end
-        else null
-    end as courseruncertificate_url
+    , {{ certificate_url('enrollment.platform', 'f_certificate.certificate_uuid') }}
+        as courseruncertificate_url
     , grade.grade_value as courserungrade_grade
     , grade.is_passing as courserungrade_is_passing
     , organization.organization_key
@@ -212,7 +192,9 @@ select
         when 'edxorg' then d_user.user_edxorg_username
         else null
       end as user_username
-    , d_user.email as user_email
+    -- The platform email, which the enrollment and order were made with and which the
+    -- joins below match on, not the Keycloak email.
+    , d_user.platform_email as user_email
     , course_passed_counts.num_of_course_passed
     , discount.discount_code as coupon_code
     , discount_names.discount_name as coupon_name
@@ -226,11 +208,16 @@ select
     , payment.transaction_amount as receipt_payment_amount
     , payment_method.payment_method_name as receipt_payment_method
     , payment.transaction_created_on as receipt_payment_timestamp
-    , d_user_payer.email as receipt_payer_email
+    , d_user_payer.platform_email as receipt_payer_email
     , f_order.line_price as unit_price
     , program.program_name
     , discount_type.discount_type_name
     , order_emails.redeemed_email
+    , case when order_emails.order_type = 'B2B' then true
+        when contract.b2b_contract_is_active = true then true
+        else null
+        end
+    as b2b_indicator
     , if(
         enrollment.platform = 'mitxonline'
         , concat('https://mitxonline.mit.edu/orders/receipt/', cast(f_order.order_id as varchar))
@@ -284,12 +271,12 @@ left join enrollment_upgrades
     and enrollment.platform_display = enrollment_upgrades.platform
     and coalesce(f_order.deferred_from_courserun_readable_id, course_run.courserun_readable_id)
         = enrollment_upgrades.courserun_readable_id
-    and d_user.email = enrollment_upgrades.user_email
+    and d_user.platform_email = enrollment_upgrades.user_email
 left join order_emails
     on f_order.order_id = order_emails.order_id
     and enrollment.platform_display = order_emails.platform
     and coalesce(f_order.deferred_from_courserun_readable_id, course_run.courserun_readable_id)
         = order_emails.courserun_readable_id
-    and d_user.email = order_emails.user_email
+    and d_user.platform_email = order_emails.user_email
 left join course_passed_counts
-    on d_user.email = course_passed_counts.user_email
+    on d_user.platform_email = course_passed_counts.user_email

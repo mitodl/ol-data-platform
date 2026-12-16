@@ -1,6 +1,6 @@
 -- Grain: one row per (platform, user, course run, day) with any tracked course activity.
 -- Keyed on user_fk, which organization_administration_report cannot offer: it groups
--- by dim_user.email, a coalesce across a person's accounts that moves when they edit
+-- by dim_user.platform_email, a coalesce across a person's accounts that moves when they edit
 -- it. Rebuilt in full (the dimensional default) rather than incremental because
 -- user_pk can still re-key, and an incremental table would keep old days under the
 -- stale key.
@@ -10,7 +10,7 @@
 -- timestamp-with-timezone by the session zone: 15.2M of tfact_discussion_events' 17.5M
 -- rows carry a local offset rather than Z, and 2.9M of them fall on a different day
 -- under UTC.
--- Metric definitions follow organization_administration_report, except where noted.
+-- Each counter is a metric in metrics/; organization_administration_report reads them.
 with video_days as (
     select
         platform
@@ -29,7 +29,6 @@ with video_days as (
 )
 
 -- problem_check only: showanswer is viewing a solution, not attempting the problem.
--- The report's problems_count counts both.
 , problem_days as (
     select
         platform
@@ -82,7 +81,7 @@ with video_days as (
 -- Open edX chatbot events only, which all come from MITx Online's Open edX (see
 -- tfact_chatbot_events). Canvas course ids are not Open edX course runs. A submit is
 -- one interaction per (session, block); the coalesce keeps submits with no block_id,
--- which the report's `session_id || block_id` turns into null and drops.
+-- which `session_id || block_id` would turn into null and drop.
 , chatbot_days as (
     select
         'mitxonline' as platform

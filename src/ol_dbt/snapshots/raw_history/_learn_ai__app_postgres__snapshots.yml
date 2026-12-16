@@ -1,7 +1,8 @@
 ---
 # GENERATED FILE - DO NOT EDIT.
 # Regenerate with `ol-dbt inventory history --write`; CI fails if this file and
-# ingestion/inventory/units/learn_ai__app_postgres.yml disagree.
+# ingestion/inventory/units/learn_ai__app_postgres.yml disagree, or the
+# columns of a raw table's dbt source YAML changed.
 version: 2
 snapshots:
 - name: snapshot_raw__learn_ai__app__postgres__ai_chatbots_chatresponserating
@@ -25,6 +26,15 @@ snapshots:
   - name: checkpoint_id
     description: >-
       primary key of the learn_ai/app_postgres ai_chatbots_chatresponserating record.
+  - name: rating
+    description: >-
+      user rating for the chatbot response. E.g., like, dislike, '' for no rating.
+  - name: rating_reason
+    description: user provided reason for the rating.
+  - name: created_at
+    description: date and time when the rating was created.
+  - name: updated_at
+    description: date and time when the rating was last updated.
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).

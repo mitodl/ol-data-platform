@@ -25,6 +25,7 @@ from jsonschema import Draft202012Validator
 
 from ol_dbt_cli.lib import git_utils
 from ol_dbt_cli.lib.validation import Severity, ValidationReport
+from ol_dbt_cli.lib.yaml_load import load_yaml
 
 CHECK = "inventory"
 REMOVAL_CHECK = "inventory_removal"
@@ -45,6 +46,10 @@ INGEST_STRATEGY = "ingest"
 LOCAL_INGEST_STRATEGY = INGEST_STRATEGY
 AIRBYTE_LOADER = "airbyte"
 DLT_LOADER = "dlt"
+# `dlt.staging`: build the unit's staging after each load (lakehouse
+# dlt_staging_automation_sensor) instead of once a day.
+DLT_STAGING_AFTER_LOAD = "after_load"
+HOURS_PER_DAY = 24
 DAGSTER_LOADER = "dagster"
 
 # The raw-metadata column a staging model can order by to pick the newest copy
@@ -138,7 +143,7 @@ def load_vocabulary(inventory_dir: Path) -> Vocabulary:
     if not path.exists():
         msg = f"No vocabulary at {path}"
         raise FileNotFoundError(msg)
-    raw = yaml.safe_load(path.read_text()) or {}
+    raw = load_yaml(path.read_text()) or {}
     return Vocabulary(
         deployments=set(raw.get("deployments") or []),
         layers=set(raw.get("layers") or []),
@@ -152,7 +157,7 @@ def load_units(inventory_dir: Path) -> list[Unit]:
         return []
     units = []
     for path in sorted(units_dir.glob("*.yml")):
-        parsed = yaml.safe_load(path.read_text())
+        parsed = load_yaml(path.read_text())
         units.append(Unit(path=path, data=parsed if isinstance(parsed, dict) else {}))
     return units
 
@@ -278,6 +283,39 @@ def _check_loader_block(unit: Unit, report: ValidationReport) -> None:
                 unit.key,
                 f"loader is {loader!r} but there is no `{name}:` block",
             )
+
+
+def _check_staging_cadence(unit: Unit, report: ValidationReport) -> None:
+    """Require after-load staging of a dlt-built unit Airbyte syncs more often than daily.
+
+    Once a unit is ``loader: dlt``, nothing builds its staging but
+    ``non_airbyte_staging_daily`` (once a day) unless ``dlt.staging:
+    after_load`` hands it to lakehouse's dlt_staging_automation_sensor. The
+    cutover change removes the ``airbyte:`` block that records the sync
+    interval, so the setting has to be in place while the interval is still
+    here to check it against.
+    """
+    dlt = unit.data.get("dlt")
+    if not isinstance(dlt, dict) or dlt.get("staging") == DLT_STAGING_AFTER_LOAD:
+        return
+    # A paused connection counts: its interval is the cadence the unit returns
+    # to, and step 1 of the cutover recipe pauses every connection before the
+    # change that removes the block.
+    faster = sorted(
+        connection["name"]
+        for connection in unit.connections
+        if connection.get("environment", DEFAULT_ENVIRONMENT) == "production"
+        and isinstance(connection.get("sync_interval_hours"), int)
+        and connection["sync_interval_hours"] < HOURS_PER_DAY
+    )
+    if faster:
+        report.add(
+            CHECK,
+            Severity.ERROR,
+            unit.key,
+            f"production syncs more often than daily ({', '.join(faster)}) but `dlt.staging` is not "
+            f"`{DLT_STAGING_AFTER_LOAD}`, so its staging would drop to daily at the dlt cutover",
+        )
 
 
 def local_ingest_sources(units: list[Unit]) -> dict[str, str]:
@@ -523,16 +561,19 @@ def _check_cross_unit(units: list[Unit], report: ValidationReport) -> None:
 
 def _check_history(unit: Unit, report: ValidationReport) -> None:
     """Check the raw history settings the snapshot generator reads (§11)."""
-    in_scope = [table for table in unit.tables if history_in_scope(table)]
-    if in_scope and history_absence(unit) is None:
+    undeclared = [
+        table for table in unit.tables if history_in_scope(table) and "absence" not in (table.get("history") or {})
+    ]
+    if undeclared and history_absence(unit) is None:
         report.add(
             CHECK,
             Severity.ERROR,
             unit.key,
-            f"{len(in_scope)} table(s) are in history scope but the unit states no history.absence",
+            f"{len(undeclared)} table(s) are in history scope but neither they nor the unit "
+            "state a history.absence (the unit states no history.absence)",
             "Only a database unit defaults to `deleted`. Say whether a record that stops "
             "appearing in this source was deleted (`deleted`) or only aged out of what the "
-            "source returns (`aged_out`).",
+            "source returns (`aged_out`), on the unit or on each table.",
         )
 
     names = {str(table.get("name")) for table in unit.tables}
@@ -618,6 +659,7 @@ def validate_inventory(inventory_dir: Path, report: ValidationReport) -> list[Un
         _check_vocabulary(unit, vocabulary, report)
         _check_strategies(unit, report)
         _check_loader_block(unit, report)
+        _check_staging_cadence(unit, report)
         _check_tables(unit, report)
         _check_mirror(unit, report)
         _check_connections(unit, report)
@@ -777,7 +819,7 @@ def load_retired(inventory_dir: Path) -> list[dict[str, Any]]:
     path = inventory_dir / RETIRED_FILENAME
     if not path.exists():
         return []
-    raw = yaml.safe_load(path.read_text())
+    raw = load_yaml(path.read_text())
     if not isinstance(raw, dict):
         return []
     entries = raw.get("retired")
@@ -819,7 +861,7 @@ def _check_retired(inventory_dir: Path, units: list[Unit], report: ValidationRep
     if not path.exists():
         return
     schema_path = inventory_dir / RETIRED_SCHEMA_PATH
-    raw = yaml.safe_load(path.read_text())
+    raw = load_yaml(path.read_text())
     validator = Draft202012Validator(json.loads(schema_path.read_text()))
     for error in sorted(
         validator.iter_errors(raw),
@@ -874,7 +916,7 @@ def load_snapshot_at_ref(inventory_dir: Path, ref: str, repo_root: Path | None =
         if content is None:
             continue
         try:
-            parsed = yaml.safe_load(content)
+            parsed = load_yaml(content)
         except yaml.YAMLError:
             continue
         units.append(Unit(path=path, data=parsed if isinstance(parsed, dict) else {}))
@@ -883,7 +925,7 @@ def load_snapshot_at_ref(inventory_dir: Path, ref: str, repo_root: Path | None =
     content = git_utils.get_file_at_ref(inventory_dir / RETIRED_FILENAME, ref, repo_root)
     if content:
         try:
-            raw = yaml.safe_load(content)
+            raw = load_yaml(content)
         except yaml.YAMLError:
             raw = None
         if isinstance(raw, dict) and isinstance(raw.get("retired"), list):
@@ -1390,6 +1432,10 @@ def reconcile_warehouse(
     """
     owners = tables_by_raw_name(units)
     keysets = keyset_raw_tables(units)
+    # Glue stores table names lowercased, while some inventory names (salesforce)
+    # are mixed case, so each warehouse name is read back in the inventory's spelling.
+    spelling = {name.lower(): name for name in set(owners) | frozen | retired | keysets}
+    warehouse_tables = {spelling.get(name.lower(), name) for name in warehouse_tables}
     result = reconcile_tables(set(owners), warehouse_tables - frozen - keysets)
 
     for raw_table in sorted(frozen - warehouse_tables):

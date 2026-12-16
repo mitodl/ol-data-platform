@@ -13,12 +13,21 @@ replica credential.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
 DEFAULT_GLUE_DATABASE = "ol_warehouse_production_raw"
+
+
+@dataclass(frozen=True)
+class CatalogEntry:
+    """A table's Glue entry: where its Iceberg table lives and its current metadata file."""
+
+    location: str
+    metadata_location: str
 
 
 def columns_by_table(
@@ -66,3 +75,43 @@ def column_types_by_table(
                 storage = table.get("StorageDescriptor") or {}
                 out[table["Name"]] = {column["Name"]: column.get("Type", "") for column in storage.get("Columns", [])}
     return out
+
+
+def catalog_entries(database: str, tables: Iterable[str], *, region: str = "us-east-1") -> dict[str, CatalogEntry]:
+    """Return the Glue entries of the named tables that exist in a database.
+
+    :param database: The Glue database.
+    :param tables: The table names to look up.
+    :param region: The AWS region.
+    :returns: Each existing table's location and Iceberg metadata location, by name.
+        A name with no entry is left out.
+    :rtype: dict[str, CatalogEntry]
+    """
+    import boto3  # noqa: PLC0415
+
+    client = boto3.client("glue", region_name=region)
+    out: dict[str, CatalogEntry] = {}
+    for name in tables:
+        try:
+            table = client.get_table(DatabaseName=database, Name=name)["Table"]
+        except client.exceptions.EntityNotFoundException:
+            continue
+        out[name] = CatalogEntry(
+            location=table["StorageDescriptor"]["Location"],
+            metadata_location=table["Parameters"]["metadata_location"],
+        )
+    return out
+
+
+def delete_catalog_entries(database: str, tables: Iterable[str], *, region: str = "us-east-1") -> None:
+    """Remove tables' Glue entries. Their Iceberg metadata and data files stay in S3.
+
+    :param database: The Glue database.
+    :param tables: The table names to remove.
+    :param region: The AWS region.
+    """
+    import boto3  # noqa: PLC0415
+
+    client = boto3.client("glue", region_name=region)
+    for name in tables:
+        client.delete_table(DatabaseName=database, Name=name)

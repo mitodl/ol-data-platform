@@ -10,10 +10,10 @@ metric:
     is forum activity, not participation. MITx Online, xPRO, Residential and
     edX.org.
 
-    No view publishes it yet. organization_administration_report counts the
-    same events internally (keyed on email and cast(event_timestamp as date))
-    to set active_count, and does not publish the count. Counts of posts
-    (edx.forum.%.created events, or distinct post_id) are a different measure.
+    No view publishes it yet. A day with discussion events counts toward
+    organization_administration_report's active_count through the daily fact.
+    Counts of posts (edx.forum.%.created events, or distinct post_id) are a
+    different measure.
   metricType: COUNT
   unitOfMeasurement: EVENTS
   granularity: DAY

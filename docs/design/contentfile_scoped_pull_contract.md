@@ -179,17 +179,30 @@ Both fields are needed: `run_id` alone is not unique across sources (Open edX ru
 course/run pairs can collide), so the warehouse view must expose `etl_source` alongside the scope
 key for the receiver to filter on (see §9).
 
-**"Unpublish" keeps each source's current semantics.** They are not uniform today:
-- Sources in `RESOURCE_FILE_ETL_SOURCES` (`learning_resources/etl/constants.py:121`: `mit_edx`,
-  `ocw`, `mitxonline`, `xpro`) soft-delete (`published=False`), and
-  `cleanup_deleted_content_files` reaps them after `CONTENT_FILE_RETENTION_DAYS`.
-- Canvas hard-deletes (`learning_resources/etl/canvas.py:262-267`) and is excluded from that
-  cleanup (`learning_resources/tasks.py:1018`), so a Canvas soft-delete would never be reaped.
+**"Unpublish" is the same soft delete for every source.** A removed file is set
+`published=False` by `load_content_files`'s prune, Canvas included: the legacy Canvas path
+(`sync_canvas_archive` in `learning_resources/etl/canvas.py`) calls `load_content_files` like the
+other sources and never hard-deletes a `ContentFile` (its tutor problem files, a separate model,
+are replaced outright by `load_problem_files`). The sources differ in what reaps those rows:
+- `cleanup_deleted_content_files` deletes unpublished files after `CONTENT_FILE_RETENTION_DAYS`
+  for the sources in `RESOURCE_FILE_ETL_SOURCES` (`learning_resources/etl/constants.py`: `ocw`,
+  `mitxonline`, `xpro`). `mit_edx` left that list when mit-learn #4193 retired its ingestion
+  (2026-10-30), so nothing reaps an unpublished `mit_edx` file either.
+- Canvas is not in that list, so on mit-learn main nothing reaps an unpublished Canvas file.
+  mit-learn #4416 adds Canvas to the cleanup only while the warehouse owns both `canvas`/`course`
+  and `canvas`/`content_file` (`cleanup_content_file_etl_sources` in
+  `learning_resources/tasks.py`). Under the legacy pipeline the rows stay, because
+  `run_for_canvas_archive` reloads a run whose files are all unpublished, and reaping them would
+  leave that run empty until its archive changes.
 
-The scoped prune branches on source to match: soft-delete for `RESOURCE_FILE_ETL_SOURCES`,
-`bulk_resources_unpublished_actions` + hard delete for Canvas. Moving Canvas onto soft-delete
-would mean adding it to `RESOURCE_FILE_ETL_SOURCES`, which also gates search indexing
-(`learning_resources_search/tasks.py:669,1098`), so that is out of scope for this migration.
+The scoped prune therefore needs no per-source branch: it unpublishes, and the cleanup above decides
+when the row goes. `RESOURCE_FILE_ETL_SOURCES` also scopes search reindexing (it is the base of
+`REINDEX_CONTENT_FILE_ETL_SOURCES`, read by `learning_resources_search/tasks.py`), which is why #4416
+adds Canvas to the cleanup with its own function and leaves that list alone.
+
+_Corrected 2026-12-02:_ an earlier version of this section said Canvas hard-deletes its files and
+had the prune hard-delete them too. Neither mit-learn main nor #4416 does that. It also listed
+`mit_edx` in `RESOURCE_FILE_ETL_SOURCES`, which mit-learn #4193 removed.
 
 This is the full-sync hazard of any pull that prunes what it did not read, at the
 granularity of one course, and it needs a guard.
@@ -205,8 +218,8 @@ did read). The task never aborts the pull outright on a count mismatch. This is 
 direction on purpose — the alternative (tolerating a small gap) risks unpublishing files that
 still exist but weren't visible yet in the read, which is exactly the podcast-migration failure
 mode above; the cost of being strict is that pruning stalls on any catalog-timing hiccup rather
-than clean-deleting the same run, so a lingering-stale-file backlog needs some other cleanup path
-(not designed here) rather than relying on this guard to eventually catch up.
+than unpublishing the same run's missing files, so a lingering-stale-file backlog needs some other
+cleanup path (not designed here) rather than relying on this guard to eventually catch up.
 
 **Still open:** a course legitimately going to zero files has no explicit override path — as
 written, the strict-mismatch guard above also blocks that case (0 read vs. non-zero
@@ -249,6 +262,23 @@ That is course-level and orthogonal to extracted-file sync, so **it is out of sc
 where it is.** Per-file removal within a still-live course is handled by §4's scoped prune, not by
 a delete webhook.
 
+The handler runs as the legacy pipeline: it returns without writing unless legacy owns the
+source's `course`, so once a source's `course` flips it does nothing for that source, Canvas
+included. That costs nothing known today, because nothing sends it:
+- A GitHub code search of the mitodl org for `content_files/delete` (2026-12-02) finds mit-learn's
+  route and OpenAPI diff ignore list, a generated client in `load-testing`, and this document.
+- Production APISIX access logs (`{namespace="operations", container="apisix"}`) have one request
+  to the path from 2026-11-02 to 2026-12-02: a `curl` POST from outside on 2026-11-13 with no
+  valid signature, refused with a 403. The same logs have 83 requests to `content_files/` in the
+  last day of that window, so the path would show if anything called it.
+
+The endpoint came with mit-learn #2374 (hq#7810), which also scheduled `sync_canvas_courses`
+weekly. That sweep unpublishes Canvas courses whose archives are gone. After the flip,
+`SyncCanvasContentFilesTask`'s daily sweep unpublishes a course that
+`integrations__learn__canvas_courses` no longer lists. Neither deletes the course the way the
+webhook would (`resource_delete_actions`): an unpublished course and its files stay in the
+database.
+
 ## 7. Coexistence and retirement
 
 Both paths run simultaneously; each sender moves independently.
@@ -259,7 +289,8 @@ Both paths run simultaneously; each sender moves independently.
 3. Once all four (openedx, edxorg, canvas, **and** OCW — see §8) are on the new path, delete
    `ContentFileWebhookView`, `process_create_content_file_request`, the `ETLSource.canvas` branch,
    and `notify_course_export`.
-4. `content_files/delete/` survives that retirement (§6).
+4. `content_files/delete/` survives that retirement (§6), though it writes nothing for a source
+   whose `course` the warehouse owns.
 
 Because Canvas migrates, the `ETLSource.canvas` branch in the current handler is transitional, not
 permanent.
@@ -325,7 +356,8 @@ the courses published since its last tick. It ships stopped. The reasons:
 
 How a scoped load behaves (`ocw_content_source(courses=[...])`):
 
-- It reads a named course only when its digest changed (`force=True` reads it regardless). The
+- It reads a named course only when its digest changed (`force={...}` reads the courses it names regardless, once
+  each; the `ol/force_reread: true` run tag sets it to the run's partitions). The
   rows it writes carry the new digest, so the sweep, which reads the same rows, skips it.
 - It never unpublishes. A named course gone from the bucket, or whose prefix has no `data.json`,
   is skipped: it does not mark the prefix empty, does not count toward the 10% limit, and runs on

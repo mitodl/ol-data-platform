@@ -38,11 +38,10 @@ from typing import Any
 
 import dlt
 import pyarrow as pa
-import s3fs
 from dlt.sources.filesystem import FileItemDict
 from pyarrow import csv
 
-from ol_dlt import config
+from ol_dlt import config, s3
 from ol_dlt.file_metadata import FILE_METADATA_COLUMNS, add_file_metadata
 from ol_dlt.sources.edxorg_s3 import edxorg_files
 
@@ -178,12 +177,10 @@ def edxorg_program_reports_source(
         profile's.
     :param budget_bytes: How much report CSV one load may cover.
     """
-    # No explicit credentials, so s3fs refreshes IRSA credentials itself (see
-    # ol_dlt.sources.edxorg_s3 for why dlt's own credentials expire mid-run).
     files = edxorg_files(
         bucket_url=bucket_url,
         file_globs=[FILE_GLOB],
-        credentials=s3fs.S3FileSystem(),
+        credentials=s3.filesystem(),
         budget_bytes=budget_bytes,
     )
     yield (

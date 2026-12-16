@@ -1,7 +1,8 @@
 ---
 # GENERATED FILE - DO NOT EDIT.
 # Regenerate with `ol-dbt inventory history --write`; CI fails if this file and
-# ingestion/inventory/units/mitxonline__app_postgres.yml disagree.
+# ingestion/inventory/units/mitxonline__app_postgres.yml disagree, or the
+# columns of a raw table's dbt source YAML changed.
 version: 2
 snapshots:
 - name: snapshot_raw__mitxonline__app__postgres__b2b_contractpage
@@ -18,10 +19,42 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: >-
       primary key of the mitxonline/app_postgres b2b_contractpage record.
+  - name: name
+    description: name of the contract
+  - name: active
+    description: whether the contract is active or not. Date rules still apply.
+  - name: description
+    description: description of the contract
+  - name: contract_start
+    description: the start date of the contract
+  - name: contract_end
+    description: the end date of the contract
+  - name: max_learners
+    description: >-
+      The maximum number of learners allowed under this contract, zero or blank for
+      unlimited.
+  - name: organization_id
+    description: >-
+      foreign key to b2b_organizationpage. Organization that owns this contract.
+  - name: enrollment_fixed_price
+    description: >-
+      fixed price for enrollment under this contract. Zero or blank for free enrollments.
+  - name: membership_type
+    description: >-
+      the method to use to manage membership in the contract. Values are 'managed'
+      or 'code'.
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -51,10 +84,26 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres b2b_contractprogramitem record.
+  - name: sort_order
+    description: >-
+      position of the program within the contract's list, starting at 0. Null when
+      the row was never ordered.
+  - name: contract_id
+    description: foreign key to b2b_contractpage (page_ptr_id)
+  - name: program_id
+    description: foreign key to courses_program
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -84,10 +133,28 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: >-
       primary key of the mitxonline/app_postgres b2b_organizationpage record.
+  - name: logo
+    description: logo image of the organization
+  - name: name
+    description: name of the organization
+  - name: org_key
+    description: short key used for the organization. e.g. demo, Eme502
+  - name: description
+    description: description of the organization
+  - name: sso_organization_id
+    description: the UUID for the organization in the SSO provider
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -109,23 +176,42 @@ snapshots:
     table b2b_userb2bcontract): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__mitxonline__app__postgres__b2b_userb2bcontract__keyset) has been
-    read; until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__b2b_userb2bcontract__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres b2b_userb2bcontract record.
+  - name: user_id
+    description: foreign key to users_user
+  - name: contract_page_id
+    description: foreign key to b2b_contractpage (page_ptr_id)
+  - name: consented_to_data_sharing
+    description: >-
+      the learner's decision to share their course data with the contract's organization.
+      Null when the learner has not been asked or has not answered, true when they
+      consented, false when they declined or withdrew.
+  - name: consent_modified_at
+    description: >-
+      when consented_to_data_sharing was last set. Null when it never has been.
+  - name: created_on
+    description: timestamp when the membership was created
+  - name: updated_on
+    description: timestamp when the membership was last saved
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -155,10 +241,30 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres b2b_userorganization record.
+  - name: user_id
+    description: foreign key to users_user
+  - name: organization_id
+    description: foreign key to b2b_organizationpage (page_ptr_id)
+  - name: keep_until_seen
+    description: >-
+      if true, the user is retained in the organization until their SSO data is next
+      observed
+  - name: is_manager
+    description: >-
+      if true, the user is a manager of this organization and can access organization
+      dashboard features
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -188,10 +294,69 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: >-
       primary key of the mitxonline/app_postgres cms_coursepage record.
+  - name: course_id
+    description: int, foreign key to courses_course
+  - name: description
+    description: text, the description shown on the home page and product page.
+  - name: length
+    description: >-
+      str, a short description indicating how long it takes to complete (e.g. '4 weeks').
+  - name: effort
+    description: >-
+      str, a short description indicating how much effort is required (e.g. 1-3 hours
+      per week).
+  - name: price
+    description: json string, specify the product price details.
+  - name: prerequisites
+    description: >-
+      text, a short description indicating prerequisites of this course.
+  - name: faq_url
+    description: str, URL a relevant FAQ page or entry for the course.
+  - name: about
+    description: text, details about this course.
+  - name: what_you_learn
+    description: text, what you will learn from this course.
+  - name: feature_image_id
+    description: >-
+      int, reference to wagtailimages_image. Image that will be used where the course
+      is featured or linked.
+  - name: video_url
+    description: >-
+      str, URL to the video to be displayed for this course. It can be an HLS or Youtube
+      video URL.
+  - name: faculty_section_title
+    description: >-
+      str, the title text to display in the faculty cards section of the product page.
+  - name: min_weeks
+    description: int, shortest length in weeks
+  - name: max_weeks
+    description: int, longest length in weeks
+  - name: min_weekly_hours
+    description: str, least weekly hours
+  - name: max_weekly_hours
+    description: str, most weekly hours
+  - name: min_price
+    description: numeric, lowest certificate price in USD
+  - name: max_price
+    description: numeric, highest certificate price in USD
+  - name: include_in_learn_catalog
+    description: boolean, whether the page is included in the MIT Learn catalog
+  - name: ingest_content_files_for_ai
+    description: >-
+      boolean, whether MIT Learn ingests the course's content files regardless of
+      the catalog flag
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -221,10 +386,22 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres cms_coursepage_topics record.
+  - name: coursepage_id
+    description: int, foreign key to cms_coursepage
+  - name: coursetopic_id
+    description: int, foreign key to courses_coursetopic
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -254,10 +431,30 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: >-
       primary key of the mitxonline/app_postgres cms_instructorpage record.
+  - name: instructor_name
+    description: str, the name of the instructor.
+  - name: instructor_title
+    description: str, the instructor's title (academic or otherwise).
+  - name: instructor_bio_short
+    description: str, a short biography of the instructor.
+  - name: instructor_bio_long
+    description: str, a longer biography of the instructor.
+  - name: feature_image_id
+    description: >-
+      int, reference to wagtailimages_image. Image is used where the instructor is
+      featured or linked.
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -287,10 +484,23 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres cms_instructorpagelink record.
+  - name: page_id
+    description: int, foreign key to wagtail_page referring to the course page
+  - name: linked_instructor_page_id
+    description: >-
+      int, foreign key to wagtail_page referring to the linked instructor page
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -320,10 +530,29 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres cms_productpagefaq record.
+  - name: page_id
+    description: >-
+      int, foreign key to wagtailcore_page referring to the course or program page
+  - name: question
+    description: str, the question
+  - name: answer
+    description: str, the answer, as Wagtail rich text (stored HTML)
+  - name: sort_order
+    description: >-
+      int, the question's position on the page, from 0. Wagtail's Orderable sets it
+      when an editor saves the page.
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -353,10 +582,65 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: >-
       primary key of the mitxonline/app_postgres cms_programpage record.
+  - name: program_id
+    description: int, foreign key to courses_program
+  - name: description
+    description: text, the description shown on the home page and product page.
+  - name: length
+    description: >-
+      str, a short description indicating how long it takes to complete (e.g. '4 weeks').
+  - name: effort
+    description: >-
+      str, a short description indicating how much effort is required (e.g. 1-3 hours
+      per week).
+  - name: price
+    description: json string, specify the product price details.
+  - name: prerequisites
+    description: >-
+      text, a short description indicating prerequisites of this program.
+  - name: faq_url
+    description: str, URL a relevant FAQ page or entry for the program.
+  - name: about
+    description: text, details about this program.
+  - name: what_you_learn
+    description: text, what you will learn from this program.
+  - name: feature_image_id
+    description: >-
+      int, reference to wagtailimages_image. Image that will be used where the course
+      is featured or linked.
+  - name: video_url
+    description: >-
+      str, URL to the video to be displayed for this program. It can be an HLS or
+      Youtube video URL.
+  - name: faculty_section_title
+    description: >-
+      str, the title text to display in the faculty cards section of the product page.
+  - name: min_weeks
+    description: int, shortest length in weeks
+  - name: max_weeks
+    description: int, longest length in weeks
+  - name: min_weekly_hours
+    description: str, least weekly hours
+  - name: max_weekly_hours
+    description: str, most weekly hours
+  - name: min_price
+    description: numeric, lowest certificate price in USD
+  - name: max_price
+    description: numeric, highest certificate price in USD
+  - name: include_in_learn_catalog
+    description: boolean, whether the page is included in the MIT Learn catalog
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -386,10 +670,30 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: >-
       primary key of the mitxonline/app_postgres cms_signatorypage record.
+  - name: name
+    description: the name of the signatory
+  - name: title_1
+    description: primary title of the signatory
+  - name: title_2
+    description: second title of the signatory
+  - name: title_3
+    description: third title of the signatory
+  - name: organization
+    description: the organization of the signatory
+  - name: signature_image_id
+    description: foreign key to wagtailimages_image for the signature image
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -411,23 +715,36 @@ snapshots:
     table courses_blockedcountry): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__mitxonline__app__postgres__courses_blockedcountry__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__courses_blockedcountry__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres courses_blockedcountry record.
+  - name: country
+    description: str, two-letter code of the blocked country for a course
+  - name: course_id
+    description: int, foreign key to courses_course representing a single course
+  - name: created_on
+    description: >-
+      timestamp, specifying when a blocked country record was initially created
+  - name: updated_on
+    description: >-
+      timestamp, specifying when a blocked country record was most recently updated
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -457,10 +774,30 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres courses_course record.
+  - name: live
+    description: >-
+      boolean, indicating whether the course is available to users on MITx Online
+      website
+  - name: title
+    description: str, title of the course
+  - name: readable_id
+    description: str, Open edX ID formatted as course-v1:{org}+{course code}
+  - name: created_on
+    description: timestamp, specifying when a course was initially created
+  - name: updated_on
+    description: timestamp, specifying when a course was most recently updated
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -490,10 +827,22 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres courses_course_departments record.
+  - name: course_id
+    description: int, foreign key to courses_course
+  - name: department_id
+    description: int, foreign key to courses_department
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -523,10 +872,79 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres courses_courserun record.
+  - name: live
+    description: >-
+      boolean, indicating whether the course run is available to users on MITx Online
+      website
+  - name: title
+    description: str, title of the course run
+  - name: run_tag
+    description: str, string that identifies a single run in a course E.g. 1T2022
+  - name: course_id
+    description: >-
+      int, foreign key to courses_course representing a single MITx Online course
+  - name: courseware_id
+    description: >-
+      str, Open edX Course ID formatted as course-v1:{org}+{course code}+{run_tag}
+  - name: has_courseware_url
+    description: >-
+      boolean, whether this course run should expose a courseware URL.Set to False
+      for test/placeholder runs
+  - name: is_self_paced
+    description: >-
+      boolean, indicating whether users can take this course at their own pace and
+      earn certificate at any time
+  - name: end_date
+    description: timestamp, specifying when the course ends
+  - name: start_date
+    description: timestamp, specifying when the course begins
+  - name: enrollment_start
+    description: timestamp, specifying when enrollment starts
+  - name: enrollment_end
+    description: timestamp, specifying when enrollment ends
+  - name: expiration_date
+    description: >-
+      timestamp, specifying the date time beyond which users should not see link to
+      this course run on their dashboard
+  - name: upgrade_deadline
+    description: >-
+      timestamp, specifying the date time beyond which users can not enroll in paid
+      course mode
+  - name: created_on
+    description: timestamp, specifying when a course run was initially created
+  - name: updated_on
+    description: >-
+      timestamp, specifying when a course run was most recently updated
+  - name: b2b_only
+    description: boolean, whether it is offered only under a B2B contract
+  - name: is_source_run
+    description: >-
+      boolean, whether the run is the source other runs of the course are cloned from
+  - name: language
+    description: str, language code of the run, e.g. en or es_419
+  - name: is_primary_language
+    description: >-
+      boolean, whether the run is the primary-language run among those sharing its
+      run tag
+  - name: variant_length
+    description: >-
+      str, length code of the run's variant. Blank is the full length course, S is
+      short
+  - name: variant_industry
+    description: >-
+      str, industry code of the run's variant. Blank is the original course
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -548,23 +966,30 @@ snapshots:
     table courses_courserun_b2b_contracts): one row per version of each record, with
     every source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__mitxonline__app__postgres__courses_courserun_b2b_contracts__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__courses_courserun_b2b_contracts__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres courses_courserun_b2b_contracts record.
+  - name: courserun_id
+    description: int, foreign key to courses_courserun
+  - name: contractpage_id
+    description: int, foreign key to b2b_contractpage (page_ptr_id)
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -594,11 +1019,23 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres courses_courserun_enrollment_modes
       record.
+  - name: courserun_id
+    description: int, foreign key to courses_courserun
+  - name: enrollmentmode_id
+    description: int, foreign key to courses_enrollmentmode
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -620,23 +1057,47 @@ snapshots:
     table courses_courseruncertificate): one row per version of each record, with
     every source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__mitxonline__app__postgres__courses_courseruncertificate__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__courses_courseruncertificate__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres courses_courseruncertificate record.
+  - name: uuid
+    description: str, unique identifier for the certificate
+  - name: course_run_id
+    description: >-
+      int, foreign key to courses_courserun representing a single course run
+  - name: user_id
+    description: str, foreign key to users_user representing a single user
+  - name: certificate_page_revision_id
+    description: int, foreign key to wagtailcore_pagerevision (could be blank)
+  - name: created_on
+    description: timestamp, specifying when a certificate was initially created
+  - name: updated_on
+    description: >-
+      timestamp, specifying when a certificate was most recently updated
+  - name: is_revoked
+    description: >-
+      boolean, indicating whether the certificate is revoked and invalid
+  - name: issue_date
+    description: >-
+      timestamp, specifying when the certificate was issued (may differ from created_on
+      if backfilled)
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -658,23 +1119,53 @@ snapshots:
     table courses_courserunenrollment): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__mitxonline__app__postgres__courses_courserunenrollment__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__courses_courserunenrollment__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres courses_courserunenrollment record.
+  - name: created_on
+    description: timestamp, specifying when an enrollment was initially created
+  - name: updated_on
+    description: >-
+      timestamp, specifying when an enrollment was most recently updated
+  - name: change_status
+    description: >-
+      str, enrollment status for users whose enrollment is no longer active. Options
+      are 'deferred', 'transferred', 'refunded', 'unenrolled'
+  - name: active
+    description: >-
+      boolean, indicating whether the user is still enrolled in the run
+  - name: edx_enrolled
+    description: boolean, indicating whether the user is enrolled on edx
+  - name: run_id
+    description: int, unique ID specifying a "run" of an MITx Online course
+  - name: user_id
+    description: int, unique ID for each user on the MITx Online platform
+  - name: enrollment_mode
+    description: str, enrollment mode for user
+  - name: edx_emails_subscription
+    description: bool, indicates whether the user should receive emails from edx
+  - name: b2b_contract_id
+    description: >-
+      int, foreign key to b2b_contractpage (page_ptr_id). The B2B contract the learner
+      enrolled under, null for a non-B2B enrollment. Backfilled by MITx Online migration
+      courses 0108 from the run's contract.
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -696,24 +1187,40 @@ snapshots:
     table courses_courserunenrollmentaudit): one row per version of each record, with
     every source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__mitxonline__app__postgres__courses_courserunenrollmentaudit__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__courses_courserunenrollmentaudit__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres courses_courserunenrollmentaudit
       record.
+  - name: enrollment_id
+    description: int, foreign key referencing courses_courserunenrollment
+  - name: acting_user_id
+    description: >-
+      int, ID of the user (often an admin/support account) who made the change
+  - name: data_before
+    description: JSON string, full enrollment record state before the change
+  - name: data_after
+    description: JSON string, full enrollment record state after the change
+  - name: created_on
+    description: timestamp, specifying when this audit record was created
+  - name: updated_on
+    description: timestamp, specifying when this audit record was last updated
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -735,23 +1242,47 @@ snapshots:
     table courses_courserungrade): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__mitxonline__app__postgres__courses_courserungrade__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__courses_courserungrade__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres courses_courserungrade record.
+  - name: course_run_id
+    description: >-
+      int, foreign key to courses_courserun representing a single course run
+  - name: user_id
+    description: str, foreign key to users_user representing a single user
+  - name: grade
+    description: float, user's grade for the course (range between 0.0 to 1.0)
+  - name: letter_grade
+    description: >-
+      str, letter grade defined ib edX grading policy (value may be 'A', 'B', 'C',
+      'D', 'Pass', none)
+  - name: set_by_admin
+    description: boolean, indicating whether this grade is set by a staff user
+  - name: passed
+    description: >-
+      boolean, indicating whether the user has passed the minimum passing score set
+      for this course
+  - name: created_on
+    description: timestamp, specifying when a grade was initially created
+  - name: updated_on
+    description: timestamp, specifying when a grade was most recently updated
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -773,23 +1304,37 @@ snapshots:
     table courses_coursestopic): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__mitxonline__app__postgres__courses_coursestopic__keyset) has been
-    read; until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__courses_coursestopic__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres courses_coursestopic record.
+  - name: name
+    description: str, name of a course topic
+  - name: parent_id
+    description: >-
+      int, id for the parent coursetopic of the subtopic. For example 'Computer Science'
+      is the parent topic of 'AI'
+  - name: created_on
+    description: timestamp, specifying when a course topic was initially created
+  - name: updated_on
+    description: >-
+      timestamp, specifying when a course topic was most recently updated
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -811,23 +1356,33 @@ snapshots:
     table courses_department): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__mitxonline__app__postgres__courses_department__keyset) has been read;
-    until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__courses_department__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres courses_department record.
+  - name: name
+    description: str, name of a department
+  - name: created_on
+    description: timestamp, specifying when a department was initially created
+  - name: updated_on
+    description: >-
+      timestamp, specifying when a department was most recently updated
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -857,10 +1412,24 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres courses_enrollmentmode record.
+  - name: mode_slug
+    description: str, slug of the enrollment mode, e.g. audit or verified
+  - name: mode_display_name
+    description: str, display name of the enrollment mode
+  - name: requires_payment
+    description: boolean, whether enrolling in this mode requires payment
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -882,23 +1451,38 @@ snapshots:
     table courses_paidcourserun): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__mitxonline__app__postgres__courses_paidcourserun__keyset) has been
-    read; until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__courses_paidcourserun__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres courses_paidcourserun record.
+  - name: user_id
+    description: int, foreign key to users_user for the learner
+  - name: course_run_id
+    description: >-
+      int, foreign key to courses_courserun. A deferral repoints an existing row at
+      the run the learner deferred to.
+  - name: order_id
+    description: int, foreign key to ecommerce_order
+  - name: created_on
+    description: timestamp, specifying when the record was created
+  - name: updated_on
+    description: timestamp, specifying when the record was most recently updated
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -928,10 +1512,45 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres courses_program record.
+  - name: live
+    description: boolean, indicating whether the program is available to users
+  - name: title
+    description: str, title of the program
+  - name: readable_id
+    description: str, Open edX ID formatted as program-v1:{org}+{program code}
+  - name: program_type
+    description: >-
+      str, type of the program. Value is free text, it could be MicroMasters®, Series,
+      etc
+  - name: created_on
+    description: timestamp, specifying when a program was initially created
+  - name: updated_on
+    description: timestamp, specifying when a program was most recently updated
+  - name: display_mode
+    description: >-
+      str, 'course' for a program presented to learners as a course, otherwise null
+  - name: b2b_only
+    description: boolean, whether it is offered only under a B2B contract
+  - name: start_date
+    description: timestamp, when the program starts
+  - name: end_date
+    description: timestamp, when the program ends
+  - name: enrollment_start
+    description: timestamp, when enrollment in the program starts
+  - name: enrollment_end
+    description: timestamp, when enrollment in the program ends
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -961,10 +1580,22 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres courses_program_departments record.
+  - name: program_id
+    description: int, foreign key to courses_program
+  - name: department_id
+    description: int, foreign key to courses_department
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -994,11 +1625,23 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres courses_program_enrollment_modes
       record.
+  - name: program_id
+    description: int, foreign key to courses_program
+  - name: enrollmentmode_id
+    description: int, foreign key to courses_enrollmentmode
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -1020,23 +1663,47 @@ snapshots:
     table courses_programcertificate): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__mitxonline__app__postgres__courses_programcertificate__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__courses_programcertificate__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres courses_programcertificate record.
+  - name: uuid
+    description: str, unique identifier for the program certificate
+  - name: program_id
+    description: >-
+      int, foreign key to courses_program representing a single program
+  - name: user_id
+    description: str, foreign key to users_user representing a single user
+  - name: certificate_page_revision_id
+    description: int, foreign key to wagtailcore_pagerevision (could be blank)
+  - name: created_on
+    description: timestamp, specifying when a certificate was initially created
+  - name: updated_on
+    description: >-
+      timestamp, specifying when a certificate was most recently updated
+  - name: is_revoked
+    description: >-
+      boolean, indicating whether the certificate is revoked and invalid
+  - name: issue_date
+    description: >-
+      date, specifying when the certificate was issued (may differ from created_on
+      if backfilled)
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -1058,23 +1725,48 @@ snapshots:
     table courses_programenrollment): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__mitxonline__app__postgres__courses_programenrollment__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__courses_programenrollment__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres courses_programenrollment record.
+  - name: created_on
+    description: timestamp, specifying when an enrollment was initially created
+  - name: updated_on
+    description: >-
+      timestamp, specifying when an enrollment was most recently updated
+  - name: change_status
+    description: >-
+      str, enrollment status for users whose enrollment is no longer active. Options
+      are 'deferred', 'transferred', 'refunded', 'unenrolled'
+  - name: active
+    description: >-
+      boolean, indicating whether the user is still enrolled in the program
+  - name: program_id
+    description: int, foreign key from the courses_program table
+  - name: user_id
+    description: int, unique ID for each user on the MITx Online platform
+  - name: enrollment_mode
+    description: str, enrollment mode for user
+  - name: b2b_contract_id
+    description: >-
+      int, foreign key to b2b_contractpage (page_ptr_id). The B2B contract the learner
+      enrolled in the program under, null for a non-B2B enrollment.
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -1096,23 +1788,39 @@ snapshots:
     table courses_programenrollmentaudit): one row per version of each record, with
     every source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__mitxonline__app__postgres__courses_programenrollmentaudit__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__courses_programenrollmentaudit__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres courses_programenrollmentaudit record.
+  - name: enrollment_id
+    description: int, foreign key referencing courses_programenrollment
+  - name: acting_user_id
+    description: >-
+      int, ID of the user (often an admin/support account) who made the change
+  - name: data_before
+    description: JSON string, full enrollment record state before the change
+  - name: data_after
+    description: JSON string, full enrollment record state after the change
+  - name: created_on
+    description: timestamp, specifying when this audit record was created
+  - name: updated_on
+    description: timestamp, specifying when this audit record was last updated
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -1142,10 +1850,50 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres courses_programrequirement record.
+  - name: course_id
+    description: int, foreign key to courses_course representing a single course
+  - name: program_id
+    description: >-
+      int, foreign key to courses_program representing a single program
+  - name: node_type
+    description: >-
+      str, there are 3 types of nodes that exist in a requirement tree - program_root
+      (represent a program) - course (represent a reference to a course) - operator
+      (represent a logical operation over a set of courses)
+  - name: path
+    description: >-
+      str, the full materialized path for each node (readonly) e.g. 0001 is root path,
+      00010001 is the path to a node in this requirement tree
+  - name: depth
+    description: >-
+      int, depth of a node in the tree. A root node has a depth of 1. (readonly)
+  - name: numchild
+    description: int, the number of children of a node (readonly)
+  - name: operator
+    description: >-
+      str, the logical operation over a set of courses, it can be all_of, min_number_of
+      or blank
+  - name: title
+    description: str, title of the operator for this requirement
+  - name: operator_value
+    description: >-
+      str, value of the operator for this requirement e.g. if operator is all_of,
+      the corresponding operator_value 3 means all of 3 courses
+  - name: required_program_id
+    description: >-
+      int, foreign key to courses_program for the program a 'program' node requires
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -1175,10 +1923,32 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres courses_programrun record.
+  - name: created_on
+    description: timestamp, specifying when a program run was initially created
+  - name: updated_on
+    description: >-
+      timestamp, specifying when a program run was most recently updated
+  - name: run_tag
+    description: str, string that identifies a single run in a prgram E.g. R11
+  - name: end_date
+    description: timestamp, specifying when the program run ends
+  - name: start_date
+    description: timestamp, specifying when the program run begins
+  - name: program_id
+    description: >-
+      int, foreign key to courses_program representing a single MITx Online program
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -1200,23 +1970,30 @@ snapshots:
     table django_content_type): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__mitxonline__app__postgres__django_content_type__keyset) has been
-    read; until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__django_content_type__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres django_content_type record.
+  - name: model
+    description: string, the name of the django model
+  - name: app_label
+    description: string, the  functional group the model belongs to
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -1238,23 +2015,32 @@ snapshots:
     table ecommerce_basket): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__mitxonline__app__postgres__ecommerce_basket__keyset) has been read;
-    until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__ecommerce_basket__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres ecommerce_basket record.
+  - name: created_on
+    description: timestamp, specifying when the basket was initially created
+  - name: updated_on
+    description: timestamp, specifying when the basket was most recently updated
+  - name: user_id
+    description: int, foreign key to the users_user table
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -1276,23 +2062,41 @@ snapshots:
     table ecommerce_basketdiscount): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__mitxonline__app__postgres__ecommerce_basketdiscount__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__ecommerce_basketdiscount__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres ecommerce_basketdiscount record.
+  - name: created_on
+    description: >-
+      timestamp, specifying when the basket discount was initially created
+  - name: updated_on
+    description: >-
+      timestamp, specifying when the basket discount was most recently updated
+  - name: redemption_date
+    description: >-
+      timestamp, specifying when the discount was applied to the basket
+  - name: redeemed_basket_id
+    description: int, foreign key referencing ecommerce_basket
+  - name: redeemed_by_id
+    description: int, foreign key referencing users_user
+  - name: redeemed_discount_id
+    description: int, foreign key referencing ecommerce_discount
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -1314,23 +2118,37 @@ snapshots:
     table ecommerce_basketitem): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__mitxonline__app__postgres__ecommerce_basketitem__keyset) has been
-    read; until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__ecommerce_basketitem__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres ecommerce_basketitem record.
+  - name: created_on
+    description: timestamp, specifying when the basket item was initially created
+  - name: updated_on
+    description: >-
+      timestamp, specifying when the basket item was most recently updated
+  - name: quantity
+    description: int, quantitiy of the item. Always 1
+  - name: basket_id
+    description: int, foreign key referencing ecommerce_basket
+  - name: product_id
+    description: int, foreign key referencing ecommerce_product
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -1352,23 +2170,54 @@ snapshots:
     table ecommerce_discount): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__mitxonline__app__postgres__ecommerce_discount__keyset) has been read;
-    until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__ecommerce_discount__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres ecommerce_discount record.
+  - name: created_on
+    description: timestamp, specifying when the discount was initially created
+  - name: updated_on
+    description: >-
+      timestamp, specifying when the discount was most recently updated
+  - name: amount
+    description: numeric, discount amount. May be a precent or dollar amount
+  - name: automatic
+    description: boolean, currently unused and always false on production.
+  - name: discount_type
+    description: >-
+      string, one of  "percent-off", "dollars-off" and "fixed-price". Specifys if
+      the ammount of the discount refers to a percent of, a dollar amount off or a
+      discounted price
+  - name: redemption_type
+    description: string, one of  "one-time",  "one-time-per-user" and "unlimited"
+  - name: max_redemptions
+    description: int, maximum times a coupon can be redeemed
+  - name: discount_code
+    description: string, discount code
+  - name: payment_type
+    description: >-
+      string, reason for the discount creation. Possible options are "marketing",
+      "sales", "financial-assistance", "customer-support", "staff", "legacy"
+  - name: activation_date
+    description: timestamp, specifying when the discount is activated
+  - name: expiration_date
+    description: timestamp, specifying when the discount is deactivated
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -1390,23 +2239,37 @@ snapshots:
     table ecommerce_discountproduct): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__mitxonline__app__postgres__ecommerce_discountproduct__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__ecommerce_discountproduct__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres ecommerce_discountproduct record.
+  - name: created_on
+    description: >-
+      timestamp, specifying when the discount product association was initially created
+  - name: updated_on
+    description: >-
+      timestamp, specifying when the discount product association was most recently
+      updated
+  - name: discount_id
+    description: int, foreign key for ecommerce_discount
+  - name: product_id
+    description: int, foreign key for ecommerce_product
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -1428,23 +2291,36 @@ snapshots:
     table ecommerce_discountredemption): one row per version of each record, with
     every source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__mitxonline__app__postgres__ecommerce_discountredemption__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__ecommerce_discountredemption__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres ecommerce_discountredemption record.
+  - name: created_on
+    description: timestamp, specifying when the table row was created
+  - name: redemption_date
+    description: timestamp, specifying when the discount was redeemed by the user
+  - name: redeemed_by_id
+    description: int, foreign key for users_user
+  - name: redeemed_discount_id
+    description: int, foreign key for ecommerce_discount
+  - name: redeemed_order_id
+    description: int, foreign key for ecommerce_orders
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -1474,10 +2350,42 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres ecommerce_line record.
+  - name: created_on
+    description: timestamp, specifying when the line was initially created
+  - name: updated_on
+    description: timestamp, specifying when the line was most recently updated
+  - name: quantity
+    description: int, quantitiy ordered, currently always 1
+  - name: discounted_unit_price
+    description: >-
+      double, the price of the line after any discount, as recorded at purchase
+  - name: order_id
+    description: >-
+      int, foreign key in the orders_order table for the order that contains the line
+      Currently orders have exactly one line
+  - name: product_version_id
+    description: >-
+      int stored as string, foreign key in the reversion_version table. Versioned
+      product
+  - name: purchased_content_type_id
+    description: >-
+      int, foreign key in the django_contenttype table, content type of the product
+  - name: purchased_object_id
+    description: >-
+      int, id for the product object in either the course_courseruns or the course_programruns
+      table
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -1507,10 +2415,32 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres ecommerce_order record.
+  - name: created_on
+    description: timestamp, specifying when the order was initially created
+  - name: updated_on
+    description: timestamp, specifying when the order was most recently updated
+  - name: state
+    description: >-
+      string, order state. Options are "pending", "fulfilled", "canceled" "declined",
+      "errored", "refunded", "review", "partially_refunded"
+  - name: total_price_paid
+    description: number, total order amount
+  - name: purchaser_id
+    description: int, primary key in users_user for the purchaser
+  - name: reference_number
+    description: string, readable id for the order. Shared with micromasters
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -1532,23 +2462,45 @@ snapshots:
     table ecommerce_product): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__mitxonline__app__postgres__ecommerce_product__keyset) has been read;
-    until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__ecommerce_product__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres ecommerce_product record.
+  - name: price
+    description: numeric, the price of the product
+  - name: is_active
+    description: boolean, whether the product is visible in the app
+  - name: object_id
+    description: >-
+      int, the course run or program run id in the courses_courserun or courses_programrun
+      table
+  - name: created_on
+    description: timestamp, the timestamp the product was create
+  - name: updated_on
+    description: timestamp, the timestamp the product was last updated
+  - name: description
+    description: >-
+      string, the product description, usually the readable_id from the courses_courserun
+      table for products that are courseruns
+  - name: content_type_id
+    description: >-
+      int, the id of the product object type in the django_contenttype table
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -1578,10 +2530,40 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres ecommerce_transaction record.
+  - name: created_on
+    description: timestamp, specifying when the transaction was initially created
+  - name: updated_on
+    description: >-
+      timestamp, specifying when the transaction was most recently updated
+  - name: amount
+    description: numeric, transaction ammount
+  - name: data
+    description: >-
+      json, data returned from cybersource when the transaction is fulfilled
+  - name: order_id
+    description: >-
+      int, foreign id in the ecommerce_orders tabe for the order associated with the
+      transaction
+  - name: transaction_type
+    description: string, transaction type, one of "refund" and "payment"
+  - name: reason
+    description: string, reason for refund, currently always blank
+  - name: transaction_id
+    description: >-
+      string, unique identifier. Either the transaction_id from cybersource or a unique
+      uuid
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -1611,10 +2593,28 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres ecommerce_userdiscount record.
+  - name: created_on
+    description: >-
+      timestamp, specifying when the discount user association was initially created
+  - name: updated_on
+    description: >-
+      timestamp, specifying when the discount user association was most recently updated
+  - name: discount_id
+    description: int, foreign key for ecommerce_discount
+  - name: user_id
+    description: int, foreign key for users_user
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -1636,24 +2636,35 @@ snapshots:
     (mitxonline/app_postgres, table flexiblepricing_countryincomethreshold): one row
     per version of each record, with every source column except the loader's, secret-pattern
     columns and any the inventory excludes. Resolution is one snapshot run, and history
-    starts at the first run. A record deleted at the source gets a final row with
-    dbt_is_deleted 'True' once the unit's keyset (raw__mitxonline__app__postgres__flexiblepricing_countryincomethreshold__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    starts at the first run. A record that leaves the source gets a final row with
+    dbt_is_deleted 'True', since every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__flexiblepricing_countryincomethreshold__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres flexiblepricing_countryincomethreshold
       record.
+  - name: created_on
+    description: timestamp, specifying when the table row was created
+  - name: updated_on
+    description: timestamp, specifying when the table row was created
+  - name: country_code
+    description: string, country code
+  - name: income_threshold
+    description: int, usd income threshold to quantity for flexible pricing
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -1675,24 +2686,39 @@ snapshots:
     (mitxonline/app_postgres, table flexiblepricing_currencyexchangerate): one row
     per version of each record, with every source column except the loader's, secret-pattern
     columns and any the inventory excludes. Resolution is one snapshot run, and history
-    starts at the first run. A record deleted at the source gets a final row with
-    dbt_is_deleted 'True' once the unit's keyset (raw__mitxonline__app__postgres__flexiblepricing_currencyexchangerate__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    starts at the first run. A record that stops appearing in the source is not marked
+    deleted (absence: aged_out), because the source only returns its recent records
+    or replaces its records under new keys, so its last version stays open; dbt_is_deleted
+    is not set.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
-        absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__flexiblepricing_currencyexchangerate__keyset
-        keyset_lakes:
-        - production
-        - qa
+        absence: aged_out
+        delete_capture: aged_out
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres flexiblepricing_currencyexchangerate
       record.
+  - name: created_on
+    description: timestamp, specifying when the table row was created
+  - name: updated_on
+    description: timestamp, specifying when the table row was created
+  - name: currency_code
+    description: string, currency code
+  - name: exchange_rate
+    description: numeric, exchange rate to usd
+  - name: description
+    description: string, readable currency name
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -1704,10 +2730,6 @@ snapshots:
     description: >-
       time of the snapshot run that saw it replaced or deleted; null for the current
       version.
-  - name: dbt_is_deleted
-    description: >-
-      'True' on the row written when the record left the source, 'False' otherwise.
-      The deleted row also has a null dbt_valid_to.
 - name: snapshot_raw__mitxonline__app__postgres__flexiblepricing_flexibleprice
   description: >-
     History of raw__mitxonline__app__postgres__flexiblepricing_flexibleprice (mitxonline/app_postgres,
@@ -1722,10 +2744,63 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres flexiblepricing_flexibleprice record.
+  - name: created_on
+    description: timestamp, specifying when the table row was created
+  - name: updated_on
+    description: timestamp, specifying when the table row was created
+  - name: status
+    description: >-
+      string, status of the application. One of "approved", "auto-approved", "created",
+      "pending-manual-approval", "denied", "reset"
+  - name: income_usd
+    description: numeric, user income in usd
+  - name: original_income
+    description: numeric, user income in it's original currency
+  - name: original_currency
+    description: string, currency code of orginal income
+  - name: country_of_income
+    description: string, country code for user country of income
+  - name: date_exchange_rate
+    description: >-
+      timestamp, timestamp of exchange rate used to convert the original income to
+      usd
+  - name: date_documents_sent
+    description: date, date that the user sent documents that prove their income
+  - name: justification
+    description: >-
+      string, explanation for flexible pricing application approval or rejection
+  - name: country_of_residence
+    description: string, country code for user country of residece
+  - name: user_id
+    description: >-
+      int, primary key in the users_user table of the user requesting flexible pricing
+  - name: cms_submission_id
+    description: >-
+      int, primary key of the cms submission stored in the flexiblepricing_flexiblepricingrequestsubmission
+      table
+  - name: courseware_content_type_id
+    description: >-
+      int, primary key in django_contenttype of either courses_course or courses_program
+  - name: courseware_object_id
+    description: >-
+      int, primary key in either the courses_course or courses_program table of the
+      courseware the user applied for flexible pricing for
+  - name: tier_id
+    description: >-
+      int, primary key in flexiblepricing_flexiblepricetier of the price tier the
+      user applied for
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -1747,24 +2822,45 @@ snapshots:
     table flexiblepricing_flexiblepricetier): one row per version of each record,
     with every source column except the loader's, secret-pattern columns and any the
     inventory excludes. Resolution is one snapshot run, and history starts at the
-    first run. A record deleted at the source gets a final row with dbt_is_deleted
-    'True' once the unit's keyset (raw__mitxonline__app__postgres__flexiblepricing_flexiblepricetier__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    first run. A record that leaves the source gets a final row with dbt_is_deleted
+    'True', since every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__flexiblepricing_flexiblepricetier__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres flexiblepricing_flexiblepricetier
       record.
+  - name: created_on
+    description: timestamp, specifying when the table row was created
+  - name: updated_on
+    description: timestamp, specifying when the table row was created
+  - name: courseware_content_type_id
+    description: int, django_contenttype id for either course or program
+  - name: courseware_object_id
+    description: >-
+      int, id for the courseware object in either the courses_course or courses_program
+      table
+  - name: current
+    description: boolean, whether the flexible pricing tier is currently enabled
+  - name: income_threshold_usd
+    description: >-
+      numeric, maximum income in usd to qualify for the flexible price tier
+  - name: discount_id
+    description: >-
+      int, id of ecommerce_discount associated with the flexible price tier
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -1786,23 +2882,43 @@ snapshots:
     table openedx_openedxuser): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__mitxonline__app__postgres__openedx_openedxuser__keyset) has been
-    read; until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__openedx_openedxuser__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres openedx_openedxuser record.
+  - name: user_id
+    description: >-
+      int, the foreign key referencing the users_user table in the MITx Online app
+  - name: platform
+    description: str, the platform where the user is registered. e.g. "edx"
+  - name: edx_username
+    description: str, the username of the user on the open edX platform
+  - name: has_been_synced
+    description: >-
+      boolean, indicating whether a corresponding user has been created on the open
+      edX platform
+  - name: desired_edx_username
+    description: str, the desired username for the user on the open edX platform
+  - name: created_on
+    description: timestamp, date and time when this record was created
+  - name: updated_on
+    description: timestamp, date and time when this record was last updated
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -1824,23 +2940,33 @@ snapshots:
     table reversion_revision): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__mitxonline__app__postgres__reversion_revision__keyset) has been read;
-    until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__reversion_revision__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres reversion_revision record.
+  - name: date_created
+    description: timestamp, specifying when the revision was made
+  - name: comment
+    description: string, automatically generated discription of the change
+  - name: user_id
+    description: >-
+      int, foreign key to the users_user record for the user that made the change
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -1862,23 +2988,43 @@ snapshots:
     table reversion_version): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__mitxonline__app__postgres__reversion_version__keyset) has been read;
-    until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__reversion_version__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres reversion_version record.
+  - name: object_id
+    description: >-
+      integer stored as string, foreign key of the object being versioned
+  - name: format
+    description: string, always "json"
+  - name: serialized_data
+    description: >-
+      json, serialized data from the object at the time it was versioned
+  - name: object_repr
+    description: string, readable representation of object
+  - name: content_type_id
+    description: >-
+      int, foreign key to django_contenttype of the object being versioned
+  - name: revision_id
+    description: int, primary key in the reversion_revision table
+  - name: db
+    description: string, always set to "default"
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -1908,10 +3054,30 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres users_legaladdress record.
+  - name: country
+    description: string, user country code
+  - name: state
+    description: >-
+      string, state code for the user's address. e.g. US-NY It's required field for
+      new users, could be blank for existing users.
+  - name: user_id
+    description: int, foreign key to users_user
+  - name: created_on
+    description: timestamp, when the record was created
+  - name: updated_on
+    description: timestamp, when the record was updated
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -1943,9 +3109,40 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: primary key of the mitxonline/app_postgres users_user record.
+  - name: username
+    description: str, name chosen by user
+  - name: email
+    description: str, user email associated with their account
+  - name: name
+    description: str, the user's full name
+  - name: is_active
+    description: boolean, used to soft delete users
+  - name: created_on
+    description: timestamp, specifying when a user account was initially created
+  - name: updated_on
+    description: >-
+      timestamp, specifying when a user account was most recently updated
+  - name: last_login
+    description: timestamp, user's last login
+  - name: is_staff
+    description: boolean, used for app permissions
+  - name: is_superuser
+    description: boolean, used for app permissions
+  - name: global_id
+    description: str, identifier for the user across MIT Open Learning platforms
+  - name: hubspot_sync_datetime
+    description: stored but not versioned (history.ignore_columns).
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -1975,10 +3172,71 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres users_userprofile record.
+  - name: user_id
+    description: int, unique ID for user on MITx Online
+  - name: gender
+    description: str, one of  "m", "f", "o", "t", or "nb". May be blank
+  - name: company
+    description: str, user company
+  - name: company_size
+    description: >-
+      int, company size choices are 1 - "Small/Start-up (1+ employees)", 9 - "Small/Home
+      office (1-9 employees)", 99 - "Small (10-99 employees)", 999 - "Small to medium-sized
+      (100-999 employees)", 9999 - "Medium-sized (1000-9999 employees)", 10000 - "Large
+      Enterprise (10,000+ employees)", 0 - "Other (N/A or Don't know)". May be blank
+  - name: years_experience
+    description: >-
+      int, user years experience choices are - 2 - "Less than 2 years", 5 - "2-5 years",
+      10 - "6 - 10 years", 15 - "11 - 15 years", 20 - "16 - 20 years", 21 - "More
+      than 20 years", 0 - "Prefer not to say". May be blank.
+  - name: job_function
+    description: str, user job function
+  - name: job_title
+    description: str, user job title
+  - name: highest_education
+    description: >-
+      str, choices are "Doctorate", "Master's or professional degree", "Bachelor's
+      degree", "Associate degree", "Secondary/high school", "Junior secondary/junior
+      high/middle school", "Elementary/primary school", "No formal education", "Other
+      education"
+  - name: year_of_birth
+    description: int, user birth year
+  - name: leadership_level
+    description: str, user leadership level
+  - name: industry
+    description: str, user job industry
+  - name: type_is_student
+    description: boolean, indicating if learner is identified as Student
+  - name: type_is_professional
+    description: boolean, indicating if learner is identified as Professional
+  - name: type_is_educator
+    description: boolean, indicating if learner is identified as Educator
+  - name: type_is_other
+    description: >-
+      boolean, indicating if learner is identified as Other (not Professional, Student,
+      or Educator)
+  - name: addl_field_flag
+    description: >-
+      boolean, internal used flag if we've asked the user for additional information
+      during account creation
+  - name: created_on
+    description: >-
+      timestamp, date and time when this profile data was initially created
+  - name: updated_on
+    description: >-
+      timestamp, date and time when this profile data was most recently updated
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -2008,10 +3266,42 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres variants_supportedvariant record.
+  - name: content_type_id
+    description: >-
+      int, foreign key to django_content_type. The model object_id refers to, courses.course
+      or b2b.contractpage
+  - name: object_id
+    description: >-
+      int, primary key of the course or contract page the variant belongs to
+  - name: language
+    description: str, language code of the variant, e.g. en or es_419
+  - name: variant_length
+    description: >-
+      str, length code of the variant. Blank is the full length course, S is short
+  - name: variant_industry
+    description: str, industry code of the variant. Blank is the original course
+  - name: active
+    description: boolean, whether the variant is active
+  - name: b2b_only
+    description: boolean, whether the variant is offered only to B2B learners
+  - name: default_variant
+    description: boolean, whether this is the default variant of the object
+  - name: created_on
+    description: timestamp, when the variant was created
+  - name: updated_on
+    description: timestamp, when the variant was last updated
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -2033,23 +3323,89 @@ snapshots:
     table wagtailcore_page): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__mitxonline__app__postgres__wagtailcore_page__keyset) has been read;
-    until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__wagtailcore_page__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres wagtailcore_page record.
+  - name: path
+    description: >-
+      str, the full materialized path for each node (readonly) e.g. 0001 is root path,
+      00010001 is the path to a node in this requirement tree
+  - name: depth
+    description: int, depth of a node in the tree. A root node has a depth of 1.
+  - name: numchild
+    description: int, the number of children of a node
+  - name: title
+    description: str, human-readable title of the page
+  - name: slug
+    description: str, this is used for constructing the page’s URL.
+  - name: live
+    description: boolean, if set to true this page is published
+  - name: has_unpublished_changes
+    description: >-
+      boolean, set to True when the page is either in draft or published with draft
+      changes.
+  - name: seo_title
+    description: >-
+      str, alternate SEO-crafted title, for use in the page’s <title> HTML tag.
+  - name: url_path
+    description: str, url path for the page
+  - name: show_in_menus
+    description: >-
+      boolean, toggles whether the page should be included in site-wide menus
+  - name: search_description
+    description: >-
+      str, SEO-crafted description of the content, used for search indexing. This
+      is also suitable for the page’s <meta name="description"> HTML tag.
+  - name: go_live_at
+    description: timestamp, timestamp for when the page is scheduled to go live
+  - name: expire_at
+    description: >-
+      timestamp, timestamp for when the page is scheduled to be expired. This functionality
+      is not used by xpro
+  - name: expired
+    description: >-
+      boolean, whether the page has expired. This functionality is not used by xpro
+  - name: content_type_id
+    description: >-
+      int, primary key in django_contenttype. The cms_ table of that has data for
+      this page
+  - name: owner_id
+    description: int, primary key in users_user of the page owner
+  - name: locked
+    description: >-
+      boolean, when set to True, the Wagtail editor will not allow any users to edit
+      the content of the page. This functionality is not used by xpro
+  - name: latest_revision_created_at
+    description: timestamp, timestamp of the page's latest revision
+  - name: first_published_at
+    description: timestamp, timestamp when the page was first published
+  - name: live_revision_id
+    description: >-
+      int, primary key in wagtailcore_pagerevision of the page's latest revision
+  - name: last_published_at
+    description: timestamp, timestamp when the page was last published
+  - name: draft_title
+    description: >-
+      str, human-readable title of the page, incorporating any changes that have been
+      made in a draft edit (in contrast to the title field, which for published pages
+      will be the title as it exists in the current published version).
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -2079,10 +3435,38 @@ snapshots:
         unit: mitxonline/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres wagtailcore_revision record.
+  - name: content
+    description: content of the revision stored as a JSON string
+  - name: user_id
+    description: >-
+      foreign key to users_user representing the user who made the revision
+  - name: object_id
+    description: >-
+      foreign key to wagtailcore_page representing the page being revised
+  - name: object_str
+    description: title of the page being revised
+  - name: content_type_id
+    description: >-
+      foreign key to django_contenttype representing the type of page being revised
+  - name: base_content_type_id
+    description: >-
+      foreign key to django_contenttype representing the base type of page being revised
+  - name: approved_go_live_at
+    description: timestamp for when the revision was approved to go live
+  - name: created_at
+    description: timestamp for when the revision was created
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).
@@ -2104,23 +3488,56 @@ snapshots:
     table wagtailimages_image): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__mitxonline__app__postgres__wagtailimages_image__keyset) has been
-    read; until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: mitxonline/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__mitxonline__app__postgres__wagtailimages_image__keyset
-        keyset_lakes:
-        - production
-        - qa
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-02T21:09Z
+          kind: airbyte_archive
+          note: 74 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-02T21:09Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
       primary key of the mitxonline/app_postgres wagtailimages_image record.
+  - name: file
+    description: >-
+      str, path to the image file in storage (S3 key or CDN-relative path)
+  - name: title
+    description: str, title/label for the image as entered in the CMS
+  - name: width
+    description: int, image width in pixels
+  - name: height
+    description: int, image height in pixels
+  - name: file_hash
+    description: str, hash of the image file used for deduplication
+  - name: file_size
+    description: int, size of the image file in bytes
+  - name: created_at
+    description: timestamp, when the image was uploaded to the CMS
+  - name: collection_id
+    description: int, foreign key to the Wagtail collection this image belongs to
+  - name: focal_point_x
+    description: int, x coordinate of the focal point used for smart cropping
+  - name: focal_point_y
+    description: int, y coordinate of the focal point used for smart cropping
+  - name: focal_point_width
+    description: int, width of the focal point region used for smart cropping
+  - name: focal_point_height
+    description: int, height of the focal point region used for smart cropping
+  - name: uploaded_by_user_id
+    description: >-
+      int, foreign key to users_user for the user who uploaded the image
+  - name: description
+    description: str, optional description of the image
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).

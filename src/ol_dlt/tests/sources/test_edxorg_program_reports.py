@@ -7,7 +7,7 @@ from pathlib import Path
 import fsspec
 import pytest
 
-from ol_dlt import config
+from ol_dlt import config, s3
 from ol_dlt.sources import edxorg_program_reports
 
 _ROW = {
@@ -124,9 +124,7 @@ def test_learner_reports_load_and_cohort_reports_do_not(
         f"{prefix}/program-a/program_cohort_report__2026-10-22.csv",
         b'"PROGRAM UUID","COHORT"\n"program-a","2026"\n',
     )
-    monkeypatch.setattr(
-        edxorg_program_reports.s3fs, "S3FileSystem", lambda: fsspec.filesystem("file")
-    )
+    monkeypatch.setattr(s3.s3fs, "S3FileSystem", lambda **_: fsspec.filesystem("file"))
 
     pipeline = edxorg_program_reports.edxorg_program_reports_pipeline()
     info = pipeline.run(

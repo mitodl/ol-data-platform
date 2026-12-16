@@ -171,7 +171,7 @@ ol-dbt metrics refresh-schema --server-url https://data.ol.mit.edu/api
 
 # Publish to OpenMetadata. Needs OM_SERVER_URL, OM_BOT_JWT_TOKEN and a
 # production manifest. --dry-run reads the catalog and writes nothing.
-ol-dbt metrics sync --service "Starburst Galaxy" --manifest prod-manifest.json --dry-run
+ol-dbt metrics sync --service "Data Lake" --manifest prod-manifest.json --dry-run
 ```
 
 The snapshot is committed instead of fetched in CI so that a PR check does not

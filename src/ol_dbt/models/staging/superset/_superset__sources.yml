@@ -1,0 +1,310 @@
+---
+version: 2
+
+sources:
+- name: ol_warehouse_raw_data
+  loader: dlt
+  database: '{{ target.database | default(none) }}'
+  schema: '{{ target.schema.replace(var("schema_suffix", ""), "").rstrip("_") }}_raw'
+  tables:
+  - name: raw__superset__app__postgres__logs
+    description: >
+      Production Superset's action log, loaded by the superset_app dlt pipeline
+      (ol_dlt.sources.superset_app). Appended incrementally on id; rows less than
+      an
+      hour old are left for the next run. json is cut to an allow-list of scalar keys
+      at load (strings up to 100 characters) and referrer to its scheme, host and
+      path, which drops native-filter values, form data and SQL. An allow-listed key
+      can still carry short text, since Superset logs URL arguments under whatever
+      key the client sends.
+    columns:
+    - name: id
+      description: int, primary key of the log row. Increases with dttm.
+    - name: action
+      description: str, what was logged. "log" for events the browser sends (event_name
+        in json), otherwise the API method or view that ran, e.g. ChartDataRestApi.data.
+    - name: user_id
+      description: int, foreign key to ab_user. Null for requests with no logged-in
+        user.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
+    - name: json
+      description: str, JSON object of the allow-listed scalar keys of the logged
+        payload, e.g. event_name, slice_id, dashboard_id, result_format. Null when
+        the payload was not a JSON object.
+    - name: dttm
+      description: timestamp, when the row was logged (UTC).
+    - name: dashboard_id
+      description: int, the dashboard the action was on, when Superset recorded one.
+    - name: slice_id
+      description: int, the chart the action was on, when Superset recorded one.
+    - name: duration_ms
+      description: int, how long the action took, in milliseconds.
+    - name: referrer
+      description: str, the request's Referer header with its query string and fragment
+        removed. Null for anything but an absolute http(s) URL.
+    - name: _dlt_load_id
+      description: str, the dlt load that wrote the row.
+
+  - name: raw__superset__app__postgres__slices
+    description: >
+      Production Superset's charts. Replaced on every load. The saved chart definition
+      (params, query_context) is not loaded.
+    columns:
+    - name: id
+      description: int, primary key of the chart
+    - name: slice_name
+      description: str, chart title
+    - name: viz_type
+      description: str, chart type, e.g. table, echarts_timeseries_bar
+    - name: datasource_type
+      description: str, the kind of datasource the chart reads, "table" for a dataset
+    - name: datasource_id
+      description: int, the dataset (tables.id) when datasource_type is table
+    - name: datasource_name
+      description: str, deprecated name of the datasource. Usually null.
+    - name: description
+      description: str, chart description
+    - name: uuid
+      description: str, the chart's UUID, which the asset YAML in src/ol_superset
+        keys on
+    - name: created_on
+      description: timestamp, when the chart was created
+    - name: changed_on
+      description: timestamp, when the chart was last changed
+    - name: created_by_fk
+      description: int, foreign key to ab_user for who created the chart
+    - name: changed_by_fk
+      description: int, foreign key to ab_user for who last changed the chart
+    - name: last_saved_at
+      description: timestamp, when the chart was last saved from Explore
+    - name: last_saved_by_fk
+      description: int, foreign key to ab_user for who last saved the chart
+    - name: certified_by
+      description: str, who certified the chart, if anyone
+    - name: certification_details
+      description: str, details of the certification
+    - name: cache_timeout
+      description: int, chart cache timeout in seconds
+    - name: perm
+      description: str, Superset's permission name for the chart's datasource
+    - name: schema_perm
+      description: str, Superset's permission name for the datasource's schema
+    - name: catalog_perm
+      description: str, Superset's permission name for the datasource's catalog
+    - name: is_managed_externally
+      description: boolean, whether the chart is marked as managed outside Superset
+    - name: external_url
+      description: str, the external system's URL when managed externally
+    - name: _dlt_load_id
+      description: str, the dlt load that wrote the row.
+
+  - name: raw__superset__app__postgres__dashboards
+    description: >
+      Production Superset's dashboards. Replaced on every load. The layout, native
+      filter configuration and CSS (position_json, json_metadata, css) are not loaded.
+    columns:
+    - name: id
+      description: int, primary key of the dashboard
+    - name: dashboard_title
+      description: str, dashboard title
+    - name: slug
+      description: str, the dashboard's URL slug, if set
+    - name: published
+      description: boolean, whether the dashboard is published
+    - name: description
+      description: str, dashboard description
+    - name: uuid
+      description: str, the dashboard's UUID, which the asset YAML in src/ol_superset
+        keys on
+    - name: created_on
+      description: timestamp, when the dashboard was created
+    - name: changed_on
+      description: timestamp, when the dashboard was last changed
+    - name: created_by_fk
+      description: int, foreign key to ab_user for who created the dashboard
+    - name: changed_by_fk
+      description: int, foreign key to ab_user for who last changed the dashboard
+    - name: certified_by
+      description: str, who certified the dashboard, if anyone
+    - name: certification_details
+      description: str, details of the certification
+    - name: is_managed_externally
+      description: boolean, whether the dashboard is marked as managed outside Superset
+    - name: external_url
+      description: str, the external system's URL when managed externally
+    - name: theme_id
+      description: int, the dashboard's theme
+    - name: _dlt_load_id
+      description: str, the dlt load that wrote the row.
+
+  - name: raw__superset__app__postgres__tables
+    description: >
+      Production Superset's datasets. Replaced on every load. A virtual dataset's
+      SQL
+      and the dataset's params, extra and template params are not loaded.
+    columns:
+    - name: id
+      description: int, primary key of the dataset
+    - name: table_name
+      description: str, the table or view the dataset reads, or the virtual dataset's
+        name
+    - name: schema
+      description: str, the schema of the table
+    - name: catalog
+      description: str, the catalog of the table
+    - name: database_id
+      description: int, foreign key to dbs, the database connection
+    - name: description
+      description: str, dataset description
+    - name: is_sqllab_view
+      description: boolean, whether the dataset was saved from SQL Lab
+    - name: uuid
+      description: str, the dataset's UUID
+    - name: created_on
+      description: timestamp, when the dataset was created
+    - name: changed_on
+      description: timestamp, when the dataset was last changed
+    - name: created_by_fk
+      description: int, foreign key to ab_user for who created the dataset
+    - name: changed_by_fk
+      description: int, foreign key to ab_user for who last changed the dataset
+    - name: main_dttm_col
+      description: str, the dataset's default time column
+    - name: default_endpoint
+      description: str, URL to open instead of Explore for this dataset
+    - name: offset
+      description: int, timezone offset in hours applied to the time column
+    - name: is_featured
+      description: boolean, deprecated featured flag
+    - name: cache_timeout
+      description: int, dataset cache timeout in seconds
+    - name: perm
+      description: str, Superset's permission name for the dataset
+    - name: schema_perm
+      description: str, Superset's permission name for the dataset's schema
+    - name: catalog_perm
+      description: str, Superset's permission name for the dataset's catalog
+    - name: filter_select_enabled
+      description: boolean, whether filter values are fetched from the dataset
+    - name: is_managed_externally
+      description: boolean, whether the dataset is marked as managed outside Superset
+    - name: external_url
+      description: str, the external system's URL when managed externally
+    - name: normalize_columns
+      description: boolean, whether Superset normalizes the dataset's column names
+    - name: always_filter_main_dttm
+      description: boolean, whether time filters always apply to the main time column
+    - name: folders
+      description: str, JSON of the dataset's column and metric folders
+    - name: currency_code_column
+      description: str, the column holding currency codes, if any
+    - name: _dlt_load_id
+      description: str, the dlt load that wrote the row.
+
+  - name: raw__superset__app__postgres__dbs
+    description: >
+      Production Superset's database connections. Replaced on every load. Connection
+      URIs, credentials, extra settings and certificates are not loaded.
+    columns:
+    - name: id
+      description: int, primary key of the database connection
+    - name: database_name
+      description: str, the connection's name, e.g. StarRocks - Lakehouse
+    - name: verbose_name
+      description: str, the connection's display name, if set
+    - name: uuid
+      description: str, the connection's UUID
+    - name: created_on
+      description: timestamp, when the connection was created
+    - name: changed_on
+      description: timestamp, when the connection was last changed
+    - name: created_by_fk
+      description: int, foreign key to ab_user for who created the connection
+    - name: changed_by_fk
+      description: int, foreign key to ab_user for who last changed the connection
+    - name: cache_timeout
+      description: int, connection cache timeout in seconds
+    - name: select_as_create_table_as
+      description: boolean, whether SQL Lab runs SELECTs as CREATE TABLE AS
+    - name: allow_ctas
+      description: boolean, whether SQL Lab allows CREATE TABLE AS
+    - name: allow_cvas
+      description: boolean, whether SQL Lab allows CREATE VIEW AS
+    - name: expose_in_sqllab
+      description: boolean, whether the connection is offered in SQL Lab
+    - name: force_ctas_schema
+      description: str, the schema CREATE TABLE AS writes to
+    - name: allow_run_async
+      description: boolean, whether queries run asynchronously
+    - name: allow_dml
+      description: boolean, whether SQL Lab allows DML
+    - name: impersonate_user
+      description: boolean, whether queries run as the logged-in user
+    - name: allow_file_upload
+      description: boolean, whether CSV upload to the connection is allowed
+    - name: configuration_method
+      description: str, how the connection was configured, e.g. sqlalchemy_form
+    - name: is_managed_externally
+      description: boolean, whether the connection is marked as managed outside Superset
+    - name: external_url
+      description: str, the external system's URL when managed externally
+    - name: _dlt_load_id
+      description: str, the dlt load that wrote the row.
+
+  - name: raw__superset__app__postgres__ab_user
+    description: >
+      Production Superset's users. Replaced on every load. The password hash is not
+      loaded.
+    columns:
+    - name: id
+      description: int, primary key of the user
+    - name: username
+      description: str, the user's login name. Often their email address.
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
+    - name: email
+      description: str, the user's email address
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
+    - name: first_name
+      description: str, the user's first name
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
+    - name: last_name
+      description: str, the user's last name
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
+    - name: active
+      description: boolean, whether the user can log in
+    - name: last_login
+      description: timestamp, when the user last logged in
+    - name: login_count
+      description: int, how many times the user has logged in
+    - name: fail_login_count
+      description: int, failed login attempts
+    - name: created_on
+      description: timestamp, when the user was created
+    - name: changed_on
+      description: timestamp, when the user was last changed
+    - name: created_by_fk
+      description: int, foreign key to ab_user for who created the user
+    - name: changed_by_fk
+      description: int, foreign key to ab_user for who last changed the user
+    - name: _dlt_load_id
+      description: str, the dlt load that wrote the row.

@@ -20,7 +20,13 @@
 {% endmacro %}
 
 {% macro starrocks__regexp_replace_with_backreferences(column_name, pattern, trino_replacement) %}
-  {# StarRocks' regexp_replace follows the same \1, \2, ... backreference convention as DuckDB.
-     No current caller runs this against a live StarRocks target -- verify before relying on it. #}
-  regexp_replace({{ column_name }}, {{ pattern }}, {{ trino_replacement | replace('$', '\\') }})
+  {# StarRocks' regexp_replace takes \1, \2, ... backreferences like DuckDB, but its string
+     literals treat a backslash as an escape, so both the pattern and the replacement go
+     through starrocks_string_literal. Without it '\d' reached the regex as 'd' and matched
+     nothing, and '\1' reached it as a literal '1'. #}
+  regexp_replace(
+    {{ column_name }}
+    , {{ starrocks_string_literal(pattern) }}
+    , {{ starrocks_string_literal(trino_replacement | replace('$', '\\')) }}
+  )
 {% endmacro %}

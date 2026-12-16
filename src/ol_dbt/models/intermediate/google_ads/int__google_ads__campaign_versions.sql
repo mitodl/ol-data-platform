@@ -5,7 +5,7 @@
 
 with keyword_days as (
     select course, campaign_name, report_date, keyword_text, keyword_match_type
-    from {{ ref('int__google_ads__keyword_daily') }}
+    from {{ ref('int__google_ads__keyword_clicks_daily') }}
     where course is not null and keyword_text != ''
 )
 
@@ -94,6 +94,8 @@ with keyword_days as (
     where change_rank = 1 and previous_value is not null
 )
 
+-- A snapshot setting (int__google_ads__campaign_snapshot_settings) shares its anchor's
+-- change_order and comes after it, so it wins that day.
 , daily_settings as (
     select course, campaign_name, setting, change_date as valid_from, new_value as setting_value
     from (
@@ -104,9 +106,16 @@ with keyword_days as (
             , change_date
             , new_value
             , row_number() over (
-                partition by course, campaign_name, setting, change_date order by change_order desc
+                partition by course, campaign_name, setting, change_date
+                order by change_order desc, is_snapshot desc
             ) as change_rank
-        from setting_changes
+        from (
+            select course, campaign_name, change_order, change_date, setting, new_value, false as is_snapshot
+            from setting_changes
+            union all
+            select course, campaign_name, change_order, change_date, setting, setting_value, true as is_snapshot
+            from {{ ref('int__google_ads__campaign_snapshot_settings') }}
+        ) as all_settings
     ) as ranked
     where change_rank = 1
 )
@@ -283,11 +292,16 @@ with keyword_days as (
             kept_intervals.course = interval_rows.course
             and kept_intervals.campaign_name = interval_rows.campaign_name
             and kept_intervals.version_number = interval_rows.version_number
-    -- A campaign created inside the history has its full keyword list there.
+    -- A campaign created inside the history has its full keyword list there, unless it was
+    -- copied: the history then logs the creation but none of the copied keywords. A created
+    -- campaign adds its keywords the same day, so later edits to a copy don't count.
     left join (
-        select distinct course, campaign_name
+        select course, campaign_name
         from changes
-        where change_type = 'campaign_status' and previous_value is null
+        group by course, campaign_name
+        having
+            min(case when change_type = 'campaign_status' and previous_value is null then change_date end)
+            = min(case when change_type = 'keyword' and keyword_action = 'added' and keyword_text != '' then change_date end)
     ) as created
         on kept_intervals.course = created.course and kept_intervals.campaign_name = created.campaign_name
     where
@@ -456,8 +470,8 @@ with keyword_days as (
         , coalesce({{ array_join(
             array_agg_filter('keyword_text', "list_type in ('broad', 'phrase', 'exact')", order_by='keyword_text nulls last', distinct=true)
             , '; '
-        ) }}, '') as unique_keywords
-        , count(distinct case when list_type in ('broad', 'phrase', 'exact') then keyword_text end) as unique_keyword_count
+        ) }}, '') as positive_keywords
+        , count(distinct case when list_type in ('broad', 'phrase', 'exact') then keyword_text end) as positive_keyword_count
         , coalesce({{ array_join(
             array_agg_filter('keyword_text', "list_type like 'negative_%'", order_by='keyword_text nulls last', distinct=true)
             , '; '
@@ -482,8 +496,8 @@ with keyword_days as (
         , coalesce(version_lists.{{ list_type }}_keywords, '') as {{ list_type }}_keywords
         , coalesce(version_lists.{{ list_type }}_keyword_count, 0) as {{ list_type }}_keyword_count
         {%- endfor %}
-        , coalesce(version_lists.unique_keywords, '') as unique_keywords
-        , coalesce(version_lists.unique_keyword_count, 0) as unique_keyword_count
+        , coalesce(version_lists.positive_keywords, '') as positive_keywords
+        , coalesce(version_lists.positive_keyword_count, 0) as positive_keyword_count
         , coalesce(version_lists.negative_keywords, '') as negative_keywords
         , coalesce(version_lists.negative_keyword_count, 0) as negative_keyword_count
     from versions
@@ -525,14 +539,14 @@ select
     , versions_with_lists.serving_status as campaign_serving_status
     , versions_with_lists.change_type
     , versions_with_lists.daily_budget
-    , concat_ws(
+    , nullif(concat_ws(
         '; '
         , case when versions_with_lists.broad_keyword_count > 0 then 'Broad' end
         , case when versions_with_lists.phrase_keyword_count > 0 then 'Phrase' end
         , case when versions_with_lists.exact_keyword_count > 0 then 'Exact' end
-    ) as match_types
+    ), '') as match_types
     , versions_with_lists.keyword_source
-    , versions_with_lists.unique_keyword_count
+    , versions_with_lists.positive_keyword_count
     , versions_with_lists.broad_keyword_count
     , versions_with_lists.phrase_keyword_count
     , versions_with_lists.exact_keyword_count
@@ -540,7 +554,7 @@ select
     {%- for list_type in list_types %}
     , versions_with_lists.{{ list_type }}_keywords
     {%- endfor %}
-    , versions_with_lists.unique_keywords
+    , versions_with_lists.positive_keywords
     , versions_with_lists.negative_keywords
 from versions_with_lists
 inner join keyword_sets

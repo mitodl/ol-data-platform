@@ -28,6 +28,7 @@ from ol_orchestrate.lib.constants import DAGSTER_ENV
 from ol_orchestrate.lib.iceberg_maintenance import (
     advance_snapshot_pointer,
     find_snapshot_pointer_lag,
+    warehouse_env_for,
 )
 from ol_orchestrate.resources.api_client_factory import ApiClientFactory
 from ol_orchestrate.sensors.failure_notification import (
@@ -45,15 +46,9 @@ from lakehouse.lib.openmetadata_asset_checks import (
 
 log = logging.getLogger(__name__)
 
-# dev mirrors production so engineers can test against live data without a
-# separate QA raw database (same pattern as the iceberg_maintenance asset).
-_RAW_DATABASE_BY_ENV: dict[str, str] = {
-    "production": "ol_warehouse_production_raw",
-    "qa": "ol_warehouse_qa_raw",
-    "dev": "ol_warehouse_production_raw",
-    "ci": "ol_warehouse_qa_raw",
-}
-RAW_DATABASE = _RAW_DATABASE_BY_ENV.get(DAGSTER_ENV, "ol_warehouse_production_raw")
+# Scoped like the iceberg_maintenance asset: the repair job commits snapshot
+# pointers, so ci must never reach QA's raw tables.
+RAW_DATABASE = f"ol_warehouse_{warehouse_env_for(DAGSTER_ENV)}_raw"
 
 # Alert when the pointer lags behind the latest snapshot by more than this.
 # Two hours provides a buffer for the normal write window without masking a

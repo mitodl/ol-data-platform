@@ -385,6 +385,7 @@
 {{ raw_history_snapshot(
     'raw__mitxonline__app__postgres__flexiblepricing_currencyexchangerate',
     unique_key='id',
+    absence='aged_out',
     live=true
 ) }}
 {% endsnapshot %}

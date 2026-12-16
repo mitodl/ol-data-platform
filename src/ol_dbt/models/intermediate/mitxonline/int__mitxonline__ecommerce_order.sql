@@ -36,7 +36,7 @@ with lines as (
 )
 
 , discounts as (
-    select * from {{ ref('stg__mitxonline__app__postgres__ecommerce_discount') }}
+    select * from {{ ref('int__mitxonline__ecommerce_discount') }}
 )
 
 ---- this table doesn't have constraint so apply additional logic here as there should be only one discount
@@ -47,9 +47,10 @@ with lines as (
         *
         , row_number() over (
             partition by order_id
-            order by discountredemption_timestamp desc
+            -- a redemption still in MITx Online wins over one it deleted
+            order by discountredemption_is_deleted_at_source asc nulls last, discountredemption_timestamp desc
         ) as row_num
-    from {{ ref('stg__mitxonline__app__postgres__ecommerce_discountredemption') }}
+    from {{ ref('int__mitxonline__ecommerce_discountredemption') }}
 
 )
 

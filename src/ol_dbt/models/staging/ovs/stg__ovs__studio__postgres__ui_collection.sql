@@ -8,7 +8,7 @@ with source as (
 
     select
         id as collection_id
-        , key as collection_uuid
+        , {{ adapter.quote('key') }} as collection_uuid
         , title as collection_title
         , slug as collection_slug
         , description as collection_description

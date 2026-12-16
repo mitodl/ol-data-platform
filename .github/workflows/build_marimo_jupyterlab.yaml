@@ -8,11 +8,13 @@ on:
     paths:
     - images/marimo-jupyterlab/**
     - packages/ol-notebook/**
+    - packages/ol-notebook-jupyterlab/**
     - .github/workflows/build_marimo_jupyterlab.yaml
   pull_request:
     paths:
     - images/marimo-jupyterlab/**
     - packages/ol-notebook/**
+    - packages/ol-notebook-jupyterlab/**
     - .github/workflows/build_marimo_jupyterlab.yaml
   workflow_dispatch:
 
@@ -56,6 +58,7 @@ jobs:
         context: images/marimo-jupyterlab
         build-contexts: |
           ol-notebook=packages/ol-notebook
+          ol-notebook-jupyterlab=packages/ol-notebook-jupyterlab
         platforms: linux/amd64
         push: ${{ github.event_name != 'pull_request' }}
         tags: ${{ steps.meta.outputs.tags }}

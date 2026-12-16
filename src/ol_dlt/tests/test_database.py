@@ -5,14 +5,16 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 import dlt
+import pyarrow as pa
 import pytest
 from dlt.pipeline.exceptions import PipelineStepFailed
 from dlt.sources.sql_database import remove_nullability_adapter
 from dlt.sources.sql_database.arrow_helpers import row_tuples_to_arrow
 from dlt.sources.sql_database.schema_types import sqla_col_to_column_schema
-from sqlalchemy import Boolean, Column, MetaData, Table, create_engine
-from sqlalchemy.dialects import mysql
+from sqlalchemy import BigInteger, Boolean, Column, MetaData, Table, create_engine
+from sqlalchemy.dialects import mysql, postgresql
 from sqlalchemy.dialects.mysql import pymysql as mysql_pymysql
+from sqlalchemy.dialects.postgresql import psycopg2 as postgresql_psycopg2
 from sqlalchemy.engine import URL
 from sqlalchemy.types import TypeEngine
 
@@ -426,6 +428,94 @@ def test_materializes_a_database_to_the_test_profile(
     assert "secret" not in gadget_columns
 
 
+def _upper_names(batch: pa.Table) -> pa.Table:
+    index = batch.schema.get_field_index("name")
+    upper = pa.array([value.upper() for value in batch.column(index).to_pylist()])
+    return batch.set_column(index, batch.schema.field(index), upper)
+
+
+@pytest.mark.integration
+def test_a_table_transform_rewrites_rows_before_they_land(
+    test_profile: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _widget_database(tmp_path, monkeypatch)
+    spec = _sqlite_spec(
+        DatabaseTable(name="widget", primary_key="id", transform=_upper_names)
+    )
+    pipeline = config.pipeline_for("example")
+    assert not pipeline.run(
+        database.build_database_source(spec, profile="test")
+    ).has_failed_jobs
+
+    rows = (
+        pipeline.dataset()["raw__example__app__postgres__widget"]
+        .arrow()
+        .sort_by("id")
+        .to_pylist()
+    )
+    assert [row["name"] for row in rows] == ["FIRST", "SECOND"]
+
+
+@pytest.mark.parametrize(
+    ("dialect", "json_type", "cast_column"),
+    [
+        (
+            postgresql_psycopg2.dialect(),
+            postgresql.JSONB,
+            "CAST(t.data AS TEXT) AS data",
+        ),
+        (mysql_pymysql.dialect(), mysql.JSON, "CAST(t.data AS CHAR) AS data"),
+    ],
+)
+def test_json_columns_are_selected_as_text_under_their_own_name(
+    dialect: Any,  # noqa: ANN401
+    json_type: type[TypeEngine[Any]],
+    cast_column: str,
+) -> None:
+    table = Table("t", MetaData(), Column("id", BigInteger), Column("data", json_type))
+    query = table.select().where(table.c.id > 5).order_by(table.c.id).limit(10)
+
+    compiled = str(
+        database.json_as_text_query_adapter(query, table).compile(dialect=dialect)
+    )
+
+    assert compiled.startswith(f"SELECT t.id, {cast_column} \nFROM t")
+    assert "WHERE t.id >" in compiled
+    assert "ORDER BY t.id" in compiled
+    assert "LIMIT" in compiled
+
+
+@pytest.mark.integration
+def test_a_json_column_lands_as_the_source_text(
+    test_profile: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each row keeps its own keys, not every key any row in the chunk has."""
+    db_path = tmp_path / "json.db"
+    stored = ['{"amount": 0}', '{"req_amount": "10.00", "decision": "ACCEPT"}']
+    with sqlite3.connect(db_path) as connection:
+        connection.execute("CREATE TABLE payment (id INTEGER PRIMARY KEY, data JSON)")
+        connection.executemany(
+            "INSERT INTO payment VALUES (?, ?)", list(enumerate(stored, start=1))
+        )
+    monkeypatch.setattr(
+        database,
+        "_connection_url",
+        lambda *_a, **_k: URL.create("sqlite", database=str(db_path)),
+    )
+    spec = _sqlite_spec(DatabaseTable(name="payment", primary_key="id"))
+    pipeline = config.pipeline_for("example")
+    assert not pipeline.run(
+        database.build_database_source(spec, profile="test")
+    ).has_failed_jobs
+
+    table = "raw__example__app__postgres__payment"
+    rows = pipeline.dataset()[table].arrow().sort_by("id").to_pylist()
+    assert [row["data"] for row in rows] == stored
+    assert pipeline.default_schema.tables[table]["columns"]["data"]["data_type"] == (
+        "json"
+    )
+
+
 def _widget_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     db_path = tmp_path / "widget.db"
     with sqlite3.connect(db_path) as connection:
@@ -470,8 +560,8 @@ def test_cursor_column_reads_only_rows_above_the_stored_cursor(
 ) -> None:
     """A cursor column must narrow the second read to rows that moved.
 
-    No source declares a ``cursor_column`` yet, so without this the incremental
-    branch of ``build_table_resource`` would ship unexercised. Asserting the
+    Only superset_app's ``logs`` declares a ``cursor_column``, so this is the
+    incremental branch's end-to-end check. Asserting the
     behaviour end-to-end (rather than inspecting dlt's incremental wrapper,
     which is unbound until extraction) is what actually proves the cursor
     reaches the generated SQL and that dlt persists the high-water mark across
@@ -526,6 +616,95 @@ def test_cursor_column_reads_only_rows_above_the_stored_cursor(
         database.build_database_source(spec, profile="test")
     ).has_failed_jobs
     assert pipeline.last_trace.last_normalize_info.row_counts[table] == 2
+
+
+@pytest.mark.integration
+def test_a_capped_insert_only_table_drains_in_cursor_order_across_runs(
+    test_profile: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A capped run must stop at the cursor it saves, so no run skips rows.
+
+    The cursor runs opposite to SQLite's rowid order, so a read without ORDER BY
+    would load the highest cursor values first and the next run would start
+    above every row left unread.
+    """
+    db_path = tmp_path / "capped.db"
+    with sqlite3.connect(db_path) as connection:
+        connection.execute("CREATE TABLE event (id INTEGER PRIMARY KEY, seq INTEGER)")
+        connection.executemany(
+            "INSERT INTO event VALUES (?, ?)", [(i, 26 - i) for i in range(1, 26)]
+        )
+    monkeypatch.setattr(
+        database,
+        "_connection_url",
+        lambda *_a, **_k: URL.create("sqlite", database=str(db_path)),
+    )
+    spec = _sqlite_spec(
+        DatabaseTable(
+            name="event",
+            primary_key="id",
+            cursor_column="seq",
+            insert_only=True,
+            max_rows_per_run=10,
+            chunk_size=5,
+        )
+    )
+    table = "raw__example__app__postgres__event"
+    pipeline = config.pipeline_for("example")
+    for _ in range(4):
+        assert not pipeline.run(
+            database.build_database_source(spec, profile="test")
+        ).has_failed_jobs
+        assert pipeline.last_trace.last_normalize_info.row_counts.get(table, 0) <= 10
+
+    seqs = pipeline.dataset()[table].arrow().column("seq").to_pylist()
+    assert sorted(seqs) == list(range(1, 26))
+
+
+@pytest.mark.integration
+def test_a_query_adapter_narrows_what_a_table_reads(
+    test_profile: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _widget_database(tmp_path, monkeypatch)
+    spec = _sqlite_spec(
+        DatabaseTable(
+            name="widget",
+            primary_key="id",
+            query_adapter=lambda query, table: query.where(table.c.name != "second"),
+        )
+    )
+    pipeline = config.pipeline_for("example")
+    assert not pipeline.run(
+        database.build_database_source(spec, profile="test")
+    ).has_failed_jobs
+    names = (
+        pipeline.dataset()["raw__example__app__postgres__widget"]
+        .arrow()
+        .column("name")
+        .to_pylist()
+    )
+    assert names == ["first"]
+
+
+def test_insert_only_and_max_rows_per_run_need_a_cursor() -> None:
+    with pytest.raises(ValueError, match="cursor_column"):
+        DatabaseTable(name="widget", primary_key="id", insert_only=True)
+    with pytest.raises(ValueError, match="cursor_column"):
+        DatabaseTable(name="widget", primary_key="id", max_rows_per_run=10)
+
+
+def test_write_disposition_follows_the_cursor_and_insert_only() -> None:
+    assert DatabaseTable(name="w", primary_key="id").write_disposition == "replace"
+    assert (
+        DatabaseTable(name="w", primary_key="id", cursor_column="id").write_disposition
+        == "merge"
+    )
+    assert (
+        DatabaseTable(
+            name="w", primary_key="id", cursor_column="id", insert_only=True
+        ).write_disposition
+        == "append"
+    )
 
 
 @pytest.mark.integration

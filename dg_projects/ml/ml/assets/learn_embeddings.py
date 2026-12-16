@@ -43,12 +43,16 @@ from ml.lib.learn_embeddings import (
     CHUNK_SCHEMA,
     CONTENT_FILE_SOURCES,
     EMBEDDED_SCHEMA,
+    FAILED_EXTRACTION,
     KNOWN_SCHEMA,
     LEARN_VECTOR_SPACE,
+    RUN_PAYLOAD_IDENTITY,
+    RUN_RESOURCE_IDENTITY,
     TOPIC_DOC_KIND,
     TOPICS_RELATION,
     VECTOR_SCHEMA,
     active_chunkers,
+    carried_chunks,
     checksums_of,
     chunk_frame,
     chunkers_version,
@@ -141,12 +145,7 @@ CONTENT_FILE_SOURCE_KEYS = sorted(
     {
         AssetKey([LAYER, relation])
         for source in CONTENT_FILE_SOURCES.values()
-        for relation in (
-            source.files_relation,
-            source.runs_relation,
-            source.waiting_runs_relation,
-        )
-        if relation is not None
+        for relation in source.relations
     },
     key=lambda key: key.to_user_string(),
 )
@@ -164,6 +163,24 @@ def partition_run(key: MultiPartitionKey) -> tuple[str, str]:
     """Return (etl_source, run_readable_id) for a content-file partition."""
     dimensions = key.keys_by_dimension
     return dimensions["etl_source"], dimensions["run"]
+
+
+def unbuilt_models(etl_source: str) -> list[str]:
+    """Return the source's integrations models that have no table.
+
+    An environment can lack a source's raw data, e.g. QA has no Canvas archives,
+    so none of its models is built there. It can also lack only some of it, e.g.
+    a source whose runs model is built from the app database before its files
+    model has had a build. Reading a source with any model missing fails.
+
+    :param etl_source: the source
+    :rtype: list[str]
+    """
+    return [
+        relation
+        for relation in CONTENT_FILE_SOURCES[etl_source].relations
+        if read_table(LAYER, relation) is None
+    ]
 
 
 def waiting_runs(etl_source: str) -> pl.LazyFrame:
@@ -213,7 +230,8 @@ def content_file_text_versions(
 
     The digest covers what a chunk, its document key or its point id depends on:
     the run's resource and platform code, each file's key, source path and
-    checksum, and the two fields that pick the markdown splitter. A registered
+    checksum (or that its extraction failed, which keeps its chunks), and the
+    two fields that pick the markdown splitter. A registered
     run that is still in the runs model but has no files left, or no platform
     code, gets ``EMPTY_TEXT_VERSION``, so its partition is rebuilt with no rows
     rather than keeping the chunks of files that are gone or that Learn has no
@@ -221,6 +239,12 @@ def content_file_text_versions(
     version at all: it is not observed, and keeps its chunks as Learn keeps its
     content files. No run gets ``EMPTY_TEXT_VERSION`` while the waiting-runs
     table is older than the files table (``waiting_runs_are_current``).
+
+    A run with no row in the source's payload model
+    (``ContentFileSource.payload_runs_relation``) naming its current resource and
+    platform gets no version either, so it is not observed until that model has
+    its row: the projection cannot write its points without it, and the model can
+    be rebuilt hours after the runs model.
 
     :param etl_source: the source
     :param run_readable_id: one run, or every run of the source when omitted
@@ -232,8 +256,20 @@ def content_file_text_versions(
     files = require_table(LAYER, source.files_relation).filter(
         pl.col("etl_source") == etl_source
     )
-    runs = source.run_resources(require_table(LAYER, source.runs_relation)).rename(
-        {"run_id": "run_readable_id"}
+    runs = (
+        source.run_resources(require_table(LAYER, source.runs_relation))
+        .rename({"run_id": "run_readable_id"})
+        .join(
+            require_table(LAYER, source.payload_runs_relation)
+            .filter(pl.col("etl_source") == etl_source)
+            .select(RUN_PAYLOAD_IDENTITY),
+            left_on=RUN_RESOURCE_IDENTITY,
+            right_on=RUN_PAYLOAD_IDENTITY,
+            how="semi",
+            # A run with no platform code has no documents, but it is still
+            # observed, as it was before payload rows were required.
+            nulls_equal=True,
+        )
     )
     if run_readable_id is not None:
         files = files.filter(pl.col("run_readable_id") == run_readable_id)
@@ -250,8 +286,20 @@ def content_file_text_versions(
             ]
         )
     )
+    # A failed file's chunks are carried while an empty or missing one's are not,
+    # and both have a null checksum, so a failed file digests as FAILED_EXTRACTION.
+    # Every other file's digest is unchanged.
     versions = (
-        files.select("run_readable_id", *file_fields)
+        files.with_columns(
+            pl.when(
+                (pl.col("extraction_status") == FAILED_EXTRACTION)
+                & pl.col("checksum").is_null()
+            )
+            .then(pl.lit(FAILED_EXTRACTION))
+            .otherwise(pl.col("checksum"))
+            .alias("checksum")
+        )
+        .select("run_readable_id", *file_fields)
         .join(
             runs.filter(pl.col("platform_code").is_not_null()),
             on="run_readable_id",
@@ -327,10 +375,12 @@ def learn_content_file_text(context: AssetExecutionContext) -> ObserveResult:
     etl_source, run = partition_run(context.partition_key)
     versions = content_file_text_versions(etl_source, run, registered=[run])
     if versions.is_empty():
-        runs_relation = CONTENT_FILE_SOURCES[etl_source].runs_relation
+        source = CONTENT_FILE_SOURCES[etl_source]
         msg = (
-            f"{etl_source} {run} has no text version: it is not in {runs_relation}, "
-            "or its files are held back until they are ready"
+            f"{etl_source} {run} has no text version: it is not in "
+            f"{source.runs_relation}, {source.payload_runs_relation} has no row "
+            "with its current resource and platform, or its files are held back "
+            "until they are ready"
         )
         raise Failure(msg)
     return ObserveResult(
@@ -363,7 +413,9 @@ def content_file_embedding_chunks(
 
     The document key is the file's path in the source. Learn's point id needs the
     run's platform code and resource readable_id, which come from the runs model
-    of the source.
+    of the source. A file whose text extraction failed keeps the chunks it has in
+    the partition (:func:`ml.lib.learn_embeddings.carried_chunks`); a file gone
+    from the files model loses them.
     """
     etl_source, run = partition_run(context.partition_key)
     source = CONTENT_FILE_SOURCES[etl_source]
@@ -400,8 +452,32 @@ def content_file_embedding_chunks(
             run,
             source.runs_relation,
         )
-    chunks = chunk_frame(
-        documents, active_chunkers(CONTENT_FILE_DOC_KIND), source.files_relation
+    chunkers = active_chunkers(CONTENT_FILE_DOC_KIND)
+    failed, _ = content_file_documents(
+        etl_source,
+        files.filter(
+            (pl.col("extraction_status") == FAILED_EXTRACTION)
+            & pl.col("content").is_null()
+        ),
+        runs,
+    )
+    carried = carried_chunks(
+        failed,
+        read_rows_by_key(
+            LAYER,
+            CONTENT_FILE_CHUNKS_KEY.path[-1],
+            CHUNK_SCHEMA.names(),
+            "doc_key",
+            sorted(document.doc_key for document in failed),
+            etl_source=etl_source,
+            run_readable_id=run,
+        )
+        if failed
+        else None,
+        [chunker.chunker_id for chunker in chunkers],
+    )
+    chunks = pl.concat(
+        [chunk_frame(documents, chunkers, source.files_relation), carried]
     ).with_columns(
         pl.lit(etl_source).alias("etl_source"),
         pl.lit(run).alias("run_readable_id"),
@@ -412,6 +488,10 @@ def content_file_embedding_chunks(
             "row_count": MetadataValue.int(chunks.height),
             "document_count": MetadataValue.int(len(documents)),
             "unmatched_file_count": MetadataValue.int(unmatched),
+            "failed_file_count": MetadataValue.int(len(failed)),
+            "failed_file_with_chunks_count": MetadataValue.int(
+                carried["doc_key"].n_unique()
+            ),
         },
     )
 

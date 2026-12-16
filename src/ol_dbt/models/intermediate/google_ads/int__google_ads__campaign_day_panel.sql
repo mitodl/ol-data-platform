@@ -2,7 +2,7 @@
 -- day under the version that held that day, with zero rows for serving days that had no cost.
 with keyword_days as (
     select course, report_date, campaign_name, campaign_region, clicks, cost, all_conversions
-    from {{ ref('int__google_ads__keyword_daily') }}
+    from {{ ref('int__google_ads__keyword_clicks_daily') }}
     where course is not null
 )
 

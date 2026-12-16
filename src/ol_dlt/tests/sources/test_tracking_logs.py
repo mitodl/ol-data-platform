@@ -12,7 +12,7 @@ import fsspec
 import pyarrow.compute as pc
 import pytest
 
-from ol_dlt import config
+from ol_dlt import config, s3
 from ol_dlt.sources import edxorg_s3, tracking_logs
 
 _XPRO = tracking_logs.TABLES["raw__xpro__openedx__tracking_log_events"]
@@ -142,9 +142,7 @@ def _land(
 
 @pytest.fixture
 def local_s3(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        tracking_logs.s3fs, "S3FileSystem", lambda: fsspec.filesystem("file")
-    )
+    monkeypatch.setattr(s3.s3fs, "S3FileSystem", lambda **_: fsspec.filesystem("file"))
 
 
 @pytest.fixture

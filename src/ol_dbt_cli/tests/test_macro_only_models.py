@@ -1,6 +1,6 @@
-"""Tests for models whose whole body is a macro call.
+"""Tests for models whose whole body, or whose select list, is a macro call.
 
-Such a model has no SQL of its own, so the raw parser expands the project's
+Such a model has no columns of its own, so the raw parser expands the project's
 macros for it (and only for it).
 """
 
@@ -137,6 +137,45 @@ class TestParseMacroOnlyModel:
         model.write_text(MODEL)
         parsed = parse_model_file(model, macro_sources=MACROS)
         assert get_columns_read_from_ref(parsed, "stg_activity") == {"user_id", "courserun_id"}
+
+
+COLUMN_MACROS = {
+    "macros/columns.sql": (
+        "{% macro discount_columns() %}\n"
+        "    id as discount_id\n"
+        "    , {{ iso('created_on') }} as discount_created_on\n"
+        "{% endmacro %}\n"
+    ),
+    # A dispatching macro whose body keeps its newlines, as most of the project's do.
+    "macros/iso.sql": (
+        "{% macro iso(column) %}\n    {{ return(adapter.dispatch('iso', 'open_learning')(column)) }}\n{% endmacro %}\n"
+    ),
+}
+
+COLUMN_MACRO_MODEL = (
+    "with source as (\n"
+    "    select * from {{ ref('raw_discount') }}\n"
+    ")\n"
+    "\n"
+    ", renamed as (\n"
+    "    select\n"
+    "        {{ discount_columns() }}\n"
+    "    from source\n"
+    ")\n"
+    "\n"
+    "select * from renamed\n"
+)
+
+
+class TestParseMacroSelectList:
+    def test_without_macros_the_columns_are_unknown(self) -> None:
+        assert parse_model_sql("m", COLUMN_MACRO_MODEL).output_columns == set()
+
+    def test_expands_the_macro_that_writes_the_select_list(self) -> None:
+        parsed = parse_model_sql("m", COLUMN_MACRO_MODEL, COLUMN_MACROS)
+        assert parsed.parse_error is None
+        assert parsed.output_columns == {"discount_id", "discount_created_on"}
+        assert parsed.refs == ["raw_discount"]
 
 
 class TestMacroSources:

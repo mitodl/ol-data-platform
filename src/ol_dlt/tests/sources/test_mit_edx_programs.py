@@ -118,12 +118,6 @@ _PROGRAMS: dict[str, Any] = {
 _COURSES: dict[str, Any] = {"results": [course()], "next": None}
 
 
-def test_is_mit_program_filters() -> None:
-    assert mit_edx_programs._is_mit_program(_PROGRAMS["results"][0]) is True
-    assert mit_edx_programs._is_mit_program(_PROGRAMS["results"][1]) is False
-    assert mit_edx_programs._is_mit_program(_PROGRAMS["results"][2]) is False
-
-
 def test_program_record_keeps_learn_fields() -> None:
     """The fields MIT Learn builds program records from survive flattening."""
     record = mit_edx_programs.program_record(
@@ -223,7 +217,7 @@ def test_missing_credentials_raise(monkeypatch: pytest.MonkeyPatch) -> None:
     source = mit_edx_programs.mit_edx_programs_source()
     # dlt wraps the resource generator's ValueError in ResourceExtractionError.
     with pytest.raises(ResourceExtractionError, match="Missing required credentials"):
-        list(source.resources["raw__edxorg__discovery__api__programs"])
+        list(source.resources["raw__edxorg__discovery__api__program"])
 
 
 def _set_creds(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -250,14 +244,6 @@ def _mock_http(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     )
     monkeypatch.setattr(mit_edx_programs.requests, "get", _get)
     return fetched
-
-
-def test_only_mit_programs_yielded(monkeypatch: pytest.MonkeyPatch) -> None:
-    _set_creds(monkeypatch)
-    _mock_http(monkeypatch)
-    source = mit_edx_programs.mit_edx_programs_source()
-    records = list(source.resources["raw__edxorg__discovery__api__programs"])
-    assert [r["uuid"] for r in records] == ["mit-1"]
 
 
 def test_flattened_tables_keep_every_program(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -294,7 +280,6 @@ def test_selected_resources_are_the_tables() -> None:
         "raw__edxorg__discovery__api__mitx_course_run",
         "raw__edxorg__discovery__api__program",
         "raw__edxorg__discovery__api__program_course",
-        "raw__edxorg__discovery__api__programs",
     ]
 
 
@@ -346,9 +331,9 @@ def test_deployed_profiles_read_the_oauth_client_from_vault(
     monkeypatch.setattr(mit_edx_programs.requests, "get", _get)
 
     source = mit_edx_programs.mit_edx_programs_source()
-    records = list(source.resources["raw__edxorg__discovery__api__programs"])
+    records = list(source.resources["raw__edxorg__discovery__api__program"])
 
-    assert [r["uuid"] for r in records] == ["mit-1"]
+    assert [r["uuid"] for r in records] == ["mit-1", "other-1", "mit-mm"]
     assert reads == [("secret-data", "pipelines/edx/edxorg/edx-oauth-client")]
     assert posted["url"] == "https://api.edx.org/oauth2/v1/access_token"
     assert posted["data"]["client_id"] == "vault-cid"
@@ -366,7 +351,6 @@ def test_mit_edx_programs_materialization(
     assert not info.has_failed_jobs
 
     dataset = pipeline.dataset()
-    assert dataset["raw__edxorg__discovery__api__programs"].arrow().num_rows == 1
     assert dataset["raw__edxorg__discovery__api__program"].arrow().num_rows == 3
     assert dataset["raw__edxorg__discovery__api__program_course"].arrow().num_rows == 3
     assert dataset["raw__edxorg__discovery__api__mitx_course"].arrow().num_rows == 1

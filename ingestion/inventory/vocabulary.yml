@@ -40,6 +40,10 @@ deployments:
   # above is "a thing we run", and its user/group/role tables are identity
   # facts the warehouse models against. Loaded by ol_dlt.sources.keycloak.
 - keycloak
+  # The Superset deployment's own metadata database: its usage log, assets,
+  # users and roles, for usage and download monitoring. Loaded by
+  # ol_dlt.sources.superset_app.
+- superset
   # The podcast feeds we publish, read from their RSS. Not one deployment's
   # data — the channel set is configured per run — so `podcast` names the
   # collection, the same shape as `openedx` below.
@@ -67,6 +71,12 @@ deployments:
 - github
   # Google Ads Search campaigns under the MIT Open Learning manager account.
 - google_ads
+  # Google Analytics 4. The MIT Learn property's raw events, read from its
+  # BigQuery export in mitol01.
+- ga4
+  # Google Search Console, read from its bulk export in mitol01's BigQuery and,
+  # for the days before the export, from the Search Analytics API.
+- search_console
 - hubspot
 - mailgun
 - salesforce

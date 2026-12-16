@@ -317,6 +317,28 @@
 
 
 {#
+    trim_characters: strip any of `characters` (a SQL string literal) from both
+    ends of string_expr. StarRocks rejects the standard `trim(both x from y)`
+    form, and Trino documents no `trim(y, x)` form.
+#}
+{% macro trim_characters(string_expr, characters) -%}
+    {{ adapter.dispatch('trim_characters', 'open_learning')(string_expr, characters) }}
+{%- endmacro %}
+
+{% macro default__trim_characters(string_expr, characters) -%}
+    trim(both {{ characters }} from {{ string_expr }})
+{%- endmacro %}
+
+{% macro duckdb__trim_characters(string_expr, characters) -%}
+    trim({{ string_expr }}, {{ characters }})
+{%- endmacro %}
+
+{% macro starrocks__trim_characters(string_expr, characters) -%}
+    trim({{ string_expr }}, {{ characters }})
+{%- endmacro %}
+
+
+{#
     mongo_objectid_timestamp: the creation time a Mongo ObjectId encodes in its first
     8 hex characters (Unix seconds), as a timestamp.
 #}
@@ -352,8 +374,15 @@
 {%- endmacro %}
 
 {% macro starrocks__element_at_array(array_expr, index) -%}
-    {# StarRocks: array subscript with 1-based indexing #}
+    {# StarRocks: array subscript with 1-based indexing. A negative subscript is NULL
+       on StarRocks, not counted from the end as Trino's element_at does, so a negative
+       index is counted back from array_length. Only a literal integer index gets this:
+       a negative index passed as SQL (a string or a column) still renders arr[-n]. #}
+    {%- if index is number and index < 0 -%}
+    {{ array_expr }}[array_length({{ array_expr }}) - {{ -index - 1 }}]
+    {%- else -%}
     {{ array_expr }}[{{ index }}]
+    {%- endif -%}
 {%- endmacro %}
 
 
@@ -958,6 +987,26 @@
 
 {% macro starrocks__array_of(elements) -%}
     [{{ elements | join(', ') }}]
+{%- endmacro %}
+
+
+{#
+    array_concat: the elements of the first array, then those of the second.
+#}
+{% macro array_concat(first, second) -%}
+    {{ adapter.dispatch('array_concat', 'open_learning')(first, second) }}
+{%- endmacro %}
+
+{% macro default__array_concat(first, second) -%}
+    concat({{ first }}, {{ second }})
+{%- endmacro %}
+
+{% macro duckdb__array_concat(first, second) -%}
+    list_concat({{ first }}, {{ second }})
+{%- endmacro %}
+
+{% macro starrocks__array_concat(first, second) -%}
+    array_concat({{ first }}, {{ second }})
 {%- endmacro %}
 
 
@@ -1763,6 +1812,21 @@
     cast(to_json({{ array_expr }}) as varchar)
 {%- endmacro %}
 
+{% macro starrocks__array_to_json_string(array_expr) -%}
+    {# StarRocks cannot cast an array to JSON (4.1.8: "Invalid type cast from
+       array<varchar> to json"), so each element is encoded by json_object, from a
+       one-key object whose wrapper is stripped as in starrocks__json_object_from_pairs,
+       and the array is assembled as a string. json_object writes ": " after each key of
+       an object element, which starrocks_compact_json_text drops. A number element, or one
+       inside an object element, is written by StarRocks' JSON serializer, which formats
+       some numbers unlike Trino (see starrocks__json_to_varchar). #}
+    {{ starrocks_compact_json_text(
+        "concat('[', array_join(array_map(_element -> regexp_extract(cast(json_object('v', _element) as varchar), "
+        ~ starrocks_string_literal("'^\\{\"v\": (.*)\\}$'")
+        ~ ", 1), " ~ array_expr ~ "), ','), ']')"
+    ) }}
+{%- endmacro %}
+
 
 {#
     json_object_pair: a native JSON object with one key, for intra-query composition
@@ -1777,6 +1841,10 @@
 {%- endmacro %}
 
 {% macro duckdb__json_object_pair(key_expr, value_expr) -%}
+    json_object({{ key_expr }}, {{ value_expr }})
+{%- endmacro %}
+
+{% macro starrocks__json_object_pair(key_expr, value_expr) -%}
     json_object({{ key_expr }}, {{ value_expr }})
 {%- endmacro %}
 
@@ -1849,6 +1917,18 @@
         , cast(ceil(length({{ string_expr }}) / 4.0) * 4 as integer)
         , '='
     ))))
+{%- endmacro %}
+
+{% macro starrocks__base64url_decode_or_null(string_expr) -%}
+    {# StarRocks has no from_base64url, and its from_base64 takes only the standard
+       alphabet, padded. It returns NULL for most input that does not decode, but '' for
+       a length of 1 mod 4 (a truncated value, which no encoder produces), so that case
+       is NULL here, as Trino's try() makes it. #}
+    case when length({{ string_expr }}) % 4 != 1 then from_base64(rpad(
+        translate({{ string_expr }}, '-_', '+/')
+        , cast(ceil(length({{ string_expr }}) / 4.0) * 4 as int)
+        , '='
+    )) end
 {%- endmacro %}
 
 
@@ -2061,4 +2141,25 @@
             {%- elif distinct %}array_distinct({{ kept }})
             {%- else %}{{ kept }}{% endif %}
     end
+{%- endmacro %}
+
+
+{#
+    byte_length: the length of a string in UTF-8 bytes. Trino's and DuckDB's length()
+    count characters; StarRocks' counts bytes.
+#}
+{% macro byte_length(string_expr) -%}
+    {{ adapter.dispatch('byte_length', 'open_learning')(string_expr) }}
+{%- endmacro %}
+
+{% macro default__byte_length(string_expr) -%}
+    length(to_utf8({{ string_expr }}))
+{%- endmacro %}
+
+{% macro duckdb__byte_length(string_expr) -%}
+    strlen({{ string_expr }})
+{%- endmacro %}
+
+{% macro starrocks__byte_length(string_expr) -%}
+    length({{ string_expr }})
 {%- endmacro %}

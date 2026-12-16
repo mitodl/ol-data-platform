@@ -223,8 +223,19 @@ models:
       only run.
     tests: [not_null, unique]
   - name: course_number
-    description: str, the OLL course number, e.g. 0.501x.
-    tests: [not_null]
+    description: >
+      str, the OLL course number, e.g. 0.501x. Never contains '+': MIT Learn reads
+      a department out of a number that does, and the OLL delivery sends none. The
+      test flags such a row after the view builds; the delivery asset refuses to
+      send a batch with one.
+    tests:
+    - not_null
+    - dbt_expectations.expect_column_values_to_not_match_like_pattern:
+        arguments:
+          like_pattern: '%+%'
+        # The project default only errors above 10 failing rows.
+        config:
+          error_if: "!=0"
   - name: title
     description: str, course title; also the run title and image alt text.
     tests: [not_null]

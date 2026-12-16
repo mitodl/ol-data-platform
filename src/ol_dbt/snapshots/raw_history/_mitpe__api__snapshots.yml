@@ -1,7 +1,8 @@
 ---
 # GENERATED FILE - DO NOT EDIT.
 # Regenerate with `ol-dbt inventory history --write`; CI fails if this file and
-# ingestion/inventory/units/mitpe__api.yml disagree.
+# ingestion/inventory/units/mitpe__api.yml disagree, or the
+# columns of a raw table's dbt source YAML changed.
 version: 2
 snapshots:
 - name: snapshot_raw__mitpe__api__courses
@@ -22,6 +23,16 @@ snapshots:
     description: primary key of the mitpe/api raw__mitpe__api__courses record.
   - name: url
     description: primary key of the mitpe/api raw__mitpe__api__courses record.
+  - name: description
+    description: str, short course description
+  - name: image__src
+    description: >-
+      str, relative URL path to the course image (dlt-flattened from image.src)
+  - name: image__alt
+    description: >-
+      str, alt text for the course image (dlt-flattened from image.alt)
+  - name: topics
+    description: str, pipe-separated topic labels
   - name: dbt_scd_id
     description: >-
       key of this version (hash of the primary key and dbt_updated_at).

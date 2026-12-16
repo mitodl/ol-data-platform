@@ -21,7 +21,7 @@ select
         , "coalesce(" ~ dbt.concat(["'_'", "course_year"]) ~ ", '')"
     ]) }} as readable_id
     , course_title as title
-    , course_retrieved_on as last_modified
+    , course_published_on as last_modified
     , 'ocw' as etl_source
     , course_description_html as description
     , {{ dbt.concat(["'" ~ var("ocw_production_url") ~ "courses/'", "course_slug", "'/'"]) }} as url

@@ -32,11 +32,11 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import yaml
 from jsonschema import Draft4Validator
 
 from ol_dbt_cli.lib.data_contracts import EntityBinding, parse_binding, resolved_sql_columns
 from ol_dbt_cli.lib.validation import Severity, ValidationReport
+from ol_dbt_cli.lib.yaml_load import load_yaml
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -195,7 +195,7 @@ def load_metrics(metrics_dir: Path) -> list[MetricDefinition]:
         return []
     metrics = []
     for path in sorted(p for p in metrics_dir.iterdir() if p.suffix in {".yaml", ".yml"}):
-        raw = yaml.safe_load(path.read_text())
+        raw = load_yaml(path.read_text())
         if not isinstance(raw, dict) or not isinstance(raw.get("metric"), dict):
             msg = f"{path}: a metric file needs a top-level `metric` mapping and an `implemented_by` list"
             raise ValueError(msg)

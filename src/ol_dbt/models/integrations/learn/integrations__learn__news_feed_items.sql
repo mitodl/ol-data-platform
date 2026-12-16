@@ -95,7 +95,8 @@ News and updates from MIT Professional Education.
 )
 
 select
-    feed_source_title
+    'medium_mit_news' as feed_name
+    , feed_source_title
     , feed_source_url
     , feed_source_description
     , feed_source_image_url
@@ -118,7 +119,8 @@ from medium_items
 union all
 
 select
-    feed_source_title
+    'mitpe_news' as feed_name
+    , feed_source_title
     , feed_source_url
     , feed_source_description
     , feed_source_image_url

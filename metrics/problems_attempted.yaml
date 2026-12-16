@@ -20,8 +20,8 @@ metric:
     all-time sum per enrollment as problems_attempted. Both cover MITx Online
     enrollments under a contract; the views count activity in active
     enrollments only, the enrollment view every enrollment.
-    organization_administration_report's problems_count also counts showanswer,
-    and keys learners on email and days on cast(event_timestamp as date).
+    organization_administration_report publishes the daily count per learner
+    email as problems_attempted, and under its deprecated name problems_count.
     learner_engagement_report's and engagement_problem_completion_raw's
     problems_with_attempt count distinct problems with a problem_check attempt
     over all time, grouped by course structure instead of by day, and are a
@@ -44,6 +44,8 @@ implemented_by:
 - dbt_model: afact_learner_courserun_daily_activity
   columns: [problems_attempted]
 - dbt_model: mv_b2b_learner_enrollment
+  columns: [problems_attempted]
+- dbt_model: organization_administration_report
   columns: [problems_attempted]
 - dbt_model: mv_b2b_monthly_engagement_trend
   columns: [total_problems_attempted]

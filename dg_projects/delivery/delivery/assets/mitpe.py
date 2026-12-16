@@ -18,26 +18,24 @@ Scheduling: once a day, after its integrations models have materialized since
 """
 
 import logging
-from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from typing import Any, cast
 
 import httpx2 as httpx
-import polars as pl
 from dagster import (
     AssetExecutionContext,
     AssetKey,
     MetadataValue,
     asset,
 )
-from ol_orchestrate.lib.constants import DAGSTER_ENV
-from ol_orchestrate.lib.glue_helper import get_dbt_model_as_dataframe
 from ol_orchestrate.resources.api_client_factory import ApiClientFactory
 from ol_orchestrate.resources.learn_api import MITLearnApiClient, webhook_status
 
 from delivery.lib.learn_webhook import (
     WEBHOOK_RETRY_POLICY,
     LearnDeliveryConfig,
+    read_integrations_table,
+    runs_by_readable_id,
     skip_run_retries,
     webhook_failure,
 )
@@ -45,11 +43,6 @@ from delivery.lib.sanitize import clean_html
 
 log = logging.getLogger(__name__)
 
-_GLUE_DB = (
-    f"ol_warehouse_{DAGSTER_ENV}_integrations"
-    if DAGSTER_ENV in ("qa", "production")
-    else "ol_warehouse_production_integrations"
-)
 _COURSES_TABLE = "integrations__learn__mitpe_courses"
 _PROGRAMS_TABLE = "integrations__learn__mitpe_programs"
 _RUNS_TABLE = "integrations__learn__mitpe_runs"
@@ -157,20 +150,11 @@ def build_resources(
     Courses go first because MIT Learn loads groups in the order it first sees
     them, and program courses are looked up from what is already loaded.
     """
-    runs_by_resource: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
-    for run in runs:
-        runs_by_resource[run["readable_id"]].append(run)
+    runs_by_resource = runs_by_readable_id(runs)
     return [
         _row_to_resource(row, runs_by_resource[row["readable_id"]])
         for row in [*courses, *programs]
     ]
-
-
-def _read_table(context: AssetExecutionContext, table: str) -> pl.DataFrame:
-    context.log.info("Reading %s from Glue database %s", table, _GLUE_DB)
-    return get_dbt_model_as_dataframe(
-        database_name=_GLUE_DB, table_name=table
-    ).collect()
 
 
 @asset(
@@ -195,9 +179,9 @@ def mitpe_webhook(
 ) -> dict[str, Any]:
     """Deliver MIT PE courses and programs to MIT Learn via signed webhook."""
     skip_run_retries(context)
-    courses_df = _read_table(context, _COURSES_TABLE)
-    programs_df = _read_table(context, _PROGRAMS_TABLE)
-    runs_df = _read_table(context, _RUNS_TABLE)
+    courses_df = read_integrations_table(context, _COURSES_TABLE)
+    programs_df = read_integrations_table(context, _PROGRAMS_TABLE)
+    runs_df = read_integrations_table(context, _RUNS_TABLE)
     context.log.info(
         "Loaded %d MIT PE courses, %d programs and %d runs from Iceberg",
         len(courses_df),

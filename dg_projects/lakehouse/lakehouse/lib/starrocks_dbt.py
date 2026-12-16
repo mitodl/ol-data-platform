@@ -198,7 +198,7 @@ def materialized_view_relations(manifest: Mapping[str, Any]) -> list[str]:
     return relations
 
 
-# REFRESH failures that clear on a later attempt. The first two come from the
+# REFRESH failures that clear on a later attempt. The first three come from the
 # Trino project rebuilding an Iceberg base table under the MV. Every
 # `dimensional` table the MVs read is materialized='table', so each Trino build
 # replaces it with a new Iceberg table, and the automation sensor runs that
@@ -208,6 +208,11 @@ def materialized_view_relations(manifest: Mapping[str, Any]) -> list[str]:
 # the swap itself. On 2026-09-25 run 1889c9b0 rebuilt bridge_organization_courserun
 # from 06:04:10 to 06:04:33 UTC and the nightly began refreshing
 # mv_b2b_learner_enrollment at 06:04:22.
+#
+# "disappeared after metadata refresh" -- the same mid-swap REFRESH, reported
+# from StarRocks' partition-change tracking. On 2026-12-03 run 0e849d59 rebuilt
+# bridge_user_contract from 06:05:44 to 06:06:03 UTC, and the retry of
+# mv_b2b_contract_member_enrollment at 06:05:45 failed with it.
 #
 # "was recreated but its table type is not supported for automatic meta
 # repair" -- the first REFRESH of an MV after the swap. StarRocks marks the MV
@@ -226,12 +231,21 @@ def materialized_view_relations(manifest: Mapping[str, Any]) -> list[str]:
 # query_queue_pending_timeout_second. A build overrunning into the refresh
 # can hold every slot. Reproduced on StarRocks 4.1.7 with a batch
 # concurrency_limit of 1 held by another INSERT.
+#
+# A base table rebuilt under the refresh can cost two attempts (mid-swap, then
+# recreated), and an MV reads several base tables the same build replaces one
+# after another. On 12-03 mv_b2b_contract_member_enrollment saw dim_user
+# recreated and then bridge_user_contract mid-swap, and failed there. That the
+# next attempt would have seen bridge_user_contract recreated, as on 09-25, is
+# inferred, which makes four attempts to clear it. Five covers two base tables
+# that each cost two attempts, and the refresh that succeeds.
 MV_REFRESH_RETRIABLE_PATTERN = re.compile(
     r"does not exist when collecting snapshot infos"
+    r"|disappeared after metadata refresh"
     r"|was recreated but its table type is not supported for automatic meta repair"
     r"|Failed to allocate resource to query: pending timeout"
 )
-MAX_MV_REFRESH_ATTEMPTS = 3
+MAX_MV_REFRESH_ATTEMPTS = 5
 MV_REFRESH_RETRY_DELAY_SECONDS = 30
 
 

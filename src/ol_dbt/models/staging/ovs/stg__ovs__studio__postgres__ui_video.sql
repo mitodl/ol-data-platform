@@ -8,7 +8,7 @@ with source as (
 
     select
         id as video_id
-        , key as video_uuid
+        , {{ adapter.quote('key') }} as video_uuid
         , title as video_title
         , description as video_description
         , collection_id

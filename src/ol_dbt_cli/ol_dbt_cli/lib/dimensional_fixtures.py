@@ -58,6 +58,9 @@ DEFAULT_DIMENSIONAL_FIXTURES_DIR = Path("src/ol_dbt/fixtures/dimensional")
 # The schema the `dimensional` dbt source resolves to under `--env dev`
 # (`ol_warehouse_{DBT_DATA_LAKE_ENV}_dimensional`, with DBT_DATA_LAKE_ENV=local).
 LOCAL_DIMENSIONAL_SCHEMA = "ol_warehouse_local_dimensional"
+# The same under `--env ci` (DBT_DATA_LAKE_ENV=ci), in ol_data_lake_ci. A PR
+# build writes its own ol_warehouse_ci_pr_<n>_dimensional, never this one.
+CI_DIMENSIONAL_SCHEMA = "ol_warehouse_ci_dimensional"
 _PLACEHOLDER = re.compile(r"^\$([a-z_][a-z0-9_]*)$")
 
 

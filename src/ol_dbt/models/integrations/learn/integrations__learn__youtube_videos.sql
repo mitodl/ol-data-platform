@@ -32,7 +32,8 @@ with videos as (
 select
     videos.video_id                                          as readable_id
     , videos.video_id                                        as youtube_id
-    , videos.video_title                                     as title
+    -- Learn titles a video with snippet.localized.title, not snippet.title.
+    , videos.video_localized_title                           as title
     , videos.video_description                               as description_raw
     , {{ dbt.concat(["'https://www.youtube.com/watch?v='", "videos.video_id"]) }} as url
     , videos.video_image_url                                 as image_url

@@ -273,16 +273,32 @@ class _Connection:
         pass
 
 
-def test_load_dimensional_writes_the_dimensional_schema(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("env", "connector", "catalog", "schema"),
+    [
+        ("dev", "connect_local_lake", "ol_data_lake_local", LOCAL_DIMENSIONAL_SCHEMA),
+        # Where the b2b views' `dimensional` source resolves under --env ci.
+        ("ci", "connect_ci_lake", "ol_data_lake_ci", "ol_warehouse_ci_dimensional"),
+    ],
+)
+def test_load_dimensional_writes_each_env_s_dimensional_schema(  # noqa: PLR0913
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, env: str, connector: str, catalog: str, schema: str
+) -> None:
     _write(tmp_path, _document([{"thing_pk": "a", "external_id": "$external_id"}], {"external_id": "string"}))
     connection = _Connection()
-    monkeypatch.setattr(fixtures_command, "connect_local_lake", lambda *_: connection)
+    other = "connect_ci_lake" if connector == "connect_local_lake" else "connect_local_lake"
 
-    fixtures_command.load_dimensional("demo", set_=["external_id=x-1"], fixtures_dir=tmp_path)
+    def refuse(*_: Any, **__: Any) -> None:
+        pytest.fail(f"--env {env} opened the other lake")
 
-    table = f"`ol_data_lake_local`.`{LOCAL_DIMENSIONAL_SCHEMA}`.`dim_thing`"
+    monkeypatch.setattr(fixtures_command, connector, lambda *_, **__: connection)
+    monkeypatch.setattr(fixtures_command, other, refuse)
+
+    fixtures_command.load_dimensional("demo", set_=["external_id=x-1"], fixtures_dir=tmp_path, env=env)
+
+    table = f"`{catalog}`.`{schema}`.`dim_thing`"
     assert [sql for sql, _ in connection.statements] == [
-        f"CREATE DATABASE IF NOT EXISTS `ol_data_lake_local`.`{LOCAL_DIMENSIONAL_SCHEMA}`",
+        f"CREATE DATABASE IF NOT EXISTS `{catalog}`.`{schema}`",
         f"DROP TABLE IF EXISTS {table} FORCE",
         f"CREATE TABLE {table} (`thing_pk` STRING, `external_id` STRING)",
         f"INSERT INTO {table} (`thing_pk`, `external_id`) VALUES (%s, %s)",  # noqa: S608
@@ -332,7 +348,7 @@ def test_load_writes_each_env_s_raw_schema(
     def refuse(*_: Any) -> None:
         pytest.fail(f"--env {env} opened the other lake")
 
-    monkeypatch.setattr(fixtures_command, connector, lambda *_: connection)
+    monkeypatch.setattr(fixtures_command, connector, lambda *_, **__: connection)
     monkeypatch.setattr(fixtures_command, other, refuse)
 
     fixtures_command.load(env=env)
@@ -358,10 +374,15 @@ def test_connect_ci_lake_uses_vault_ci_admin_over_a_port_forward(monkeypatch: py
         return "v-ci-admin", "secret"
 
     monkeypatch.setattr(_vault_auth, "fetch_vault_db_credentials", fetch)
-    monkeypatch.setattr(starrocks, "_start_port_forward", lambda cfg: calls.setdefault("port_forward", cfg))
+
+    def port_forward(cfg: dict[str, Any]) -> int:
+        calls["port_forward"] = cfg
+        return 19030
+
+    monkeypatch.setattr(starrocks, "_start_port_forward", port_forward)
     monkeypatch.setattr(mysql.connector, "connect", lambda **kwargs: calls.setdefault("connect", kwargs))
 
-    fixtures_command.connect_ci_lake("my-oidc-role")
+    fixtures_command.connect_ci_lake("my-oidc-role", port_forward=True)
 
     assert calls["vault"] == (
         "https://vault-ci.odl.mit.edu",
@@ -373,12 +394,34 @@ def test_connect_ci_lake_uses_vault_ci_admin_over_a_port_forward(monkeypatch: py
     assert calls["port_forward"]["eks_context"] == "data-ci"
     assert calls["connect"] == {
         "host": "127.0.0.1",
-        "port": 9030,
+        # The port the forward chose, which is not 9030 when that is taken.
+        "port": 19030,
         "user": "v-ci-admin",
         "password": "secret",  # pragma: allowlist secret
         "ssl_disabled": True,
         "autocommit": True,
     }
+
+
+def test_connect_ci_lake_without_a_port_forward_reaches_the_fe(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Concourse is on the CI FE's NLB, so it connects to the FE's own host and port."""
+    import mysql.connector  # noqa: PLC0415
+
+    from ol_dbt_cli.commands import _vault_auth, starrocks  # noqa: PLC0415
+
+    calls: dict[str, Any] = {}
+    monkeypatch.setattr(_vault_auth, "fetch_vault_db_credentials", lambda *_: ("v-ci-admin", "pw"))
+
+    def refuse(_: dict[str, Any]) -> int:
+        msg = "started a port-forward"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(starrocks, "_start_port_forward", refuse)
+    monkeypatch.setattr(mysql.connector, "connect", lambda **kwargs: calls.setdefault("connect", kwargs))
+
+    fixtures_command.connect_ci_lake("developer", port_forward=False)
+
+    assert (calls["connect"]["host"], calls["connect"]["port"]) == ("lakehouse.ci.starrocks.ol.mit.edu", 9030)
 
 
 def test_load_refuses_another_schema_in_the_ci_lake(monkeypatch: pytest.MonkeyPatch) -> None:

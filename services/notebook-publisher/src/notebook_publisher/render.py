@@ -84,9 +84,16 @@ def route_auth_secret_name(name: str, revision: str) -> str:
 
 
 def marimo_args(name: str, settings: Settings) -> list[str]:
-    """Return the marimo command line, with the base URL the operator can't set.
+    """Return the marimo command line, with the flags the operator can't set.
 
-    Stopgap until marimo-operator ships spec.baseUrl (marimo-operator#21).
+    The base URL is a stopgap until marimo-operator ships spec.baseUrl
+    (marimo-operator#21).
+
+    From marimo 0.26.0 the server closes a browser WebSocket whose Origin isn't
+    allowed. It only trusts its own origin when the Host is localhost or the
+    --host value, and behind APISIX the Host is apps_host and the browser's
+    scheme is https while the pod sees ws, so the app's public origin has to be
+    listed rather than "*", which would turn the check off.
     """
     return [
         "run",
@@ -96,8 +103,31 @@ def marimo_args(name: str, settings: Settings) -> list[str]:
         "--token-password-file",
         "/etc/marimo/password",
         f"--base-url=/{name}",
+        f"--allow-origins=https://{settings.apps_host}",
         "--sandbox",
         NOTEBOOK_PATH,
+    ]
+
+
+def app_env(settings: Settings) -> list[dict[str, str]]:
+    """Return the marimo container's env entries, in a stable order."""
+    return [
+        {"name": name, "value": value}
+        for name, value in sorted(settings.app_env.items())
+    ]
+
+
+def host_aliases(settings: Settings) -> list[dict[str, Any]]:
+    """Return the pod's hostAliases, one per IP, in a stable order.
+
+    A strategic merge keys hostAliases by ip, so two entries with one IP would
+    collapse into one in the operator's pod.
+    """
+    by_ip: dict[str, list[str]] = {}
+    for hostname, ip in sorted(settings.app_host_aliases.items()):
+        by_ip.setdefault(ip, []).append(hostname)
+    return [
+        {"ip": ip, "hostnames": hostnames} for ip, hostnames in sorted(by_ip.items())
     ]
 
 
@@ -191,6 +221,7 @@ def render_notebook(  # noqa: PLR0913
                     "fsGroup": RUNTIME_UID,
                     "seccompProfile": {"type": "RuntimeDefault"},
                 },
+                "hostAliases": host_aliases(settings),
                 "initContainers": [
                     {"name": init, "securityContext": CONTAINER_SECURITY_CONTEXT}
                     for init in INIT_CONTAINERS
@@ -199,6 +230,7 @@ def render_notebook(  # noqa: PLR0913
                     {
                         "name": MARIMO_CONTAINER,
                         "args": marimo_args(name, settings),
+                        "env": app_env(settings),
                         "securityContext": CONTAINER_SECURITY_CONTEXT,
                     }
                 ],

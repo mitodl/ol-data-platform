@@ -9,12 +9,7 @@ with source as (
 , renamed as (
 
     select
-        id as discountredemption_id
-        , redeemed_by_id as user_id
-        , redeemed_order_id as order_id
-        , redeemed_discount_id as discount_id
-        ,{{ cast_timestamp_to_iso8601('redemption_date') }} as discountredemption_timestamp
-
+        {{ mitxonline_discountredemption_columns() }}
     from most_recent_source
 
 )
