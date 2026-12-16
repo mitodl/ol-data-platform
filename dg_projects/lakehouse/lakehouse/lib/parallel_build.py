@@ -56,12 +56,12 @@ PARTIAL_DELETE_NONE = "none"
 
 # What StarRocks reports when a CN leaves under a running query, as opposed to a
 # fault in the model. On 2026-12-16 Karpenter replaced drifted CN nodes during
-# the build, and the queries still running after the CN's graceful exit failed
-# with the first three. The last is QA's 2026-11-23 build, whose autoscaler
-# removed every CN mid-build.
+# the build, and two queries failed with the first two: "Host is down" is
+# brpc's E112, whose text ("Not connected to <ip>:8060 yet") is too loose to
+# match on. The last is QA's 2026-11-23 build, whose autoscaler removed every
+# CN mid-build.
 NODE_LOSS_ERRORS = (
     "Backend node not found",
-    "Not connected to",
     "Host is down",
     "No alive backend or compute node",
 )
