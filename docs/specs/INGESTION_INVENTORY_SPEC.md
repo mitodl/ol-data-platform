@@ -1053,7 +1053,8 @@ once that unit has a dlt source. This section merges the two. Of the 29 units th
 A unit moves in two steps, and they are separate changes:
 
 1. The dlt source is built and runs in `dev`, `ci` and `qa`. `mitxonline/app_postgres` and
-   `xpro/app_postgres` passed through it and have moved on to step 2. `mitlearn/app_postgres`,
+   `xpro/app_postgres` passed through it and have moved on to step 2, and so has
+   `micromasters/app_postgres` from `ci` and `qa`. `mitlearn/app_postgres`,
    `learn_ai/app_postgres`, `ocw/app_postgres` and the three `mysql` units run in `ci` and
    `qa` only (`QA_FIRST_APP_DATABASES`), because their local strategy is `fixture`. While
    Airbyte still loads production, the unit's `dlt:` block makes its QA staging dedup on
@@ -1095,7 +1096,7 @@ Local app is the directory under `ol-infrastructure/local-dev/apps/` that runs t
 |---|---|---|---|---|---|
 | 1 | `mitxonline/app_postgres` | `mitxonline` | 220 | 3 | Production on dlt (cutover recipe, §10.5) |
 | 2 | `xpro/app_postgres` | none | 183 | 3 | Production on dlt (cutover recipe, §10.5) |
-| 3 | `micromasters/app_postgres` | to be added | 175 | 1 | No local app today |
+| 3 | `micromasters/app_postgres` | to be added | 175 | 1 | Production on dlt (cutover recipe, §10.5); no local app today |
 | 4 | `mitlearn/app_postgres` | `mit-learn` | 63 | 3 | The 3 Learn views depend on it for build order only (`int__learn__offeror_topic_lookup`) and read none of its rows |
 | 5 | `ocw/app_postgres` | `ocw-studio` | 47 | 0 | |
 | 6 | `learn_ai/app_postgres` | `learn-ai` | 19 | 0 | `ai_chatbots_djangocheckpoint` needs a load strategy first (PR #2879, open) |
@@ -1395,7 +1396,11 @@ The cutover:
      such a unit the Glue entries are removed by hand, after saving each one's location and
      metadata location to a backup file as the command does.
 5. Merge the cutover change: `production` added to the unit's `<NAME>_DLT_ENVIRONMENTS` in
-   data_loading. The unit file gets `loader: dlt`, loses its `airbyte:` block (§3.3 rule 7) and
+   data_loading. A unit in `QA_FIRST_APP_DATABASES` has no such set yet, so it leaves that
+   table and `QA_FIRST_APP_DATABASE_CRONS` for a set of its own (`ci`, `qa`, `production`)
+   and a schedule that keeps the name `<name>_ingest_schedule`, its cron and its
+   running-in-QA default, so QA's stored schedule state carries over (MicroMasters was the
+   first). The unit file gets `loader: dlt`, loses its `airbyte:` block (§3.3 rule 7) and
    gains a `loader_cutover` marker. The dbt source drops the columns the dlt source does not
    load (for unit 1, `users_user.password`). A unit with keysets retires them in the same
    change, in every environment: its keyset assets in data_loading and their automation
