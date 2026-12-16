@@ -99,11 +99,12 @@ SUMMARY_DEFAULT = load_default(
 SUMMARY_PROMPT = SUMMARY_DEFAULT.template
 
 # Summarized once, after the last chunk, when every conversation a run sent was
-# rejected (400/413/422): process_batch cannot tell a request the model refuses for
-# every conversation (e.g. a parameter it no longer takes) from conversations each
-# rejected for their own text, and this conversation is known to be accepted. Its
-# turns are joined the way int__feedback__conversation joins them, and its pk is the
-# Opik thread id of its trace. It is never written to the table.
+# rejected (400/413/422) or a run of rejections opened the circuit (ol-llm's
+# BatchReport.request_rejections). process_batch cannot tell a request the model
+# refuses for every conversation (e.g. a parameter it no longer takes) from
+# conversations each rejected for their own text, and this conversation is known to
+# be accepted. Its turns are joined the way int__feedback__conversation joins them,
+# and its pk is the Opik thread id of its trace. It is never written to the table.
 PROBE_CONVERSATION = {
     "feedback_conversation_pk": "feedback-summaries-probe",
     "conversation_text": (

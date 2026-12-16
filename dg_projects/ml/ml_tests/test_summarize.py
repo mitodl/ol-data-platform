@@ -815,14 +815,9 @@ def test_summarize_and_checkpoint_raises_when_every_call_fails(
     assert not table_exists(iceberg_catalog, TABLE)
 
 
-def test_a_run_of_rejections_is_not_recorded_but_an_earlier_one_is(
-    iceberg_catalog: SqlCatalog,
-) -> None:
-    """The run of rejections that opens the circuit spans chunks, and only the
-    final report names it; a rejection before a success is the row's own. The
-    model rejects the probe too, so the run stays a rejection of the request.
-    """
-    df = pl.DataFrame(
+def _rejection_run() -> pl.DataFrame:
+    """One rejection, a success, then ten rejections, enough to open the circuit."""
+    return pl.DataFrame(
         [
             _conversation_row(conversation_ref="00", conversation_text="too long"),
             _conversation_row(conversation_ref="01"),
@@ -835,12 +830,20 @@ def test_a_run_of_rejections_is_not_recorded_but_an_earlier_one_is(
         ]
     )
 
+
+def test_a_run_of_rejections_is_not_recorded_but_an_earlier_one_is(
+    iceberg_catalog: SqlCatalog,
+) -> None:
+    """The run of rejections that opens the circuit spans chunks, and only the
+    final report names it; a rejection before a success is the row's own. The
+    model rejects the probe too, so the run stays a rejection of the request.
+    """
     with (
         override_models(FunctionModel(_summarize_rejecting_the_probe)),
         pytest.raises(BatchFailed, match="opened the circuit") as excinfo,
     ):
         summarize.summarize_and_checkpoint(
-            df,
+            _rejection_run(),
             SUMMARIZER,
             (iceberg_catalog, TABLE),
             batch_size=3,
@@ -851,6 +854,30 @@ def test_a_run_of_rejections_is_not_recorded_but_an_earlier_one_is(
     stored = _stored_rows(iceberg_catalog)
     assert stored["conversation_ref"].to_list() == ["00", "01"]
     assert stored["summary_failure"].to_list() == ["LLMRejected", None]
+
+
+def test_a_run_of_rejections_the_probe_does_not_share_is_recorded(
+    iceberg_catalog: SqlCatalog,
+) -> None:
+    """The model accepts the probe, so the run that opened the circuit is the
+    rows' own rejections and every one is recorded.
+    """
+    with (
+        override_models(FunctionModel(_summarize)),
+        pytest.raises(BatchFailed, match="opened the circuit") as excinfo,
+    ):
+        summarize.summarize_and_checkpoint(
+            _rejection_run(),
+            SUMMARIZER,
+            (iceberg_catalog, TABLE),
+            batch_size=3,
+            max_concurrency=1,
+        )
+
+    assert excinfo.value.report.request_rejections == []
+    stored = _stored_rows(iceberg_catalog)
+    assert stored.height == 12
+    assert stored["summary_failure"].to_list().count("LLMRejected") == 11
 
 
 def test_fetch_summary_prompt_warns_when_opik_differs_from_the_embedded_copy(
