@@ -25,14 +25,12 @@ table_prefix: raw__micromasters__app__postgres__
 history:
   live: true
   markers:
-  # PROVISIONAL: replace both times with the archive's time once
-  # `ol-dbt inventory archive micromasters/app_postgres` has run.
-  - at: 2026-12-16T23:59Z
+  - at: 2026-12-16T15:45Z
     kind: airbyte_archive
     note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt cutover.
   # The archive's time: the Airbyte connection was paused before it and the first
   # dlt load runs after it, so every version from here on is dlt's.
-  - at: 2026-12-16T23:59Z
+  - at: 2026-12-16T15:45Z
     kind: loader_cutover
     note: Production loads move from the Airbyte connection to the dlt source.
 dlt:
