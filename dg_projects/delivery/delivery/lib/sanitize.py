@@ -10,42 +10,7 @@ delivery silently starts persisting raw upstream HTML.
 
 from typing import overload
 
-import nh3
-
-# Mirrors ALLOWED_HTML_TAGS / ALLOWED_HTML_ATTRIBUTES in mit-learn's
-# main/constants.py.
-#
-# Duplicated rather than imported: there is no shared package between
-# ol-data-platform and mit-learn. If MIT Learn changes its allowlist this must
-# change with it -- a drift here is a sanitization difference, not a formatting
-# one.
-ALLOWED_HTML_TAGS = {
-    "b",
-    "blockquote",
-    "br",
-    "caption",
-    "center",
-    "cite",
-    "code",
-    "div",
-    "em",
-    "hr",
-    "i",
-    "li",
-    "ol",
-    "p",
-    "pre",
-    "q",
-    "small",
-    "span",
-    "strike",
-    "strong",
-    "sub",
-    "sup",
-    "u",
-    "ul",
-}
-ALLOWED_HTML_ATTRIBUTES: dict[str, set[str]] = {}
+from ol_orchestrate.lib.learn_html import learn_clean_data
 
 
 @overload
@@ -62,4 +27,4 @@ def clean_html(value: str | None) -> str | None:
     """
     if not value:
         return value
-    return nh3.clean(value, tags=ALLOWED_HTML_TAGS, attributes=ALLOWED_HTML_ATTRIBUTES)
+    return learn_clean_data(value)

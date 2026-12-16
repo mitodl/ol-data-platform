@@ -22,7 +22,8 @@ models:
     description: int, foreign key to the courses table in the mitxonline database.
       Null if the course is not in MITx Online yet.
   - name: course_readable_id
-    description: str, course readable ID formatted as course-v1:{org}+{course code}
+    description: str, course readable ID in MITx Online, formatted as course-v1:{org}+{course
+      code}. The xPRO org becomes PRO, for example course-v1:PRO+LASERx4.
     tests:
     - not_null
   - name: course_title
@@ -32,8 +33,8 @@ models:
   - name: courserun_title
     description: str, title of the course run
   - name: courseware_id
-    description: str, course run readable ID formatted as course-v1:{org}+{course
-      code}+{run tag}
+    description: str, course run readable ID in MITx Online, formatted as course-v1:{org}+{course
+      code}+{run tag}. The xPRO org becomes PRO, for example course-v1:PRO+LASERx4+R23.
     tests:
     - not_null
     - unique:
@@ -157,8 +158,8 @@ models:
     tests:
     - not_null
   - name: courserun_readable_id
-    description: str, course run readable ID formatted as course-v1:{org}+{course
-      code}+{run tag}
+    description: str, course run readable ID in MITx Online, formatted as course-v1:{org}+{course
+      code}+{run tag}. The xPRO org becomes PRO, for example course-v1:PRO+LASERx4+R23.
     tests:
     - not_null
   - name: courserun_id
@@ -246,7 +247,8 @@ models:
     tests:
     - not_null
   - name: program_readable_id
-    description: str, program readable ID formatted as program-v1:{org}+{program code}
+    description: str, program readable ID in MITx Online, formatted as program-v1:{org}+{program
+      code}. The xPRO org becomes PRO, for example program-v1:PRO+LASERx.
     tests:
     - not_null
   - name: program_id
@@ -273,3 +275,54 @@ models:
         error_if: '>0'
       arguments:
         column_list: ["source_user_id", "program_readable_id"]
+
+unit_tests:
+- name: test_mitxonline_migration_course_runs_maps_xpro_org_to_pro
+  description: >
+    MITx Online keys xPRO runs under the PRO org. R23 already exists there as
+    course-v1:PRO+LASERx4+R23, so it is not listed. R24 is listed with PRO run and
+    course IDs and the MITx Online course ID. An xPRO-SL run keeps its ID.
+  model: mitxonline_migration_course_runs
+  given:
+  - input: ref('mitxonline_migration_course_enrollments')
+    rows:
+    - {source: xpro, courserun_readable_id: course-v1:PRO+LASERx4+R23}
+    - {source: xpro, courserun_readable_id: course-v1:PRO+LASERx4+R24}
+    - {source: xpro, courserun_readable_id: course-v1:xPRO-SL+LASERx4+R1}
+  - input: ref('dim_course_run')
+    rows:
+    - {platform: mitxpro, is_current: true, course_fk: c-xpro, courserun_readable_id: course-v1:xPRO+LASERx4+R23,
+      courserun_title: R23, courserun_is_live: true, enrollment_start: '2026-01-01T00:00:00Z',
+      courserun_start_on: '2026-02-01T00:00:00Z', courserun_end_on: '2026-04-01T00:00:00Z',
+      courserun_created_on: '2025-12-01T00:00:00Z'}
+    - {platform: mitxpro, is_current: true, course_fk: c-xpro, courserun_readable_id: course-v1:xPRO+LASERx4+R24,
+      courserun_title: R24, courserun_is_live: true, enrollment_start: '2026-01-01T00:00:00Z',
+      courserun_start_on: '2026-05-01T00:00:00Z', courserun_end_on: '2026-07-01T00:00:00Z',
+      courserun_created_on: '2025-12-01T00:00:00Z'}
+    - {platform: mitxpro, is_current: true, course_fk: c-sl, courserun_readable_id: course-v1:xPRO-SL+LASERx4+R1,
+      courserun_title: SL R1, courserun_is_live: true, enrollment_start: '2026-01-01T00:00:00Z',
+      courserun_start_on: '2026-02-01T00:00:00Z', courserun_end_on: '2026-04-01T00:00:00Z',
+      courserun_created_on: '2025-12-01T00:00:00Z'}
+    - {platform: mitxonline, is_current: true, courserun_pk: r-mxo-23, courserun_readable_id: course-v1:PRO+LASERx4+R23}
+  - input: ref('dim_course')
+    rows:
+    - {course_pk: c-xpro, is_current: true, course_readable_id: course-v1:xPRO+LASERx4,
+      course_title: Lasers}
+    - {course_pk: c-sl, is_current: true, course_readable_id: course-v1:xPRO-SL+LASERx4,
+      course_title: Lasers SL}
+    - {course_pk: c-mxo, is_current: true, primary_platform: mitxonline, source_id: 77,
+      course_readable_id: course-v1:PRO+LASERx4, course_title: Lasers}
+  - input: ref('stg__mitxpro__app__postgres__courses_courseruncertificate')
+    rows: []
+  - input: ref('stg__mitxpro__app__postgres__courses_courserun')
+    rows: []
+  - input: ref('stg__mitxpro__app__postgres__cms_wagtailcore_revision')
+    rows: []
+  - input: ref('stg__mitxpro__app__postgres__cms_signatorypage')
+    rows: []
+  expect:
+    rows:
+    - {courseware_id: course-v1:PRO+LASERx4+R24, course_readable_id: course-v1:PRO+LASERx4,
+      mitxonline_course_id: 77}
+    - {courseware_id: course-v1:xPRO-SL+LASERx4+R1, course_readable_id: course-v1:xPRO-SL+LASERx4,
+      mitxonline_course_id: null}

@@ -24,7 +24,6 @@ from dagster import (
     AssetSelection,
     DagsterInstance,
     Definitions,
-    Failure,
     IOManager,
     MultiPartitionKey,
     build_sensor_context,
@@ -58,6 +57,7 @@ from ml.assets.learn_embeddings import (
 )
 from ml.lib import warehouse
 from ml.lib.learn_embeddings import (
+    CONTENT_FILE_SOURCES,
     KNOWN_SCHEMA,
     LEARN_MODEL_ID,
     STRATEGIES_PATH,
@@ -129,6 +129,42 @@ class Warehouse(IOManager):
 
 # When each fake table was last built, in ms; a table not named here reads 0.
 BUILT_AT: dict[str, int] = {}
+PAYLOAD_RELATIONS = {
+    source.payload_runs_relation for source in CONTENT_FILE_SOURCES.values()
+}
+PAYLOAD_IDENTITY_SCHEMA = {
+    "etl_source": pl.String,
+    "run_readable_id": pl.String,
+    "resource_readable_id": pl.String,
+    "platform_code": pl.String,
+}
+
+
+def derived_payload_runs(
+    store: dict[str, pl.DataFrame], table_name: str
+) -> pl.DataFrame:
+    """Return a payload model with a row for every run of the runs models loaded.
+
+    A test that stores the payload model itself reads that instead.
+    """
+    return pl.concat(
+        [
+            pl.DataFrame(schema=PAYLOAD_IDENTITY_SCHEMA),
+            *(
+                source.run_resources(store[source.runs_relation].lazy())
+                .select(
+                    pl.lit(etl_source).alias("etl_source"),
+                    pl.col("run_id").alias("run_readable_id"),
+                    pl.col("readable_id").alias("resource_readable_id"),
+                    "platform_code",
+                )
+                .collect()
+                for etl_source, source in CONTENT_FILE_SOURCES.items()
+                if source.payload_runs_relation == table_name
+                and source.runs_relation in store
+            ),
+        ]
+    )
 
 
 @pytest.fixture
@@ -145,6 +181,8 @@ def tables(monkeypatch) -> dict[str, pl.DataFrame]:
 
     def read(database_name: str, table_name: str) -> pl.LazyFrame:
         assert database_name.startswith("ol_warehouse_production_test_")
+        if table_name not in store and table_name in PAYLOAD_RELATIONS:
+            return derived_payload_runs(store, table_name).lazy()
         if table_name not in store:
             raise NoSuchTableError(table_name)
         return store[table_name].lazy()
@@ -258,9 +296,25 @@ def content_files(**contents: str | None) -> pl.DataFrame:
                 "checksum": md5_hex(content) if content else None,
                 "file_type": None,
                 "file_extension": ".html",
+                "extraction_status": "extracted" if content else None,
             }
             for key, content in contents.items()
-        ]
+        ],
+        schema_overrides={"content": pl.String, "extraction_status": pl.String},
+    )
+
+
+def failed(files: pl.DataFrame, *keys: str) -> pl.DataFrame:
+    """Mark files' text extraction failed, as the content-file models keep them."""
+    is_failed = pl.col("key").is_in(keys)
+    return files.with_columns(
+        pl.when(is_failed).then(None).otherwise(pl.col(name)).alias(name)
+        for name in ("content", "checksum")
+    ).with_columns(
+        pl.when(is_failed)
+        .then(pl.lit("failed"))
+        .otherwise(pl.col("extraction_status"))
+        .alias("extraction_status")
     )
 
 
@@ -407,6 +461,17 @@ def test_files_without_a_resource_are_not_chunked(tables):
     assert CALLS == []
 
 
+def build_chunks(tables, etl_source: str, run: str) -> Any:
+    dagster_instance = DagsterInstance.ephemeral()
+    dagster_instance.add_dynamic_partitions("learn_content_file_run", [run])
+    return materialize(
+        [content_file_embedding_chunks],
+        partition_key=MultiPartitionKey({"etl_source": etl_source, "run": run}),
+        instance=dagster_instance,
+        resources={"learn_embeddings_io_manager": Warehouse(tables)},
+    )
+
+
 def test_ocw_chunks_take_the_course_as_resource(tables):
     run = "3a6b5c0f1e2d4c5b8a7f6e5d4c3b2a10"  # pragma: allowlist secret
     course = "18.01+fall_2006"
@@ -422,15 +487,7 @@ def test_ocw_chunks_take_the_course_as_resource(tables):
     tables["integrations__learn__ocw_courses"] = pl.DataFrame(
         [{"readable_id": course, "run_id": run}]
     )
-    dagster_instance = DagsterInstance.ephemeral()
-    dagster_instance.add_dynamic_partitions("learn_content_file_run", [run])
-
-    result = materialize(
-        [content_file_embedding_chunks],
-        partition_key=MultiPartitionKey({"etl_source": "ocw", "run": run}),
-        instance=dagster_instance,
-        resources={"learn_embeddings_io_manager": Warehouse(tables)},
-    )
+    result = build_chunks(tables, "ocw", run)
 
     assert result.success
     row = tables[CONTENT_FILE_CHUNKS_KEY.path[-1]].row(0, named=True)
@@ -456,15 +513,7 @@ def test_canvas_chunks_take_the_course_as_resource(tables):
     tables["integrations__learn__canvas_courses"] = pl.DataFrame(
         [{"readable_id": course, "run_id": run}]
     )
-    dagster_instance = DagsterInstance.ephemeral()
-    dagster_instance.add_dynamic_partitions("learn_content_file_run", [run])
-
-    result = materialize(
-        [content_file_embedding_chunks],
-        partition_key=MultiPartitionKey({"etl_source": "canvas", "run": run}),
-        instance=dagster_instance,
-        resources={"learn_embeddings_io_manager": Warehouse(tables)},
-    )
+    result = build_chunks(tables, "canvas", run)
 
     assert result.success
     row = tables[CONTENT_FILE_CHUNKS_KEY.path[-1]].row(0, named=True)
@@ -502,14 +551,7 @@ def load_xpro(tables: dict[str, pl.DataFrame], platform_code: str | None) -> Non
 
 
 def build_xpro_chunks(tables) -> Any:
-    dagster_instance = DagsterInstance.ephemeral()
-    dagster_instance.add_dynamic_partitions("learn_content_file_run", [XPRO_RUN])
-    return materialize(
-        [content_file_embedding_chunks],
-        partition_key=XPRO_PARTITION,
-        instance=dagster_instance,
-        resources={"learn_embeddings_io_manager": Warehouse(tables)},
-    )
+    return build_chunks(tables, "xpro", XPRO_RUN)
 
 
 def test_xpro_chunks_take_the_runs_platform_code(tables):
@@ -559,6 +601,54 @@ def test_a_source_path_change_moves_the_text_version(tables):
 
     assert len(before) == len(after) == 1
     assert before != after
+
+
+def test_a_run_waits_for_its_payload_row(tables):
+    """A run the payload model has no row for yet is neither observed nor emptied."""
+    load_sources(tables, **{"block-v1:a": "Text."})
+    tables["integrations__learn__content_file_runs"] = pl.DataFrame(
+        schema=PAYLOAD_IDENTITY_SCHEMA
+    )
+
+    assert content_file_text_versions("mitxonline", registered=[RUN]).is_empty()
+
+    tables["integrations__learn__content_file_runs"] = pl.DataFrame(
+        [
+            {
+                "etl_source": "mitxonline",
+                "run_readable_id": RUN,
+                "resource_readable_id": RESOURCE,
+                "platform_code": "mitxonline",
+            }
+        ]
+    )
+    (version,) = content_file_text_versions("mitxonline", registered=[RUN])[
+        "text_version"
+    ]
+    assert version != EMPTY_TEXT_VERSION
+
+
+def test_a_run_waits_for_a_payload_row_naming_its_current_platform(tables):
+    """An xPRO run moved to another platform waits for the payload model to follow.
+
+    Its payload row still names the old platform until the payload model is
+    rebuilt, and a point built from it would pair the new code with the old name.
+    """
+    load_xpro(tables, "emeritus")
+    payload_row = {
+        "etl_source": "xpro",
+        "run_readable_id": XPRO_RUN,
+        "resource_readable_id": XPRO_COURSE,
+        "platform_code": "xpro",
+    }
+    tables["integrations__learn__content_file_runs"] = pl.DataFrame([payload_row])
+
+    assert content_file_text_versions("xpro", registered=[XPRO_RUN]).is_empty()
+
+    tables["integrations__learn__content_file_runs"] = pl.DataFrame(
+        [{**payload_row, "platform_code": "emeritus"}]
+    )
+    assert content_file_text_versions("xpro", registered=[XPRO_RUN]).height == 1
 
 
 def test_topic_point_id_is_the_topic_uuid(tables):
@@ -1016,6 +1106,10 @@ def load_empty_xpro_and_ocw(tables: dict[str, pl.DataFrame]) -> None:
     tables["integrations__learn__ocw_courses"] = pl.DataFrame(
         schema={"readable_id": pl.String, "run_id": pl.String}
     )
+    # OLL's files are in the MITx Online and xPRO tables; its runs are its own.
+    tables["integrations__learn__oll_courses"] = pl.DataFrame(
+        schema={"readable_id": pl.String, "run_id": pl.String}
+    )
 
 
 def test_sensor_registers_runs_then_observes_them(tables):
@@ -1050,15 +1144,28 @@ def test_sensor_skips_a_source_whose_models_are_not_built(tables):
     assert result.dynamic_partitions_requests[0].partition_keys == [RUN]
 
 
-def test_sensor_fails_on_a_source_with_only_some_models_built(tables):
-    load_sources(tables, **{"block-v1:a": "Text."})
+def test_sensor_skips_a_source_with_only_some_models_built(tables):
+    """A source's runs model is built before its files model's first build."""
     load_empty_xpro_and_ocw(tables)
-    del tables["integrations__learn__content_file_waiting_runs"]
+    load_source(tables, "ocw", content_files(**{"block-v1:a": "Text."}))
+    tables["integrations__learn__mitxonline_runs"] = pl.DataFrame(
+        [{"readable_id": RESOURCE, "run_id": RUN}]
+    )
+    assert "integrations__learn__content_files" not in tables
+    ocw_run = SOURCE_RUNS["ocw"][0]
+    dagster_instance = DagsterInstance.ephemeral()
+    dagster_instance.add_dynamic_partitions("learn_content_file_run", [RUN, ocw_run])
 
-    with pytest.raises(Failure, match="content_file_waiting_runs"):
-        learn_content_file_text_sensor(
-            build_sensor_context(instance=DagsterInstance.ephemeral())
-        )
+    result: Any = learn_content_file_text_sensor(
+        build_sensor_context(instance=dagster_instance)
+    )
+
+    # Only OCW is observed: the registered MITx Online run gets no observation,
+    # so its last version stands and it isn't emptied.
+    (observation,) = result.asset_events
+    assert observation.partition == MultiPartitionKey(
+        {"etl_source": "ocw", "run": ocw_run}
+    )
 
 
 def test_sensor_skips_a_run_id_with_the_partition_separator(tables):
@@ -1198,6 +1305,182 @@ def test_a_run_is_not_emptied_before_the_waiting_runs_are_rebuilt(tables):
     )
     (observation,) = result.asset_events
     assert observation.tags[DATA_VERSION_TAG] == EMPTY_TEXT_VERSION
+
+
+# A run of each source, its resource and, for xPRO, its platform code.
+SOURCE_RUNS = {
+    "canvas": ("14566-18.01+canvas", "14566-18.01", None),
+    "mitxonline": (RUN, RESOURCE, None),
+    "ocw": (
+        "3a6b5c0f1e2d4c5b8a7f6e5d4c3b2a10",  # pragma: allowlist secret
+        "18.01+fall_2006",
+        None,
+    ),
+    "oll": ("MITx+0.501x+2T2019", "MITx+0.501x", None),
+    "xpro": (XPRO_RUN, XPRO_COURSE, "emeritus"),
+}
+
+
+def load_source(
+    tables: dict[str, pl.DataFrame], etl_source: str, files: pl.DataFrame
+) -> None:
+    run, resource, platform_code = SOURCE_RUNS[etl_source]
+    source = CONTENT_FILE_SOURCES[etl_source]
+    files = files.with_columns(
+        pl.lit(etl_source).alias("etl_source"), pl.lit(run).alias("run_readable_id")
+    )
+    if source.source_path_column == "key":
+        files = files.with_columns(pl.lit(None, pl.String).alias("source_path"))
+    tables[source.files_relation] = files
+    tables[source.runs_relation] = pl.DataFrame(
+        [{"readable_id": resource, "run_id": run, "platform_code": platform_code}],
+        schema={
+            "readable_id": pl.String,
+            "run_id": pl.String,
+            "platform_code": pl.String,
+        },
+    )
+    if source.waiting_runs_relation is not None:
+        tables[source.waiting_runs_relation] = waiting_runs()
+
+
+def build_source_chunks(tables, etl_source: str) -> Any:
+    return build_chunks(tables, etl_source, SOURCE_RUNS[etl_source][0])
+
+
+@pytest.mark.parametrize("etl_source", sorted(CONTENT_FILE_SOURCES))
+def test_a_failed_file_keeps_its_chunks_and_an_absent_one_loses_them(
+    tables, etl_source
+):
+    """Learn keeps a failed file's ContentFile and points (its failed_keys)."""
+    long_text = " ".join(f"word{number}" for number in range(2000))
+    load_source(
+        tables,
+        etl_source,
+        content_files(**{"block-v1:a": long_text, "block-v1:b": "Gone soon."}),
+    )
+    assert build_source_chunks(tables, etl_source).success
+    before = tables[CONTENT_FILE_CHUNKS_KEY.path[-1]]
+    kept_before = before.filter(pl.col("doc_key").str.contains("block-v1"))
+    a_chunks = before.filter(pl.col("chunk_text").str.contains("word0 "))[
+        "doc_key"
+    ].unique()
+    assert len(a_chunks) == 1
+    a_before = before.filter(pl.col("doc_key") == a_chunks[0])
+    assert a_before.height > 1
+    assert kept_before.height > a_before.height
+
+    load_source(
+        tables,
+        etl_source,
+        failed(
+            content_files(**{"block-v1:a": "unused", "block-v1:c": "New file."}),
+            "block-v1:a",
+        ),
+    )
+    result = build_source_chunks(tables, etl_source)
+
+    assert result.success
+    after = tables[CONTENT_FILE_CHUNKS_KEY.path[-1]]
+    # The failed file's chunks are those it had, with the same point ids.
+    assert (
+        after.filter(pl.col("doc_key") == a_chunks[0])
+        .sort("chunk_number")
+        .equals(a_before.sort("chunk_number"))
+    )
+    # The absent file's chunks are gone, and the new file is chunked.
+    assert set(after["chunk_text"]) == {*a_before["chunk_text"], "New file."}
+    (materialization,) = result.asset_materializations_for_node(
+        "integrations__embedding_chunks__content_file"
+    )
+    assert materialization.metadata["failed_file_count"].value == 1
+    assert materialization.metadata["failed_file_with_chunks_count"].value == 1
+
+
+def test_a_failed_file_that_extracts_again_takes_its_new_text(tables):
+    load_source(tables, "mitxonline", content_files(**{"block-v1:a": "Old text."}))
+    assert build_source_chunks(tables, "mitxonline").success
+    failed_files = failed(content_files(**{"block-v1:a": ""}), "block-v1:a")
+    load_source(tables, "mitxonline", failed_files)
+    assert build_source_chunks(tables, "mitxonline").success
+    failed_version = content_file_text_versions("mitxonline", RUN)
+
+    load_source(tables, "mitxonline", content_files(**{"block-v1:a": "New text."}))
+    assert build_source_chunks(tables, "mitxonline").success
+
+    assert tables[CONTENT_FILE_CHUNKS_KEY.path[-1]]["chunk_text"].to_list() == [
+        "New text."
+    ]
+    # Each change of extraction outcome moves the run's text version, so the
+    # sensor asks for both rebuilds.
+    assert not content_file_text_versions("mitxonline", RUN).equals(failed_version)
+
+
+def test_a_failed_file_that_comes_back_empty_loses_its_chunks(tables):
+    """OCW keeps an empty extraction with a null checksum, as it keeps a failed one."""
+    load_source(tables, "ocw", content_files(**{"block-v1:a": "Old text."}))
+    assert build_source_chunks(tables, "ocw").success
+    load_source(
+        tables, "ocw", failed(content_files(**{"block-v1:a": ""}), "block-v1:a")
+    )
+    assert build_source_chunks(tables, "ocw").success
+    run = SOURCE_RUNS["ocw"][0]
+    failed_version = content_file_text_versions("ocw", run)
+
+    empty = failed(content_files(**{"block-v1:a": ""}), "block-v1:a").with_columns(
+        pl.lit("empty").alias("extraction_status")
+    )
+    load_source(tables, "ocw", empty)
+
+    assert not content_file_text_versions("ocw", run).equals(failed_version)
+    assert build_source_chunks(tables, "ocw").success
+    assert tables[CONTENT_FILE_CHUNKS_KEY.path[-1]].is_empty()
+
+
+def test_a_failed_file_with_no_chunks_gets_none(tables):
+    load_source(tables, "mitxonline", failed(content_files(a="text"), "a"))
+
+    assert build_source_chunks(tables, "mitxonline").success
+
+    assert tables[CONTENT_FILE_CHUNKS_KEY.path[-1]].is_empty()
+
+
+def test_a_failed_files_vectors_are_reused(tables, calls):
+    load_sources(tables, **{"block-v1:a": "First file.", "block-v1:b": "Second."})
+    dagster_instance = instance()
+    assert build_content_files(tables, dagster_instance).success
+    first = tables[CONTENT_FILE_VECTORS_KEY.path[-1]]
+
+    calls.clear()
+    tables["integrations__learn__content_files"] = failed(
+        content_files(**{"block-v1:a": "First file.", "block-v1:b": "Second."}),
+        "block-v1:a",
+    )
+    assert build_content_files(tables, dagster_instance).success
+
+    assert calls == []
+    assert (
+        tables[CONTENT_FILE_VECTORS_KEY.path[-1]]
+        .sort("chunk_key")
+        .select("chunk_key", "input_checksum", "run_id")
+        .equals(first.sort("chunk_key").select("chunk_key", "input_checksum", "run_id"))
+    )
+
+
+def test_a_failed_files_point_ids_follow_its_current_resource(tables):
+    load_source(tables, "xpro", content_files(**{"block-v1:a": "Text."}))
+    assert build_source_chunks(tables, "xpro").success
+
+    load_source(
+        tables, "xpro", failed(content_files(**{"block-v1:a": ""}), "block-v1:a")
+    )
+    tables["integrations__learn__xpro_runs"] = tables[
+        "integrations__learn__xpro_runs"
+    ].with_columns(pl.lit("mitxpro").alias("platform_code"))
+    assert build_source_chunks(tables, "xpro").success
+
+    (point,) = tables[CONTENT_FILE_CHUNKS_KEY.path[-1]]["point_id"]
+    assert point == learn_point_id("mitxpro", XPRO_COURSE, XPRO_RUN, "block-v1:a", "0")
 
 
 # ------------------------------------------------------------------- smokecheck

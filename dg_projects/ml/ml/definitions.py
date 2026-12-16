@@ -42,6 +42,7 @@ from ml.assets.learn_embeddings import (
     topic_embedding_chunks,
     topic_embedding_vectors,
 )
+from ml.assets.learn_qdrant_projection import learn_projection_definitions
 from ml.assets.risk_probability import student_risk_probability
 from ml.resources.llm import LLMClientFactory
 from ml.resources.opik_auth import configure_ol_llm
@@ -220,6 +221,27 @@ learn_parity_resources, learn_parity_assets, learn_parity_checks = (
     learn_parity_definitions(vault, DAGSTER_ENV)
 )
 
+# Writing the platform's Learn embeddings into its own collections on Learn's
+# cluster, which dev has none of. The sensor shares the embedding runs' tag and
+# cap, since a chunker or payload change requests every course run at once. Stopped
+# by default: the first projection of each collection is a backfill launched by
+# hand, once bin/qdrant-platform-collections.py has created the collections.
+learn_projection_resources, learn_projection_assets = learn_projection_definitions(
+    vault, DAGSTER_ENV
+)
+learn_projection_sensors = (
+    [
+        AutomationConditionSensorDefinition(
+            name="learn_qdrant_projection_automation_sensor",
+            target=AssetSelection.assets(*learn_projection_assets),
+            run_tags={LEARN_EMBEDDINGS_TAG: "true"},
+            default_status=DefaultSensorStatus.STOPPED,
+        )
+    ]
+    if learn_projection_assets
+    else []
+)
+
 # Create unified definitions
 defs = Definitions(
     resources={
@@ -278,6 +300,7 @@ defs = Definitions(
         # (not in dev), and learn_vectors, which gives the vector assets Learn's
         # vectors of the texts it already embedded (no client in dev).
         **learn_parity_resources,
+        **learn_projection_resources,
     },
     assets=with_failure_hooks(
         [
@@ -306,6 +329,7 @@ defs = Definitions(
             topic_embedding_vectors,
             embedding_strategies,
             *learn_parity_assets,
+            *learn_projection_assets,
         ]
     ),
     asset_checks=learn_parity_checks,
@@ -326,5 +350,6 @@ defs = Definitions(
         courseware_automation_sensor,
         learn_content_file_text_sensor,
         learn_embeddings_automation_sensor,
+        *learn_projection_sensors,
     ],
 )

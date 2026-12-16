@@ -8,8 +8,8 @@ version: 2
 models:
 - name: integrations__learn__content_files
   description: >
-    One row per ContentFile of an MITx Online or xPRO course run, for MIT Learn's
-    SyncOpenEdXContentFilesTask. A scoped pull filters and prunes on
+    One row per ContentFile of an MITx Online, xPRO or OLL course run, for MIT
+    Learn's SyncOpenEdXContentFilesTask. A scoped pull filters and prunes on
     (etl_source, run_readable_id). Built from the OLX blocks and the document and
     transcript text the openedx location extracts, less the files Learn's
     excluded_olx_paths hides (staff-only subtrees, unreachable tabs and about
@@ -17,6 +17,11 @@ models:
     once its export has been through that check. The course root files course.xml
     and course/<run>.xml are there for a run whose course_xml_blocks were parsed
     after that asset started carrying them (2026-10).
+  config:
+    tags: [qa_scheduled]
+    meta:
+      qa_branches:
+      - openedx/s3
   tests:
   - dbt_expectations.expect_compound_columns_to_be_unique:
       arguments:
@@ -24,15 +29,15 @@ models:
         quote_columns: true
   columns:
   - name: etl_source
-    description: str, mitxonline or xpro. Half of the scoped pull's key.
+    description: str, mitxonline, xpro or oll. Half of the scoped pull's key.
     tests:
     - not_null
     - accepted_values:
         arguments:
-          values: [mitxonline, xpro]
+          values: [mitxonline, xpro, oll]
   - name: run_readable_id
-    description: str, course run id; equals ContentFile.run.run_id. Half of the scoped
-      pull's key.
+    description: str, course run id; equals ContentFile.run.run_id, which for an OLL
+      run has no course-v1 prefix. Half of the scoped pull's key.
     tests: [not_null]
   - name: key
     quote: true
@@ -117,6 +122,11 @@ models:
     integrations__learn__content_files, by (etl_source, run_readable_id). A run
     has rows only when its units were built from the export its content files'
     blocks came from; Learn keeps a run's units when it reads none.
+  config:
+    tags: [qa_scheduled]
+    meta:
+      qa_branches:
+      - openedx/s3
   tests:
   - dbt_expectations.expect_compound_columns_to_be_unique:
       arguments:
@@ -172,28 +182,136 @@ models:
 
 - name: integrations__learn__content_file_waiting_runs
   description: >
-    One row per MITx Online or xPRO course run that has files but is left out of
+    One row per MITx Online, xPRO or OLL course run that has files but is left out
+    of
     integrations__learn__content_files until it is ready: its newest blocks haven't
     been through the exclusions check, or its document or transcript text is from
     another export than its blocks. The ml location's embedding sensor keeps such
     a
     run's chunks as they are, as Learn keeps a run it reads no rows for, instead of
     rebuilding them empty.
+  config:
+    tags: [qa_scheduled]
+    meta:
+      qa_branches:
+      - openedx/s3
   tests:
   - dbt_expectations.expect_compound_columns_to_be_unique:
       arguments:
         column_list: [etl_source, run_readable_id]
   columns:
   - name: etl_source
-    description: str, mitxonline or xpro
+    description: str, mitxonline, xpro or oll
     tests:
     - not_null
     - accepted_values:
         arguments:
-          values: [mitxonline, xpro]
+          values: [mitxonline, xpro, oll]
   - name: run_readable_id
     description: str, course run id, as in integrations__learn__content_files
     tests: [not_null]
+- name: integrations__learn__content_file_runs
+  description: >
+    One row per course run of each content-file source but Canvas (MITx Online,
+    xPRO, OCW and OLL), with the run- and resource-level fields MIT Learn writes into
+    every content-file point in Qdrant: the run title, the course numbers, the
+    platform and the offeror, as Learn's loaders store them. The ml location's Qdrant
+    projection joins a run's files to its row. The offeror's channel URL is built
+    from the channel columns with Learn's base URL, which differs by environment.
+    Canvas runs are in integrations__learn__canvas_content_file_runs.
+  config:
+    tags: [qa_scheduled]
+    meta:
+      qa_branches:
+      - mitlearn/app_postgres
+      - mitxonline/app_postgres
+      - ocw/app_postgres
+      - ocw/s3
+      - oll/google_sheets
+      - xpro/app_postgres
+  tests:
+  - dbt_expectations.expect_compound_columns_to_be_unique:
+      arguments:
+        column_list: [etl_source, run_readable_id]
+  columns:
+  - name: etl_source
+    description: str, mitxonline, xpro, ocw or oll
+    tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values: [mitxonline, xpro, ocw, oll]
+  - name: run_readable_id
+    description: str, course run id, as the source's content-file model has it
+    tests: [not_null]
+  - name: resource_readable_id
+    description: str, readable id of the run's course in Learn
+    tests: [not_null]
+  - name: run_title
+    description: str, the run's title in Learn
+  - name: course_numbers
+    description: array, the course's primary course number, then its cross-listed
+      ones. The course readable id for xPRO.
+  - name: platform_code
+    description: str, Learn's platform code. Null for an xPRO run on a platform Learn
+      skips.
+  - name: platform_name
+    description: str, Learn's name for the platform
+  - name: offered_by_code
+    description: str, Learn's offeror code
+    tests: [not_null]
+  - name: offered_by_name
+    description: str, Learn's name for the offeror
+  - name: offered_by_display_facet
+    description: boolean, whether Learn shows the offeror as a search facet
+  - name: offered_by_channel_type
+    description: str, channel type of the offeror's first unit channel by id
+  - name: offered_by_channel_name
+    description: str, URL name of the offeror's first unit channel by id
+  - name: offered_by_channel_is_published
+    description: boolean, whether that channel is published. Learn gives the offeror
+      no channel URL when it is not.
+- name: integrations__learn__canvas_content_file_runs
+  description: >
+    One row per Canvas course run, with the columns of
+    integrations__learn__content_file_runs. Learn's Canvas loader creates no Course
+    row, run title or offeror, so course_numbers is empty, run_title is the empty
+    string and every offered_by column is null.
+  config:
+    meta:
+      # It reads integrations__learn__canvas_courses, which QA cannot build.
+      qa_buildable: false
+  columns:
+  - name: etl_source
+    description: str, always canvas
+    tests: [not_null]
+  - name: run_readable_id
+    description: str, course run id, as integrations__learn__canvas_content_files
+      has it
+    tests: [not_null, unique]
+  - name: resource_readable_id
+    description: str, readable id of the course in Learn
+    tests: [not_null]
+  - name: run_title
+    description: str, always empty
+  - name: course_numbers
+    description: array, always empty
+  - name: platform_code
+    description: str, always canvas
+  - name: platform_name
+    description: str, Learn's name for the Canvas platform
+  - name: offered_by_code
+    description: str, always null
+  - name: offered_by_name
+    description: str, always null
+  - name: offered_by_display_facet
+    description: boolean, always null
+  - name: offered_by_channel_type
+    description: str, always null
+  - name: offered_by_channel_name
+    description: str, always null
+  - name: offered_by_channel_is_published
+    description: boolean, always null
 - name: integrations__learn__ocw_content_files
   description: >
     One row per ContentFile of an OCW course run, for MIT Learn's

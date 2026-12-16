@@ -22,7 +22,7 @@ with xpro_migration_runs as (
         , {{ from_iso8601_timestamp('runs.courserun_created_on') }} as created_on
     from {{ ref('dim_course_run') }} as runs
     inner join xpro_migration_runs
-        on runs.courserun_readable_id = xpro_migration_runs.courserun_readable_id
+        on {{ xpro_to_mitxonline_readable_id('runs.courserun_readable_id') }} = xpro_migration_runs.courserun_readable_id
     left join {{ ref('dim_course') }} as courses
         on
             runs.course_fk = courses.course_pk
@@ -82,10 +82,10 @@ with xpro_migration_runs as (
     select
         'xpro' as source
         , mitxonline_courses.source_id as mitxonline_course_id
-        , xpro_runs.course_readable_id
+        , {{ xpro_to_mitxonline_readable_id('xpro_runs.course_readable_id') }} as course_readable_id
         , xpro_runs.course_title
         , xpro_runs.courserun_title
-        , xpro_runs.courserun_readable_id as courseware_id
+        , {{ xpro_to_mitxonline_readable_id('xpro_runs.courserun_readable_id') }} as courseware_id
         , {{ regexp_extract_or_null('xpro_runs.courserun_readable_id', "'[^+]+$'") }} as run_tag
         , xpro_runs.enrollment_start
         -- Closed on MITx Online while xPRO still sells the run: an open run ends at a
@@ -106,12 +106,12 @@ with xpro_migration_runs as (
         on xpro_runs.courserun_readable_id = xpro_signatories.courserun_readable_id
     left join {{ ref('dim_course_run') }} as mitxonline_runs
         on
-            xpro_runs.courserun_readable_id = mitxonline_runs.courserun_readable_id
+            {{ xpro_to_mitxonline_readable_id('xpro_runs.courserun_readable_id') }} = mitxonline_runs.courserun_readable_id
             and mitxonline_runs.platform = 'mitxonline'
             and mitxonline_runs.is_current = true
     left join {{ ref('dim_course') }} as mitxonline_courses
         on
-            xpro_runs.course_readable_id = mitxonline_courses.course_readable_id
+            {{ xpro_to_mitxonline_readable_id('xpro_runs.course_readable_id') }} = mitxonline_courses.course_readable_id
             and mitxonline_courses.primary_platform = 'mitxonline'
             and mitxonline_courses.is_current = true
     -- Only runs not in MITx Online yet; the task does not update existing runs

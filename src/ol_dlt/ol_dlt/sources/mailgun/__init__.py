@@ -216,16 +216,9 @@ def build_source() -> Any:  # noqa: ANN401
     MAILGUN_API_URL overrides the US API host; MAILGUN_EVENTS_START (ISO 8601)
     sets where the first events load starts.
     """
-    events_start = None
-    if raw_start := os.getenv("MAILGUN_EVENTS_START"):
-        events_start = datetime.fromisoformat(raw_start)
-        # A naive time would be read in the container's local zone.
-        if events_start.tzinfo is None:
-            msg = f"MAILGUN_EVENTS_START needs a UTC offset, got {raw_start!r}"
-            raise ValueError(msg)
     return config.with_nullable_load_id(
         mailgun_source(
             api_url=os.getenv("MAILGUN_API_URL", MAILGUN_US_API_URL),
-            events_start=events_start,
+            events_start=config.start_from_env("MAILGUN_EVENTS_START"),
         )
     )

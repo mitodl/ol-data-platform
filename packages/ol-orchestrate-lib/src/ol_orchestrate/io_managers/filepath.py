@@ -1,3 +1,4 @@
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,10 @@ from upath import UPath
 
 from ol_orchestrate.lib.failures import PermanentFailure
 from ol_orchestrate.resources.secrets.vault import Vault
+
+# Read size for copying an output to its destination. s3fs buffers writes into
+# 50 MiB multipart blocks on its own, so this only bounds the read side.
+COPY_CHUNK_BYTES = 8 * 2**20
 
 
 class UpstreamObjectUnavailable(PermanentFailure):
@@ -114,12 +119,32 @@ class FileObjectIOManager(ConfigurableIOManager):
         return resolved_path
 
     def handle_output(self, context: OutputContext, obj: tuple[Path, str]) -> None:
+        """Copy the local file to its destination, then delete the local file.
+
+        Copied in chunks, never read whole. Canvas course exports run to
+        gigabytes, and reading one into memory OOMKilled the run pod (Sentry
+        DAGSTER-BD, Canvas course 35035).
+
+        The copy runs inside an fsspec transaction, so the destination appears
+        only once the whole file is written. A plain write commits whatever was
+        buffered when it closes, even when closing on an exception, so a copy
+        that failed partway left a truncated object at the destination. Keys
+        are content hashes, so that object could be the one an earlier
+        materialization recorded. In the transaction a failure discards the
+        upload instead (S3 aborts the multipart upload, GCS cancels the
+        resumable upload, a local write removes its temp file).
+        """
         context.log.info("Writing contents of %s to %s", *obj)
         output_path = UPath(obj[1])
         output_path = UPath(
             obj[1], **self.configure_path_fs(output_path.protocol).storage_options
         )
-        output_path.write_bytes(obj[0].read_bytes())
+        with (
+            output_path.fs.transaction,
+            obj[0].open("rb") as source,
+            output_path.open("wb") as destination,
+        ):
+            shutil.copyfileobj(source, destination, COPY_CHUNK_BYTES)
         context.add_output_metadata({"path": MetadataValue.path(str(output_path))})
         obj[0].unlink()
 

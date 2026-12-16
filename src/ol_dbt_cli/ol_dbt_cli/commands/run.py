@@ -174,6 +174,10 @@ def run(  # noqa: PLR0913
             ),
         ),
     ] = None,
+    exclude: Annotated[
+        str | None,
+        Parameter(name="--exclude", help="dbt node selection to leave out (dbt's --exclude)."),
+    ] = None,
     full_refresh: Annotated[
         bool,
         Parameter(name="--full-refresh", help="Force a complete rebuild of all models, ignoring state."),
@@ -293,7 +297,10 @@ def run(  # noqa: PLR0913
         defer=defer,
         target=target,
         vars=vars,
-        extra_args=["--indirect-selection", indirect_selection] if indirect_selection else [],
+        extra_args=[
+            *(["--exclude", exclude] if exclude else []),
+            *(["--indirect-selection", indirect_selection] if indirect_selection else []),
+        ],
     )
 
     console.print(f"\n[dim]$ {' '.join(cmd)}[/]\n")

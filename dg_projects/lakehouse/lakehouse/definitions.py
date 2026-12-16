@@ -32,6 +32,7 @@ from ol_dbt_cli.lib.data_contracts import load_contracts
 from ol_dbt_cli.lib.inventory import load_units, render_dagster_intervals
 from ol_orchestrate.lib.constants import DAGSTER_ENV, VAULT_ADDRESS
 from ol_orchestrate.lib.failures import with_failure_hooks
+from ol_orchestrate.lib.runs import no_run_in_flight
 from ol_orchestrate.lib.sentry import init_sentry
 from ol_orchestrate.lib.utils import authenticate_vault, unauthenticated_vault
 from ol_orchestrate.resources.api_client_factory import ApiClientFactory
@@ -70,6 +71,7 @@ from lakehouse.assets.lakehouse.dbt import (
     dimensional_schema_change_checks,
     full_dbt_project,
 )
+from lakehouse.assets.lakehouse.dbt_parallel import starrocks_parallel_build_job
 from lakehouse.assets.lakehouse.dbt_starrocks import (
     UNBUILDABLE_VIEW_KEYS,
     starrocks_dbt_assets,
@@ -99,6 +101,7 @@ from lakehouse.lib.automation_targets import (
 from lakehouse.lib.contract_freshness import (
     contract_freshness_bounds,
     dbt_model_key_lookup,
+    default_policy_keys,
     find_contracts_dir,
     with_freshness_policies,
 )
@@ -404,7 +407,8 @@ superset_opt_in_layers = {"dimensional"}
 # applied to every dbt asset: staging and intermediate models are refreshed on
 # their own cadences and would generate far more noise than signal. The
 # FreshnessDaemon evaluates them; freshness_failure_sensor (delivery) posts each
-# asset that turns FAIL to Slack.
+# asset that turns FAIL to Slack. default_policy_keys leaves out the tables in
+# these groups that are not rebuilt on a schedule.
 FRESHNESS_POLICY_GROUPS = {"mart", "reporting", "dimensional"}
 
 # 26 hours against the 24-hour default sync cadence: a nightly build that runs a
@@ -419,9 +423,11 @@ dbt_contract_bounds = contract_freshness_bounds(
 )
 full_dbt_project = with_freshness_policies(
     full_dbt_project,
-    default_keys=[
-        key for key in full_dbt_project.keys if key.path[0] in FRESHNESS_POLICY_GROUPS
-    ],
+    default_keys=default_policy_keys(
+        full_dbt_project.keys,
+        *get_manifest_and_translator_from_dbt_assets([full_dbt_project])[:2],
+        groups=FRESHNESS_POLICY_GROUPS,
+    ),
     default_policy=LAYER_FRESHNESS_POLICY,
     contract_bounds=dbt_contract_bounds,
 )
@@ -698,8 +704,24 @@ POSTHOG_STAGING_MODELS = (
     "stg__posthog__learn__s3__search_update_events",
     "stg__posthog__learn__s3__learning_resource_events",
 )
+# The StarRocks half of the production parallel run (lakehouse.lib.parallel_build).
+# 13:00 UTC follows the 12:00 burst of the Trino build, so the two builds read
+# raw a few hours apart rather than half a day, and the run ends well before the
+# 00:00-08:00 UTC window. STOPPED by default: the seeded tables have to be in
+# place first, and the job refuses to start without them.
+STARROCKS_PARALLEL_BUILD_SCHEDULE_NAME = "starrocks_parallel_build_daily"
+starrocks_parallel_build_schedule = ScheduleDefinition(
+    name=STARROCKS_PARALLEL_BUILD_SCHEDULE_NAME,
+    job=starrocks_parallel_build_job,
+    cron_schedule="0 13 * * *",
+    execution_timezone="UTC",
+    should_execute=no_run_in_flight(STARROCKS_PARALLEL_BUILD_SCHEDULE_NAME),
+    default_status=DefaultScheduleStatus.STOPPED,
+)
+
+POSTHOG_STAGING_SCHEDULE_NAME = "posthog_staging_hourly"
 posthog_staging_schedule = ScheduleDefinition(
-    name="posthog_staging_hourly",
+    name=POSTHOG_STAGING_SCHEDULE_NAME,
     job=define_asset_job(
         name="posthog_staging_job",
         # Staging only: dbt_automation_sensor targets their children, so
@@ -713,6 +735,13 @@ posthog_staging_schedule = ScheduleDefinition(
     ),
     cron_schedule="35 * * * *",
     execution_timezone="UTC",
+    # A run takes minutes, but over an hour while the morning staging builds
+    # hold Trino. Two runs of an incremental model then both create its
+    # __dbt_tmp table, and both fail (2026-12-12 and 12-13).
+    should_execute=no_run_in_flight(POSTHOG_STAGING_SCHEDULE_NAME),
+    # Trino ends a query at 240 minutes, so a run still going after that is
+    # hung, and it would otherwise hold every tick until the 2-day default.
+    tags={"dagster/max_runtime": str(4 * 60 * 60)},
 )
 
 # Every other staging model whose raw table the inventory assigns to a loader
@@ -810,6 +839,9 @@ non_airbyte_staging_schedules = (
 # which ocw_content_ingest_daily_schedule sweeps in QA from 04:35 (started in
 # QA's UI, since it defaults to STOPPED outside production), joined to QA
 # ocw-studio's published sites, so they hold only the courses both publish.
+# The Open edX content-file views (MITx Online, xPRO, OLL) read the openedx/s3
+# tables QA's openedx location extracts and loads, the largest part of the
+# build.
 learn_integrations_qa_schedule = ScheduleDefinition(
     name="learn_integrations_qa_daily",
     job=define_asset_job(
@@ -1071,6 +1103,7 @@ defs = Definitions(
             *qa_observation_drift_schedules,
             *qa_mirror_schedules,
             ("posthog_staging_hourly", posthog_staging_schedule),
+            ("starrocks_parallel_build_daily", starrocks_parallel_build_schedule),
             *non_airbyte_staging_schedules,
             ("learn_integrations_qa_daily", learn_integrations_qa_schedule),
             (

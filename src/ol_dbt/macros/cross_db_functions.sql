@@ -374,8 +374,15 @@
 {%- endmacro %}
 
 {% macro starrocks__element_at_array(array_expr, index) -%}
-    {# StarRocks: array subscript with 1-based indexing #}
+    {# StarRocks: array subscript with 1-based indexing. A negative subscript is NULL
+       on StarRocks, not counted from the end as Trino's element_at does, so a negative
+       index is counted back from array_length. Only a literal integer index gets this:
+       a negative index passed as SQL (a string or a column) still renders arr[-n]. #}
+    {%- if index is number and index < 0 -%}
+    {{ array_expr }}[array_length({{ array_expr }}) - {{ -index - 1 }}]
+    {%- else -%}
     {{ array_expr }}[{{ index }}]
+    {%- endif -%}
 {%- endmacro %}
 
 
@@ -980,6 +987,26 @@
 
 {% macro starrocks__array_of(elements) -%}
     [{{ elements | join(', ') }}]
+{%- endmacro %}
+
+
+{#
+    array_concat: the elements of the first array, then those of the second.
+#}
+{% macro array_concat(first, second) -%}
+    {{ adapter.dispatch('array_concat', 'open_learning')(first, second) }}
+{%- endmacro %}
+
+{% macro default__array_concat(first, second) -%}
+    concat({{ first }}, {{ second }})
+{%- endmacro %}
+
+{% macro duckdb__array_concat(first, second) -%}
+    list_concat({{ first }}, {{ second }})
+{%- endmacro %}
+
+{% macro starrocks__array_concat(first, second) -%}
+    array_concat({{ first }}, {{ second }})
 {%- endmacro %}
 
 
@@ -1892,6 +1919,18 @@
     ))))
 {%- endmacro %}
 
+{% macro starrocks__base64url_decode_or_null(string_expr) -%}
+    {# StarRocks has no from_base64url, and its from_base64 takes only the standard
+       alphabet, padded. It returns NULL for most input that does not decode, but '' for
+       a length of 1 mod 4 (a truncated value, which no encoder produces), so that case
+       is NULL here, as Trino's try() makes it. #}
+    case when length({{ string_expr }}) % 4 != 1 then from_base64(rpad(
+        translate({{ string_expr }}, '-_', '+/')
+        , cast(ceil(length({{ string_expr }}) / 4.0) * 4 as int)
+        , '='
+    )) end
+{%- endmacro %}
+
 
 {# json_object_from_pairs: a JSON object as varchar from [key, expression] pairs.
    StarRocks and DuckDB keep the pairs' order. Trino's json_object does not (the zendesk
@@ -2102,4 +2141,25 @@
             {%- elif distinct %}array_distinct({{ kept }})
             {%- else %}{{ kept }}{% endif %}
     end
+{%- endmacro %}
+
+
+{#
+    byte_length: the length of a string in UTF-8 bytes. Trino's and DuckDB's length()
+    count characters; StarRocks' counts bytes.
+#}
+{% macro byte_length(string_expr) -%}
+    {{ adapter.dispatch('byte_length', 'open_learning')(string_expr) }}
+{%- endmacro %}
+
+{% macro default__byte_length(string_expr) -%}
+    length(to_utf8({{ string_expr }}))
+{%- endmacro %}
+
+{% macro duckdb__byte_length(string_expr) -%}
+    strlen({{ string_expr }})
+{%- endmacro %}
+
+{% macro starrocks__byte_length(string_expr) -%}
+    length({{ string_expr }})
 {%- endmacro %}

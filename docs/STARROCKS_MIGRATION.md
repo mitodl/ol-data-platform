@@ -89,6 +89,171 @@ writes position deletes. `INSERT OVERWRITE`
 on Iceberg replaces only the partitions it writes and never truncates the table,
 so don't use `insert_overwrite` expecting a full replace.
 
+## Rebuilding the largest models from raw
+
+The production StarRocks build continues the largest incremental models from the
+tables Trino built. A full refresh of one of them from raw in a single query spills
+to S3 and runs past `insert_timeout`, so a schema change or a data fix that needs a
+rebuild runs it in pieces. Build into your own copy first
+(`--target starrocks_dev_production`) and compare it with the canonical table before
+rebuilding the canonical one. There is no rollback after that: a full refresh on
+StarRocks drops the Iceberg table with `force`, which deletes its files
+(`macros/starrocks_drop_relation.sql`), so the old table can't be restored. Raw is the
+only source, and a failed range is recovered by running it again (except a
+`tfact_problem_events` range whose DELETE committed, below). The copy's rebuild
+is what shows raw can still produce the whole table (e.g. that none of its files sit
+in an S3 archive tier, which reads as a 403) before the canonical one is dropped.
+
+For a canonical rebuild, stop the model's scheduled builds on every engine until the
+last range is done. After the first range the table holds only the events before its
+bound, so a scheduled build would read everything after it in one query, which is
+what the ranges avoid, and could commit to the table while a range writes it.
+Readers of the model and its children see partial data until the last range.
+
+The four tracking-log `user_activity` staging models rebuild in event-date ranges.
+`time` is in their `unique_key`, so a range holds every copy of its keys, and ranges
+are independent: a range after the first that fails can be built again on its own.
+The first range is a `--full-refresh` with an upper bound only (rerunning it drops
+the later ranges), the last has a lower bound only, and a build with no vars
+afterwards returns the model to its watermark:
+
+```bash
+ol-dbt starrocks run ... --select stg__edxorg__s3__tracking_logs__user_activity \
+    --full-refresh --vars '{tracking_log_reprocess_before: "2016-01-01"}'
+ol-dbt starrocks run ... --select stg__edxorg__s3__tracking_logs__user_activity \
+    --vars '{tracking_log_reprocess_from: "2016-01-01", tracking_log_reprocess_before: "2017-01-01"}'
+# ... one run per range ...
+ol-dbt starrocks run ... --select stg__edxorg__s3__tracking_logs__user_activity \
+    --vars '{tracking_log_reprocess_from: "2025-01-01"}'
+ol-dbt starrocks build ... --select stg__edxorg__s3__tracking_logs__user_activity
+```
+
+Use `run`, not `build`, for the ranges. `build` also runs the model's unit tests,
+which would inherit the range vars and fail on the guards, and its data tests would
+check a partial table. The final `build` with no vars runs both.
+
+The MITx Online, xPRO and MITx Residential models still load new files, so add
+`raw_load_id_before` to every range, set to the newest `_dlt_load_id` in raw when the
+rebuild starts. The build with no vars then reads every load from there, including
+late files whose events fall in a range already built. The bound leaves out raw rows
+with a null `_dlt_load_id`, so check that the raw table has none first. Select one
+model per invocation, because the vars apply to every model the run selects.
+
+`stg__edxorg__s3__courseware_studentmodule` and `stg__edxorg__s3__program_learner_report`
+rebuild in dlt load-id ranges with `raw_load_id_before` and `raw_load_id_from`, as
+`macros/dlt_load_id_window.sql` describes. Unlike event-date ranges, these merge with
+the rows stored before them, so they run in load order and a failed one is rerun
+before the next.
+
+The three `stg__*__openedx__courseware_studentmodulehistoryextended` models rebuild
+in `id` ranges with `studentmodulehistory_reprocess_before_id` and
+`studentmodulehistory_reprocess_from_id`, in the same shape as the tracking-log
+ranges: a `--full-refresh` with an upper bound, then incremental runs with both
+bounds, the last with a lower bound only, then a build with no vars. `id` is the
+key the model deduplicates on, so ranges are independent, and every range also
+reads MITx Residential's older `courseware_studentmodulehistory` table, which an
+incremental build otherwise skips. Pick the bounds from `min(id)` and `max(id)` of
+the raw tables.
+
+`tfact_problem_events` reads the four tracking-log models and
+`tfact_studentmodule_problems`, which reads the studentmodulehistoryextended models.
+Rebuild in that order: the staging models, then `tfact_studentmodule_problems` (a
+plain `--full-refresh`; it built in one query in 1,789 s on production StarRocks on
+2026-12-11), then `tfact_problem_events`. Its ranges are event times: a
+`--full-refresh` with `problem_events_reprocess_before`, then incremental runs with
+later bounds, each reading every platform's events between its stored maximum and
+the bound. The model's own incremental merge joins an attempt's rows across ranges,
+so the ranges run in date order. A failed range can be rerun only if its DELETE
+didn't commit. delete+insert commits the DELETE and the INSERT separately
+(`macros/starrocks_incremental_delete_insert.sql`), and the DELETE also removes the
+stored rows a range carries into its batch (the stored row of each attempt it
+touches, and rows whose `user_fk` it repairs). Most sit below the watermark, so a
+rerun doesn't read them again. If dbt's log shows the INSERT failing, start over
+from the first range's `--full-refresh`. Bound the last range far in the future
+(`"2100-01-01"`), so it also reads events stamped after today; the build with no
+vars that follows returns the MITx Online, xPRO and Residential sources to their
+load-id watermark. Keep the tracking-log models' builds
+stopped until then too: a row they stage during the ranges with an event time below
+the watermark is read afterwards only if its load falls within that build's 3-hour
+lookback.
+
+```bash
+ol-dbt starrocks run ... --select tfact_problem_events \
+    --full-refresh --vars '{problem_events_reprocess_before: "2016-01-01"}'
+ol-dbt starrocks run ... --select tfact_problem_events \
+    --vars '{problem_events_reprocess_before: "2018-01-01"}'
+# ... one run per range ...
+ol-dbt starrocks run ... --select tfact_problem_events \
+    --vars '{problem_events_reprocess_before: "2100-01-01"}'
+ol-dbt starrocks build ... --select tfact_problem_events
+```
+
+The ranged table matches a full refresh except for one case, which the nightly
+incremental build has too. An attempt can have a studentmodule save on each side
+of a bound, with the earlier save also earlier than the attempt's tracking-log
+event. The range before the bound stores that earlier save, the next range
+replaces it with the later save, and the tracking-log event, being below the
+watermark by then, is never read again. A full refresh keeps the tracking-log
+event. Open edX logs the event before it writes the save, so expect this to be
+rare. It hasn't been counted.
+
+## The production parallel run
+
+Before any production consumer moves, the StarRocks build has to produce what the
+Trino build produces, table by table, on production data. The production lakehouse
+code location builds the whole project on StarRocks every day at 13:00 UTC
+(`starrocks_parallel_build_job`, schedule `starrocks_parallel_build_daily`). It writes
+`ol_warehouse_production_starrocks_<layer>` beside the canonical schemas, through the
+`starrocks_production_parallel` target, with the same Vault login the canonical
+StarRocks build will use. It reads the canonical raw schema and the canonical
+tables Dagster assets write (the `dagster_source_schema` var). It applies no
+per-model grants, so of the consumer roles only those granted the whole catalog
+(e.g. `ol_data_engineer`) can read these tables. The schedule starts STOPPED.
+
+A run that leaves any node failed fails, and is not retried (`dagster/max_retries`
+is 0 on the job), so it can't run into the 00:00-08:00 UTC quiet window. A run is
+skipped while the schedule's last run is in flight; a run launched by hand doesn't
+count, so don't launch one near 13:00. A loader cutover that trips
+`raw_history_delete_guard` in the parallel `_history` schema is cleared the same way
+as in the canonical build, with `raw_history_allow_deletes` in the run config.
+
+The ten models in `SEEDED_MODELS` (`lakehouse.lib.parallel_build`) can't build from
+raw in one query, so the cutover continues them from the tables Trino built, and the
+parallel run does the same: each is copied into the parallel schema once, before the
+first build. The job refuses to start while any is missing. To seed one:
+
+1. Create its layer's database from StarRocks, with a location, so Glue and Iceberg
+   can both load it:
+   `CREATE DATABASE IF NOT EXISTS ol_data_lake_production.ol_warehouse_production_starrocks_<layer> PROPERTIES ("location" = "s3://ol-data-lake-staging-production/processed/ol_warehouse_production_starrocks_<layer>")`.
+2. Copy the canonical table from Galaxy with a Trino CTAS that keeps its partitioning
+   (read it from `SHOW CREATE TABLE`):
+   `CREATE TABLE ol_data_lake_production.ol_warehouse_production_starrocks_<layer>.<model> WITH (format = 'PARQUET', partitioning = ARRAY[...]) AS SELECT * FROM ol_data_lake_production.ol_warehouse_production_<layer>.<model>`.
+
+From the first build on, each continues incrementally on StarRocks, which is how
+these models were validated on 2026-11-19 (MITx Online, residential MITx and edX.org
+tracking logs and residential studentmodulehistoryextended).
+`tfact_problem_events` ran out of CN memory in that check, which #3451 addressed.
+
+A `delete+insert` model's DELETE and INSERT are two Iceberg commits
+(`macros/starrocks_incremental_delete_insert.sql`), so a build that fails between
+them leaves that model's reprocessed keys deleted, and the next run doesn't always
+select them again (`tfact_problem_events`'s watermark is its newest stored event, so
+deleted events older than that are never reprocessed). The job records the
+`delete+insert` models that failed in the run's `parallel_build/partial_delete_models`
+tag, and refuses every later run until they are cleared. The tag is `unknown` when
+the build stopped before dbt finished; the step log shows which `delete+insert` models
+had started. To clear them:
+
+1. Reseed each listed model that is in `SEEDED_MODELS`: drop its parallel table and
+   copy it from Galaxy again (step 2 above).
+2. Drop each other listed model's parallel table, so the next build creates it in
+   full.
+3. Launch the job with `previous_run_checked: true` in the op config.
+
+The raw history snapshots (`_history`) and the dimensional snapshots start their
+history at the first parallel run, so they won't match Trino's, which goes back
+further. Compare their current rows (`dbt_valid_to is null`) instead.
+
 ## Trino stays the production engine until M3
 
 Until production consumers move and the Trino build is disabled, every model change
