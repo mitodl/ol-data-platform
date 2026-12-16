@@ -98,6 +98,22 @@ SUMMARY_DEFAULT = load_default(
 )
 SUMMARY_PROMPT = SUMMARY_DEFAULT.template
 
+# Summarized once, after the last chunk, when every conversation a run sent was
+# rejected (400/413/422): process_batch cannot tell a request the model refuses for
+# every conversation (e.g. a parameter it no longer takes) from conversations each
+# rejected for their own text, and this conversation is known to be accepted. Its
+# turns are joined the way int__feedback__conversation joins them, and its pk is the
+# Opik thread id of its trace. It is never written to the table.
+PROBE_CONVERSATION = {
+    "feedback_conversation_pk": "feedback-summaries-probe",
+    "conversation_text": (
+        "I finished the first two modules of the course, but my dashboard still "
+        "shows both as not started. Will my progress be lost?\n---\n"
+        "Thanks for reaching out. Your progress is saved; the dashboard updates "
+        "overnight, so both modules should show as complete tomorrow."
+    ),
+}
+
 logger = logging.getLogger(__name__)
 
 
@@ -394,7 +410,10 @@ def recorded_failures(
     request every row makes (e.g. a parameter the model no longer takes). Fixing
     the request does not change a row's key, so recording those would keep the
     rows from being summarized after the fix. They are left out and retried next
-    run, as is every failure ol-llm says to retry.
+    run, as is every failure ol-llm says to retry. summarize_and_checkpoint
+    settles them with PROBE_CONVERSATION, so a rejection stays there only when the
+    probe failed too: a run whose only conversation is rejected for its own text
+    records it.
 
     :param report: what the batch did, from process_batch or BatchFailed.
     :rtype: list[RowFailure]
@@ -539,6 +558,7 @@ def summarize_and_checkpoint(  # noqa: PLR0913 -- each is an independent tuning 
             chunk_size=batch_size,
             max_workers=max_concurrency,
             logger=log,
+            probe=PROBE_CONVERSATION,
         )
     except BatchFailed as exc:
         record_row_rejections(exc.report)
