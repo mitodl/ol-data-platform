@@ -9,7 +9,7 @@
 {{ raw_history_snapshot(
     'raw__mitlearn__app__postgres__channels_channel',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -17,7 +17,7 @@
 {{ raw_history_snapshot(
     'raw__mitlearn__app__postgres__channels_channelunitdetail',
     unique_key='channel_id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -25,7 +25,7 @@
 {{ raw_history_snapshot(
     'raw__mitlearn__app__postgres__content_feedback_contentfeedback',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -33,7 +33,7 @@
 {{ raw_history_snapshot(
     'raw__mitlearn__app__postgres__learning_resources_learningresourceofferor',
     unique_key='code',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -41,7 +41,7 @@
 {{ raw_history_snapshot(
     'raw__mitlearn__app__postgres__learning_resources_learningresourceplatform',
     unique_key='code',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -49,7 +49,7 @@
 {{ raw_history_snapshot(
     'raw__mitlearn__app__postgres__learning_resources_learningresourcetopic',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -57,7 +57,7 @@
 {{ raw_history_snapshot(
     'raw__mitlearn__app__postgres__learning_resources_learningresourcetopicmapping',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -65,7 +65,7 @@
 {{ raw_history_snapshot(
     'raw__mitlearn__app__postgres__learning_resources_search_percolatequery',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -73,7 +73,7 @@
 {{ raw_history_snapshot(
     'raw__mitlearn__app__postgres__learning_resources_search_percolatequery_users',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -81,7 +81,7 @@
 {{ raw_history_snapshot(
     'raw__mitlearn__app__postgres__learning_resources_userlist',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -89,7 +89,7 @@
 {{ raw_history_snapshot(
     'raw__mitlearn__app__postgres__learning_resources_userlist_topics',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -97,7 +97,7 @@
 {{ raw_history_snapshot(
     'raw__mitlearn__app__postgres__learning_resources_userlistrelationship',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -105,7 +105,7 @@
 {{ raw_history_snapshot(
     'raw__mitlearn__app__postgres__profiles_profile',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -113,7 +113,7 @@
 {{ raw_history_snapshot(
     'raw__mitlearn__app__postgres__profiles_profile_topic_interests',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
 
@@ -121,6 +121,6 @@
 {{ raw_history_snapshot(
     'raw__mitlearn__app__postgres__users_user',
     unique_key='id',
-    live=false
+    live=true
 ) }}
 {% endsnapshot %}
