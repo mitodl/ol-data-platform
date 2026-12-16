@@ -67,8 +67,9 @@ models:
 - name: mitxonline_migration_users
   description: >
     Users for the MITx Online migration task to create, one row per user in
-    mitxonline_migration_course_enrollments or mitxonline_migration_program_certificates
-    who has no MITx Online account in dim_user. Profile fields come from xPRO.
+    mitxonline_migration_course_enrollments, mitxonline_migration_program_certificates
+    or mitxonline_migration_program_enrollments who has no MITx Online account in
+    dim_user. Profile fields come from xPRO.
   config:
     meta:
       qa_buildable: false
@@ -276,6 +277,101 @@ models:
       arguments:
         column_list: ["source_user_id", "program_readable_id"]
 
+- name: mitxonline_migration_program_enrollments
+  description: >
+    Program enrollments, with the source order that paid for them, for the MITx Online
+    migration task to create, one row per user and program. Holds the active xPRO
+    enrollments of active xPRO accounts that are not in MITx Online yet, and the paid
+    ones that MITx Online has only as audit. The order and program run columns are
+    null when the enrollment has no fulfilled order for the program. Ended program
+    runs are included, so the task decides from programrun_end_on which orders to
+    create. A paid enrollment that the task leaves as audit stays in the table.
+  config:
+    meta:
+      qa_buildable: false
+  columns:
+  - name: source
+    description: str, the system the data comes from, for example xpro
+    tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values: ["xpro"]
+  - name: migration_status
+    description: str, why the row is in the table. new = no program enrollment in
+      MITx Online yet; order_missing = the enrollment has an order in the source but
+      is audit in MITx Online, for example because the certificate import created
+      it.
+    tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values: ["new", "order_missing"]
+  - name: source_user_id
+    description: int, user ID in the source system
+    tests:
+    - not_null
+  - name: user_mitxonline_id
+    description: int, foreign key to the users table in the mitxonline database. Null
+      if the user is not in MITx Online yet.
+  - name: user_email
+    description: str, the user's xPRO email in lower case
+    tests:
+    - not_null
+  - name: program_title
+    description: str, title of the program
+    tests:
+    - not_null
+  - name: program_readable_id
+    description: str, program readable ID in MITx Online, formatted as program-v1:{org}+{program
+      code}. The xPRO org becomes PRO, for example program-v1:PRO+LASERx.
+    tests:
+    - not_null
+  - name: program_id
+    description: int, foreign key to the programs table in the mitxonline database.
+      Null if the program is not in MITx Online yet.
+  - name: product_id
+    description: int, foreign key to the ecommerce product table in the mitxonline
+      database. The program's active product. Null if the program has none.
+  - name: programenrollment_created_on
+    description: str, ISO 8601 timestamp of when the program enrollment was created
+      in the source
+  - name: source_order_id
+    description: int, ID of the fulfilled order in the source. The newest one if the
+      user has several for the program.
+  - name: order_created_on
+    description: str, ISO 8601 timestamp of when the order was created in the source
+  - name: programrun_readable_id
+    description: str, the program run the order was for, formatted as program-v1:{org}+{program
+      code}+{run tag}. The xPRO org becomes PRO, for example program-v1:PRO+LASERx+R23.
+      Null if the order has no program run.
+  - name: programrun_start_on
+    description: str, ISO 8601 timestamp of when the program run starts
+  - name: programrun_end_on
+    description: str, ISO 8601 timestamp of when the program run ends
+  - name: order_list_price
+    description: numeric, price in USD of the program when it was ordered, before
+      any discount
+  - name: order_discount_type
+    description: str, percent-off or dollars-off. Null if the order has no coupon.
+  - name: order_discount_amount
+    description: numeric, the discount. A fraction from 0 to 1 for percent-off, for
+      example 0.17, or USD for dollars-off.
+  - name: order_total_price_paid
+    description: numeric, amount in USD paid after the discount, without tax
+    tests:
+    - not_null:
+        config:
+          where: "source_order_id is not null"
+  - name: order_tax_amount
+    description: numeric, tax in USD paid on top of order_total_price_paid
+  tests:
+  - dbt_expectations.expect_compound_columns_to_be_unique:
+      config:
+        error_if: '>0'
+      arguments:
+        column_list: ["source_user_id", "program_readable_id"]
+
 unit_tests:
 - name: test_mitxonline_migration_course_runs_maps_xpro_org_to_pro
   description: >
@@ -326,3 +422,81 @@ unit_tests:
       mitxonline_course_id: 77}
     - {courseware_id: course-v1:xPRO-SL+LASERx4+R1, course_readable_id: course-v1:xPRO-SL+LASERx4,
       mitxonline_course_id: null}
+
+- name: test_mitxonline_migration_program_enrollments_picks_order_and_status
+  description: >
+    User 1 has two orders, so the newest one is kept. User 2 paid but is audit in
+    MITx Online, so the order is missing. User 3 is audit there with no order, and
+    user 4 is already paid there, so neither is listed. User 5's order is for a
+    course run, so the row has no order.
+  model: mitxonline_migration_program_enrollments
+  given:
+  - input: ref('int__mitxpro__programenrollments')
+    rows:
+    - {programenrollment_id: 1, user_id: 1, program_id: 7, programenrollment_is_active: true,
+      ecommerce_order_id: 101}
+    - {programenrollment_id: 2, user_id: 1, program_id: 7, programenrollment_is_active: true,
+      ecommerce_order_id: 102}
+    - {programenrollment_id: 3, user_id: 2, program_id: 7, programenrollment_is_active: true,
+      ecommerce_order_id: 103}
+    - {programenrollment_id: 4, user_id: 3, program_id: 7, programenrollment_is_active: true,
+      ecommerce_order_id: null}
+    - {programenrollment_id: 5, user_id: 4, program_id: 7, programenrollment_is_active: true,
+      ecommerce_order_id: 104}
+    - {programenrollment_id: 6, user_id: 5, program_id: 7, programenrollment_is_active: true,
+      ecommerce_order_id: 105}
+  - input: ref('int__mitxpro__ecommerce_line')
+    rows:
+    - {line_id: 1, order_id: 101, program_id: 7, programrun_id: 22}
+    - {line_id: 2, order_id: 102, program_id: 7, programrun_id: 23}
+    - {line_id: 3, order_id: 103, program_id: 7, programrun_id: 22}
+    - {line_id: 4, order_id: 104, program_id: 7, programrun_id: 22}
+    - {line_id: 5, order_id: 105, program_id: null, programrun_id: null}
+  - input: ref('int__mitxpro__ecommerce_order')
+    rows:
+    - {order_id: 101, order_state: fulfilled, order_created_on: '2026-05-01T00:00:00.000'}
+    - {order_id: 102, order_state: fulfilled, order_created_on: '2026-06-01T00:00:00.000'}
+    - {order_id: 103, order_state: fulfilled, order_created_on: '2026-05-01T00:00:00.000'}
+    - {order_id: 104, order_state: fulfilled, order_created_on: '2026-05-01T00:00:00.000'}
+    - {order_id: 105, order_state: fulfilled, order_created_on: '2026-05-01T00:00:00.000'}
+  - input: ref('int__mitxpro__program_runs')
+    rows:
+    - {programrun_id: 22, programrun_readable_id: program-v1:xPRO+LASERx+R22}
+    - {programrun_id: 23, programrun_readable_id: program-v1:xPRO+LASERx+R23}
+  - input: ref('dim_user')
+    rows:
+    - {mitxpro_application_user_id: 1, mitxonline_application_user_id: null, user_is_active_on_mitxpro: true}
+    - {mitxpro_application_user_id: 2, mitxonline_application_user_id: 902, user_is_active_on_mitxpro: true}
+    - {mitxpro_application_user_id: 3, mitxonline_application_user_id: 903, user_is_active_on_mitxpro: true}
+    - {mitxpro_application_user_id: 4, mitxonline_application_user_id: 904, user_is_active_on_mitxpro: true}
+    - {mitxpro_application_user_id: 5, mitxonline_application_user_id: null, user_is_active_on_mitxpro: true}
+  - input: ref('int__mitxpro__users')
+    rows:
+    - {user_id: 1}
+    - {user_id: 2}
+    - {user_id: 3}
+    - {user_id: 4}
+    - {user_id: 5}
+  - input: ref('int__mitxpro__programs')
+    rows:
+    - {program_id: 7, program_readable_id: program-v1:xPRO+LASERx}
+  - input: ref('int__mitxonline__programs')
+    rows:
+    - {program_id: 80, program_readable_id: program-v1:PRO+LASERx}
+  - input: ref('int__mitxonline__ecommerce_product')
+    rows:
+    - {product_id: 4774, program_id: 80, product_is_active: true}
+    - {product_id: 4000, program_id: 80, product_is_active: false}
+  - input: ref('int__mitxonline__programenrollments')
+    rows:
+    - {user_id: 902, program_id: 80, programenrollment_enrollment_mode: audit}
+    - {user_id: 903, program_id: 80, programenrollment_enrollment_mode: audit}
+    - {user_id: 904, program_id: 80, programenrollment_enrollment_mode: verified}
+  expect:
+    rows:
+    - {source_user_id: 1, migration_status: new, source_order_id: 102, programrun_readable_id: program-v1:PRO+LASERx+R23,
+      program_id: 80, product_id: 4774}
+    - {source_user_id: 2, migration_status: order_missing, source_order_id: 103, programrun_readable_id: program-v1:PRO+LASERx+R22,
+      program_id: 80, product_id: 4774}
+    - {source_user_id: 5, migration_status: new, source_order_id: null, programrun_readable_id: null,
+      program_id: 80, product_id: 4774}
