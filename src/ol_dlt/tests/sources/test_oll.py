@@ -1,6 +1,7 @@
 """Unit + materialization tests for the OLL source."""
 
 from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 from dlt.pipeline.exceptions import PipelineStepFailed
@@ -16,12 +17,36 @@ _CSV = (
 )
 
 
-def test_oll_parses_csv_rows(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        oll.requests,
-        "get",
-        lambda *_a, **_k: FakeResponse(content=_CSV.encode("utf-8")),
+def _fake_get(url: str, **_kwargs: object) -> FakeResponse:
+    """Serve the CSV, and a courses API that lists its two courses on two pages."""
+    api = "https://openlearninglibrary.mit.edu/api/courses/v1/courses/"
+    if not url.startswith(api):
+        return FakeResponse(content=_CSV.encode("utf-8"))
+    rest = url.removeprefix(api)
+    if rest.startswith("?"):
+        first = "page=2" not in rest
+        return FakeResponse(
+            json_data={
+                "results": [
+                    {"course_id": f"course-v1:OLL+{'ABC' if first else 'XYZ'}+1"}
+                ],
+                "pagination": {"next": f"{api}?page=2" if first else None},
+            }
+        )
+    course_id = unquote(rest.removesuffix("/"))
+    return FakeResponse(
+        json_data={
+            "course_id": course_id,
+            "name": course_id[-5:],
+            "overview": "<p>About</p>",
+            "start": "2019-06-11T00:00:00Z",
+            "effort": None,
+        }
     )
+
+
+def test_oll_parses_csv_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(oll.requests, "get", _fake_get)
     source = oll.oll_source()
     records = list(source.resources["raw__oll__google_sheets__courses"])
     assert [r["readable_id"] for r in records] == [
@@ -35,11 +60,7 @@ def test_oll_parses_csv_rows(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_oll_materialization(
     test_profile: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(
-        oll.requests,
-        "get",
-        lambda *_a, **_k: FakeResponse(content=_CSV.encode("utf-8")),
-    )
+    monkeypatch.setattr(oll.requests, "get", _fake_get)
     pipeline = config.pipeline_for("oll")
     info = pipeline.run(oll.oll_source())
     assert not info.has_failed_jobs
@@ -47,6 +68,14 @@ def test_oll_materialization(
     table = pipeline.dataset()["raw__oll__google_sheets__courses"].arrow()
     assert table.num_rows == 2  # noqa: PLR2004
     assert {"readable_id", "title", "url"} <= set(table.column_names)
+
+    api_courses = pipeline.dataset()["raw__oll__api__courses"].arrow()
+    assert api_courses.column("course_id").to_pylist() == [
+        "course-v1:OLL+ABC+1",
+        "course-v1:OLL+XYZ+1",
+    ]
+    assert set(oll.API_COURSE_COLUMNS) <= set(api_courses.column_names)
+    assert api_courses.schema.field("start").type == "string"
 
 
 @pytest.mark.integration
@@ -61,11 +90,7 @@ def test_truncated_csv_fetch_does_not_truncate_table(
     row count dropped sharply from the last successful load, so the run fails
     loudly instead, and the table keeps its previous, correct row count.
     """
-    monkeypatch.setattr(
-        oll.requests,
-        "get",
-        lambda *_a, **_k: FakeResponse(content=_CSV.encode("utf-8")),
-    )
+    monkeypatch.setattr(oll.requests, "get", _fake_get)
     pipeline = config.pipeline_for("oll")
     pipeline.run(oll.oll_source())
     assert pipeline.dataset()["raw__oll__google_sheets__courses"].arrow().num_rows == 2  # noqa: PLR2004
@@ -92,11 +117,7 @@ def test_source_instance_reusable_across_runs(
     — guard against a regression where the instance is consumed after one run and
     later runs silently produce no rows.
     """
-    monkeypatch.setattr(
-        oll.requests,
-        "get",
-        lambda *_a, **_k: FakeResponse(content=_CSV.encode("utf-8")),
-    )
+    monkeypatch.setattr(oll.requests, "get", _fake_get)
     source = oll.build_source()  # one instance, reused below
     pipeline = config.pipeline_for("oll")
 

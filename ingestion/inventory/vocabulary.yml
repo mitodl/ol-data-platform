@@ -106,6 +106,9 @@ layers:
 - google_sheets         # a maintained spreadsheet
 - fastly                # Fastly access logs
 - rss                   # A published RSS feed, read as the source of record
+- web                   # a site's public pages, read as HTML for what its feed or
+                        # API leaves out; they change with the site's design, so
+                        # they fail independently of `api`
 - course_structure      # Open edX course archives (course.xml bundles), parsed
                         # into tables by a Dagster asset pipeline rather than
                         # pulled by a loader (edxorg), and the un-nested blocks

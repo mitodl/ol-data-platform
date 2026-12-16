@@ -1,0 +1,29 @@
+---
+# Hand-written: this unit has no Airbyte connection, so bin/airbyte-inventory.py
+# cannot produce it. See docs/specs/INGESTION_INVENTORY_SPEC.md §3.
+schema_version: 1
+deployment: oll
+layer: api
+scope: scoped
+strategies:
+  qa: ingest
+  local: fixture
+loader: dlt
+table_prefix: raw__oll__api__
+# Each load reads every course the API lists, so a course missing from a load has
+# left the list.
+history:
+  absence: deleted
+dlt:
+  source_module: ol_dlt.sources.oll
+  write_disposition: replace
+tables:
+- name: raw__oll__api__courses
+  raw_table: raw__oll__api__courses
+  sync_mode: full_refresh_overwrite
+  primary_key:
+  - - course_id
+  modeled: true
+  history:
+    ignore_columns:
+    - retrieved_at

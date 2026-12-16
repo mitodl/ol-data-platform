@@ -1,5 +1,6 @@
 """Unit + materialization tests for the Sloan Executive Education source."""
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +16,7 @@ COURSES = [
     {
         "Course_Id": "a0R3l00000AbCdE",
         "Title": "Leading Change",
-        "URL": "https://exec.mit.edu/leading-change",
+        "URL": "https://executive.mit.edu/leading-change",
         "Topics": "Leadership: Change Management",
         "SourceLastModifiedDate": "2026-09-11T17:05:14.000Z",
     },
@@ -35,11 +36,29 @@ _RESPONSES = {
 }
 
 
+_COURSE_PAGE = b"""
+<div id="maincontent"><nav>Menu</nav>
+  <div class="tab-content" id="overview"><p>Lead change.</p></div>
+  <div class="tab-content" id="schedule">
+    <div><h3>Sample Schedule</h3><span class="js-copy-link">Copy Link</span></div>
+    <div class="tab-content col-12"><h4>Day 1</h4><p>Welcome</p></div>
+    <div class="tab-content" id="inner">Nested</div>
+  </div>
+  <div class="tab-content" id="">No id</div>
+  <div class="tab-content" id="who-should-attend"><p>Managers</p></div>
+  <div class="tab-content" id="faculty-and-team"><p>Staff</p></div>
+  <div class="tab-content" id="reviews"><h2>Reviews</h2></div>
+</div>
+"""
+
+
 def _fake_post(_url: str, **_kwargs: Any) -> FakeResponse:
     return FakeResponse(json_data={"access_token": "tok"})
 
 
 def _fake_get(url: str, **_kwargs: Any) -> FakeResponse:
+    if url == COURSES[0]["URL"]:
+        return FakeResponse(content=_COURSE_PAGE)
     return FakeResponse(json_data=_RESPONSES[url])
 
 
@@ -62,6 +81,41 @@ def test_records_are_loaded_whole() -> None:
     assert offerings[0]["api_position"] == 0
     courses = list(source.resources["raw__see__api__courses"])
     assert [c["Course_Id"] for c in courses] == ["a0R3l00000AbCdE"]
+
+
+@pytest.mark.usefixtures("fake_api")
+def test_a_course_without_a_url_has_no_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    no_page = [{"Course_Id": "null-url", "URL": None}, {"Course_Id": "no-url"}]
+    monkeypatch.setitem(_RESPONSES, f"{see.SEE_API_URL}courses", COURSES + no_page)
+
+    pages = list(see.see_source().resources["raw__see__web__course_pages"])
+
+    assert [page["course_id"] for page in pages] == [COURSES[0]["Course_Id"]]
+
+
+@pytest.mark.usefixtures("fake_api")
+def test_courses_sharing_a_page_each_get_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    shared = [*COURSES, {"Course_Id": "other", "URL": COURSES[0]["URL"]}]
+    monkeypatch.setitem(_RESPONSES, f"{see.SEE_API_URL}courses", shared)
+
+    pages = list(see.see_source().resources["raw__see__web__course_pages"])
+
+    assert [page["course_id"] for page in pages] == [COURSES[0]["Course_Id"], "other"]
+
+
+@pytest.mark.usefixtures("fake_api")
+def test_course_pages_are_cut_into_their_tabs() -> None:
+    """A tab inside a tab stays part of it, and the tab's heading is pulled out."""
+    (page,) = list(see.see_source().resources["raw__see__web__course_pages"])
+
+    assert page["course_id"] == COURSES[0]["Course_Id"]
+    assert page["url"] == COURSES[0]["URL"]
+    _, schedule, *_, reviews = json.loads(page["sections"])
+    assert (schedule["name"], schedule["heading"]) == ("schedule", "Sample Schedule")
+    assert "<h4>Day 1</h4><p>Welcome</p>" in schedule["html"]
+    assert "Nested" in schedule["html"]
+    assert "Copy Link" not in schedule["html"]
+    assert reviews == {"name": "reviews", "heading": "Reviews", "html": ""}
 
 
 @pytest.mark.parametrize("profile", ["qa", "production"])

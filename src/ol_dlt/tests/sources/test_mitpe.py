@@ -1,5 +1,6 @@
 """Unit + materialization tests for the MIT Professional Education source."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -11,8 +12,8 @@ from tests.conftest import FakeResponse
 
 _PAGES: dict[int, list[dict[str, str]]] = {
     0: [
-        {"title": "Course 1", "url": "https://pe.mit.edu/1"},
-        {"title": "Course 2", "url": "https://pe.mit.edu/2"},
+        {"title": "Course 1", "url": "/course-catalog/1"},
+        {"title": "Course 2", "url": "/course-catalog/2"},
     ],
     1: [],
 }
@@ -40,8 +41,35 @@ _EVENTS = [
     }
 ]
 
+_COURSE_PAGE = b"""
+<main><article class="node node--type-course">
+  <div class="course-left">
+    <div class="field field--name-field-course-fee">$2,750</div>
+  </div>
+  <div class="field field--name-body"><p>Discover AI.</p></div>
+  <div class="field field--name-field-tabbed-content">
+    <div class="paragraph paragraph--type--paragraph-tab">
+      <div class="field field--name-field-tab-title"> Resumen </div>
+      <div class="field field--name-field-ptab-content-options">
+        <div class="paragraph paragraph--type--testimonial-slider"><p>In a tab</p></div>
+      </div>
+    </div>
+  </div>
+  <div class="field field--name-field-paragraphs"><div class="field__item">
+    <div class="paragraph paragraph--type--testimonial-slider">
+      <h3>Testimonials</h3>
+      <div class="paragraph paragraph--type--testimonial">Great</div>
+    </div>
+  </div></div>
+</article></main>
+"""
 
-def _fake_get(url: str, *, params: dict[str, int], **_kwargs: object) -> FakeResponse:
+
+def _fake_get(
+    url: str, *, params: dict[str, int] | None = None, **_kwargs: object
+) -> FakeResponse:
+    if params is None:
+        return FakeResponse(content=_COURSE_PAGE)
     if url.endswith("/feeds/news/"):
         return FakeResponse(json_data=_NEWS if params["page"] == 0 else [])
     if url.endswith("/feeds/events/"):
@@ -74,6 +102,27 @@ def test_mitpe_materialization(
     events = pipeline.dataset()["raw__mitpe__api__events"].arrow()
     assert events.column("time_range").to_pylist() == ["12:30PM EDT"]
     assert events.schema.field("start_date").type == "string"
+    pages = pipeline.dataset()["raw__mitpe__web__course_pages"].arrow()
+    assert pages.num_rows == 2  # noqa: PLR2004
+    # Stored as one JSON string, not a child table.
+    assert pages.schema.field("sections").type == "string"
+
+
+def test_course_pages_are_cut_into_sections(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One section per part of the page, and a block inside a tab only in its tab."""
+    monkeypatch.setattr(mitpe.requests, "get", _fake_get)
+    source = mitpe.mitpe_source()
+    pages = list(source.resources["raw__mitpe__web__course_pages"])
+
+    assert [p["url"] for p in pages] == ["/course-catalog/1", "/course-catalog/2"]
+    sections = json.loads(pages[0]["sections"])
+    assert [(s["name"], s["heading"]) for s in sections] == [
+        ("body", None),
+        ("tab", "Resumen"),
+        ("testimonial-slider", None),
+    ]
+    assert sections[0]["html"] == "<p>Discover AI.</p>"
+    assert "In a tab" in sections[1]["html"]
 
 
 def test_feed_rows_carry_retrieved_at(monkeypatch: pytest.MonkeyPatch) -> None:

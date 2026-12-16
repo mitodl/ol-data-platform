@@ -79,3 +79,30 @@ sources:
       description: >
         str, hours a week (decimal, e.g. "3.5") — from "Student Effort" CSV
         header
+  - name: raw__oll__api__courses
+    description: >
+      Courses from the Open Learning Library's public Open edX courses API, one
+      row per course run OLL lists, loaded whole by the oll dlt pipeline. Full
+      replace on every run.
+    columns:
+    - name: course_id
+      description: str, Open edX course key, e.g. course-v1:MITx+0.501x+2T2019
+    - name: name
+      description: str, course title
+    - name: number
+      description: str, course number in the course key, e.g. 0.501x
+    - name: org
+      description: str, organization in the course key, e.g. MITx
+    - name: short_description
+      description: str, plain-text description, may be null
+    - name: overview
+      description: str, HTML of the course's about page as the API sent it and not
+        sanitized, empty for a course with none
+    - name: effort
+      description: str, free-text weekly effort, may be null
+    - name: start
+      description: str, ISO 8601 start of the run
+    - name: end
+      description: str, ISO 8601 end of the run, may be null
+    - name: retrieved_at
+      description: str, ISO 8601 time of the extraction

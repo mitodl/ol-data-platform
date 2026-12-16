@@ -9,9 +9,14 @@ Records are loaded whole, including the offering's ``Format``, which MIT Learn's
 Sloan ETL (learning_resources/etl/sloan.py) reads to decide a run's availability,
 pace and format.
 
+The API has a one-sentence description of each course. The overview, sample
+schedule, audience and faculty are only on the course's page, so the pages are
+fetched too and stored as sections (see ``ol_dlt.web_pages``).
+
 Data flow:
     SEE_API_URL/courses           -> raw__see__api__courses
     SEE_API_URL/course-offerings  -> raw__see__api__course_offerings
+    each course's URL             -> raw__see__web__course_pages
 
 Run standalone:
     DLT_PROFILE=dev SEE_API_CLIENT_ID=... SEE_API_CLIENT_SECRET=... \
@@ -25,9 +30,16 @@ from typing import Any
 from urllib.parse import urljoin
 
 import dlt
+from bs4 import BeautifulSoup
 from dlt.sources.helpers import requests
 
 from ol_dlt import config, oauth
+from ol_dlt.web_pages import (
+    PAGE_COLUMNS,
+    Section,
+    build_section,
+    fetch_page_sections,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +91,32 @@ def _columns(names: tuple[str, ...]) -> dict[str, dict[str, Any]]:
     }
 
 
+# Where the course pages are. The API also links a partner's site.
+SEE_SITE_URL = "https://executive.mit.edu"
+# The sections every course page has
+_EXPECTED_SECTIONS = frozenset(
+    {"overview", "schedule", "who-should-attend", "faculty-and-team"}
+)
+
+
+def parse_course_page(page: BeautifulSoup) -> list[Section]:
+    """Return a course page's tabs, named by their element ids, in page order.
+
+    A tab can hold others (the modules of a schedule), which stay part of it.
+    Each tab opens with its heading and a "Copy Link" control beside it.
+    """
+    sections = []
+    for tab in page.select("div.tab-content[id]"):
+        if tab.find_parent("div", class_="tab-content") or not tab["id"]:
+            continue
+        for control in tab.select('[class*="copy-link"]'):
+            control.decompose()
+        heading = tab.find(["h2", "h3"])
+        title = heading.extract().get_text(" ", strip=True) if heading else None
+        sections.append(build_section(str(tab["id"]), title, tab))
+    return sections
+
+
 @dlt.source(name="see_ingest")
 def see_source(
     client_id: str | None = None,
@@ -86,7 +124,7 @@ def see_source(
     access_token_url: str | None = None,
     api_url: str = SEE_API_URL,
 ) -> Generator[Any]:
-    """Load Sloan Executive Education courses and course offerings.
+    """Load Sloan Executive Education courses, course offerings and course pages.
 
     Credentials are resolved at execution time, so the module imports cleanly
     without secrets present. Under the qa and production profiles the OAuth
@@ -101,7 +139,7 @@ def see_source(
         api_url: Base URL of the Sloan API, with a trailing slash.
     """
 
-    def _fetch(table_name: str, endpoint: str) -> Iterator[dict[str, Any]]:
+    def _fetch_records(endpoint: str) -> list[dict[str, Any]]:
         headers = oauth.jwt_auth_headers(
             oauth.resolve_client_credentials(
                 vault_path=SEE_OAUTH_VAULT_PATH,
@@ -116,6 +154,10 @@ def see_source(
         resp = requests.get(url, headers=headers, timeout=60)
         resp.raise_for_status()
         records: list[dict[str, Any]] = resp.json()
+        return records
+
+    def _fetch(table_name: str, endpoint: str) -> Iterator[dict[str, Any]]:
+        records = _fetch_records(endpoint)
         config.guard_against_replace_truncation(table_name, len(records))
         # One timestamp per extraction, the time MIT Learn would have read it.
         retrieved_at = datetime.now(tz=UTC).isoformat()
@@ -148,8 +190,43 @@ def see_source(
     def course_offerings() -> Iterator[dict[str, Any]]:
         yield from _fetch("raw__see__api__course_offerings", "course-offerings")
 
+    @dlt.resource(
+        name="raw__see__web__course_pages",
+        primary_key="course_id",
+        write_disposition="replace",
+        columns={"course_id": {"data_type": "text", "nullable": False}, **PAGE_COLUMNS},
+        table_format=config.active_table_format(),
+    )
+    def course_pages() -> Iterator[dict[str, Any]]:
+        """Yield the page of every course the API gives a URL on Sloan's site."""
+        retrieved_at = datetime.now(tz=UTC).isoformat()
+        course_urls = {
+            record["Course_Id"]: record["URL"]
+            for record in _fetch_records("courses")
+            # Absent or null for a course with no page
+            if record.get("URL")
+        }
+        pages = fetch_page_sections(
+            dict.fromkeys(course_urls.values()),
+            parse_course_page,
+            site=SEE_SITE_URL,
+            expected=_EXPECTED_SECTIONS,
+        )
+        config.guard_against_replace_truncation(
+            "raw__see__web__course_pages", len(pages)
+        )
+        for course_id, url in course_urls.items():
+            if url in pages:
+                yield {
+                    "course_id": course_id,
+                    "url": url,
+                    "sections": pages[url],
+                    "retrieved_at": retrieved_at,
+                }
+
     yield courses
     yield course_offerings
+    yield course_pages
 
 
 see_pipeline = config.pipeline_for("see")

@@ -70,3 +70,20 @@ sources:
       description: str, ISO 8601 time of the extraction
     - name: api_position
       description: bigint, zero-based position of the record in the API response
+  - name: raw__see__web__course_pages
+    description: >
+      The page of every Sloan Executive Education course the Sloan API gives a URL,
+      cut into sections by the see dlt pipeline. A page that is gone, or on a
+      partner's site, is left out. Full replace on every run.
+    columns:
+    - name: course_id
+      description: str, Sloan's Salesforce id for the course
+    - name: url
+      description: str, absolute URL of the page, as the Sloan API has it
+    - name: sections
+      description: >
+        str, JSON array of the page's sections in page order, each with name, heading
+        (null when the section has none) and html, as the site served it and not
+        sanitized
+    - name: retrieved_at
+      description: str, ISO 8601 time of the extraction
