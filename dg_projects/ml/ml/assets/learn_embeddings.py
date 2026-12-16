@@ -362,11 +362,13 @@ def content_file_payload_versions(
     file's ``ContentFileSource.payload_columns`` but its checksum, and every
     column of the run's rows in ``ContentFileSource.payload_runs_relation``. Only
     the Qdrant projection depends on it, so a change re-projects a run without
-    re-chunking it. The checksum is left out because the text version already
-    covers it: with it, a text edit would move both versions on one tick and the
-    projection would run before the vectors were rebuilt, writing the new
-    checksum beside the old text. A file added or removed still moves both, and
-    that early projection only deletes the removed file's points sooner. Which
+    re-chunking it. The checksum and the file key are left out because the text
+    version already covers them, so a text edit or a moved file moves only the
+    text version and the projection waits for the rebuilt vectors. A text edit
+    together with a payload field, or a file added or removed, moves both, and
+    the projection runs first with the run's current chunks: the points keep the
+    checksum of the text they were chunked from, and a removed file's points
+    are deleted sooner. Which
     runs are observed is the text version's call; a run this has no row for gets
     ``EMPTY_TEXT_VERSION``.
 
@@ -383,9 +385,9 @@ def content_file_payload_versions(
         require_table(LAYER, source.files_relation).select(
             "etl_source",
             "run_readable_id",
-            pl.struct(
-                "key", *(c for c in source.payload_columns if c != "checksum")
-            ).alias("row"),
+            pl.struct(*(c for c in source.payload_columns if c != "checksum")).alias(
+                "row"
+            ),
         ),
         require_table(LAYER, source.payload_runs_relation).select(
             "etl_source",

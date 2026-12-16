@@ -379,6 +379,33 @@ def test_a_failed_file_keeps_its_points_and_checksum(tables, platform):
     assert set(points) == recorded(tables)
 
 
+def test_a_file_projected_before_it_is_rechunked_keeps_its_chunks_checksum(
+    tables, platform
+):
+    """A title and text edited together move the payload version, so the run is
+    projected before its vectors are rebuilt: the new title goes out, beside the
+    old text and the checksum of that text.
+    """
+    dagster_instance = instance()
+    load(tables, **{"block-v1:a": "First file."})
+    assert build_content_files(tables, dagster_instance).success
+    assert project_content_files(tables, dagster_instance).success
+
+    load(tables, **{"block-v1:a": "Edited file."})
+    files = tables["integrations__learn__content_files"]
+    tables["integrations__learn__content_files"] = files.with_columns(
+        pl.lit("Renamed").alias("title")
+    )
+    result = project_content_files(tables, dagster_instance)
+
+    assert result.success
+    point_a = learn_point_id("mitxonline", RESOURCE, RUN, "block-v1:a", "0")
+    payload = all_points(platform, CONTENT_FILES)[point_a].payload
+    assert payload["title"] == "Renamed"
+    assert payload["chunk_content"] == "First file."
+    assert payload["checksum"] == md5_hex("First file.")
+
+
 def test_a_point_a_failed_run_left_unrecorded_is_deleted(tables, platform):
     load(tables, **{"block-v1:a": "First file."})
     assert build_content_files(tables).success
