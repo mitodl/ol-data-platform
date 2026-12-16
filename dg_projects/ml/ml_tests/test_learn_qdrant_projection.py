@@ -11,10 +11,26 @@ from typing import Any
 
 import polars as pl
 import pytest
-from dagster import AssetCheckSeverity, materialize
+from dagster import (
+    AssetCheckSeverity,
+    AssetKey,
+    AssetMaterialization,
+    AssetObservation,
+    AssetSelection,
+    Definitions,
+    evaluate_automation_conditions,
+    materialize,
+)
+from dagster._core.definitions.data_version import DATA_VERSION_TAG
 from ml.assets import learn_qdrant_projection as projection
 from ml.assets.learn_embeddings import (
     CONTENT_FILE_CHUNKS_KEY,
+    CONTENT_FILE_PAYLOAD_KEY,
+    CONTENT_FILE_TEXT_KEY,
+    CONTENT_FILE_VECTORS_KEY,
+    content_file_embedding_chunks,
+    content_file_embedding_vectors,
+    learn_content_file_text,
     topic_embedding_chunks,
     topic_embedding_vectors,
 )
@@ -193,6 +209,80 @@ def all_points(client: QdrantClient, collection: str) -> dict[str, models.Record
 
 def recorded(tables: dict[str, pl.DataFrame]) -> set[str]:
     return set(tables[CONTENT_FILE_PROJECTION_KEY.path[-1]]["point_id"].to_list())
+
+
+def test_the_content_file_projection_follows_the_payload_version():
+    """A payload-only change re-projects a run; the chunks don't depend on it."""
+    projection_deps = content_file_qdrant_projection.asset_deps[
+        CONTENT_FILE_PROJECTION_KEY
+    ]
+    chunk_deps = content_file_embedding_chunks.asset_deps[CONTENT_FILE_CHUNKS_KEY]
+
+    assert CONTENT_FILE_PAYLOAD_KEY in projection_deps
+    assert CONTENT_FILE_PAYLOAD_KEY not in chunk_deps
+
+
+def test_a_payload_only_change_requests_the_projection_and_not_the_chunks():
+    """The automation conditions as deployed: a moved payload version asks for the
+    projection of that run alone, and an unchanged re-observation asks for nothing.
+    """
+    dagster_instance = instance()
+    defs = Definitions(
+        assets=[
+            learn_content_file_text,
+            content_file_embedding_chunks,
+            content_file_embedding_vectors,
+            content_file_qdrant_projection,
+        ],
+        resources={
+            "learn_embeddings_io_manager": Warehouse({}),
+            "embeddings": fake_embeddings(),
+            "learn_vectors": LearnVectorsResource(),
+            "platform_qdrant": platform_qdrant(),
+        },
+    )
+    targets = (CONTENT_FILE_CHUNKS_KEY, CONTENT_FILE_PROJECTION_KEY)
+
+    def observe(text_version: str, payload_version: str) -> None:
+        for key, version in (
+            (CONTENT_FILE_TEXT_KEY, text_version),
+            (CONTENT_FILE_PAYLOAD_KEY, payload_version),
+        ):
+            dagster_instance.report_runless_asset_event(
+                AssetObservation(
+                    key, partition=PARTITION, tags={DATA_VERSION_TAG: version}
+                )
+            )
+
+    def tick(cursor: Any) -> tuple[dict[AssetKey, set[str]], Any]:
+        result = evaluate_automation_conditions(
+            defs=defs,
+            instance=dagster_instance,
+            asset_selection=AssetSelection.assets(*targets),
+            cursor=cursor,
+        )
+        requested = {key: set(result.get_requested_partitions(key)) for key in targets}
+        return requested, result.cursor
+
+    observe("text-1", "payload-1")
+    for key in (*targets, CONTENT_FILE_VECTORS_KEY):
+        dagster_instance.report_runless_asset_event(
+            AssetMaterialization(key, partition=PARTITION)
+        )
+    # The first ticks request what has never run under these code versions.
+    _, cursor = tick(None)
+    _, cursor = tick(cursor)
+
+    observe("text-1", "payload-1")
+    unchanged, cursor = tick(cursor)
+    observe("text-1", "payload-2")
+    renamed, _ = tick(cursor)
+
+    assert unchanged == {key: set() for key in targets}
+    assert renamed == {
+        CONTENT_FILE_CHUNKS_KEY: set(),
+        CONTENT_FILE_PROJECTION_KEY: {PARTITION},
+    }
 
 
 def test_a_run_is_projected_with_learns_point_ids_and_payload(tables, platform):

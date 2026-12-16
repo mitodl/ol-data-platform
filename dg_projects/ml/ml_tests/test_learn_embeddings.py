@@ -41,6 +41,7 @@ from ml.assets.learn_embedding_checks import (
 )
 from ml.assets.learn_embeddings import (
     CONTENT_FILE_CHUNKS_KEY,
+    CONTENT_FILE_PAYLOAD_KEY,
     CONTENT_FILE_TABLE_PROPERTIES,
     CONTENT_FILE_TEXT_KEY,
     CONTENT_FILE_VECTORS_KEY,
@@ -50,6 +51,7 @@ from ml.assets.learn_embeddings import (
     content_file_embedding_chunks,
     content_file_embedding_vectors,
     content_file_text_versions,
+    content_file_versions,
     embedding_strategies,
     learn_content_file_text,
     topic_embedding_chunks,
@@ -297,10 +299,24 @@ def content_files(**contents: str | None) -> pl.DataFrame:
                 "file_type": None,
                 "file_extension": ".html",
                 "extraction_status": "extracted" if content else None,
+                # The payload-only columns (ContentFileSource.payload_columns);
+                # content_tags is only OCW's, and the other models ignore it.
+                "edx_module_id": None,
+                "title": key,
+                "description": None,
+                "url": None,
+                "content_type": "file",
+                "content_tags": "[]",
             }
             for key, content in contents.items()
         ],
-        schema_overrides={"content": pl.String, "extraction_status": pl.String},
+        schema_overrides={
+            "content": pl.String,
+            "extraction_status": pl.String,
+            "edx_module_id": pl.String,
+            "description": pl.String,
+            "url": pl.String,
+        },
     )
 
 
@@ -359,6 +375,15 @@ def build_content_files(tables, dagster_instance: DagsterInstance | None = None)
         },
         raise_on_error=False,
     )
+
+
+def text_events(result: Any) -> list[Any]:
+    """Return a sensor result's text-version observations, one per run."""
+    return [
+        event
+        for event in result.asset_events
+        if event.asset_key == CONTENT_FILE_TEXT_KEY
+    ]
 
 
 def learn_point_id(*parts: str) -> str:
@@ -649,6 +674,62 @@ def test_a_run_waits_for_a_payload_row_naming_its_current_platform(tables):
         [{**payload_row, "platform_code": "emeritus"}]
     )
     assert content_file_text_versions("xpro", registered=[XPRO_RUN]).height == 1
+
+
+def rename_files(tables: dict[str, pl.DataFrame], title: str) -> None:
+    files = tables["integrations__learn__content_files"]
+    tables["integrations__learn__content_files"] = files.with_columns(
+        pl.lit(title).alias("title")
+    )
+
+
+def test_a_file_title_change_moves_only_the_payload_version(tables):
+    """A renamed file is projected again without being chunked again."""
+    load_sources(tables, **{"block-v1:a": "Text."})
+    before = content_file_versions("mitxonline", registered=[RUN])
+    rename_files(tables, "Renamed")
+
+    after = content_file_versions("mitxonline", registered=[RUN])
+
+    assert before.height == after.height == 1
+    assert after["text_version"].equals(before["text_version"])
+    assert not after["payload_version"].equals(before["payload_version"])
+
+
+def test_a_text_edit_moves_only_the_text_version(tables):
+    """Its new checksum is the text version's, so the projection waits for the
+    vectors instead of running on the same tick with the old text.
+    """
+    load_sources(tables, **{"block-v1:a": "Text."})
+    before = content_file_versions("mitxonline", registered=[RUN])
+    load_sources(tables, **{"block-v1:a": "Edited text."})
+
+    after = content_file_versions("mitxonline", registered=[RUN])
+
+    assert not after["text_version"].equals(before["text_version"])
+    assert after["payload_version"].equals(before["payload_version"])
+
+
+def test_a_run_title_change_moves_only_the_payload_version(tables):
+    load_sources(tables, **{"block-v1:a": "Text."})
+    payload_row = {
+        "etl_source": "mitxonline",
+        "run_readable_id": RUN,
+        "resource_readable_id": RESOURCE,
+        "platform_code": "mitxonline",
+        "run_title": "Calculus 1A",
+        "course_numbers": ["18.01"],
+    }
+    tables["integrations__learn__content_file_runs"] = pl.DataFrame([payload_row])
+    before = content_file_versions("mitxonline", registered=[RUN])
+    tables["integrations__learn__content_file_runs"] = pl.DataFrame(
+        [{**payload_row, "run_title": "Calculus 1B"}]
+    )
+
+    after = content_file_versions("mitxonline", registered=[RUN])
+
+    assert after["text_version"].equals(before["text_version"])
+    assert not after["payload_version"].equals(before["payload_version"])
 
 
 def test_topic_point_id_is_the_topic_uuid(tables):
@@ -1127,9 +1208,47 @@ def test_sensor_registers_runs_then_observes_them(tables):
     second: Any = learn_content_file_text_sensor(
         build_sensor_context(instance=dagster_instance, cursor=first.cursor)
     )
-    (observation,) = second.asset_events
-    assert observation.asset_key == CONTENT_FILE_TEXT_KEY
-    assert observation.partition == PARTITION
+    text, payload = second.asset_events
+    assert text.asset_key == CONTENT_FILE_TEXT_KEY
+    assert payload.asset_key == CONTENT_FILE_PAYLOAD_KEY
+    assert text.partition == payload.partition == PARTITION
+
+
+def test_the_sensor_reports_a_payload_only_change(tables):
+    """A renamed file moves the payload version the projection follows, not the
+    text version the chunks follow.
+    """
+    load_sources(tables, **{"block-v1:a": "Text."})
+    load_empty_xpro_and_ocw(tables)
+    dagster_instance = instance()
+    first: Any = learn_content_file_text_sensor(
+        build_sensor_context(instance=dagster_instance)
+    )
+    unchanged: Any = learn_content_file_text_sensor(
+        build_sensor_context(instance=dagster_instance, cursor=first.cursor)
+    )
+    rename_files(tables, "Renamed")
+
+    second: Any = learn_content_file_text_sensor(
+        build_sensor_context(instance=dagster_instance, cursor=first.cursor)
+    )
+
+    def versions(result: Any) -> dict[AssetKey, str]:
+        return {
+            event.asset_key: event.tags[DATA_VERSION_TAG]
+            for event in result.asset_events
+        }
+
+    assert unchanged.asset_events == []
+    assert second.cursor != first.cursor
+    assert (
+        versions(second)[CONTENT_FILE_TEXT_KEY]
+        == (versions(first)[CONTENT_FILE_TEXT_KEY])
+    )
+    assert (
+        versions(second)[CONTENT_FILE_PAYLOAD_KEY]
+        != (versions(first)[CONTENT_FILE_PAYLOAD_KEY])
+    )
 
 
 def test_sensor_skips_a_source_whose_models_are_not_built(tables):
@@ -1162,7 +1281,7 @@ def test_sensor_skips_a_source_with_only_some_models_built(tables):
 
     # Only OCW is observed: the registered MITx Online run gets no observation,
     # so its last version stands and it isn't emptied.
-    (observation,) = result.asset_events
+    (observation,) = text_events(result)
     assert observation.partition == MultiPartitionKey(
         {"etl_source": "ocw", "run": ocw_run}
     )
@@ -1241,7 +1360,7 @@ def test_a_run_that_loses_its_last_file_is_emptied(tables):
     )
 
     # other-run is in the runs model too, but was never registered.
-    (observation,) = result.asset_events
+    (observation,) = text_events(result)
     assert observation.partition == PARTITION
     assert observation.tags[DATA_VERSION_TAG] == EMPTY_TEXT_VERSION
     assert content_file_text_versions("mitxonline", RUN, registered=[RUN])[
@@ -1303,7 +1422,7 @@ def test_a_run_is_not_emptied_before_the_waiting_runs_are_rebuilt(tables):
     result = learn_content_file_text_sensor(
         build_sensor_context(instance=dagster_instance)
     )
-    (observation,) = result.asset_events
+    (observation,) = text_events(result)
     assert observation.tags[DATA_VERSION_TAG] == EMPTY_TEXT_VERSION
 
 

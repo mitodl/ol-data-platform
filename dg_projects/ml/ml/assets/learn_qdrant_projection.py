@@ -44,6 +44,7 @@ from ml.assets.learn_embeddings import (
     _TABLE_METADATA,
     CONTENT_FILE_CHUNKS_KEY,
     CONTENT_FILE_PARTITIONS,
+    CONTENT_FILE_PAYLOAD_KEY,
     CONTENT_FILE_VECTORS_KEY,
     LAYER,
     TOPIC_CHUNKS_KEY,
@@ -336,7 +337,9 @@ def _previous(rows: pl.DataFrame | None) -> pl.DataFrame:
 @asset(
     key=CONTENT_FILE_PROJECTION_KEY,
     partitions_def=CONTENT_FILE_PARTITIONS,
-    deps=[CONTENT_FILE_VECTORS_KEY],
+    # The payload version moves when only what the points carry changes (a file
+    # or run renamed), so the run is projected again without being chunked.
+    deps=[CONTENT_FILE_VECTORS_KEY, CONTENT_FILE_PAYLOAD_KEY],
     group_name=GROUP_NAME,
     io_manager_key="learn_embeddings_io_manager",
     metadata=_PARTITIONED_METADATA,
