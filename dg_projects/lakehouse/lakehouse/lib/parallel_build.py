@@ -172,9 +172,13 @@ def node_loss_retry(
     """Return what to build again after a build lost StarRocks nodes.
 
     Each node that failed on a NODE_LOSS_ERRORS message is selected with its
-    descendants, which the failure left skipped. Each failed delete+insert model
-    is excluded with its descendants whatever it failed on: its DELETE may have
-    committed, and building it again over the gap can drop those keys for good
+    descendants, which the failure left skipped. Everything the first build
+    skipped for another failure stays out, so the retry never builds a model
+    over a parent that failed and kept its previous run's table: every other
+    failed node is excluded with its descendants, and for a failed test the
+    models and sources it tests. Each failed delete+insert model is excluded
+    with its descendants whatever it failed on: its DELETE may have committed,
+    and building it again over the gap can drop those keys for good
     (PARTIAL_DELETE_TAG keeps blocking later builds on it instead).
 
     :param run_results: the build's run_results.json.
@@ -183,17 +187,33 @@ def node_loss_retry(
         empty when nothing failed on losing a node.
     :rtype: tuple[list[str], list[str]]
     """
-    select = [
-        f"{manifest_nodes[result['unique_id']]['name']}+"
-        for result in run_results["results"]
-        if result["status"] in FAILED_STATUSES
-        and result["unique_id"] in manifest_nodes
-        and any(error in (result.get("message") or "") for error in NODE_LOSS_ERRORS)
-    ]
-    exclude = [
-        f"{name}+" for name in partial_delete_models(run_results, manifest_nodes)
-    ]
-    return sorted(select), exclude
+    retryable: set[str] = set()
+    blocked = set(partial_delete_models(run_results, manifest_nodes))
+    for result in run_results["results"]:
+        node = manifest_nodes.get(result["unique_id"])
+        if result["status"] not in FAILED_STATUSES or node is None:
+            continue
+        if any(error in (result.get("message") or "") for error in NODE_LOSS_ERRORS):
+            retryable.add(node["name"])
+        elif node["resource_type"] == "test":
+            blocked.update(
+                _selector(parent, manifest_nodes)
+                for parent in node["depends_on"]["nodes"]
+            )
+        else:
+            blocked.add(node["name"])
+    return (
+        [f"{name}+" for name in sorted(retryable - blocked)],
+        [f"{name}+" for name in sorted(blocked)],
+    )
+
+
+def _selector(unique_id: str, manifest_nodes: Mapping[str, Mapping[str, Any]]) -> str:
+    """Return the dbt selector for a node or a source by its unique_id."""
+    if unique_id.startswith("source."):
+        _, _, source_name, table = unique_id.split(".", 3)
+        return f"source:{source_name}.{table}"
+    return manifest_nodes[unique_id]["name"]
 
 
 def selection_args(select: Sequence[str], exclude: Sequence[str]) -> list[str]:

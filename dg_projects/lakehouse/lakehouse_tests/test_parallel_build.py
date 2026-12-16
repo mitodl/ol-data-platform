@@ -325,13 +325,30 @@ def test_op_fails_cleanly_on_an_allowed_delete_naming_no_snapshot(
 
 
 def _model(name: str, strategy: str | None) -> dict[str, Any]:
-    return {"name": name, "config": {"incremental_strategy": strategy}}
+    return {
+        "name": name,
+        "resource_type": "model",
+        "config": {"incremental_strategy": strategy},
+    }
+
+
+def _test(name: str, *parents: str) -> dict[str, Any]:
+    return {
+        "name": name,
+        "resource_type": "test",
+        "config": {},
+        "depends_on": {"nodes": list(parents)},
+    }
 
 
 NODES = {
     "model.p.tfact_problem_events": _model("tfact_problem_events", "delete+insert"),
     "model.p.dim_user": _model("dim_user", None),
     "model.p.stg_x": _model("stg_x", "insert_then_delete"),
+    "test.p.unique_dim_user_id": _test("unique_dim_user_id", "model.p.dim_user"),
+    "test.p.source_not_null_raw_t_id": _test(
+        "source_not_null_raw_t_id", "source.p.raw.t"
+    ),
 }
 
 
@@ -428,16 +445,39 @@ def test_node_loss_retry_selects_node_loss_failures_and_their_descendants():
             _result("tfact_problem_events", "error", NODE_LOST),
         ]
     }
-    # The failed delete+insert model is held back whatever it failed on.
+    # The failed delete+insert model is held back whatever it failed on, and
+    # dim_user, which failed on something else, with its descendants.
     assert node_loss_retry(results, NODES) == (
-        ["stg_x+", "tfact_problem_events+"],
-        ["tfact_problem_events+"],
+        ["stg_x+"],
+        ["dim_user+", "tfact_problem_events+"],
+    )
+
+
+def test_node_loss_retry_holds_back_what_a_failed_test_skipped():
+    results = {
+        "results": [
+            _result("stg_x", "error", NODE_LOST),
+            {
+                "unique_id": "test.p.unique_dim_user_id",
+                "status": "fail",
+                "message": "Got 3 results",
+            },
+            {
+                "unique_id": "test.p.source_not_null_raw_t_id",
+                "status": "error",
+                "message": "Query exceeded time limit",
+            },
+        ]
+    }
+    assert node_loss_retry(results, NODES) == (
+        ["stg_x+"],
+        ["dim_user+", "source:raw.t+"],
     )
 
 
 def test_node_loss_retry_is_empty_without_a_node_loss():
     results = {"results": [_result("dim_user", "error", "Memory exceeded")]}
-    assert node_loss_retry(results, NODES) == ([], [])
+    assert node_loss_retry(results, NODES) == ([], ["dim_user+"])
 
 
 def test_merge_retry_results_takes_the_retried_nodes_results():
@@ -510,7 +550,7 @@ def test_op_retries_once_and_tags_a_held_back_delete_insert_model(op_module):
     assert len(calls) == 2
     # Read as DbtCliResource.cli reads it, so a value it drops shows up here.
     args, selects, excludes = extract_runtime_selection_from_args(calls[1])
-    assert selects == ["stg_x+", "tfact_problem_events+"]
+    assert selects == ["stg_x+"]
     assert excludes == ["tfact_problem_events+"]
     assert args == ["build", *SKIP_UNIT_TESTS_ARGS, *parallel_build_vars()]
     assert _last_tag(instance) == "tfact_problem_events"
