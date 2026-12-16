@@ -279,16 +279,8 @@ models:
 
 - name: mitxonline_migration_program_enrollments
   description: >
-    Program enrollments, with the source order that paid for them, for the MITx Online
-    migration task to create, one row per user and program. Holds the active xPRO
-    enrollments of active xPRO accounts that are not in MITx Online yet, and the paid
-    ones that MITx Online has only as an active audit enrollment. The order and program
-    run columns are
-    null when the enrollment has no fulfilled order for the program. Ended program
-    runs are included, so the task decides from programrun_end_on which orders to
-    create. A paid enrollment that the task leaves as audit stays in the table. An
-    inactive enrollment in MITx Online counts as already there, so a learner who left
-    or was refunded is not enrolled again.
+    Active xPRO program enrollments to migrate to MITx Online, one row per user and
+    program, with the newest fulfilled order and its program run.
   config:
     meta:
       qa_buildable: false
