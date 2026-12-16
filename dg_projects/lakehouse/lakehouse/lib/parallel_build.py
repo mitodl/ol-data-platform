@@ -54,6 +54,18 @@ PARTIAL_DELETE_TAG = "parallel_build/partial_delete_models"
 PARTIAL_DELETE_UNKNOWN = "unknown"
 PARTIAL_DELETE_NONE = "none"
 
+# What StarRocks reports when a CN leaves under a running query, as opposed to a
+# fault in the model. On 2026-12-16 Karpenter replaced drifted CN nodes during
+# the build, and two queries failed with the first two: "Host is down" is
+# brpc's E112, whose text ("Not connected to <ip>:8060 yet") is too loose to
+# match on. The last is QA's 2026-11-23 build, whose autoscaler removed every
+# CN mid-build.
+NODE_LOSS_ERRORS = (
+    "Backend node not found",
+    "Host is down",
+    "No alive backend or compute node",
+)
+
 
 def parallel_schema(layer: str) -> str:
     """Return the parallel run's Glue database for *layer*."""
@@ -152,6 +164,86 @@ def partial_delete_models(
         and manifest_nodes[result["unique_id"]]["config"].get("incremental_strategy")
         == "delete+insert"
     )
+
+
+def node_loss_retry(
+    run_results: Mapping[str, Any], manifest_nodes: Mapping[str, Mapping[str, Any]]
+) -> tuple[list[str], list[str]]:
+    """Return what to build again after a build lost StarRocks nodes.
+
+    Each node that failed on a NODE_LOSS_ERRORS message is selected with its
+    descendants, which the failure left skipped. Everything the first build
+    skipped for another failure stays out, so the retry never builds a model
+    over a parent that failed and kept its previous run's table: every other
+    failed node is excluded with its descendants, and for a failed test the
+    models and sources it tests. Each failed delete+insert model is excluded
+    with its descendants whatever it failed on: its DELETE may have committed,
+    and building it again over the gap can drop those keys for good
+    (PARTIAL_DELETE_TAG keeps blocking later builds on it instead).
+
+    :param run_results: the build's run_results.json.
+    :param manifest_nodes: the ``nodes`` of the build's manifest.json.
+    :returns: the ``--select`` and the ``--exclude`` arguments, the selection
+        empty when nothing failed on losing a node.
+    :rtype: tuple[list[str], list[str]]
+    """
+    retryable: set[str] = set()
+    blocked = set(partial_delete_models(run_results, manifest_nodes))
+    for result in run_results["results"]:
+        node = manifest_nodes.get(result["unique_id"])
+        if result["status"] not in FAILED_STATUSES or node is None:
+            continue
+        if any(error in (result.get("message") or "") for error in NODE_LOSS_ERRORS):
+            retryable.add(node["name"])
+        elif node["resource_type"] == "test":
+            blocked.update(
+                _selector(parent, manifest_nodes)
+                for parent in node["depends_on"]["nodes"]
+            )
+        else:
+            blocked.add(node["name"])
+    return (
+        [f"{name}+" for name in sorted(retryable - blocked)],
+        [f"{name}+" for name in sorted(blocked)],
+    )
+
+
+def _selector(unique_id: str, manifest_nodes: Mapping[str, Mapping[str, Any]]) -> str:
+    """Return the dbt selector for a node or a source by its unique_id."""
+    if unique_id.startswith("source."):
+        _, _, source_name, table = unique_id.split(".", 3)
+        return f"source:{source_name}.{table}"
+    return manifest_nodes[unique_id]["name"]
+
+
+def selection_args(select: Sequence[str], exclude: Sequence[str]) -> list[str]:
+    """Return ``--select`` and ``--exclude`` for dbt, each with one value.
+
+    dagster-dbt's DbtCliResource.cli reads a single value per flag
+    (extract_runtime_selection_from_args) and leaves any further one behind as a
+    positional argument, which dbt rejects. dbt splits a value on spaces.
+    """
+    exclude_args = ["--exclude", " ".join(exclude)] if exclude else []
+    return ["--select", " ".join(select), *exclude_args]
+
+
+def merge_retry_results(
+    run_results: Mapping[str, Any], retry_results: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Return a build's run_results with each node built again taking its retry's.
+
+    :param run_results: the build's run_results.json.
+    :param retry_results: the retry's run_results.json.
+    :rtype: dict[str, Any]
+    """
+    retried = {result["unique_id"]: result for result in retry_results["results"]}
+    return {
+        **run_results,
+        "results": [
+            retried.get(result["unique_id"], result)
+            for result in run_results["results"]
+        ],
+    }
 
 
 def partial_delete_tag(models: Sequence[str]) -> str:

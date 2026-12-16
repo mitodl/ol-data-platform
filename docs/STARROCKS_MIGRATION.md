@@ -211,7 +211,14 @@ per-model grants, so of the consumer roles only those granted the whole catalog
 (e.g. `ol_data_engineer`) can read these tables. The schedule starts STOPPED.
 
 A run that leaves any node failed fails, and is not retried (`dagster/max_retries`
-is 0 on the job), so it can't run into the 00:00-08:00 UTC quiet window. A run is
+is 0 on the job), so it can't run into the 00:00-08:00 UTC quiet window. Inside the
+run, the nodes that failed because a StarRocks CN went away under them
+(`NODE_LOSS_ERRORS` in `lakehouse.lib.parallel_build`) are built once more with
+their descendants, after the rest of the build. Failed `delete+insert` models are
+left out of that retry (see the partial-delete guard below). On 2026-12-16 Karpenter
+replaced drifted CN nodes during the 13:00 build, so the production `starrocks-cn`
+NodePool holds drift and emptiness from 12:00 to 19:00 UTC as well as 00:00-08:00
+(ol-infrastructure, `build_windows` in `substructure/aws/eks`). A run is
 skipped while the schedule's last run is in flight; a run launched by hand doesn't
 count, so don't launch one near 13:00. A loader cutover that trips
 `raw_history_delete_guard` in the parallel `_history` schema is cleared the same way
