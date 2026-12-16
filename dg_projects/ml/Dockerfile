@@ -10,9 +10,11 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 # for an example.
 ENV UV_PYTHON_DOWNLOADS=0
 
-# Install build dependencies required for compiling C extensions (e.g., presidio/spaCy)
+# Install build dependencies required for compiling C extensions (e.g., presidio/spaCy),
+# and git, which uv fetches the ads-optimizer git source with.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
+    git \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

@@ -1,6 +1,11 @@
 """Tests for ml.lib.google_ads_inputs."""
 
 import pandas as pd
+import pytest
+
+# ads-optimizer is a private repo, which CI installs only when it has the read token.
+pytest.importorskip("ads_optimizer")
+
 from ads_optimizer.schemas import CampaignDayPanel
 from ml.lib.google_ads_inputs import INPUTS, validate_by_course
 

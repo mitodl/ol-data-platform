@@ -31,11 +31,19 @@ CHECK_NAME = "optimizer_schema"
 INPUTS_BY_KEY = {optimizer_input.key: optimizer_input for optimizer_input in INPUTS}
 
 
-def _read(optimizer_input: OptimizerInput) -> pd.DataFrame | None:
+class _UnreadableError(Exception):
+    pass
+
+
+def _read(optimizer_input: OptimizerInput) -> pd.DataFrame:
     table = read_table(LAYER, optimizer_input.model)
     if table is None:
-        return None
+        msg = "the table has not been built"
+        raise _UnreadableError(msg)
     present = set(table.collect_schema().names())
+    if "course" not in present:
+        msg = "the table has no course column"
+        raise _UnreadableError(msg)
     sources = dict.fromkeys(optimizer_input.column_sources.values())
     return (
         table.select("course", *(source for source in sources if source in present))
@@ -45,14 +53,16 @@ def _read(optimizer_input: OptimizerInput) -> pd.DataFrame | None:
 
 
 def _result(optimizer_input: OptimizerInput) -> AssetCheckResult:
-    frame = _read(optimizer_input)
-    if frame is None:
+    # A model that can't be read fails its own check, so the others still report.
+    try:
+        frame = _read(optimizer_input)
+    except _UnreadableError as error:
         return AssetCheckResult(
             asset_key=optimizer_input.key,
             check_name=CHECK_NAME,
             passed=False,
             severity=AssetCheckSeverity.ERROR,
-            metadata={"error": "the table has not been built"},
+            metadata={"error": str(error)},
         )
     report = validate_by_course(frame, optimizer_input)
     return AssetCheckResult(

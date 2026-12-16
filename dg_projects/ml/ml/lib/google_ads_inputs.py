@@ -53,7 +53,8 @@ class InputReport:
 
     @property
     def passed(self) -> bool:
-        return not self.failures_by_course
+        # A model with no course's rows gives the optimizer nothing to plan from.
+        return bool(self.rows_by_course) and not self.failures_by_course
 
 
 INPUTS = (

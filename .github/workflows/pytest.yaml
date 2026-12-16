@@ -101,7 +101,9 @@ jobs:
       uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       with:
         version: "0.13.10"
-        enable-cache: true
+        # A cache saved on main is readable by fork PRs, so ml's, which would hold the
+        # private ads-optimizer source, is never saved or restored.
+        enable-cache: ${{ matrix.suite.directory != 'dg_projects/ml' }}
 
     - name: Set up Python
       run: uv python install 3.13
@@ -109,16 +111,21 @@ jobs:
     # Each suite syncs from its own directory: standalone projects (src/ol_dlt,
     # src/ol_superset, dg_projects/*) resolve their own env; workspace members
     # resolve the shared root environment.
-    # dg_projects/ml installs the private ads-optimizer repo; the token is added to
-    # that repo's URL only.
+    # dg_projects/ml's google-ads extra is the private ads-optimizer repo. Without the
+    # token (fork PRs get no secrets) it is left out, and the tests that need it skip.
     - name: Install dependencies
       working-directory: ${{ matrix.suite.directory }}
       env:
-        GIT_CONFIG_COUNT: "1"
-        GIT_CONFIG_KEY_0: url.https://x-access-token:${{ secrets.ADS_OPTIMIZER_READ_TOKEN
-          }}@github.com/mitodl/ads-optimizer.insteadOf
-        GIT_CONFIG_VALUE_0: https://github.com/mitodl/ads-optimizer
-      run: uv sync --all-extras
+        ADS_OPTIMIZER_READ_TOKEN: ${{ secrets.ADS_OPTIMIZER_READ_TOKEN }}
+      run: |
+        if [ -n "$ADS_OPTIMIZER_READ_TOKEN" ]; then
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="url.https://x-access-token:${ADS_OPTIMIZER_READ_TOKEN}@github.com/mitodl/ads-optimizer.insteadOf"
+          export GIT_CONFIG_VALUE_0=https://github.com/mitodl/ads-optimizer
+          uv sync --all-extras
+        else
+          uv sync --all-extras --no-install-package ads-optimizer
+        fi
 
     # pytest-cov is injected via --with so coverage works uniformly even for
     # suites that don't declare it as a dev dependency.
