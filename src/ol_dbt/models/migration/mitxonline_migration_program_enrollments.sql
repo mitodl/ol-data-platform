@@ -12,11 +12,12 @@ with enrollments as (
     where platform in ('mitxpro', 'mitxonline') and enrollment_type = 'program'
 )
 
--- tfact_order has no program run, so it comes from the xPRO order line
+-- The program and its run come from the order line: dim_product keeps a product's old
+-- program until its price changes, and tfact_order has no run
 , xpro_orders as (
     select
         enrollment_orders.enrollment_key
-        , products.program_fk
+        , order_programs.program_pk as program_fk
         , orders.order_id
         , order_dates.date as order_date
         , orders.line_price
@@ -29,14 +30,14 @@ with enrollments as (
     from {{ ref('tfact_enrollment_order') }} as enrollment_orders
     inner join {{ ref('tfact_order') }} as orders
         on enrollment_orders.order_fk = orders.order_key
-    inner join {{ ref('dim_product') }} as products
-        on
-            orders.product_fk = products.product_pk
-            and products.is_current = true
     left join {{ ref('dim_date') }} as order_dates
         on orders.order_date_key = order_dates.date_key
-    left join {{ ref('int__mitxpro__ecommerce_line') }} as order_lines
+    inner join {{ ref('int__mitxpro__ecommerce_line') }} as order_lines
         on orders.line_id = cast(order_lines.line_id as varchar)
+    inner join {{ ref('dim_program') }} as order_programs
+        on
+            cast(order_lines.program_id as varchar) = order_programs.source_id
+            and order_programs.platform_code = 'mitxpro'
     left join {{ ref('int__mitxpro__program_runs') }} as program_runs
         on order_lines.programrun_id = program_runs.programrun_id
     where orders.platform = 'mitxpro' and orders.order_state = 'fulfilled'

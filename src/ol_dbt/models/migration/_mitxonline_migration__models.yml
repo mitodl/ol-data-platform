@@ -285,7 +285,9 @@ models:
     ones that MITx Online has only as audit. The order and program run columns are
     null when the enrollment has no fulfilled order for the program. Ended program
     runs are included, so the task decides from programrun_end_on which orders to
-    create. A paid enrollment that the task leaves as audit stays in the table.
+    create. A paid enrollment that the task leaves as audit stays in the table. An
+    inactive enrollment in MITx Online counts as already there, so a learner who left
+    or was refunded is not enrolled again.
   config:
     meta:
       qa_buildable: false
@@ -459,29 +461,20 @@ unit_tests:
     - {enrollment_key: e6, order_fk: o5}
   - input: ref('tfact_order')
     rows:
-    - {order_key: o1, order_id: 101, line_id: '1', platform: mitxpro, order_state: fulfilled,
-      product_fk: pr-program}
-    - {order_key: o2, order_id: 102, line_id: '2', platform: mitxpro, order_state: fulfilled,
-      product_fk: pr-program}
-    - {order_key: o3, order_id: 103, line_id: '3', platform: mitxpro, order_state: fulfilled,
-      product_fk: pr-program}
-    - {order_key: o4, order_id: 104, line_id: '4', platform: mitxpro, order_state: fulfilled,
-      product_fk: pr-program}
-    - {order_key: o5, order_id: 105, line_id: '5', platform: mitxpro, order_state: fulfilled,
-      product_fk: pr-course}
-  - input: ref('dim_product')
-    rows:
-    - {product_pk: pr-program, program_fk: p-xpro, is_current: true}
-    - {product_pk: pr-course, program_fk: null, is_current: true}
+    - {order_key: o1, order_id: 101, line_id: '1', platform: mitxpro, order_state: fulfilled}
+    - {order_key: o2, order_id: 102, line_id: '2', platform: mitxpro, order_state: fulfilled}
+    - {order_key: o3, order_id: 103, line_id: '3', platform: mitxpro, order_state: fulfilled}
+    - {order_key: o4, order_id: 104, line_id: '4', platform: mitxpro, order_state: fulfilled}
+    - {order_key: o5, order_id: 105, line_id: '5', platform: mitxpro, order_state: fulfilled}
   - input: ref('dim_date')
     rows: []
   - input: ref('int__mitxpro__ecommerce_line')
     rows:
-    - {line_id: 1, programrun_id: 22}
-    - {line_id: 2, programrun_id: 23}
-    - {line_id: 3, programrun_id: 22}
-    - {line_id: 4, programrun_id: 22}
-    - {line_id: 5, programrun_id: null}
+    - {line_id: 1, program_id: 7, programrun_id: 22}
+    - {line_id: 2, program_id: 7, programrun_id: 23}
+    - {line_id: 3, program_id: 7, programrun_id: 22}
+    - {line_id: 4, program_id: 7, programrun_id: 22}
+    - {line_id: 5, program_id: null, programrun_id: null}
   - input: ref('int__mitxpro__program_runs')
     rows:
     - {programrun_id: 22, programrun_readable_id: program-v1:xPRO+LASERx+R22}
