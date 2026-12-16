@@ -45,6 +45,10 @@
         exclude_columns: columns not stored, on top of the defaults above.
         ignore_columns: columns stored but not compared, so a change to them
             alone writes no new version (strategy raw_history_check).
+        varchar_array_columns: columns stored as an array of varchar whichever
+            way the loader landed them. Airbyte writes a Postgres text[] as an
+            array and dlt as its JSON text, and a snapshot that holds one
+            cannot be compared with the other, so the JSON text is parsed.
         live: false generates the snapshot disabled, for a unit not rolled out.
         max_delete_fraction: the largest share of current keys one run may
             delete. Defaults to var('raw_history_max_delete_fraction', 0.1).
@@ -55,6 +59,7 @@
     absence='deleted',
     exclude_columns=[],
     ignore_columns=[],
+    varchar_array_columns=[],
     live=true,
     max_delete_fraction=none
 ) %}
@@ -89,7 +94,9 @@
     {%- set relation = source('ol_warehouse_raw_data', raw_table) -%}
     {%- set loader_prefixes = ['_airbyte_', '_ab_', '_dlt_'] -%}
     {%- set excluded_names = exclude_columns | map('lower') | list -%}
+    {%- set array_names = varchar_array_columns | map('lower') | list -%}
     {%- set kept = [] -%}
+    {%- set selected = [] -%}
     {%- set dropped = [] -%}
     {%- if execute -%}
         {%- for column in adapter.get_columns_in_relation(relation) -%}
@@ -108,7 +115,13 @@
             {%- if ns.secret or name in excluded_names -%}
                 {%- do dropped.append(name) -%}
             {%- elif not ns.loader_column -%}
-                {%- do kept.append(adapter.quote(column.name)) -%}
+                {%- set quoted = adapter.quote(column.name) -%}
+                {%- do kept.append(quoted) -%}
+                {%- if name in array_names and not is_array_data_type(column.data_type) -%}
+                    {%- do selected.append(json_extract_varchar_array(quoted, "'$'") | trim ~ ' as ' ~ quoted) -%}
+                {%- else -%}
+                    {%- do selected.append(quoted) -%}
+                {%- endif -%}
             {%- endif -%}
         {%- endfor -%}
         {#- `select *` would bring the loader's columns in and version every
@@ -127,16 +140,20 @@
                 ~ " matches a secret pattern, so it would be left out"
             ) }}
         {%- endfor -%}
-        {#- An ignored column the snapshot does not store (a typo, an excluded
-            or secret-pattern column) would leave every change to it versioned
-            with nothing to say so. -#}
+        {#- A named column the snapshot does not store (a typo, an excluded or
+            secret-pattern column) would leave every change to it versioned, or
+            its JSON text unparsed, with nothing to say so. -#}
         {%- if kept and flags.WHICH in ['snapshot', 'build'] -%}
             {%- set kept_names = kept | map('lower') | map('replace', '"', '') | map('replace', '`', '') | list -%}
-            {%- for column in ignore_columns if (column | lower) not in kept_names -%}
-                {{ exceptions.raise_compiler_error(
-                    "raw_history_snapshot: " ~ raw_table ~ " ignore_columns names "
-                    ~ column ~ ", which the snapshot does not store"
-                ) }}
+            {%- for setting, columns in [
+                ('ignore_columns', ignore_columns), ('varchar_array_columns', varchar_array_columns)
+            ] -%}
+                {%- for column in columns if (column | lower) not in kept_names -%}
+                    {{ exceptions.raise_compiler_error(
+                        "raw_history_snapshot: " ~ raw_table ~ " " ~ setting ~ " names "
+                        ~ column ~ ", which the snapshot does not store"
+                    ) }}
+                {%- endfor -%}
             {%- endfor -%}
         {%- endif -%}
     {%- endif -%}
@@ -146,7 +163,7 @@
         {{ filtered }}
     )
     {{ deduplicate_raw_table(raw_table=raw_table, partition_columns=keys | join(', '), source_cte='raw_rows') }}
-    select {{ kept | join(', ') if kept else '*' }}
+    select {{ selected | join(', ') if selected else '*' }}
     from most_recent_raw_rows
     {%- endset -%}
     {%- if execute and flags.WHICH in ['snapshot', 'build'] -%}

@@ -438,6 +438,14 @@ tables:
   primary_key:
   - - code
   modeled: true
+  history:
+    varchar_array_columns:
+    - audience
+    - certifications
+    - content_types
+    - fee
+    - formats
+    - offerings
 - name: learning_resources_learningresourceplatform
   raw_table: raw__mitlearn__app__postgres__learning_resources_learningresourceplatform
   sync_mode: incremental_deduped_history
@@ -662,6 +670,10 @@ tables:
   primary_key:
   - - id
   modeled: true
+  history:
+    varchar_array_columns:
+    - delivery
+    - goals
 - name: profiles_profile_topic_interests
   raw_table: raw__mitlearn__app__postgres__profiles_profile_topic_interests
   sync_mode: incremental_deduped_history

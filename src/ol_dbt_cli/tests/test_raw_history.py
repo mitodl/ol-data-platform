@@ -363,10 +363,17 @@ class TestRender:
     def test_snapshot_call_spells_every_setting(self) -> None:
         data = copy.deepcopy(DB_UNIT)
         data["history"] = {"live": True}
-        data["tables"][1]["history"] = {"exclude_columns": ["notes"], "ignore_columns": ["modified"]}
+        data["tables"][1]["history"] = {
+            "exclude_columns": ["notes"],
+            "ignore_columns": ["modified"],
+            "varchar_array_columns": ["goals"],
+        }
         sql = _render([_unit(data)])[SNAPSHOT_DIR / "mitxonline__mysql.sql"]
         assert "{% snapshot snapshot_raw__mitxonline__openedx__mysql__course_overviews %}" in sql
-        assert "    exclude_columns=['notes'],\n    ignore_columns=['modified'],\n    live=true\n" in sql
+        assert (
+            "    exclude_columns=['notes'],\n    ignore_columns=['modified'],\n"
+            "    varchar_array_columns=['goals'],\n    live=true\n"
+        ) in sql
         assert "absence=" not in sql
 
     def test_docs_name_the_columns_that_are_not_versioned(self) -> None:
@@ -414,18 +421,19 @@ class TestRender:
         columns = {snapshot["name"]: snapshot["columns"] for snapshot in docs["snapshots"]}[f"snapshot_{raw_table}"]
         assert [column["name"] for column in columns][:3] == ["Email", "Program Title", "Award Date"]
 
-    def test_docs_list_an_ignored_column_the_source_yaml_lacks(self) -> None:
-        """The macro fails a run that does not store an ignored column, so it is always there to read."""
+    def test_docs_list_a_named_column_the_source_yaml_lacks_once(self) -> None:
+        """The macro fails a run that does not store a named column, so it is always there to read."""
         data = copy.deepcopy(DB_UNIT)
         data["tables"][1]["history"] = {
             "ignore_columns": ["modified", "synced_on", "notes", "sync_token"],
+            "varchar_array_columns": ["modified", "synced_on", "goals"],
             "exclude_columns": ["notes"],
         }
         raw_table = "raw__mitxonline__openedx__mysql__course_overviews"
         rendered = _render([_unit(data)], {raw_table: ["id", "modified"]})
         docs = yaml.safe_load(rendered[SNAPSHOT_DIR / "_mitxonline__mysql__snapshots.yml"])
         columns = {snapshot["name"]: snapshot["columns"] for snapshot in docs["snapshots"]}[f"snapshot_{raw_table}"]
-        assert [column["name"] for column in columns][:4] == ["id", "modified", "synced_on", "dbt_scd_id"]
+        assert [column["name"] for column in columns][:5] == ["id", "modified", "synced_on", "goals", "dbt_scd_id"]
 
     def test_a_history_table_no_dbt_source_declares_stops_the_render(self) -> None:
         with pytest.raises(RenderError, match="no dbt source declares"):
@@ -562,6 +570,13 @@ class TestValidation:
         data["tables"][1]["history"] = {"ignore_columns": ["ID"]}
         errors = _errors(_validate(inventory, ("mitxonline__mysql", data)))
         assert any("key column(s) ['id']" in message for message in errors)
+
+    @pytest.mark.parametrize("column", ["ID", "Notes"])
+    def test_array_columns_cannot_be_excluded_or_keys(self, inventory: Path, column: str) -> None:
+        data = copy.deepcopy(DB_UNIT)
+        data["tables"][1]["history"] = {"exclude_columns": ["notes"], "varchar_array_columns": ["goals", column]}
+        errors = _errors(_validate(inventory, ("mitxonline__mysql", data)))
+        assert any(f"names ['{column.lower()}'] in varchar_array_columns" in message for message in errors)
 
     def test_marker_names_unknown_table(self, inventory: Path) -> None:
         data = copy.deepcopy(DB_UNIT)

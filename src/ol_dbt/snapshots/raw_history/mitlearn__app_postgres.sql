@@ -33,6 +33,7 @@
 {{ raw_history_snapshot(
     'raw__mitlearn__app__postgres__learning_resources_learningresourceofferor',
     unique_key='code',
+    varchar_array_columns=['audience', 'certifications', 'content_types', 'fee', 'formats', 'offerings'],
     live=true
 ) }}
 {% endsnapshot %}
@@ -105,6 +106,7 @@
 {{ raw_history_snapshot(
     'raw__mitlearn__app__postgres__profiles_profile',
     unique_key='id',
+    varchar_array_columns=['delivery', 'goals'],
     live=true
 ) }}
 {% endsnapshot %}
