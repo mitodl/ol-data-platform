@@ -80,6 +80,7 @@ with enrollments as (
         user_fk
         , program_fk
         , max(case when enrollment_mode = 'audit' then 0 else 1 end) as is_paid_mode
+        , max(case when enrollment_is_active = true then 1 else 0 end) as has_active_enrollment
     from enrollments
     where platform = 'mitxonline'
     group by user_fk, program_fk
@@ -108,7 +109,10 @@ with enrollments as (
         , case
             when mitxonline_enrollments.user_fk is null then 'new'
             -- The certificate import creates audit enrollments, with no order
-            when xpro_enrollments.order_id is not null and mitxonline_enrollments.is_paid_mode = 0
+            when
+                xpro_enrollments.order_id is not null
+                and mitxonline_enrollments.is_paid_mode = 0
+                and mitxonline_enrollments.has_active_enrollment = 1
                 then 'order_missing'
         end as migration_status
     from xpro_enrollments

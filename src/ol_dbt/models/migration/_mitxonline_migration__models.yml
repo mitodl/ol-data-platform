@@ -282,7 +282,8 @@ models:
     Program enrollments, with the source order that paid for them, for the MITx Online
     migration task to create, one row per user and program. Holds the active xPRO
     enrollments of active xPRO accounts that are not in MITx Online yet, and the paid
-    ones that MITx Online has only as audit. The order and program run columns are
+    ones that MITx Online has only as an active audit enrollment. The order and program
+    run columns are
     null when the enrollment has no fulfilled order for the program. Ended program
     runs are included, so the task decides from programrun_end_on which orders to
     create. A paid enrollment that the task leaves as audit stays in the table. An
@@ -302,8 +303,8 @@ models:
   - name: migration_status
     description: str, why the row is in the table. new = no program enrollment in
       MITx Online yet; order_missing = the enrollment has an order in the source but
-      is audit in MITx Online, for example because the certificate import created
-      it.
+      is an active audit one in MITx Online, for example because the certificate import
+      created it.
     tests:
     - not_null
     - accepted_values:
@@ -428,7 +429,8 @@ unit_tests:
     User 1 has two orders, so the newest one is kept. User 2 paid but is audit in
     MITx Online, so the order is missing. User 3 is audit there with no order, and
     user 4 is already paid there, so neither is listed. User 5's order is for a
-    course run, so the row has no order.
+    course run, so the row has no order. User 6 paid but is inactive in MITx Online,
+    so is not listed.
   model: mitxonline_migration_program_enrollments
   given:
   - input: ref('tfact_enrollment')
@@ -445,12 +447,16 @@ unit_tests:
       program_fk: p-xpro, enrollment_is_active: true}
     - {enrollment_key: e6, platform: mitxpro, enrollment_type: program, user_fk: u5,
       program_fk: p-xpro, enrollment_is_active: true}
+    - {enrollment_key: e7, platform: mitxpro, enrollment_type: program, user_fk: u6,
+      program_fk: p-xpro, enrollment_is_active: true}
     - {enrollment_key: m2, platform: mitxonline, enrollment_type: program, user_fk: u2,
       program_fk: p-mxo, enrollment_is_active: true, enrollment_mode: audit}
     - {enrollment_key: m3, platform: mitxonline, enrollment_type: program, user_fk: u3,
       program_fk: p-mxo, enrollment_is_active: true, enrollment_mode: audit}
     - {enrollment_key: m4, platform: mitxonline, enrollment_type: program, user_fk: u4,
       program_fk: p-mxo, enrollment_is_active: true, enrollment_mode: verified}
+    - {enrollment_key: m6, platform: mitxonline, enrollment_type: program, user_fk: u6,
+      program_fk: p-mxo, enrollment_is_active: false, enrollment_mode: audit}
   - input: ref('tfact_enrollment_order')
     rows:
     - {enrollment_key: e1, order_fk: o1}
@@ -459,6 +465,7 @@ unit_tests:
     - {enrollment_key: e4, order_fk: null}
     - {enrollment_key: e5, order_fk: o4}
     - {enrollment_key: e6, order_fk: o5}
+    - {enrollment_key: e7, order_fk: o6}
   - input: ref('tfact_order')
     rows:
     - {order_key: o1, order_id: 101, line_id: '1', platform: mitxpro, order_state: fulfilled}
@@ -466,6 +473,7 @@ unit_tests:
     - {order_key: o3, order_id: 103, line_id: '3', platform: mitxpro, order_state: fulfilled}
     - {order_key: o4, order_id: 104, line_id: '4', platform: mitxpro, order_state: fulfilled}
     - {order_key: o5, order_id: 105, line_id: '5', platform: mitxpro, order_state: fulfilled}
+    - {order_key: o6, order_id: 106, line_id: '6', platform: mitxpro, order_state: fulfilled}
   - input: ref('dim_date')
     rows: []
   - input: ref('int__mitxpro__ecommerce_line')
@@ -475,6 +483,7 @@ unit_tests:
     - {line_id: 3, program_id: 7, programrun_id: 22}
     - {line_id: 4, program_id: 7, programrun_id: 22}
     - {line_id: 5, program_id: null, programrun_id: null}
+    - {line_id: 6, program_id: 7, programrun_id: 22}
   - input: ref('int__mitxpro__program_runs')
     rows:
     - {programrun_id: 22, programrun_readable_id: program-v1:xPRO+LASERx+R22}
@@ -486,6 +495,7 @@ unit_tests:
     - {user_pk: u3, mitxpro_application_user_id: 3, user_is_active_on_mitxpro: true}
     - {user_pk: u4, mitxpro_application_user_id: 4, user_is_active_on_mitxpro: true}
     - {user_pk: u5, mitxpro_application_user_id: 5, user_is_active_on_mitxpro: true}
+    - {user_pk: u6, mitxpro_application_user_id: 6, user_is_active_on_mitxpro: true}
   - input: ref('int__mitxpro__users')
     rows:
     - {user_id: 1}
@@ -493,6 +503,7 @@ unit_tests:
     - {user_id: 3}
     - {user_id: 4}
     - {user_id: 5}
+    - {user_id: 6}
   - input: ref('dim_program')
     rows:
     - {program_pk: p-xpro, source_id: '7', platform_code: mitxpro, program_readable_id: program-v1:xPRO+LASERx}
