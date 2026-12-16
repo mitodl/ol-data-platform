@@ -21,14 +21,23 @@ WORKDIR /app
 COPY packages/ol-orchestrate-lib packages/ol-orchestrate-lib
 COPY dg_projects/ml dg_projects/ml
 
-# Install dependencies from the ml project
+# Install dependencies from the ml project. ads-optimizer is private: GIT_CONFIG_* adds
+# the github_token build secret to its URL for each sync only, so no layer keeps it.
 WORKDIR /app/dg_projects/ml
-RUN --mount=type=cache,target=/root/.cache/uv \
+RUN --mount=type=secret,id=github_token,env=GITHUB_TOKEN \
+    --mount=type=cache,target=/root/.cache/uv \
     uv venv --relocatable && \
+    GIT_CONFIG_COUNT=1 \
+    GIT_CONFIG_KEY_0="url.https://x-access-token:${GITHUB_TOKEN}@github.com/mitodl/ads-optimizer.insteadOf" \
+    GIT_CONFIG_VALUE_0=https://github.com/mitodl/ads-optimizer \
     uv sync --locked --no-install-project --no-dev --no-editable
 
 # Sync the project itself
-RUN --mount=type=cache,target=/root/.cache/uv \
+RUN --mount=type=secret,id=github_token,env=GITHUB_TOKEN \
+    --mount=type=cache,target=/root/.cache/uv \
+    GIT_CONFIG_COUNT=1 \
+    GIT_CONFIG_KEY_0="url.https://x-access-token:${GITHUB_TOKEN}@github.com/mitodl/ads-optimizer.insteadOf" \
+    GIT_CONFIG_VALUE_0=https://github.com/mitodl/ads-optimizer \
     uv sync --locked --no-dev --no-editable
 
 # tiktoken downloads an encoding on first use. The embedding assets count chunk and

@@ -109,8 +109,15 @@ jobs:
     # Each suite syncs from its own directory: standalone projects (src/ol_dlt,
     # src/ol_superset, dg_projects/*) resolve their own env; workspace members
     # resolve the shared root environment.
+    # dg_projects/ml installs the private ads-optimizer repo; the token is added to
+    # that repo's URL only.
     - name: Install dependencies
       working-directory: ${{ matrix.suite.directory }}
+      env:
+        GIT_CONFIG_COUNT: "1"
+        GIT_CONFIG_KEY_0: url.https://x-access-token:${{ secrets.ADS_OPTIMIZER_READ_TOKEN
+          }}@github.com/mitodl/ads-optimizer.insteadOf
+        GIT_CONFIG_VALUE_0: https://github.com/mitodl/ads-optimizer
       run: uv sync --all-extras
 
     # pytest-cov is injected via --with so coverage works uniformly even for

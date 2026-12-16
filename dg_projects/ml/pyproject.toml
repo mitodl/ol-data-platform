@@ -29,6 +29,7 @@ dependencies = [
     "azure-identity>=1.25.3",
     "networkit>=11.2",
     "ahocorasick-rs>=1.0.3",
+    "ads-optimizer",
 ]
 
 [project.entry-points]
@@ -75,6 +76,8 @@ ml = [
 
 [tool.uv.sources]
 ol-orchestrate-lib = { path = "../../packages/ol-orchestrate-lib", editable = true }
+# Private repo: installing it needs GitHub access (a BuildKit secret in the image build).
+ads-optimizer = { git = "https://github.com/mitodl/ads-optimizer", tag = "v0.1" }
 
 # Override dagster-iceberg's <0.11 upper bound until upstream loosens it.
 # See https://github.com/dagster-io/community-integrations/pull/289

@@ -33,6 +33,10 @@ from ml.assets.feedback_redacted import feedback_redacted
 from ml.assets.feedback_sentiment import feedback_sentiment
 from ml.assets.feedback_sentiment_eval import feedback_sentiment_eval
 from ml.assets.feedback_summaries import feedback_summaries
+from ml.assets.google_ads_input_checks import (
+    google_ads_input_checks_automation_sensor,
+    google_ads_optimizer_inputs,
+)
 from ml.assets.learn_embedding_checks import learn_parity_definitions
 from ml.assets.learn_embeddings import (
     content_file_embedding_chunks,
@@ -332,7 +336,7 @@ defs = Definitions(
             *learn_projection_assets,
         ]
     ),
-    asset_checks=learn_parity_checks,
+    asset_checks=[*learn_parity_checks, google_ads_optimizer_inputs],
     jobs=[
         data_export_job,
         feedback_redacted_job,
@@ -351,5 +355,6 @@ defs = Definitions(
         learn_content_file_text_sensor,
         learn_embeddings_automation_sensor,
         *learn_projection_sensors,
+        google_ads_input_checks_automation_sensor,
     ],
 )
