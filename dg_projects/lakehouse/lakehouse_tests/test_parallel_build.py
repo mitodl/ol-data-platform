@@ -9,6 +9,8 @@ from typing import Any
 import pytest
 import yaml
 from dagster import DagsterInstance, Failure
+from dagster_dbt.asset_utils import extract_runtime_selection_from_args
+from lakehouse.lib.dbt_environment import SKIP_UNIT_TESTS_ARGS
 from lakehouse.lib.parallel_build import (
     PARALLEL_SCHEMA,
     PARALLEL_TARGET,
@@ -16,7 +18,9 @@ from lakehouse.lib.parallel_build import (
     PARTIAL_DELETE_UNKNOWN,
     SEEDED_MODELS,
     create_profile_schema_sql,
+    merge_retry_results,
     missing_seeded_tables,
+    node_loss_retry,
     parallel_build_vars,
     parallel_schema,
     partial_delete_models,
@@ -164,15 +168,19 @@ def op_module(tmp_path, monkeypatch):
             calls.append(args)
             if "interrupt" in outcome:
                 raise outcome["interrupt"]
+            if "per_call" in outcome:
+                # One (run_results, success) per dbt invocation, in order.
+                run_results, success = outcome["per_call"].pop(0)
+            else:
+                run_results = outcome.get("run_results")
+                success = outcome.get("success", True)
+            target_path = tmp_path / f"invocation_{len(calls)}"
+            target_path.mkdir()
             if "manifest_nodes" in outcome:
-                (tmp_path / "manifest.json").write_text(
+                (target_path / "manifest.json").write_text(
                     json.dumps({"nodes": outcome["manifest_nodes"]})
                 )
-            return _StubInvocation(
-                tmp_path,
-                outcome.get("run_results"),
-                success=outcome.get("success", True),
-            )
+            return _StubInvocation(target_path, run_results, success=success)
 
     monkeypatch.setattr(module, "DbtCliResource", _StubDbt)
     monkeypatch.setattr(
@@ -400,3 +408,119 @@ def test_a_failure_outside_delete_insert_models_does_not_block(op_module):
     outcome["success"] = True
     _run(module, starrocks, instance=instance)
     assert len(calls) == 2
+
+
+NODE_LOST = (
+    "Database Error in model stg_x (models/stg_x.sql)\n"
+    "  5609 (22000): Backend node not found. Check if any backend node is down."
+)
+
+
+def _result(name: str, status: str, message: str | None = None) -> dict[str, Any]:
+    return {"unique_id": f"model.p.{name}", "status": status, "message": message}
+
+
+def test_node_loss_retry_selects_node_loss_failures_and_their_descendants():
+    results = {
+        "results": [
+            _result("stg_x", "error", NODE_LOST),
+            _result("dim_user", "error", "Memory of query_pool exceed limit"),
+            _result("tfact_problem_events", "error", NODE_LOST),
+        ]
+    }
+    # The failed delete+insert model is held back whatever it failed on.
+    assert node_loss_retry(results, NODES) == (
+        ["stg_x+", "tfact_problem_events+"],
+        ["tfact_problem_events+"],
+    )
+
+
+def test_node_loss_retry_is_empty_without_a_node_loss():
+    results = {"results": [_result("dim_user", "error", "Memory exceeded")]}
+    assert node_loss_retry(results, NODES) == ([], [])
+
+
+def test_merge_retry_results_takes_the_retried_nodes_results():
+    first = {
+        "elapsed_time": 1,
+        "results": [
+            _result("stg_x", "error", NODE_LOST),
+            _result("dim_user", "skipped"),
+        ],
+    }
+    retry = {"results": [_result("stg_x", "success"), _result("dim_user", "success")]}
+    assert merge_retry_results(first, retry) == {
+        "elapsed_time": 1,
+        "results": [_result("stg_x", "success"), _result("dim_user", "success")],
+    }
+
+
+def test_op_builds_again_what_lost_a_node_and_passes_when_it_succeeds(op_module):
+    module, calls, outcome = op_module
+    instance = DagsterInstance.ephemeral()
+    outcome["manifest_nodes"] = NODES
+    outcome["per_call"] = [
+        (
+            {
+                "results": [
+                    _result("stg_x", "error", NODE_LOST),
+                    _result("dim_user", "skipped"),
+                ]
+            },
+            False,
+        ),
+        (
+            {
+                "results": [
+                    _result("stg_x", "success"),
+                    _result("dim_user", "success"),
+                ]
+            },
+            True,
+        ),
+    ]
+    _run(module, _StubStarRocks(_seeded_tables()), instance=instance)
+    first, retry = calls
+    assert first[:1] == ["build"]
+    assert retry[:3] == ["build", "--select", "stg_x+"]
+    assert "--exclude" not in retry
+    assert extract_runtime_selection_from_args(retry)[1:] == (["stg_x+"], [])
+    assert retry[-2:] == parallel_build_vars()
+    assert _last_tag(instance) == "none"
+
+
+def test_op_retries_once_and_tags_a_held_back_delete_insert_model(op_module):
+    module, calls, outcome = op_module
+    instance = DagsterInstance.ephemeral()
+    outcome["manifest_nodes"] = NODES
+    outcome["per_call"] = [
+        (
+            {
+                "results": [
+                    _result("stg_x", "error", NODE_LOST),
+                    _result("tfact_problem_events", "error", NODE_LOST),
+                ]
+            },
+            False,
+        ),
+        ({"results": [_result("stg_x", "error", NODE_LOST)]}, False),
+    ]
+    with pytest.raises(Failure, match="2 nodes failed"):
+        _run(module, _StubStarRocks(_seeded_tables()), instance=instance)
+    assert len(calls) == 2
+    # Read as DbtCliResource.cli reads it, so a value it drops shows up here.
+    args, selects, excludes = extract_runtime_selection_from_args(calls[1])
+    assert selects == ["stg_x+", "tfact_problem_events+"]
+    assert excludes == ["tfact_problem_events+"]
+    assert args == ["build", *SKIP_UNIT_TESTS_ARGS, *parallel_build_vars()]
+    assert _last_tag(instance) == "tfact_problem_events"
+
+
+def test_op_does_not_retry_failures_that_are_not_node_loss(op_module):
+    module, calls, outcome = op_module
+    outcome["manifest_nodes"] = NODES
+    outcome["run_results"] = {"results": [_result("dim_user", "error", "boom")]}
+    outcome["success"] = False
+    with pytest.raises(Failure, match="1 nodes failed"):
+        _run(module, _StubStarRocks(_seeded_tables()))
+    assert len(calls) == 1
