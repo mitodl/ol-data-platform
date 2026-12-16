@@ -374,8 +374,15 @@
 {%- endmacro %}
 
 {% macro starrocks__element_at_array(array_expr, index) -%}
-    {# StarRocks: array subscript with 1-based indexing #}
+    {# StarRocks: array subscript with 1-based indexing. A negative subscript is NULL
+       on StarRocks, not counted from the end as Trino's element_at does, so a negative
+       index is counted back from array_length. Only a literal integer index gets this:
+       a negative index passed as SQL (a string or a column) still renders arr[-n]. #}
+    {%- if index is number and index < 0 -%}
+    {{ array_expr }}[array_length({{ array_expr }}) - {{ -index - 1 }}]
+    {%- else -%}
     {{ array_expr }}[{{ index }}]
+    {%- endif -%}
 {%- endmacro %}
 
 
@@ -1910,6 +1917,18 @@
         , cast(ceil(length({{ string_expr }}) / 4.0) * 4 as integer)
         , '='
     ))))
+{%- endmacro %}
+
+{% macro starrocks__base64url_decode_or_null(string_expr) -%}
+    {# StarRocks has no from_base64url, and its from_base64 takes only the standard
+       alphabet, padded. It returns NULL for most input that does not decode, but '' for
+       a length of 1 mod 4 (a truncated value, which no encoder produces), so that case
+       is NULL here, as Trino's try() makes it. #}
+    case when length({{ string_expr }}) % 4 != 1 then from_base64(rpad(
+        translate({{ string_expr }}, '-_', '+/')
+        , cast(ceil(length({{ string_expr }}) / 4.0) * 4 as int)
+        , '='
+    )) end
 {%- endmacro %}
 
 
