@@ -6,8 +6,11 @@ files and is observed, not materialized: learn_content_file_text_sensor register
 each run and reports a digest of its files' keys, source paths, checksums, types
 and extensions, the run's resource and platform code, and
 CONTENT_FILE_DOC_KEY_VERSION as the data version, and the chunk and vector assets
-run for the partitions whose version moved. Topics are one small table, rebuilt
-when the topic model is.
+run for the partitions whose version moved. learn_content_file_payload is observed
+beside it with a digest of the run's payload-only fields (file titles, URLs and
+descriptions, the run's title and offeror), which only the Qdrant projection
+depends on, so a renamed file or run is projected again without being chunked.
+Topics are one small table, rebuilt when the topic model is.
 
 The vector assets send a model only the texts with no stored vector in the
 strategy model's vector space, so a re-run over unchanged chunks embeds nothing.
@@ -135,6 +138,7 @@ EMPTY_TEXT_VERSION = md5_hex("")
 CONTENT_FILE_DOC_KEY_VERSION = "source_path"
 
 CONTENT_FILE_TEXT_KEY = AssetKey([GROUP_NAME, "learn_content_file_text"])
+CONTENT_FILE_PAYLOAD_KEY = AssetKey([GROUP_NAME, "learn_content_file_payload"])
 CONTENT_FILE_CHUNKS_KEY = AssetKey([LAYER, "embedding_chunks__content_file"])
 CONTENT_FILE_VECTORS_KEY = AssetKey([LAYER, "embedding_vectors__content_file"])
 TOPIC_CHUNKS_KEY = AssetKey([LAYER, "embedding_chunks__topic"])
@@ -349,6 +353,100 @@ def content_file_text_versions(
     )
 
 
+def content_file_payload_versions(
+    etl_source: str, run_readable_id: str | None = None
+) -> pl.DataFrame:
+    """Return a digest of each run's payload-only fields.
+
+    It covers what a point's payload carries and the text version doesn't: each
+    file's ``ContentFileSource.payload_columns`` but its checksum, and every
+    column of the run's rows in ``ContentFileSource.payload_runs_relation``. Only
+    the Qdrant projection depends on it, so a change re-projects a run without
+    re-chunking it. The checksum and the file key are left out because the text
+    version already covers them, so a text edit or a moved file moves only the
+    text version and the projection waits for the rebuilt vectors. A text edit
+    together with a payload field, or a file added or removed, moves both, and
+    the projection runs first with the run's current chunks: the points keep the
+    checksum of the text they were chunked from, and a removed file's points
+    are deleted sooner. Which
+    runs are observed is the text version's call; a run this has no row for gets
+    ``EMPTY_TEXT_VERSION``.
+
+    Not covered, so a change to them needs ``CONTENT_FILE_PROJECTION_VERSION``
+    moved: LEARN_APP_BASE_URL and the code that builds the payload.
+
+    :param etl_source: the source
+    :param run_readable_id: one run, or every run of the source when omitted
+    :returns: ``etl_source``, ``run_readable_id`` and ``payload_version`` rows
+    :rtype: pl.DataFrame
+    """
+    source = CONTENT_FILE_SOURCES[etl_source]
+    frames = [
+        require_table(LAYER, source.files_relation).select(
+            "etl_source",
+            "run_readable_id",
+            pl.struct(*(c for c in source.payload_columns if c != "checksum")).alias(
+                "row"
+            ),
+        ),
+        require_table(LAYER, source.payload_runs_relation).select(
+            "etl_source",
+            "run_readable_id",
+            pl.struct(pl.all().exclude("etl_source", "run_readable_id")).alias("row"),
+        ),
+    ]
+    rows = pl.concat(
+        [
+            frame.filter(pl.col("etl_source") == etl_source).select(
+                "run_readable_id", pl.col("row").struct.json_encode()
+            )
+            for frame in frames
+        ]
+    )
+    if run_readable_id is not None:
+        rows = rows.filter(pl.col("run_readable_id") == run_readable_id)
+    return (
+        rows.group_by("run_readable_id")
+        .agg(pl.col("row").sort().str.join("\n"))
+        .collect()
+        .select(
+            pl.lit(etl_source).alias("etl_source"),
+            "run_readable_id",
+            pl.col("row")
+            .map_elements(md5_hex, return_dtype=pl.String)
+            .alias("payload_version"),
+        )
+        .sort("run_readable_id")
+    )
+
+
+def content_file_versions(
+    etl_source: str,
+    run_readable_id: str | None = None,
+    *,
+    registered: Collection[str] = (),
+) -> pl.DataFrame:
+    """Return each observed run's text and payload versions.
+
+    :param etl_source: the source
+    :param run_readable_id: one run, or every run of the source when omitted
+    :param registered: the runs that have a partition
+    :returns: ``etl_source``, ``run_readable_id``, ``text_version`` and
+        ``payload_version`` rows, for the runs ``content_file_text_versions``
+        returns
+    :rtype: pl.DataFrame
+    """
+    return (
+        content_file_text_versions(etl_source, run_readable_id, registered=registered)
+        .join(
+            content_file_payload_versions(etl_source, run_readable_id),
+            on=["etl_source", "run_readable_id"],
+            how="left",
+        )
+        .with_columns(pl.col("payload_version").fill_null(EMPTY_TEXT_VERSION))
+    )
+
+
 @multi_observable_source_asset(
     specs=[
         AssetSpec(
@@ -362,18 +460,30 @@ def content_file_text_versions(
                 "extensions, the run's resource and platform code, and "
                 "CONTENT_FILE_DOC_KEY_VERSION."
             ),
-        )
+        ),
+        AssetSpec(
+            CONTENT_FILE_PAYLOAD_KEY,
+            partitions_def=CONTENT_FILE_PARTITIONS,
+            deps=CONTENT_FILE_SOURCE_KEYS,
+            group_name=GROUP_NAME,
+            description=(
+                "The Qdrant payload fields of one MIT Learn course run's content "
+                "files that its text version leaves out (file titles, URLs and "
+                "descriptions, the run's title and offeror), versioned by their "
+                "digest."
+            ),
+        ),
     ],
 )
-def learn_content_file_text(context: AssetExecutionContext) -> ObserveResult:
-    """Report one run's text version.
+def learn_content_file_text(context: AssetExecutionContext):
+    """Report one run's text and payload versions.
 
     Routine observation comes from learn_content_file_text_sensor. This is kept so
-    the asset is observable (only observable upstreams take part in the data
+    the assets are observable (only observable upstreams take part in the data
     version comparison) and so a single run can be observed on demand.
     """
     etl_source, run = partition_run(context.partition_key)
-    versions = content_file_text_versions(etl_source, run, registered=[run])
+    versions = content_file_versions(etl_source, run, registered=[run])
     if versions.is_empty():
         source = CONTENT_FILE_SOURCES[etl_source]
         msg = (
@@ -383,9 +493,13 @@ def learn_content_file_text(context: AssetExecutionContext) -> ObserveResult:
             "until they are ready"
         )
         raise Failure(msg)
-    return ObserveResult(
+    yield ObserveResult(
         asset_key=CONTENT_FILE_TEXT_KEY,
         data_version=DataVersion(versions["text_version"][0]),
+    )
+    yield ObserveResult(
+        asset_key=CONTENT_FILE_PAYLOAD_KEY,
+        data_version=DataVersion(versions["payload_version"][0]),
     )
 
 
