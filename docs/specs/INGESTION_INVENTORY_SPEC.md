@@ -1544,7 +1544,8 @@ ignored, and an array column that is a key or excluded fail `validate`.
 - parses the JSON text of the table's `varchar_array_columns`. Airbyte lands a Postgres `text[]`
   as `array(varchar)` and dlt as the array's JSON text, and Trino refuses to compare the two
   (`TYPE_MISMATCH`), so a snapshot first built on the Airbyte table would fail on its first run
-  after the cutover. A column that is already an array is stored as it is;
+  after the cutover. A column that is already an array is stored as it is, and text that isn't a
+  JSON array fails the run (on StarRocks, which has no raising parse, it is stored as null);
 - maps `absence` to `hard_deletes: new_record` or `ignore`, and runs the delete guard
   (`raw_history_delete_guard`) only for `deleted`;
 - narrows its input with `raw_delete_filter` so that a deleted record leaves it.

@@ -1881,6 +1881,27 @@
 {%- endmacro %}
 
 {#
+    json_parse_varchar_array: a JSON string holding an array, as an array of varchar.
+    '["a", "b"]' -> ['a', 'b']. Raises on malformed JSON and on JSON that isn't an array
+    (not on StarRocks, which has no raising parse and gives NULL).
+#}
+{% macro json_parse_varchar_array(json_col) -%}
+    {{ adapter.dispatch('json_parse_varchar_array', 'open_learning')(json_col) }}
+{%- endmacro %}
+
+{% macro default__json_parse_varchar_array(json_col) -%}
+    cast(json_parse({{ json_col }}) as array(varchar))
+{%- endmacro %}
+
+{% macro duckdb__json_parse_varchar_array(json_col) -%}
+    cast(cast({{ json_col }} as json) as varchar[])
+{%- endmacro %}
+
+{% macro starrocks__json_parse_varchar_array(json_col) -%}
+    {{ starrocks__json_extract_varchar_array(json_col, "'$'") }}
+{%- endmacro %}
+
+{#
     json_parse_nested_varchar_array: a JSON string holding an array of arrays, as an
     array of varchar arrays to unnest. '[["a", "b"], ["c"]]' -> [['a', 'b'], ['c']].
     Raises on malformed JSON (not on StarRocks, which has no raising parse).
