@@ -339,8 +339,8 @@ models:
   - name: source_order_id
     description: int, ID of the fulfilled order in the source. The newest one if the
       user has several for the program.
-  - name: order_created_on
-    description: str, ISO 8601 timestamp of when the order was created in the source
+  - name: order_date
+    description: date, when the order was created in the source
   - name: programrun_readable_id
     description: str, the program run the order was for, formatted as program-v1:{org}+{program
       code}+{run tag}. The xPRO org becomes PRO, for example program-v1:PRO+LASERx+R23.
@@ -352,11 +352,9 @@ models:
   - name: order_list_price
     description: numeric, price in USD of the program when it was ordered, before
       any discount
-  - name: order_discount_type
-    description: str, percent-off or dollars-off. Null if the order has no coupon.
   - name: order_discount_amount
-    description: numeric, the discount. A fraction from 0 to 1 for percent-off, for
-      example 0.17, or USD for dollars-off.
+    description: numeric, discount in USD, the list price minus the amount paid. 0
+      if the order had no discount.
   - name: order_total_price_paid
     description: numeric, amount in USD paid after the discount, without tax
     tests:
@@ -431,45 +429,70 @@ unit_tests:
     course run, so the row has no order.
   model: mitxonline_migration_program_enrollments
   given:
-  - input: ref('int__mitxpro__programenrollments')
+  - input: ref('tfact_enrollment')
     rows:
-    - {programenrollment_id: 1, user_id: 1, program_id: 7, programenrollment_is_active: true,
-      ecommerce_order_id: 101}
-    - {programenrollment_id: 2, user_id: 1, program_id: 7, programenrollment_is_active: true,
-      ecommerce_order_id: 102}
-    - {programenrollment_id: 3, user_id: 2, program_id: 7, programenrollment_is_active: true,
-      ecommerce_order_id: 103}
-    - {programenrollment_id: 4, user_id: 3, program_id: 7, programenrollment_is_active: true,
-      ecommerce_order_id: null}
-    - {programenrollment_id: 5, user_id: 4, program_id: 7, programenrollment_is_active: true,
-      ecommerce_order_id: 104}
-    - {programenrollment_id: 6, user_id: 5, program_id: 7, programenrollment_is_active: true,
-      ecommerce_order_id: 105}
+    - {enrollment_key: e1, platform: mitxpro, enrollment_type: program, user_fk: u1,
+      program_fk: p-xpro, enrollment_is_active: true}
+    - {enrollment_key: e2, platform: mitxpro, enrollment_type: program, user_fk: u1,
+      program_fk: p-xpro, enrollment_is_active: true}
+    - {enrollment_key: e3, platform: mitxpro, enrollment_type: program, user_fk: u2,
+      program_fk: p-xpro, enrollment_is_active: true}
+    - {enrollment_key: e4, platform: mitxpro, enrollment_type: program, user_fk: u3,
+      program_fk: p-xpro, enrollment_is_active: true}
+    - {enrollment_key: e5, platform: mitxpro, enrollment_type: program, user_fk: u4,
+      program_fk: p-xpro, enrollment_is_active: true}
+    - {enrollment_key: e6, platform: mitxpro, enrollment_type: program, user_fk: u5,
+      program_fk: p-xpro, enrollment_is_active: true}
+    - {enrollment_key: m2, platform: mitxonline, enrollment_type: program, user_fk: u2,
+      program_fk: p-mxo, enrollment_is_active: true, enrollment_mode: audit}
+    - {enrollment_key: m3, platform: mitxonline, enrollment_type: program, user_fk: u3,
+      program_fk: p-mxo, enrollment_is_active: true, enrollment_mode: audit}
+    - {enrollment_key: m4, platform: mitxonline, enrollment_type: program, user_fk: u4,
+      program_fk: p-mxo, enrollment_is_active: true, enrollment_mode: verified}
+  - input: ref('tfact_enrollment_order')
+    rows:
+    - {enrollment_key: e1, order_fk: o1}
+    - {enrollment_key: e2, order_fk: o2}
+    - {enrollment_key: e3, order_fk: o3}
+    - {enrollment_key: e4, order_fk: null}
+    - {enrollment_key: e5, order_fk: o4}
+    - {enrollment_key: e6, order_fk: o5}
+  - input: ref('tfact_order')
+    rows:
+    - {order_key: o1, order_id: 101, line_id: '1', platform: mitxpro, order_state: fulfilled,
+      product_fk: pr-program}
+    - {order_key: o2, order_id: 102, line_id: '2', platform: mitxpro, order_state: fulfilled,
+      product_fk: pr-program}
+    - {order_key: o3, order_id: 103, line_id: '3', platform: mitxpro, order_state: fulfilled,
+      product_fk: pr-program}
+    - {order_key: o4, order_id: 104, line_id: '4', platform: mitxpro, order_state: fulfilled,
+      product_fk: pr-program}
+    - {order_key: o5, order_id: 105, line_id: '5', platform: mitxpro, order_state: fulfilled,
+      product_fk: pr-course}
+  - input: ref('dim_product')
+    rows:
+    - {product_pk: pr-program, program_fk: p-xpro, is_current: true}
+    - {product_pk: pr-course, program_fk: null, is_current: true}
+  - input: ref('dim_date')
+    rows: []
   - input: ref('int__mitxpro__ecommerce_line')
     rows:
-    - {line_id: 1, order_id: 101, program_id: 7, programrun_id: 22}
-    - {line_id: 2, order_id: 102, program_id: 7, programrun_id: 23}
-    - {line_id: 3, order_id: 103, program_id: 7, programrun_id: 22}
-    - {line_id: 4, order_id: 104, program_id: 7, programrun_id: 22}
-    - {line_id: 5, order_id: 105, program_id: null, programrun_id: null}
-  - input: ref('int__mitxpro__ecommerce_order')
-    rows:
-    - {order_id: 101, order_state: fulfilled, order_created_on: '2026-05-01T00:00:00.000'}
-    - {order_id: 102, order_state: fulfilled, order_created_on: '2026-06-01T00:00:00.000'}
-    - {order_id: 103, order_state: fulfilled, order_created_on: '2026-05-01T00:00:00.000'}
-    - {order_id: 104, order_state: fulfilled, order_created_on: '2026-05-01T00:00:00.000'}
-    - {order_id: 105, order_state: fulfilled, order_created_on: '2026-05-01T00:00:00.000'}
+    - {line_id: 1, programrun_id: 22}
+    - {line_id: 2, programrun_id: 23}
+    - {line_id: 3, programrun_id: 22}
+    - {line_id: 4, programrun_id: 22}
+    - {line_id: 5, programrun_id: null}
   - input: ref('int__mitxpro__program_runs')
     rows:
     - {programrun_id: 22, programrun_readable_id: program-v1:xPRO+LASERx+R22}
     - {programrun_id: 23, programrun_readable_id: program-v1:xPRO+LASERx+R23}
   - input: ref('dim_user')
     rows:
-    - {mitxpro_application_user_id: 1, mitxonline_application_user_id: null, user_is_active_on_mitxpro: true}
-    - {mitxpro_application_user_id: 2, mitxonline_application_user_id: 902, user_is_active_on_mitxpro: true}
-    - {mitxpro_application_user_id: 3, mitxonline_application_user_id: 903, user_is_active_on_mitxpro: true}
-    - {mitxpro_application_user_id: 4, mitxonline_application_user_id: 904, user_is_active_on_mitxpro: true}
-    - {mitxpro_application_user_id: 5, mitxonline_application_user_id: null, user_is_active_on_mitxpro: true}
+    - {user_pk: u1, mitxpro_application_user_id: 1, user_is_active_on_mitxpro: true}
+    - {user_pk: u2, mitxpro_application_user_id: 2, user_is_active_on_mitxpro: true}
+    - {user_pk: u3, mitxpro_application_user_id: 3, user_is_active_on_mitxpro: true}
+    - {user_pk: u4, mitxpro_application_user_id: 4, user_is_active_on_mitxpro: true}
+    - {user_pk: u5, mitxpro_application_user_id: 5, user_is_active_on_mitxpro: true}
   - input: ref('int__mitxpro__users')
     rows:
     - {user_id: 1}
@@ -477,21 +500,14 @@ unit_tests:
     - {user_id: 3}
     - {user_id: 4}
     - {user_id: 5}
-  - input: ref('int__mitxpro__programs')
+  - input: ref('dim_program')
     rows:
-    - {program_id: 7, program_readable_id: program-v1:xPRO+LASERx}
-  - input: ref('int__mitxonline__programs')
-    rows:
-    - {program_id: 80, program_readable_id: program-v1:PRO+LASERx}
+    - {program_pk: p-xpro, source_id: '7', platform_code: mitxpro, program_readable_id: program-v1:xPRO+LASERx}
+    - {program_pk: p-mxo, source_id: '80', platform_code: mitxonline, program_readable_id: program-v1:PRO+LASERx}
   - input: ref('int__mitxonline__ecommerce_product')
     rows:
     - {product_id: 4774, program_id: 80, product_is_active: true}
     - {product_id: 4000, program_id: 80, product_is_active: false}
-  - input: ref('int__mitxonline__programenrollments')
-    rows:
-    - {user_id: 902, program_id: 80, programenrollment_enrollment_mode: audit}
-    - {user_id: 903, program_id: 80, programenrollment_enrollment_mode: audit}
-    - {user_id: 904, program_id: 80, programenrollment_enrollment_mode: verified}
   expect:
     rows:
     - {source_user_id: 1, migration_status: new, source_order_id: 102, programrun_readable_id: program-v1:PRO+LASERx+R23,

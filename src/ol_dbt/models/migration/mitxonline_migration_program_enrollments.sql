@@ -1,110 +1,135 @@
--- tfact_enrollment has no xPRO program enrollments, so this reads the intermediate models.
--- A few xPRO enrollments point to an order for a course run or another program; matching
--- on program_id leaves that payment out.
-with xpro_program_orders as (
+with enrollments as (
     select
-        order_lines.order_id
-        , order_lines.line_id
-        , order_lines.program_id
-        , order_lines.product_price
-        , orders.order_created_on
-        , orders.couponpaymentversion_discount_type
-        , orders.couponpaymentversion_discount_amount
+        enrollment_key
+        , enrollment_id
+        , platform
+        , user_fk
+        , program_fk
+        , enrollment_is_active
+        , enrollment_mode
+        , enrollment_created_on
+    from {{ ref('tfact_enrollment') }}
+    where platform in ('mitxpro', 'mitxonline') and enrollment_type = 'program'
+)
+
+-- tfact_order has no program run, so it comes from the xPRO order line
+, xpro_orders as (
+    select
+        enrollment_orders.enrollment_key
+        , products.program_fk
+        , orders.order_id
+        , order_dates.date as order_date
+        , orders.line_price
+        , orders.discount_amount
         , orders.order_total_price_paid
         , orders.order_tax_amount
         , program_runs.programrun_readable_id
         , program_runs.programrun_start_on
         , program_runs.programrun_end_on
-    from {{ ref('int__mitxpro__ecommerce_line') }} as order_lines
-    inner join {{ ref('int__mitxpro__ecommerce_order') }} as orders
-        on order_lines.order_id = orders.order_id
+    from {{ ref('tfact_enrollment_order') }} as enrollment_orders
+    inner join {{ ref('tfact_order') }} as orders
+        on enrollment_orders.order_fk = orders.order_key
+    inner join {{ ref('dim_product') }} as products
+        on
+            orders.product_fk = products.product_pk
+            and products.is_current = true
+    left join {{ ref('dim_date') }} as order_dates
+        on orders.order_date_key = order_dates.date_key
+    left join {{ ref('int__mitxpro__ecommerce_line') }} as order_lines
+        on orders.line_id = cast(order_lines.line_id as varchar)
     left join {{ ref('int__mitxpro__program_runs') }} as program_runs
         on order_lines.programrun_id = program_runs.programrun_id
-    where
-        orders.order_state = 'fulfilled'
-        and order_lines.program_id is not null
+    where orders.platform = 'mitxpro' and orders.order_state = 'fulfilled'
 )
 
 -- A learner can enroll in a program more than once; keep the enrollment with the newest order
 , xpro_enrollments as (
     select
-        enrollments.user_id
-        , enrollments.program_id
-        , enrollments.programenrollment_created_on
-        , xpro_program_orders.order_id
-        , xpro_program_orders.product_price
-        , xpro_program_orders.order_created_on
-        , xpro_program_orders.couponpaymentversion_discount_type
-        , xpro_program_orders.couponpaymentversion_discount_amount
-        , xpro_program_orders.order_total_price_paid
-        , xpro_program_orders.order_tax_amount
-        , xpro_program_orders.programrun_readable_id
-        , xpro_program_orders.programrun_start_on
-        , xpro_program_orders.programrun_end_on
+        enrollments.user_fk
+        , enrollments.program_fk
+        , enrollments.enrollment_created_on
+        , xpro_orders.order_id
+        , xpro_orders.order_date
+        , xpro_orders.line_price
+        , xpro_orders.discount_amount
+        , xpro_orders.order_total_price_paid
+        , xpro_orders.order_tax_amount
+        , xpro_orders.programrun_readable_id
+        , xpro_orders.programrun_start_on
+        , xpro_orders.programrun_end_on
         , row_number() over (
-            partition by enrollments.user_id, enrollments.program_id
+            partition by enrollments.user_fk, enrollments.program_fk
             order by
-                xpro_program_orders.order_created_on desc nulls last
-                , enrollments.programenrollment_created_on desc nulls last
-                , enrollments.programenrollment_id desc
-                , xpro_program_orders.line_id desc nulls last
+                xpro_orders.order_id desc nulls last
+                , enrollments.enrollment_created_on desc nulls last
+                , enrollments.enrollment_id desc
         ) as row_num
-    from {{ ref('int__mitxpro__programenrollments') }} as enrollments
-    left join xpro_program_orders
+    from enrollments
+    -- A few xPRO enrollments have an order for a course run or another program; matching on
+    -- program_fk leaves that payment out
+    left join xpro_orders
         on
-            enrollments.ecommerce_order_id = xpro_program_orders.order_id
-            and enrollments.program_id = xpro_program_orders.program_id
-    where enrollments.programenrollment_is_active = true
+            enrollments.enrollment_key = xpro_orders.enrollment_key
+            and enrollments.program_fk = xpro_orders.program_fk
+    where enrollments.platform = 'mitxpro' and enrollments.enrollment_is_active = true
+)
+
+, mitxonline_enrollments as (
+    select
+        user_fk
+        , program_fk
+        , max(case when enrollment_mode = 'audit' then 0 else 1 end) as is_paid_mode
+    from enrollments
+    where platform = 'mitxonline'
+    group by user_fk, program_fk
 )
 
 , xpro_compared as (
     select
-        xpro_enrollments.user_id as source_user_id
+        dim_user.mitxpro_application_user_id as source_user_id
         , dim_user.mitxonline_application_user_id as user_mitxonline_id
         -- The xPRO login email, not dim_user's email from the newest platform
         , lower(mitxpro_users.user_email) as user_email
         , xpro_programs.program_title
         , {{ xpro_to_mitxonline_readable_id('xpro_programs.program_readable_id') }} as program_readable_id
-        , mitxonline_programs.program_id
+        , cast(mitxonline_programs.source_id as bigint) as program_id
         , mitxonline_products.product_id
-        , xpro_enrollments.programenrollment_created_on
+        , xpro_enrollments.enrollment_created_on
         , xpro_enrollments.order_id
-        , xpro_enrollments.order_created_on
+        , xpro_enrollments.order_date
         , {{ xpro_to_mitxonline_readable_id('xpro_enrollments.programrun_readable_id') }} as programrun_readable_id
         , xpro_enrollments.programrun_start_on
         , xpro_enrollments.programrun_end_on
-        , xpro_enrollments.product_price
-        , xpro_enrollments.couponpaymentversion_discount_type
-        , xpro_enrollments.couponpaymentversion_discount_amount
+        , xpro_enrollments.line_price
+        , xpro_enrollments.discount_amount
         , xpro_enrollments.order_total_price_paid
         , xpro_enrollments.order_tax_amount
         , case
-            when mitxonline_enrollment.user_id is null then 'new'
+            when mitxonline_enrollments.user_fk is null then 'new'
             -- The certificate import creates audit enrollments, with no order
-            when
-                xpro_enrollments.order_id is not null
-                and mitxonline_enrollment.programenrollment_enrollment_mode = 'audit'
+            when xpro_enrollments.order_id is not null and mitxonline_enrollments.is_paid_mode = 0
                 then 'order_missing'
         end as migration_status
     from xpro_enrollments
     inner join {{ ref('dim_user') }} as dim_user
-        on xpro_enrollments.user_id = dim_user.mitxpro_application_user_id
+        on xpro_enrollments.user_fk = dim_user.user_pk
     inner join {{ ref('int__mitxpro__users') }} as mitxpro_users
-        on xpro_enrollments.user_id = mitxpro_users.user_id
-    inner join {{ ref('int__mitxpro__programs') }} as xpro_programs
-        on xpro_enrollments.program_id = xpro_programs.program_id
-    left join {{ ref('int__mitxonline__programs') }} as mitxonline_programs
+        on dim_user.mitxpro_application_user_id = mitxpro_users.user_id
+    inner join {{ ref('dim_program') }} as xpro_programs
+        on xpro_enrollments.program_fk = xpro_programs.program_pk
+    left join {{ ref('dim_program') }} as mitxonline_programs
         on
-            {{ xpro_to_mitxonline_readable_id('xpro_programs.program_readable_id') }}
-            = mitxonline_programs.program_readable_id
+            {{ xpro_to_mitxonline_readable_id('xpro_programs.program_readable_id') }} = mitxonline_programs.program_readable_id
+            and mitxonline_programs.platform_code = 'mitxonline'
+    -- Not dim_product, which misses a product that is deactivated without a price change
     left join {{ ref('int__mitxonline__ecommerce_product') }} as mitxonline_products
         on
-            mitxonline_programs.program_id = mitxonline_products.program_id
+            cast(mitxonline_programs.source_id as bigint) = mitxonline_products.program_id
             and mitxonline_products.product_is_active = true
-    left join {{ ref('int__mitxonline__programenrollments') }} as mitxonline_enrollment
+    left join mitxonline_enrollments
         on
-            dim_user.mitxonline_application_user_id = mitxonline_enrollment.user_id
-            and mitxonline_programs.program_id = mitxonline_enrollment.program_id
+            xpro_enrollments.user_fk = mitxonline_enrollments.user_fk
+            and mitxonline_programs.program_pk = mitxonline_enrollments.program_fk
     where
         xpro_enrollments.row_num = 1
         and dim_user.user_is_active_on_mitxpro = true
@@ -121,15 +146,14 @@ with xpro_program_orders as (
         , program_readable_id
         , program_id
         , product_id
-        , programenrollment_created_on
+        , enrollment_created_on as programenrollment_created_on
         , order_id as source_order_id
-        , order_created_on
+        , order_date
         , programrun_readable_id
         , programrun_start_on
         , programrun_end_on
-        , product_price as order_list_price
-        , couponpaymentversion_discount_type as order_discount_type
-        , couponpaymentversion_discount_amount as order_discount_amount
+        , line_price as order_list_price
+        , discount_amount as order_discount_amount
         , order_total_price_paid
         , order_tax_amount
     from xpro_compared
@@ -149,12 +173,11 @@ select
     , product_id
     , programenrollment_created_on
     , source_order_id
-    , order_created_on
+    , order_date
     , programrun_readable_id
     , programrun_start_on
     , programrun_end_on
     , order_list_price
-    , order_discount_type
     , order_discount_amount
     , order_total_price_paid
     , order_tax_amount

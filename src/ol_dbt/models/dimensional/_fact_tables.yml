@@ -153,7 +153,8 @@ models:
           glossary:
           - open-learning.active-enrollment
   - name: enrollment_mode
-    description: Enrollment mode (audit, verified, etc.)
+    description: Enrollment mode (audit, verified, etc.). Null for xPRO program enrollments,
+      which have no mode; is_paid in tfact_enrollment_order says if one was paid for.
     config:
       meta:
         openmetadata:

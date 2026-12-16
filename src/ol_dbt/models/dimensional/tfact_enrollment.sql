@@ -115,7 +115,7 @@ with mitxonline_enrollments as (
     from {{ ref('int__edxorg__mitx_courserun_enrollments') }}
 )
 
--- NOTE: This CTE captures MITx Online program enrollments only. MicroMasters program
+-- NOTE: Only MITx Online and xPRO program enrollments are captured. MicroMasters program
 -- enrollments on edX.org (tracked in int__edxorg__mitx_program_enrollments) are not
 -- included here because edxorg MicroMasters programs use a separate program ID namespace
 -- that does not match the program IDs in dim_program. Linking those enrollments requires
@@ -141,6 +141,30 @@ with mitxonline_enrollments as (
         , cast(null as bigint) as order_id
         , b2b_contract_id
     from {{ ref('int__mitxonline__programenrollments') }}
+)
+
+, mitxpro_program_enrollments as (
+    select
+        cast(programenrollment_id as varchar) as enrollment_id
+        , user_id
+        , cast(null as varchar) as external_user_id
+        , cast(null as varchar) as user_email
+        , null as courserun_id
+        , cast(null as varchar) as courserun_readable_id
+        , program_id
+        , 'program' as enrollment_scope
+        , programenrollment_created_on as enrollment_created_on
+        , programenrollment_updated_on as enrollment_updated_on
+        , programenrollment_is_active as enrollment_is_active
+        -- xPRO has no mode on program enrollments
+        , cast(null as varchar) as enrollment_mode
+        , programenrollment_enrollment_status as enrollment_status
+        , 'mitxpro' as platform
+        , 'mitxpro' as platform_code
+        , cast(null as boolean) as enrollment_is_edx_enrolled
+        , cast(ecommerce_order_id as bigint) as order_id
+        , cast(null as bigint) as b2b_contract_id
+    from {{ ref('int__mitxpro__programenrollments') }}
 )
 
 , residential_enrollments as (
@@ -278,6 +302,8 @@ with mitxonline_enrollments as (
     select * from residential_enrollments
     union all
     select * from program_enrollments
+    union all
+    select * from mitxpro_program_enrollments
     union all
     select * from bootcamps_enrollments
     union all
