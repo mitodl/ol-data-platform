@@ -108,6 +108,17 @@ that way lasts as long as the connection, so it can leak into later models that 
 it. `tfact_problem_events` uses it because its incremental's memory grows with the dop,
 and at the default dop it exceeded a 6 GiB query limit while reading Iceberg pages.
 
+## StarRocks data tests run under a 4 hour timeout
+
+Unlike the per-model hint above, this one applies to every data test without any
+configuration. A test is a SELECT, so StarRocks holds it to `query_timeout` (300 s by
+default in 4.1), while the model builds it checks are INSERTs held to `insert_timeout`
+(4 hours). `starrocks__get_test_sql` (`macros/starrocks_test_sql.sql`)
+is dbt's test wrapper with `SET_VAR(query_timeout=14400)` on its outer `select`, so every
+data test on a StarRocks target may run for 4 hours, the same as a build. The
+tracking-log compound-uniqueness tests ran past 300 s in the first production parallel
+build. Unit tests don't go through the wrapper.
+
 ## Values that have to match Trino's text
 
 During the cutover an incremental model's stored rows come from Trino and its new rows
