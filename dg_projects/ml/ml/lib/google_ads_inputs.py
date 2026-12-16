@@ -1,125 +1,140 @@
-"""The ads-optimizer panels the google_ads models feed, and their validation.
-
-Each model is one of the library's ``PANEL_SCHEMAS`` under the warehouse's column
-names, so ``INPUTS`` names the dbt column for each column a schema reads.
-"""
+"""The google_ads dbt models ads-optimizer reads, and their validation by course."""
 
 from collections import Counter
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import pandas as pd
 import pandera.pandas as pa
-from ads_optimizer.schemas import PANEL_SCHEMAS
+from ads_optimizer.schemas import (
+    CampaignDayPanel,
+    CampaignKeywordSets,
+    CampaignSummary,
+    KwDayPanel,
+    SegmentConvPerClickRates,
+)
+from dagster import AssetKey
+
+LAYER = "intermediate"
 
 
 @dataclass(frozen=True)
 class OptimizerInput:
-    """A dbt model, the library panel it is, and its dbt-to-library column names."""
+    """A dbt model and the ads-optimizer schema its rows must pass.
+
+    ``renamed`` gives the dbt column for each schema column named differently in
+    the warehouse; every other schema column is read under its own name.
+    """
 
     model: str
-    panel: str
-    columns: Mapping[str, str]
+    schema: type[pa.DataFrameModel]
+    renamed: Mapping[str, str] = field(default_factory=dict)
 
     @property
-    def schema(self) -> type[pa.DataFrameModel]:
-        return PANEL_SCHEMAS[self.panel]
+    def key(self) -> AssetKey:
+        return AssetKey([LAYER, self.model])
+
+    @property
+    def column_sources(self) -> dict[str, str]:
+        """Each schema column, to the dbt column it is read from."""
+        return {
+            column: self.renamed.get(column, column)
+            for column in self.schema.to_schema().columns
+        }
+
+
+@dataclass(frozen=True)
+class InputReport:
+    """One model's rows and schema failures, by course."""
+
+    rows_by_course: dict[str, int]
+    failures_by_course: dict[str, dict[str, int]]
+
+    @property
+    def passed(self) -> bool:
+        return not self.failures_by_course
 
 
 INPUTS = (
     OptimizerInput(
         "int__google_ads__campaign_day_panel",
-        "campaign-day-panel",
+        CampaignDayPanel,
         {
-            "report_date": "date",
-            "campaign_version": "campaign_version",
-            "campaign_region": "region",
-            "daily_budget": "daily_budget",
-            "match_types": "match_types",
-            "clicks": "clicks",
-            "cost": "cost",
-            "all_conversions": "all_conv",
-            "impressions": "impressions",
-            "search_impression_share": "search_impression_share",
-            "search_budget_lost_impression_share": (
-                "search_budget_lost_impression_share"
-            ),
-            "search_rank_lost_impression_share": "search_rank_lost_impression_share",
+            "date": "report_date",
+            "region": "campaign_region",
+            "all_conv": "all_conversions",
         },
     ),
     OptimizerInput(
         "int__google_ads__campaign_versions",
-        "campaign-summary",
-        {
-            "campaign_version": "campaign_version",
-            "keyword_set_id": "keyword_set_id",
-            "campaign_name": "campaign",
-            "start_date": "start_date",
-            "end_date": "end_date",
-            "campaign_serving_status": "status",
-            "daily_budget": "daily_budget",
-            "match_types": "match_types",
-        },
+        CampaignSummary,
+        {"campaign": "campaign_name", "status": "campaign_serving_status"},
     ),
     OptimizerInput(
         "int__google_ads__campaign_keyword_sets",
-        "campaign-keyword-sets",
-        {
-            "keyword_set_id": "keyword_set_id",
-            "positive_keywords": "unique_keywords",
-            "broad_keywords": "broad_keywords",
-            "phrase_keywords": "phrase_keywords",
-            "exact_keywords": "exact_keywords",
-        },
+        CampaignKeywordSets,
+        {"unique_keywords": "positive_keywords"},
     ),
     OptimizerInput(
         "int__google_ads__keyword_clicks_daily",
-        "kw-day-panel",
+        KwDayPanel,
         {
-            "report_date": "date",
-            "campaign_region": "region",
-            "keyword_text": "keyword",
-            "campaign_name": "campaign",
-            "keyword_match_type": "match_type",
-            "clicks": "clicks",
-            "cost": "cost",
-            "all_conversions": "all_conv",
-            "currency_code": "currency_code",
-            "keyword_first_page_cpc": "first_page_cpc",
+            "date": "report_date",
+            "region": "campaign_region",
+            "keyword": "keyword_text",
+            "campaign": "campaign_name",
+            "match_type": "keyword_match_type",
+            "all_conv": "all_conversions",
+            "first_page_cpc": "keyword_first_page_cpc",
         },
     ),
     OptimizerInput(
         "int__google_ads__segment_conversion_rates",
-        "segment-conv-per-click-rates",
+        SegmentConvPerClickRates,
         {
-            "campaign_region": "region",
-            "match_types": "match_types",
-            "segment_clicks": "seg_clicks",
-            "segment_conversions": "seg_conv",
-            "conversions_per_click": "conv_per_click",
+            "region": "campaign_region",
+            "seg_clicks": "segment_clicks",
+            "seg_conv": "segment_conversions",
+            "conv_per_click": "conversions_per_click",
         },
     ),
 )
 
 
-def schema_failures(
-    rows: pd.DataFrame, optimizer_input: OptimizerInput
-) -> dict[str, int]:
-    """Validate one course's rows of a model against its library schema.
+def validate_by_course(
+    frame: pd.DataFrame, optimizer_input: OptimizerInput
+) -> InputReport:
+    """Validate each course's rows of a model on their own, as the planner reads them.
 
-    A dbt column that is missing is left for the schema to report, so only a
-    column the schema requires fails.
+    Rows with no course are left out: the optimizer never sees them.
 
-    :param rows: the course's rows, under the dbt column names
-    :param optimizer_input: the model's panel and column names
-    :returns: failures counted by "<column>: <check>"; empty when the rows pass
-    :rtype: dict[str, int]
+    :param frame: the model's rows, with ``course`` and the dbt column names
+    :param optimizer_input: the model and its schema
+    :returns: the rows and failures by course
+    :rtype: InputReport
     """
-    present = {
-        dbt: library for dbt, library in optimizer_input.columns.items() if dbt in rows
-    }
-    panel = rows[list(present)].rename(columns=present)
+    rows_by_course: dict[str, int] = {}
+    failures_by_course: dict[str, dict[str, int]] = {}
+    for course, course_rows in frame.dropna(subset=["course"]).groupby("course"):
+        rows_by_course[course] = len(course_rows)
+        if failures := _schema_failures(course_rows, optimizer_input):
+            failures_by_course[course] = failures
+    return InputReport(rows_by_course, failures_by_course)
+
+
+def _schema_failures(
+    course_rows: pd.DataFrame, optimizer_input: OptimizerInput
+) -> dict[str, int]:
+    # A dbt column that is missing is left out, so the schema reports it only when
+    # it requires the column.
+    panel = pd.DataFrame(
+        {
+            column: course_rows[source].reset_index(drop=True)
+            for column, source in optimizer_input.column_sources.items()
+            if source in course_rows
+        }
+    )
     try:
         optimizer_input.schema.validate(panel, lazy=True)
     except pa.errors.SchemaErrors as errors:

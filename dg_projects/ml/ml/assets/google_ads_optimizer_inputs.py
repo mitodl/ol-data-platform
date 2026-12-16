@@ -1,0 +1,101 @@
+"""Checks that each google_ads model ads-optimizer reads passes its schema, by course.
+
+The models are lakehouse assets, so no job here materializes them: each check has an
+automation condition, and the sensor below requests it after its model updates.
+"""
+
+from collections.abc import Iterator
+
+import pandas as pd
+from dagster import (
+    AssetCheckExecutionContext,
+    AssetCheckResult,
+    AssetCheckSeverity,
+    AssetCheckSpec,
+    AssetSelection,
+    AutomationCondition,
+    AutomationConditionSensorDefinition,
+    DefaultSensorStatus,
+    MetadataValue,
+    multi_asset_check,
+)
+from ml.lib.google_ads_inputs import (
+    INPUTS,
+    LAYER,
+    OptimizerInput,
+    validate_by_course,
+)
+from ml.lib.warehouse import read_table
+
+CHECK_NAME = "optimizer_schema"
+INPUTS_BY_KEY = {optimizer_input.key: optimizer_input for optimizer_input in INPUTS}
+
+
+def _read(optimizer_input: OptimizerInput) -> pd.DataFrame | None:
+    table = read_table(LAYER, optimizer_input.model)
+    if table is None:
+        return None
+    present = set(table.collect_schema().names())
+    sources = dict.fromkeys(optimizer_input.column_sources.values())
+    return (
+        table.select("course", *(source for source in sources if source in present))
+        .collect()
+        .to_pandas()
+    )
+
+
+def _result(optimizer_input: OptimizerInput) -> AssetCheckResult:
+    frame = _read(optimizer_input)
+    if frame is None:
+        return AssetCheckResult(
+            asset_key=optimizer_input.key,
+            check_name=CHECK_NAME,
+            passed=False,
+            severity=AssetCheckSeverity.ERROR,
+            metadata={"error": "the table has not been built"},
+        )
+    report = validate_by_course(frame, optimizer_input)
+    return AssetCheckResult(
+        asset_key=optimizer_input.key,
+        check_name=CHECK_NAME,
+        passed=report.passed,
+        severity=AssetCheckSeverity.ERROR,
+        metadata={
+            "courses": len(report.rows_by_course),
+            "failing_courses": len(report.failures_by_course),
+            "rows_by_course": MetadataValue.json(report.rows_by_course),
+            "failures_by_course": MetadataValue.json(report.failures_by_course),
+        },
+    )
+
+
+@multi_asset_check(
+    name="google_ads_optimizer_inputs",
+    specs=[
+        AssetCheckSpec(
+            name=CHECK_NAME,
+            asset=optimizer_input.key,
+            description=(
+                "Fails when a course's rows don't pass ads-optimizer's "
+                f"{optimizer_input.schema.__name__} schema."
+            ),
+            automation_condition=AutomationCondition.eager(),
+        )
+        for optimizer_input in INPUTS
+    ],
+    can_subset=True,
+)
+def google_ads_optimizer_inputs(
+    context: AssetCheckExecutionContext,
+) -> Iterator[AssetCheckResult]:
+    for check_key in context.selected_asset_check_keys:
+        yield _result(INPUTS_BY_KEY[check_key.asset_key])
+
+
+# Running by default: the checks are read-only and cheap, unlike the model-calling
+# assets this location's other sensors start.
+google_ads_optimizer_inputs_automation_sensor = AutomationConditionSensorDefinition(
+    name="google_ads_optimizer_inputs_automation_sensor",
+    target=AssetSelection.checks(google_ads_optimizer_inputs),
+    default_status=DefaultSensorStatus.RUNNING,
+)

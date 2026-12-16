@@ -1,32 +1,42 @@
 """Tests for ml.lib.google_ads_inputs."""
 
 import pandas as pd
-from ml.lib.google_ads_inputs import INPUTS, schema_failures
+from ads_optimizer.schemas import CampaignDayPanel
+from ml.lib.google_ads_inputs import INPUTS, validate_by_course
 
-CAMPAIGN_DAY = next(i for i in INPUTS if i.panel == "campaign-day-panel")
+CAMPAIGN_DAY = next(i for i in INPUTS if i.schema is CampaignDayPanel)
 
 
-def _campaign_days(**overrides: list[object]) -> pd.DataFrame:
-    rows = {
-        "report_date": pd.to_datetime(["2026-12-01", "2026-12-02"]),
-        "campaign_version": [1, 1],
-        "campaign_region": ["USA", "USA"],
-        "daily_budget": [50.0, 50.0],
-        "match_types": ["Broad", "Broad"],
-        "clicks": [10, 12],
-        "cost": [20.5, 22.0],
-        "all_conversions": [0.0, 1.0],
+def _campaign_days() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "course": ["sys_think", "sys_think", "mm_dedp", None],
+            "report_date": pd.to_datetime(["2026-12-01", "2026-12-02"] * 2),
+            "campaign_version": [1, 1, 2, 3],
+            "campaign_region": ["USA", "USA", "A", "B"],
+            "daily_budget": [50.0, 50.0, 30.0, 10.0],
+            "match_types": ["Broad"] * 4,
+            "clicks": [10, 12, 8, -1],
+            "cost": [20.5, 22.0, 5.0, 1.0],
+            "all_conversions": [0.0, 1.0, 0.0, 0.0],
+        }
+    )
+
+
+def test_each_course_is_validated_on_its_own() -> None:
+    frame = _campaign_days()
+    frame.loc[2, "clicks"] = -1
+
+    report = validate_by_course(frame, CAMPAIGN_DAY)
+
+    assert report.rows_by_course == {"mm_dedp": 1, "sys_think": 2}
+    assert report.failures_by_course == {"mm_dedp": {"clicks: non_negative_count": 1}}
+
+
+def test_a_missing_required_column_is_named() -> None:
+    report = validate_by_course(_campaign_days().drop(columns="cost"), CAMPAIGN_DAY)
+
+    assert report.failures_by_course == {
+        "mm_dedp": {"cost: column_in_dataframe": 1},
+        "sys_think": {"cost: column_in_dataframe": 1},
     }
-    return pd.DataFrame(rows | overrides)
-
-
-def test_a_course_under_dbt_column_names_passes() -> None:
-    assert schema_failures(_campaign_days(), CAMPAIGN_DAY) == {}
-
-
-def test_a_broken_or_missing_column_is_named() -> None:
-    broken = _campaign_days(clicks=[10, -1]).drop(columns="cost")
-
-    failures = schema_failures(broken, CAMPAIGN_DAY)
-
-    assert failures == {"clicks: non_negative_count": 1, "cost: column_in_dataframe": 1}
