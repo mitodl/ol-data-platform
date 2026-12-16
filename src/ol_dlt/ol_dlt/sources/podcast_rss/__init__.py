@@ -35,14 +35,20 @@ logger = logging.getLogger(__name__)
 GITHUB_API_BASE = "https://api.github.com"
 ITUNES_NS = "http://www.itunes.com/dtds/podcast-1.0.dtd"
 PODCAST_NS = "https://podcastindex.org/namespace/1.0"
+CONTENT_NS = "http://purl.org/rss/1.0/modules/content/"
+DC_NS = "http://purl.org/dc/elements/1.1/"
 
 # MIT Learn's transcript job selects episodes whose stored <item> XML contains
 # ":transcript" and then keeps only tags prefixed "podcast" (or unprefixed), so
 # ElementTree's default "ns0:transcript" would be selected and then silently
 # dropped. One URI per prefix: registering a second URI as "podcast" evicts the
-# first, so the pre-2021 namespace URI still serializes as ns0.
+# first, so the pre-2021 namespace URI still serializes as ns0. content and dc
+# keep their conventional prefixes so a reader matching "content:encoded" or
+# "dc:creator" as text finds them.
 register_namespace("itunes", ITUNES_NS)
 register_namespace("podcast", PODCAST_NS)
+register_namespace("content", CONTENT_NS)
+register_namespace("dc", DC_NS)
 # Browser-like UA to avoid RSS feed bot-blocking
 _RSS_HEADERS = {
     "User-Agent": (
