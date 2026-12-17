@@ -32,8 +32,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# A private repo: only the image build and pytest CI, which have a token, install it.
-# The ol-llm evaluation and prompt-promotion workflows sync without extras.
+# A private repo: only the ml image build installs it, over an SSH mount. pytest CI
+# and the ol-llm evaluation and prompt-promotion workflows sync without it.
 google-ads = ["ads-optimizer"]
 
 [project.entry-points]
@@ -80,7 +80,7 @@ ml = [
 
 [tool.uv.sources]
 ol-orchestrate-lib = { path = "../../packages/ol-orchestrate-lib", editable = true }
-# Private repo: installing it needs GitHub access (a BuildKit secret in the image build).
+# Private repo: the ml image build fetches it over an SSH mount (see the Dockerfile).
 ads-optimizer = { git = "https://github.com/mitodl/ads-optimizer", tag = "v0.1" }
 
 # Override dagster-iceberg's <0.11 upper bound until upstream loosens it.
