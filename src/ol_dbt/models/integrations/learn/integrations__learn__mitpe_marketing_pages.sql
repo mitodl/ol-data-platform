@@ -11,8 +11,8 @@
   instructors from the courses feed. A course whose page could not be loaded has the
   feed's description in place of the sections.
   Left out: prices and dates (resource metadata has them), the brochure tab (a
-  download form), and the donut charts of content, delivery method and level, whose
-  text is the same on every page that has them.
+  download form), and the donut charts of content, delivery method and level, which
+  are stock definitions with each course's percentages.
 #}
 
 with resources as (
