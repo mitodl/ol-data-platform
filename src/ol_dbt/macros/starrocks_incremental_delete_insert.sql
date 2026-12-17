@@ -31,6 +31,12 @@
     can't rebuild deleted keys from raw, so it uses insert_then_delete
     (incremental_insert_then_delete.sql), which every engine resolves through
     get_incremental_insert_then_delete_sql.
+
+    incremental_predicates go inside the EXISTS, where dbt-trino puts them beside
+    it: StarRocks 4.1.9 ignores a subquery beside a plain condition in an Iceberg
+    DELETE (see starrocks_snapshot_drop_closed_open_rows_sql). A predicate has to
+    qualify its columns with the target's name there, because the batch has the
+    same ones (see delete_insert_target_column).
 #}
 {%- macro starrocks__validate_get_incremental_strategy(config) -%}
     {%- set strategy = config.get('incremental_strategy') or 'default' -%}
@@ -85,10 +91,10 @@
                     {{ target.identifier }}.{{ key }} = dbt_internal_source.{{ key }}
                     {{- " and" if not loop.last }}
                 {%- endfor %}
+                {%- for predicate in incremental_predicates or [] %}
+                    and ({{ predicate }})
+                {%- endfor %}
             )
-            {%- for predicate in incremental_predicates or [] %}
-                and ({{ predicate }})
-            {%- endfor %}
         {%- endcall -%}
     {%- endif -%}
 
