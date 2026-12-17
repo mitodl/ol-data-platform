@@ -93,6 +93,7 @@ with enrollments as (
         -- The xPRO login email, not dim_user's email from the newest platform
         , lower(mitxpro_users.user_email) as user_email
         , xpro_programs.program_title
+        , xpro_programs.program_readable_id as source_program_readable_id
         , {{ xpro_to_mitxonline_readable_id('xpro_programs.program_readable_id') }} as program_readable_id
         , cast(mitxonline_programs.source_id as bigint) as program_id
         , mitxonline_products.product_id
@@ -148,6 +149,7 @@ with enrollments as (
         , user_mitxonline_id
         , user_email
         , program_title
+        , source_program_readable_id
         , program_readable_id
         , program_id
         , product_id
@@ -173,6 +175,7 @@ select
     , user_mitxonline_id
     , user_email
     , program_title
+    , source_program_readable_id
     , program_readable_id
     , program_id
     , product_id

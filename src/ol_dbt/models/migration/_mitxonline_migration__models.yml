@@ -23,7 +23,8 @@ models:
       Null if the course is not in MITx Online yet.
   - name: course_readable_id
     description: str, course readable ID in MITx Online, formatted as course-v1:{org}+{course
-      code}. The xPRO org becomes PRO, for example course-v1:PRO+LASERx4.
+      code}. The x is removed from the xPRO org, so xPRO becomes PRO and xPRO-SL becomes
+      PRO-SL, for example course-v1:PRO+LASERx4.
     tests:
     - not_null
   - name: course_title
@@ -34,7 +35,8 @@ models:
     description: str, title of the course run
   - name: courseware_id
     description: str, course run readable ID in MITx Online, formatted as course-v1:{org}+{course
-      code}+{run tag}. The xPRO org becomes PRO, for example course-v1:PRO+LASERx4+R23.
+      code}+{run tag}. The x is removed from the xPRO org, so xPRO becomes PRO and
+      xPRO-SL becomes PRO-SL, for example course-v1:PRO+LASERx4+R23.
     tests:
     - not_null
     - unique:
@@ -160,7 +162,8 @@ models:
     - not_null
   - name: courserun_readable_id
     description: str, course run readable ID in MITx Online, formatted as course-v1:{org}+{course
-      code}+{run tag}. The xPRO org becomes PRO, for example course-v1:PRO+LASERx4+R23.
+      code}+{run tag}. The x is removed from the xPRO org, so xPRO becomes PRO and
+      xPRO-SL becomes PRO-SL, for example course-v1:PRO+LASERx4+R23.
     tests:
     - not_null
   - name: courserun_id
@@ -249,7 +252,8 @@ models:
     - not_null
   - name: program_readable_id
     description: str, program readable ID in MITx Online, formatted as program-v1:{org}+{program
-      code}. The xPRO org becomes PRO, for example program-v1:PRO+LASERx.
+      code}. The x is removed from the xPRO org, so xPRO becomes PRO and xPRO-SL becomes
+      PRO-SL, for example program-v1:PRO+LASERx.
     tests:
     - not_null
   - name: program_id
@@ -317,9 +321,14 @@ models:
     description: str, title of the program
     tests:
     - not_null
+  - name: source_program_readable_id
+    description: str, program readable ID in the source, for example program-v1:xPRO+LASERx
+    tests:
+    - not_null
   - name: program_readable_id
     description: str, program readable ID in MITx Online, formatted as program-v1:{org}+{program
-      code}. The xPRO org becomes PRO, for example program-v1:PRO+LASERx.
+      code}. The x is removed from the xPRO org, so xPRO becomes PRO and xPRO-SL becomes
+      PRO-SL, for example program-v1:PRO+LASERx.
     tests:
     - not_null
   - name: program_id
@@ -338,8 +347,9 @@ models:
     description: date, when the order was created in the source
   - name: programrun_readable_id
     description: str, the program run the order was for, formatted as program-v1:{org}+{program
-      code}+{run tag}. The xPRO org becomes PRO, for example program-v1:PRO+LASERx+R23.
-      Null if the order has no program run.
+      code}+{run tag}. The x is removed from the xPRO org, so xPRO becomes PRO and
+      xPRO-SL becomes PRO-SL, for example program-v1:PRO+LASERx+R23. Null if the order
+      has no program run.
   - name: programrun_start_on
     description: str, ISO 8601 timestamp of when the program run starts
   - name: programrun_end_on
@@ -370,14 +380,14 @@ unit_tests:
   description: >
     MITx Online keys xPRO runs under the PRO org. R23 already exists there as
     course-v1:PRO+LASERx4+R23, so it is not listed. R24 is listed with PRO run and
-    course IDs and the MITx Online course ID. An xPRO-SL run keeps its ID.
+    course IDs and the MITx Online course ID. An xPRO-SL run becomes PRO-SL.
   model: mitxonline_migration_course_runs
   given:
   - input: ref('mitxonline_migration_course_enrollments')
     rows:
     - {source: xpro, courserun_readable_id: course-v1:PRO+LASERx4+R23}
     - {source: xpro, courserun_readable_id: course-v1:PRO+LASERx4+R24}
-    - {source: xpro, courserun_readable_id: course-v1:xPRO-SL+LASERx4+R1}
+    - {source: xpro, courserun_readable_id: course-v1:PRO-SL+LASERx4-SL+R1}
   - input: ref('dim_course_run')
     rows:
     - {platform: mitxpro, is_current: true, course_fk: c-xpro, courserun_readable_id: course-v1:xPRO+LASERx4+R23,
@@ -388,7 +398,7 @@ unit_tests:
       courserun_title: R24, courserun_is_live: true, enrollment_start: '2026-01-01T00:00:00Z',
       courserun_start_on: '2026-05-01T00:00:00Z', courserun_end_on: '2026-07-01T00:00:00Z',
       courserun_created_on: '2025-12-01T00:00:00Z'}
-    - {platform: mitxpro, is_current: true, course_fk: c-sl, courserun_readable_id: course-v1:xPRO-SL+LASERx4+R1,
+    - {platform: mitxpro, is_current: true, course_fk: c-sl, courserun_readable_id: course-v1:xPRO-SL+LASERx4-SL+R1,
       courserun_title: SL R1, courserun_is_live: true, enrollment_start: '2026-01-01T00:00:00Z',
       courserun_start_on: '2026-02-01T00:00:00Z', courserun_end_on: '2026-04-01T00:00:00Z',
       courserun_created_on: '2025-12-01T00:00:00Z'}
@@ -397,7 +407,7 @@ unit_tests:
     rows:
     - {course_pk: c-xpro, is_current: true, course_readable_id: course-v1:xPRO+LASERx4,
       course_title: Lasers}
-    - {course_pk: c-sl, is_current: true, course_readable_id: course-v1:xPRO-SL+LASERx4,
+    - {course_pk: c-sl, is_current: true, course_readable_id: course-v1:xPRO-SL+LASERx4-SL,
       course_title: Lasers SL}
     - {course_pk: c-mxo, is_current: true, primary_platform: mitxonline, source_id: 77,
       course_readable_id: course-v1:PRO+LASERx4, course_title: Lasers}
@@ -413,7 +423,7 @@ unit_tests:
     rows:
     - {courseware_id: course-v1:PRO+LASERx4+R24, course_readable_id: course-v1:PRO+LASERx4,
       mitxonline_course_id: 77}
-    - {courseware_id: course-v1:xPRO-SL+LASERx4+R1, course_readable_id: course-v1:xPRO-SL+LASERx4,
+    - {courseware_id: course-v1:PRO-SL+LASERx4-SL+R1, course_readable_id: course-v1:PRO-SL+LASERx4-SL,
       mitxonline_course_id: null}
 
 - name: test_mitxonline_migration_program_enrollments_picks_order_and_status
