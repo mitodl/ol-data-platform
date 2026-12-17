@@ -374,15 +374,14 @@ unit_tests:
   description: >
     MITx Online keys xPRO runs under the PRO org. R23 already exists there as
     course-v1:PRO+LASERx4+R23, so it is not listed. R24 is listed with PRO run and
-    course IDs and the MITx Online course ID. An xPRO-SL run also moves to the PRO
-    org.
+    course IDs and the MITx Online course ID. An xPRO-SL run becomes PRO-SL.
   model: mitxonline_migration_course_runs
   given:
   - input: ref('mitxonline_migration_course_enrollments')
     rows:
     - {source: xpro, courserun_readable_id: course-v1:PRO+LASERx4+R23}
     - {source: xpro, courserun_readable_id: course-v1:PRO+LASERx4+R24}
-    - {source: xpro, courserun_readable_id: course-v1:PRO+LASERx4-SL+R1}
+    - {source: xpro, courserun_readable_id: course-v1:PRO-SL+LASERx4-SL+R1}
   - input: ref('dim_course_run')
     rows:
     - {platform: mitxpro, is_current: true, course_fk: c-xpro, courserun_readable_id: course-v1:xPRO+LASERx4+R23,
@@ -418,7 +417,7 @@ unit_tests:
     rows:
     - {courseware_id: course-v1:PRO+LASERx4+R24, course_readable_id: course-v1:PRO+LASERx4,
       mitxonline_course_id: 77}
-    - {courseware_id: course-v1:PRO+LASERx4-SL+R1, course_readable_id: course-v1:PRO+LASERx4-SL,
+    - {courseware_id: course-v1:PRO-SL+LASERx4-SL+R1, course_readable_id: course-v1:PRO-SL+LASERx4-SL,
       mitxonline_course_id: null}
 
 - name: test_mitxonline_migration_program_enrollments_picks_order_and_status
