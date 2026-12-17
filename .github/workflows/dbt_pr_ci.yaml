@@ -78,7 +78,7 @@ jobs:
       run: uv run ol-dbt unit-test
 
     # dbt unit tests don't cover snapshots, so these run `dbt snapshot` in a project
-    # of one generated raw history snapshot, on a scratch DuckDB file.
+    # of one raw history snapshot, on a scratch DuckDB file.
     - name: Raw history snapshot tests
       run: uv run pytest src/ol_dbt/snapshot_tests
 

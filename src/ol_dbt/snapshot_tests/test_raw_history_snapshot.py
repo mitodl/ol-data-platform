@@ -7,15 +7,15 @@ its JSON text. It can't reproduce Trino's refusal to compare the two, because
 DuckDB casts text when it compares, so it checks the stored column type and the
 versions written. Row 1 holds a newline because DuckDB's own cast of JSON text to
 a list reads the escape as the letter n, so leaving the text unparsed writes a
-version.
+version. DuckDB also accepts a lenient parse, and a parse of a column that is
+already an array, which the production engines don't, so the compiled SQL is
+checked too.
 
 Parsing the whole project takes minutes, so each test builds a project of one
-source and one snapshot. The macros are the repo's, and the snapshot is the block
-`ol-dbt inventory history --write` generated.
+source and one snapshot, with the repo's macros.
 """
 
 import json
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -25,9 +25,19 @@ import pytest
 import yaml
 
 DBT_PROJECT = Path(__file__).resolve().parents[1]
-SNAPSHOT_FILE = DBT_PROJECT / "snapshots/raw_history/mitlearn__app_postgres.sql"
 RAW_TABLE = "raw__mitlearn__app__postgres__profiles_profile"
 SNAPSHOT = f"snapshot_{RAW_TABLE}"
+# As `ol-dbt inventory history --write` generates it, less the settings the
+# inventory may change.
+SNAPSHOT_SQL = f"""
+{{% snapshot {SNAPSHOT} %}}
+{{{{ raw_history_snapshot(
+    '{RAW_TABLE}',
+    unique_key='id',
+    varchar_array_columns=['delivery', 'goals']
+) }}}}
+{{% endsnapshot %}}
+"""
 # Where override_source.sql reads a production raw table on a DuckDB target.
 RAW_RELATION = f"main.glue__ol_warehouse_production_raw__{RAW_TABLE}"
 
@@ -47,12 +57,6 @@ class Project:
     def __init__(self, root: Path) -> None:
         self.root = root
         self.database = root / "history.duckdb"
-        block = re.search(
-            rf"{{% snapshot {SNAPSHOT} %}}.*?{{% endsnapshot %}}",
-            SNAPSHOT_FILE.read_text(),
-            re.DOTALL,
-        )
-        assert block, f"{SNAPSHOT_FILE} has no {SNAPSHOT}"
         self._write(
             "dbt_project.yml",
             {
@@ -91,7 +95,7 @@ class Project:
         )
         snapshots = root / "snapshots"
         snapshots.mkdir()
-        (snapshots / "raw_history.sql").write_text(block.group())
+        (snapshots / "raw_history.sql").write_text(SNAPSHOT_SQL)
 
     def _write(self, name: str, content: dict[str, object]) -> None:
         path = self.root / name
@@ -125,6 +129,12 @@ class Project:
             text=True,
             check=False,
         )
+
+    def selected_columns(self) -> str:
+        """Return the select list the last run compiled the snapshot to."""
+        compiled = self.root / "target/compiled/open_learning/snapshots/raw_history.sql"
+        sql = (compiled / f"{SNAPSHOT}.sql").read_text()
+        return sql[sql.rindex("select ") :].split("from")[0].strip()
 
     def history(self) -> list[tuple[object, ...]]:
         """Return each stored version, oldest first within an id."""
@@ -167,6 +177,10 @@ def project(tmp_path: Path) -> Project:
     return project
 
 
+def test_a_column_that_is_already_an_array_is_not_parsed(project: Project) -> None:
+    assert project.selected_columns() == 'select "id", "goals", "delivery"'
+
+
 def test_only_a_changed_row_gets_a_version_across_the_loader_change(
     project: Project,
 ) -> None:
@@ -192,6 +206,11 @@ def test_a_history_first_written_from_dlt_stores_arrays(tmp_path: Path) -> None:
 
     types = project.column_types()
     assert (types["goals"], types["delivery"]) == ("VARCHAR[]", "VARCHAR[]")
+    # The strict parse, which raises on malformed text on every engine.
+    assert project.selected_columns() == (
+        'select "id", cast(cast("goals" as json) as varchar[]) as "goals", '
+        'cast(cast("delivery" as json) as varchar[]) as "delivery"'
+    )
 
 
 def test_text_that_is_not_a_json_array_fails_and_writes_nothing(
