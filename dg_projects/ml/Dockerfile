@@ -29,6 +29,8 @@ COPY dg_projects/ml dg_projects/ml
 
 # Install dependencies from the ml project. ads-optimizer is private: GIT_CONFIG_* sends
 # its https URL over ssh, which uses the build's forwarded SSH agent, so no layer keeps a key.
+# Concourse forwards odlbot's key (BUILDKIT_SSH in ol-infrastructure's dagster
+# pipeline.py); docker compose forwards yours.
 WORKDIR /app/dg_projects/ml
 RUN --mount=type=ssh \
     --mount=type=cache,target=/root/.cache/uv \

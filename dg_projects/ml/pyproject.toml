@@ -32,8 +32,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# A private repo: only the ml image build installs it, over an SSH mount. pytest CI
-# and the ol-llm evaluation and prompt-promotion workflows sync without it.
+# A private repo. The ml image build installs it over an SSH mount, and loading the ml
+# location outside Docker needs `uv sync --extra google-ads`. pytest CI and the ol-llm
+# evaluation and prompt-promotion workflows sync without it.
 google-ads = ["ads-optimizer"]
 
 [project.entry-points]
