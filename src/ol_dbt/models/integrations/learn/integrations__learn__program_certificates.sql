@@ -67,7 +67,7 @@ with certificates as (
 
 select
     {{ generate_hash_id('certificates.user_email'
-        , 'certificates.program_title') 
+        || 'certificates.program_title')
     }} as record_hash
     , certificates.program_title
     , certificates.user_full_name
@@ -108,7 +108,7 @@ union
 
 select
     {{ generate_hash_id('mitxonline__program_certificates.user_email'
-        , 'mitxonline__program_certificates.program_title') 
+        || 'mitxonline__program_certificates.program_title') 
     }} as record_hash
     , mitxonline__program_certificates.program_title
     , mitxonline__program_certificates.user_full_name
