@@ -24,10 +24,12 @@ class FakeResponse:
         json_data: Any = None,
         content: bytes = b"",
         status_code: int = 200,
+        url: str = "",
     ) -> None:
         self._json = json_data
         self.content = content
         self.status_code = status_code
+        self.url = url
 
     def json(self) -> Any:
         return self._json

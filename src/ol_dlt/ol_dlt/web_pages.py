@@ -47,6 +47,10 @@ def build_section(name: str, heading: str | None, element: Tag) -> Section:
     return Section(name=name, heading=heading, html=element.decode_contents().strip())
 
 
+def _is_on(site: str, url: str) -> bool:
+    return urlsplit(url)[:2] == urlsplit(site)[:2]
+
+
 def fetch_page_sections(
     urls: Iterable[str],
     parse: Callable[[BeautifulSoup], list[Section]],
@@ -57,8 +61,9 @@ def fetch_page_sections(
     """Return each page's sections as a JSON array in page order, keyed by URL.
 
     A URL on another site (a partner's, say) is not requested, so a catalog can't
-    point this at an arbitrary host. A page that is gone, or has no known section,
-    is left out. Both are logged. Any other failed request raises.
+    point this at an arbitrary host. A page that is gone, redirects to another site
+    or has no known section is left out. All of these are logged. Any other failed
+    request raises.
 
     Raises if too few of the pages requested have every ``expected`` section, which
     is how a site redesign shows up. That compares pages within one load, so it also
@@ -73,7 +78,7 @@ def fetch_page_sections(
     requested = complete = 0
     pages: dict[str, str] = {}
     for url in urls:
-        if urlsplit(url)[:2] != urlsplit(site)[:2]:
+        if not _is_on(site, url):
             logger.warning("Page is not on %s, left out: %s", site, url)
             continue
         requested += 1
@@ -84,6 +89,9 @@ def fetch_page_sections(
             if error.response.status_code != _HTTP_NOT_FOUND:
                 raise
             logger.warning("Page not found, left out: %s", url)
+            continue
+        if not _is_on(site, resp.url):
+            logger.warning("Page redirects to %s, left out: %s", resp.url, url)
             continue
         sections = parse(BeautifulSoup(resp.content, "html.parser"))
         if not sections:

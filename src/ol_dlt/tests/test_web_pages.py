@@ -9,6 +9,10 @@ from requests import HTTPError, Response
 from ol_dlt import web_pages
 
 _SITE = "https://site"
+_REDIRECTS = {
+    f"{_SITE}/moved": f"{_SITE}/new",
+    f"{_SITE}/sold": "https://partner/sold",
+}
 
 
 def _parse(page: BeautifulSoup) -> list[web_pages.Section]:
@@ -36,6 +40,7 @@ def _serve(monkeypatch: pytest.MonkeyPatch, pages: dict[str, tuple[int, str]]) -
     def _get(url: str, **_kwargs: object) -> Response:
         response = Response()
         response.status_code, body = pages[url]
+        response.url = _REDIRECTS.get(url, url)
         response._content = body.encode()  # noqa: SLF001
         response.raise_for_status()
         return response
@@ -68,6 +73,16 @@ def test_pages_gone_or_on_another_site_are_left_out(
     assert json.loads(pages[good[0]]) == [
         {"name": "main", "heading": None, "html": "Días"}
     ]
+
+
+def test_a_page_that_redirects_to_another_site_is_left_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    kept = [*(f"{_SITE}/{number}" for number in range(4)), f"{_SITE}/moved"]
+    sold = f"{_SITE}/sold"
+    _serve(monkeypatch, dict.fromkeys([*kept, sold], (200, "<main>Text</main>")))
+
+    assert list(_fetch([*kept, sold])) == kept
 
 
 @pytest.mark.parametrize(
