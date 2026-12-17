@@ -159,7 +159,9 @@ def test_repack_roots_the_archive_where_a_studio_export_is(tmp_path: Path) -> No
 
     with tarfile.open(repacked) as tar:
         names = tar.getnames()
-        assert tar.extractfile("course/static/notes.pdf").read() == b"%PDF"  # type: ignore[union-attr]
+        notes = tar.extractfile("course/static/notes.pdf")
+        assert notes is not None
+        assert notes.read() == b"%PDF"
     assert names[0] == "course"
     assert set(names[1:]) == {f"course/{name}" for name in OLX}
 

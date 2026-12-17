@@ -135,7 +135,7 @@ def _build_graph(
     """Build a structured list of dashboard → chart → dataset → model dicts."""
     result = []
     for dash in dashboards:
-        charts_out = []
+        charts_out: list[dict[str, Any]] = []
         for chart_uuid in sorted(dash.chart_uuids):
             chart = index.charts.get(chart_uuid)
             if chart is None:

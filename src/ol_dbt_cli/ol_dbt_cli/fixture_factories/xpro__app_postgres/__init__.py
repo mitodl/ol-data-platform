@@ -150,7 +150,8 @@ class CourseTopic(CourseTopicBase):
 
 @fg.table(ImageBase.raw_table, default_count=8)
 class Image(ImageBase):
-    class Params:
+    # factory_boy's metaclass pops Params, so it never overrides the base class's.
+    class Params:  # ty: ignore[incompatible-attribute-override]
         collection = COLLECTION
 
     title = factory.Sequence(lambda n: f"Generated image {n}")
@@ -187,7 +188,8 @@ class Course(CourseBase):
 
 
 class CourseRun(CourseRunBase):
-    class Params:
+    # factory_boy's metaclass pops Params, so it never overrides the base class's.
+    class Params:  # ty: ignore[incompatible-attribute-override]
         # An open run ends in 2099. A closed one started in 2024 and ended
         # 30 to 90 days later.
         is_open = True
@@ -225,7 +227,8 @@ class CourseRun(CourseRunBase):
 
 
 class Product(ProductBase):
-    class Params:
+    # factory_boy's metaclass pops Params, so it never overrides the base class's.
+    class Params:  # ty: ignore[incompatible-attribute-override]
         # The course run or program row the product sells.
         target = None
 
@@ -239,7 +242,8 @@ class Product(ProductBase):
 
 
 class ProductVersion(ProductVersionBase):
-    class Params:
+    # factory_boy's metaclass pops Params, so it never overrides the base class's.
+    class Params:  # ty: ignore[incompatible-attribute-override]
         # The readable id and title of what the product sells, and how many
         # days after the product this version was made.
         readable_id = None
@@ -260,7 +264,8 @@ class ProductVersion(ProductVersionBase):
 
 
 class Page(PageBase):
-    class Params:
+    # factory_boy's metaclass pops Params, so it never overrides the base class's.
+    class Params:  # ty: ignore[incompatible-attribute-override]
         locale = LOCALE
 
     draft_title = factory.LazyAttribute(lambda row: row.title)
@@ -330,7 +335,8 @@ class ProgramPage(ProgramPageBase):
 
 
 class CertificatePage(CertificatePageBase):
-    class Params:
+    # factory_boy's metaclass pops Params, so it never overrides the base class's.
+    class Params:  # ty: ignore[incompatible-attribute-override]
         # The title of the course or program page the certificate is a child of.
         product_title = None
 

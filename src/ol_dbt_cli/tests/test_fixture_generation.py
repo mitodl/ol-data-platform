@@ -154,9 +154,25 @@ def demo(monkeypatch: pytest.MonkeyPatch) -> UnitFactories:
     return factories
 
 
+class _Stub:
+    """A factory package that generates exactly the rows it was given."""
+
+    SEED = 1
+
+    def __init__(self, generated: dict[str, list[dict[str, Any]]]) -> None:
+        self.generated = generated
+
+    def generate(
+        self,
+        hand_written: Mapping[str, list[dict[str, Any]]],  # noqa: ARG002
+        scale: float,  # noqa: ARG002
+    ) -> dict[str, list[dict[str, Any]]]:
+        return self.generated
+
+
 def _stub(generated: dict[str, list[dict[str, Any]]]) -> UnitFactories:
     """Return a factory package that generates exactly ``generated``."""
-    return SimpleNamespace(SEED=1, generate=lambda hand_written, scale: generated)
+    return _Stub(generated)
 
 
 def _digest(rows: dict[str, list[dict[str, Any]]]) -> str:

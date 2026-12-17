@@ -10,7 +10,7 @@ the instigator at all.
 import importlib
 import os
 import sys
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -137,7 +137,7 @@ def test_every_registered_instigator_is_declared():
 
 
 @contextmanager
-def _repository_for(environment: str) -> Iterator[Any]:
+def _repository_for(environment: str) -> Generator[Any, None, None]:
     """Build the code location as the gRPC server would under ``environment``.
 
     ``DAGSTER_ENV`` is resolved once, at import of
