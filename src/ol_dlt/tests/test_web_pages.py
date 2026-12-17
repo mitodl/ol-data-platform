@@ -4,15 +4,11 @@ import json
 
 import pytest
 from bs4 import BeautifulSoup
-from requests import HTTPError, Response
+from requests import HTTPError, Request, Response, TooManyRedirects
 
 from ol_dlt import web_pages
 
 _SITE = "https://site"
-_REDIRECTS = {
-    f"{_SITE}/moved": f"{_SITE}/new",
-    f"{_SITE}/sold": "https://partner/sold",
-}
 
 
 def _parse(page: BeautifulSoup) -> list[web_pages.Section]:
@@ -35,13 +31,18 @@ def test_build_section_drops_elements_without_text() -> None:
 
 
 def _serve(monkeypatch: pytest.MonkeyPatch, pages: dict[str, tuple[int, str]]) -> None:
-    """Answer as dlt's session does, which raises for an error status itself."""
+    """Answer as dlt's session does, which raises for an error status itself.
 
-    def _get(url: str, **_kwargs: object) -> Response:
+    The body of a 302 is the URL it redirects to.
+    """
+
+    def _get(url: str, *, allow_redirects: bool, **_kwargs: object) -> Response:
+        assert not allow_redirects
         response = Response()
         response.status_code, body = pages[url]
-        response.url = _REDIRECTS.get(url, url)
         response._content = body.encode()  # noqa: SLF001
+        if response.status_code == 302:  # noqa: PLR2004
+            monkeypatch.setattr(response, "_next", Request("GET", body).prepare())
         response.raise_for_status()
         return response
 
@@ -78,15 +79,32 @@ def test_pages_gone_or_on_another_site_are_left_out(
 def test_a_page_that_redirects_to_another_site_is_left_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    kept = [*(f"{_SITE}/{number}" for number in range(4)), f"{_SITE}/moved"]
-    sold = f"{_SITE}/sold"
-    _serve(monkeypatch, dict.fromkeys([*kept, sold], (200, "<main>Text</main>")))
+    good = [f"{_SITE}/{number}" for number in range(4)]
+    moved, sold = f"{_SITE}/moved", f"{_SITE}/sold"
+    # The partner's page has no answer, so requesting it would be a KeyError
+    _serve(
+        monkeypatch,
+        {
+            **dict.fromkeys(good, (200, "<main>Text</main>")),
+            moved: (302, f"{_SITE}/1"),
+            sold: (302, "https://partner/sold"),
+        },
+    )
 
-    assert list(_fetch([*kept, sold])) == kept
+    assert list(_fetch([*good, moved, sold])) == [*good, moved]
+
+
+def test_a_redirect_loop_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    _serve(monkeypatch, {f"{_SITE}/a": (302, f"{_SITE}/a")})
+
+    with pytest.raises(TooManyRedirects, match="https://site/a"):
+        _fetch([f"{_SITE}/a"])
 
 
 @pytest.mark.parametrize(
-    "lost", [(404, ""), (200, "<div>Redesigned</div>")], ids=["gone", "redesigned"]
+    "lost",
+    [(404, ""), (200, "<div>Redesigned</div>"), (200, "<main><p> </p></main>")],
+    ids=["gone", "redesigned", "emptied"],
 )
 def test_too_few_complete_pages_raises(
     monkeypatch: pytest.MonkeyPatch, lost: tuple[int, str]

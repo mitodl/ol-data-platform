@@ -11,8 +11,8 @@ strategies:
 loader: dlt
 table_prefix: raw__mitpe__web__
 # Each load fetches the page of every course in the feed, so a page missing from a
-# load is gone, has none of the sections the source knows, or its course has left
-# the feed.
+# load is gone, has moved to another site, has none of the sections the source
+# knows, or its course has left the feed.
 history:
   absence: deleted
 dlt:

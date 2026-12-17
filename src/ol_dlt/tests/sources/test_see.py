@@ -58,7 +58,7 @@ def _fake_post(_url: str, **_kwargs: Any) -> FakeResponse:
 
 def _fake_get(url: str, **_kwargs: Any) -> FakeResponse:
     if url == COURSES[0]["URL"]:
-        return FakeResponse(content=_COURSE_PAGE, url=url)
+        return FakeResponse(content=_COURSE_PAGE)
     return FakeResponse(json_data=_RESPONSES[url])
 
 

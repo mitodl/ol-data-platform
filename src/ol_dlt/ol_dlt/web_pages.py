@@ -18,7 +18,9 @@ from dlt.sources.helpers import requests
 logger = logging.getLogger(__name__)
 
 _HTTP_NOT_FOUND = 404
-# Share of the pages requested that must come back with every expected section.
+_MAX_REDIRECTS = 5
+# Share of the pages requested that must come back with text in every expected
+# section.
 _COMPLETE_PAGES_FLOOR = 0.8
 # Elements with no text of their own, and an editor's inlined images, which have
 # made one Sloan section 640 KB.
@@ -51,6 +53,30 @@ def _is_on(site: str, url: str) -> bool:
     return urlsplit(url)[:2] == urlsplit(site)[:2]
 
 
+def _get(url: str, site: str) -> requests.Response | None:
+    """Return the page at ``url``, or None if it redirects to another site.
+
+    Each redirect is checked before it is followed, so the other site is never
+    requested and an error there can't fail the load.
+    """
+    hop = url
+    for _ in range(_MAX_REDIRECTS + 1):
+        resp = requests.get(hop, timeout=60, allow_redirects=False)
+        if resp.next is None:
+            return resp
+        hop = str(resp.next.url)
+        if not _is_on(site, hop):
+            logger.warning("Page redirects to %s, left out: %s", hop, url)
+            return None
+    msg = f"More than {_MAX_REDIRECTS} redirects from {url}"
+    raise requests.TooManyRedirects(msg)
+
+
+def _has_text(section: Section) -> bool:
+    html = BeautifulSoup(section["html"], "html.parser")
+    return bool(html.get_text(strip=True))
+
+
 def fetch_page_sections(
     urls: Iterable[str],
     parse: Callable[[BeautifulSoup], list[Section]],
@@ -60,15 +86,15 @@ def fetch_page_sections(
 ) -> dict[str, str]:
     """Return each page's sections as a JSON array in page order, keyed by URL.
 
-    A URL on another site (a partner's, say) is not requested, so a catalog can't
-    point this at an arbitrary host. A page that is gone, redirects to another site
-    or has no known section is left out. All of these are logged. Any other failed
-    request raises.
+    A URL on another site (a partner's, say) is not requested, nor is a redirect to
+    one, so a catalog can't point this at an arbitrary host. Those pages are left
+    out, as is one that is gone or has no known section. All of these are logged.
+    Any other failed request raises.
 
-    Raises if too few of the pages requested have every ``expected`` section, which
-    is how a site redesign shows up. That compares pages within one load, so it also
-    holds on a table's first. Callers still pass the number of pages to
-    ``config.guard_against_replace_truncation``, for a catalog cut short.
+    Raises if too few of the pages requested have text in every ``expected``
+    section, which is how a site redesign shows up. That compares pages within one
+    load, so it also holds on a table's first. Callers still pass the number of
+    pages to ``config.guard_against_replace_truncation``, for a catalog cut short.
 
     :param urls: Absolute page URLs, fetched one at a time.
     :param parse: Returns a parsed page's sections.
@@ -83,25 +109,26 @@ def fetch_page_sections(
             continue
         requested += 1
         try:
-            resp = requests.get(url, timeout=60)
+            resp = _get(url, site)
         except requests.HTTPError as error:
             # dlt's session raises for an error status itself
             if error.response.status_code != _HTTP_NOT_FOUND:
                 raise
             logger.warning("Page not found, left out: %s", url)
             continue
-        if not _is_on(site, resp.url):
-            logger.warning("Page redirects to %s, left out: %s", resp.url, url)
+        if resp is None:
             continue
         sections = parse(BeautifulSoup(resp.content, "html.parser"))
         if not sections:
             logger.warning("No known sections on the page, left out: %s", url)
             continue
-        complete += expected <= {section["name"] for section in sections}
+        complete += expected <= {
+            section["name"] for section in sections if _has_text(section)
+        }
         pages[url] = json.dumps(sections, ensure_ascii=False)
     if not requested or complete < requested * _COMPLETE_PAGES_FLOOR:
         msg = (
-            f"{site}: {complete} of {requested} pages have the sections "
+            f"{site}: {complete} of {requested} pages have text in the sections "
             f"{sorted(expected)} -- refusing to replace the table, since the site's "
             "markup has probably changed."
         )

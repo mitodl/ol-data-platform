@@ -69,7 +69,7 @@ def _fake_get(
     url: str, *, params: dict[str, int] | None = None, **_kwargs: object
 ) -> FakeResponse:
     if params is None:
-        return FakeResponse(content=_COURSE_PAGE, url=url)
+        return FakeResponse(content=_COURSE_PAGE)
     if url.endswith("/feeds/news/"):
         return FakeResponse(json_data=_NEWS if params["page"] == 0 else [])
     if url.endswith("/feeds/events/"):
