@@ -112,9 +112,9 @@ with mitxonline_products as (
 )
 
 {% if is_incremental() %}
--- Track price changes with SCD Type 2
+-- Track price and course run or program link changes with SCD Type 2
 , unchanged_keys as (
-    {{ scd2_unchanged_keys('incoming', this, ['source_product_id', 'platform'], ['product_price']) }}
+    {{ scd2_unchanged_keys('incoming', this, ['source_product_id', 'platform'], ['product_price', 'courserun_fk', 'program_fk']) }}
 )
 
 , final as (
