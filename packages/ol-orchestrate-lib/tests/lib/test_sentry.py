@@ -16,6 +16,10 @@ from sentry_sdk.transport import Transport
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
+# Not written inside a test: events carry the source lines around each frame, so
+# a literal there would reach the event with local variables off too.
+LEARNER_EMAIL = "learner@example.com"
+
 
 class RecordingTransport(Transport):
     """Stands in for the Sentry HTTP transport and keeps every event."""
@@ -128,6 +132,35 @@ def test_init_sentry_retags_when_a_different_location_initializes(
 
     event = recorded_events.events()[-1]
     assert event["tags"]["dagster_code_location"] == "second_location"
+
+
+def test_init_sentry_keeps_local_variables_out_of_events(
+    recorded_events: RecordingTransport,
+) -> None:
+    """A failing load's frames hold the rows being loaded, learner data included.
+
+    The SDK's scrubber goes by variable name, so a row in ``rows`` passes it.
+    """
+    # The fixture's client has the SDK's defaults. Build the deployed one, then
+    # point it at the recording transport.
+    assert sentry_lib.init_sentry("some_location") is True
+    sentry_sdk.get_client().transport = recorded_events
+
+    def load(rows: list[str]) -> None:
+        message = f"refused {len(rows)} row(s)"
+        raise ValueError(message)
+
+    @asset
+    def refused_load() -> None:
+        load([LEARNER_EMAIL])
+
+    event = _only_event_for(refused_load, recorded_events)
+
+    (exception,) = event["exception"]["values"]
+    frames = exception["stacktrace"]["frames"]
+    assert frames[-1]["function"] == "load"
+    assert [frame["function"] for frame in frames if "vars" in frame] == []
+    assert LEARNER_EMAIL not in str(event)
 
 
 # ── capture_exception_to_sentry ───────────────────────────────────────────────
