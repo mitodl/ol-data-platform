@@ -39,11 +39,7 @@ RUN --mount=type=ssh \
     uv sync --locked --no-install-project --no-dev --no-editable --extra google-ads
 
 # Sync the project itself
-RUN --mount=type=ssh \
-    --mount=type=cache,target=/root/.cache/uv \
-    GIT_CONFIG_COUNT=1 \
-    GIT_CONFIG_KEY_0=url.git@github.com:mitodl/ads-optimizer.insteadOf \
-    GIT_CONFIG_VALUE_0=https://github.com/mitodl/ads-optimizer \
+RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-editable --extra google-ads
 
 # tiktoken downloads an encoding on first use. The embedding assets count chunk and
