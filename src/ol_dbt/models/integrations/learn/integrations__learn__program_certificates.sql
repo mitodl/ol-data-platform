@@ -121,7 +121,7 @@ select
     , mitxonline__users.user_first_name
     , mitxonline__users.user_last_name
     , mitxonline__users.user_gender
-    , mitxonline__users.user_birth_year as user_year_of_birth
+    , cast(mitxonline__users.user_birth_year as varchar) as user_year_of_birth
     , mitxonline__users.user_address_country as user_country
     , mitxonline__users.user_address_state as user_address_state_or_territory
     , null as user_address_city
