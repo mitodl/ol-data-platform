@@ -26,9 +26,7 @@ with courses as (
         , {{ html_to_markdown_lines(
             html_spans_removed(
                 'course_overview_html'
-                , "<section\\s+class=\"access-on-edx\">"
-                , "</section\\s*>"
-                , "</section>"
+                , [["<section\\s+class=\"access-on-edx\">", "</section\\s*>", "</section>"]]
             )
         ) }} as overview_lines
     from {{ ref('stg__oll__api__courses') }}
