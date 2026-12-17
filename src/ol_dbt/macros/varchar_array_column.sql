@@ -15,12 +15,18 @@
     {%- set text_columns = [] -%}
     {%- if execute and model.resource_type != 'unit_test' -%}
         {%- for column in adapter.get_columns_in_relation(relation) if column.name | lower == column_name | lower -%}
-            {%- set data_type = column.data_type | lower -%}
-            {%- if not (data_type.startswith('array') or data_type.endswith('[]')) -%}
+            {%- if not is_array_data_type(column.data_type) -%}
                 {%- do text_columns.append(column.name) -%}
             {%- endif -%}
         {%- endfor -%}
     {%- endif -%}
     {%- set array_expr = json_extract_varchar_array(column_name, "'$'") if text_columns else column_name -%}
     {{ null_if_empty_array(array_expr) }}
+{% endmacro %}
+
+
+{#- Whether a column type is an array: `array(...)` on Trino, `array<...>` on StarRocks, `...[]` on DuckDB. -#}
+{% macro is_array_data_type(data_type) %}
+    {%- set lowered = data_type | lower -%}
+    {{ return(lowered.startswith('array') or lowered.endswith('[]')) }}
 {% endmacro %}

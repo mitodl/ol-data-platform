@@ -6,6 +6,7 @@ cutover, and nothing should materialize downstream of these tables.
 """
 
 import json
+from typing import Any
 
 import yaml
 from dagster import (
@@ -17,7 +18,7 @@ from dagster import (
     job,
     op,
 )
-from dagster_dbt import DbtCliResource
+from dagster_dbt import DbtCliInvocation, DbtCliResource
 from pydantic import Field
 
 from lakehouse.assets.lakehouse.dbt import DBT_REPO_DIR, dbt_project
@@ -29,10 +30,13 @@ from lakehouse.lib.parallel_build import (
     PARTIAL_DELETE_TAG,
     PARTIAL_DELETE_UNKNOWN,
     create_profile_schema_sql,
+    merge_retry_results,
     missing_seeded_tables,
+    node_loss_retry,
     parallel_build_vars,
     partial_delete_models,
     partial_delete_tag,
+    selection_args,
     summarize_run_results,
     uncleared_partial_deletes,
 )
@@ -108,6 +112,49 @@ def _tables_in(
     return {next(iter(row.values())) for row in rows}
 
 
+def _retry_node_loss(  # noqa: PLR0913
+    context: OpExecutionContext,
+    dbt: DbtCliResource,
+    starrocks: StarRocksResource,
+    build_args: list[str],
+    run_results: dict[str, Any],
+    manifest_nodes: dict[str, dict[str, Any]],
+) -> tuple[dict[str, Any], DbtCliInvocation] | None:
+    """Build once more what failed on losing a StarRocks node (node_loss_retry).
+
+    Only once: a CN lost again in the retry is not a passing disruption.
+
+    :returns: the build's run_results with the retry's merged in, and the retry's
+        invocation; None when nothing failed on losing a node.
+    """
+    select, exclude = node_loss_retry(run_results, manifest_nodes)
+    if not select:
+        return None
+    context.log.warning(
+        "Building again what failed on losing a StarRocks node: %s; excluding: %s",
+        " ".join(select),
+        " ".join(exclude) or "nothing",
+    )
+    with starrocks_credentials(starrocks):
+        invocation = dbt.cli(
+            ["build", *selection_args(select, exclude), *build_args],
+            raise_on_error=False,
+        )
+    invocation.wait()
+    retry_results_path = invocation.target_path / "run_results.json"
+    if not retry_results_path.exists():
+        raise Failure(
+            description=(
+                "dbt exited before writing the retry's run_results.json; "
+                "see the step log."
+            )
+        )
+    merged = merge_retry_results(
+        run_results, json.loads(retry_results_path.read_text())
+    )
+    return merged, invocation
+
+
 @op(
     description=(
         "Build the dbt project on StarRocks into ol_warehouse_production_starrocks_* "
@@ -177,11 +224,9 @@ def build_starrocks_parallel_warehouse(
         target=PARALLEL_TARGET,
     )
     _tag_run(context, PARTIAL_DELETE_UNKNOWN)
+    build_args = [*SKIP_UNIT_TESTS_ARGS, *parallel_build_vars(allow_deletes)]
     with starrocks_credentials(starrocks):
-        invocation = dbt.cli(
-            ["build", *SKIP_UNIT_TESTS_ARGS, *parallel_build_vars(allow_deletes)],
-            raise_on_error=False,
-        )
+        invocation = dbt.cli(["build", *build_args], raise_on_error=False)
     invocation.wait()
 
     run_results_path = invocation.target_path / "run_results.json"
@@ -192,13 +237,15 @@ def build_starrocks_parallel_warehouse(
     run_results = json.loads(run_results_path.read_text())
     manifest_path = invocation.target_path / "manifest.json"
     if manifest_path.exists():
+        manifest_nodes = json.loads(manifest_path.read_text())["nodes"]
+        retry = _retry_node_loss(
+            context, dbt, starrocks, build_args, run_results, manifest_nodes
+        )
+        if retry is not None:
+            run_results, invocation = retry
         _tag_run(
             context,
-            partial_delete_tag(
-                partial_delete_models(
-                    run_results, json.loads(manifest_path.read_text())["nodes"]
-                )
-            ),
+            partial_delete_tag(partial_delete_models(run_results, manifest_nodes)),
         )
     counts, failed = summarize_run_results(run_results)
     context.log.info("Parallel build results by status: %s", dict(counts))

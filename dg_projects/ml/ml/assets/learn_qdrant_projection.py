@@ -44,6 +44,7 @@ from ml.assets.learn_embeddings import (
     _TABLE_METADATA,
     CONTENT_FILE_CHUNKS_KEY,
     CONTENT_FILE_PARTITIONS,
+    CONTENT_FILE_PAYLOAD_KEY,
     CONTENT_FILE_VECTORS_KEY,
     LAYER,
     TOPIC_CHUNKS_KEY,
@@ -336,7 +337,9 @@ def _previous(rows: pl.DataFrame | None) -> pl.DataFrame:
 @asset(
     key=CONTENT_FILE_PROJECTION_KEY,
     partitions_def=CONTENT_FILE_PARTITIONS,
-    deps=[CONTENT_FILE_VECTORS_KEY],
+    # The payload version moves when only what the points carry changes (a file
+    # or run renamed), so the run is projected again without being chunked.
+    deps=[CONTENT_FILE_VECTORS_KEY, CONTENT_FILE_PAYLOAD_KEY],
     group_name=GROUP_NAME,
     io_manager_key="learn_embeddings_io_manager",
     metadata=_PARTITIONED_METADATA,
@@ -407,25 +410,21 @@ def content_file_qdrant_projection(
         LAYER, CONTENT_FILE_CHUNKS_KEY.path[-1], CHUNK_SCHEMA.names(), **in_partition
     ).filter(pl.col("doc_key").is_in(list(by_key)))
     mapper = ContentFilePointMapper()
-    # A file whose extraction failed has no text and no checksum, and its chunks
-    # are those carried from its last text (carried_chunks). Learn keeps that
-    # file's ContentFile, so its points keep the checksum of that text.
-    carried_checksums = dict(
-        chunks.filter(
-            pl.col("doc_key").is_in(
-                [key for key, document in by_key.items() if document.text is None]
-            )
-        )
-        .select("doc_key", "text_checksum")
-        .unique("doc_key")
-        .iter_rows()
+    # A point carries the checksum of the text its chunk came from, which is the
+    # file's own checksum (the MD5 of its content) unless the file's text is not
+    # the one chunked: its extraction failed, so its chunks are carried from its
+    # last text and Learn keeps that ContentFile; or its text changed with a
+    # payload field, so the payload version moved and the run is projected
+    # before its vectors are rebuilt.
+    chunked_checksums = dict(
+        chunks.select("doc_key", "text_checksum").unique("doc_key").iter_rows()
     )
 
     def payload(chunk: ChunkRow) -> dict[str, Any]:
-        fields = mapper.payload(by_key[chunk.doc_key], chunk)
-        if chunk.doc_key in carried_checksums:
-            fields["checksum"] = carried_checksums[chunk.doc_key]
-        return fields
+        return {
+            **mapper.payload(by_key[chunk.doc_key], chunk),
+            "checksum": chunked_checksums[chunk.doc_key],
+        }
 
     rows, metadata, check = project(
         context,

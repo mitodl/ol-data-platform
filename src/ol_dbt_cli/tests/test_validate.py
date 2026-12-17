@@ -1065,8 +1065,21 @@ class TestChangedOnlyWithNoChangedModel:
             monkeypatch.setattr(validate_module, helper, lambda *_args, **_kwargs: [])
         return tmp_path
 
-    def _validate(self, repo: Path, **kwargs: str) -> None:
-        validate_module.validate(dbt_dir_path=str(repo / "src" / "ol_dbt"), changed_only=True, **kwargs)
+    def _validate(
+        self,
+        repo: Path,
+        *,
+        output_format: str = "text",
+        skip_checks: str | None = None,
+        only_checks: str | None = None,
+    ) -> None:
+        validate_module.validate(
+            dbt_dir_path=str(repo / "src" / "ol_dbt"),
+            changed_only=True,
+            output_format=output_format,
+            skip_checks=skip_checks,
+            only_checks=only_checks,
+        )
 
     def test_metrics_only_diff_runs_the_metric_registry(self, repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
         (repo / "metrics").mkdir()

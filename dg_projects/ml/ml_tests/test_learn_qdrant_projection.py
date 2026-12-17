@@ -11,10 +11,26 @@ from typing import Any
 
 import polars as pl
 import pytest
-from dagster import AssetCheckSeverity, materialize
+from dagster import (
+    AssetCheckSeverity,
+    AssetKey,
+    AssetMaterialization,
+    AssetObservation,
+    AssetSelection,
+    Definitions,
+    evaluate_automation_conditions,
+    materialize,
+)
+from dagster._core.definitions.data_version import DATA_VERSION_TAG
 from ml.assets import learn_qdrant_projection as projection
 from ml.assets.learn_embeddings import (
     CONTENT_FILE_CHUNKS_KEY,
+    CONTENT_FILE_PAYLOAD_KEY,
+    CONTENT_FILE_TEXT_KEY,
+    CONTENT_FILE_VECTORS_KEY,
+    content_file_embedding_chunks,
+    content_file_embedding_vectors,
+    learn_content_file_text,
     topic_embedding_chunks,
     topic_embedding_vectors,
 )
@@ -195,6 +211,80 @@ def recorded(tables: dict[str, pl.DataFrame]) -> set[str]:
     return set(tables[CONTENT_FILE_PROJECTION_KEY.path[-1]]["point_id"].to_list())
 
 
+def test_the_content_file_projection_follows_the_payload_version():
+    """A payload-only change re-projects a run; the chunks don't depend on it."""
+    projection_deps = content_file_qdrant_projection.asset_deps[
+        CONTENT_FILE_PROJECTION_KEY
+    ]
+    chunk_deps = content_file_embedding_chunks.asset_deps[CONTENT_FILE_CHUNKS_KEY]
+
+    assert CONTENT_FILE_PAYLOAD_KEY in projection_deps
+    assert CONTENT_FILE_PAYLOAD_KEY not in chunk_deps
+
+
+def test_a_payload_only_change_requests_the_projection_and_not_the_chunks():
+    """The automation conditions as deployed: a moved payload version asks for the
+    projection of that run alone, and an unchanged re-observation asks for nothing.
+    """
+    dagster_instance = instance()
+    defs = Definitions(
+        assets=[
+            learn_content_file_text,
+            content_file_embedding_chunks,
+            content_file_embedding_vectors,
+            content_file_qdrant_projection,
+        ],
+        resources={
+            "learn_embeddings_io_manager": Warehouse({}),
+            "embeddings": fake_embeddings(),
+            "learn_vectors": LearnVectorsResource(),
+            "platform_qdrant": platform_qdrant(),
+        },
+    )
+    targets = (CONTENT_FILE_CHUNKS_KEY, CONTENT_FILE_PROJECTION_KEY)
+
+    def observe(text_version: str, payload_version: str) -> None:
+        for key, version in (
+            (CONTENT_FILE_TEXT_KEY, text_version),
+            (CONTENT_FILE_PAYLOAD_KEY, payload_version),
+        ):
+            dagster_instance.report_runless_asset_event(
+                AssetObservation(
+                    key, partition=PARTITION, tags={DATA_VERSION_TAG: version}
+                )
+            )
+
+    def tick(cursor: Any) -> tuple[dict[AssetKey, set[str]], Any]:
+        result = evaluate_automation_conditions(
+            defs=defs,
+            instance=dagster_instance,
+            asset_selection=AssetSelection.assets(*targets),
+            cursor=cursor,
+        )
+        requested = {key: set(result.get_requested_partitions(key)) for key in targets}
+        return requested, result.cursor
+
+    observe("text-1", "payload-1")
+    for key in (*targets, CONTENT_FILE_VECTORS_KEY):
+        dagster_instance.report_runless_asset_event(
+            AssetMaterialization(key, partition=PARTITION)
+        )
+    # The first ticks request what has never run under these code versions.
+    _, cursor = tick(None)
+    _, cursor = tick(cursor)
+
+    observe("text-1", "payload-1")
+    unchanged, cursor = tick(cursor)
+    observe("text-1", "payload-2")
+    renamed, _ = tick(cursor)
+
+    assert unchanged == {key: set() for key in targets}
+    assert renamed == {
+        CONTENT_FILE_CHUNKS_KEY: set(),
+        CONTENT_FILE_PROJECTION_KEY: {PARTITION},
+    }
+
+
 def test_a_run_is_projected_with_learns_point_ids_and_payload(tables, platform):
     load(tables, **{"block-v1:a": "First file.", "block-v1:b": "Second file."})
     assert build_content_files(tables).success
@@ -287,6 +377,33 @@ def test_a_failed_file_keeps_its_points_and_checksum(tables, platform):
     assert points[point_a].payload == before
     assert before["checksum"] == md5_hex("First file.")
     assert set(points) == recorded(tables)
+
+
+def test_a_file_projected_before_it_is_rechunked_keeps_its_chunks_checksum(
+    tables, platform
+):
+    """A title and text edited together move the payload version, so the run is
+    projected before its vectors are rebuilt: the new title goes out, beside the
+    old text and the checksum of that text.
+    """
+    dagster_instance = instance()
+    load(tables, **{"block-v1:a": "First file."})
+    assert build_content_files(tables, dagster_instance).success
+    assert project_content_files(tables, dagster_instance).success
+
+    load(tables, **{"block-v1:a": "Edited file."})
+    files = tables["integrations__learn__content_files"]
+    tables["integrations__learn__content_files"] = files.with_columns(
+        pl.lit("Renamed").alias("title")
+    )
+    result = project_content_files(tables, dagster_instance)
+
+    assert result.success
+    point_a = learn_point_id("mitxonline", RESOURCE, RUN, "block-v1:a", "0")
+    payload = all_points(platform, CONTENT_FILES)[point_a].payload
+    assert payload["title"] == "Renamed"
+    assert payload["chunk_content"] == "First file."
+    assert payload["checksum"] == md5_hex("First file.")
 
 
 def test_a_point_a_failed_run_left_unrecorded_is_deleted(tables, platform):

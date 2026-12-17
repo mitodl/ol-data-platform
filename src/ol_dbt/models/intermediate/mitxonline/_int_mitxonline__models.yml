@@ -1912,11 +1912,17 @@ models:
           row_condition: "useractivity_event_type = 'seek_video'"
   - name: useractivity_video_new_time
     description: number, time in the video, in seconds, that the user selected as
-      the destination point for seek_video event
+      the destination point for seek_video event. Null (the text 'null' on Trino)
+      for the few seek_video events the tracking log recorded with a null new_time
+      (e.g. onSlideSeek).
     tests:
     - dbt_expectations.expect_column_values_to_not_be_null:
         arguments:
           row_condition: "useractivity_event_type = 'seek_video'"
+        config:
+          # Trino stores a JSON null as the text 'null', which passes; StarRocks
+          # stores NULL.
+          severity: warn
   - name: useractivity_video_new_speed
     description: number, new speed that the user selected for the video to play for
       speed_change_video event. e.g. 0.75, 1.0, 1.25, 1.50.

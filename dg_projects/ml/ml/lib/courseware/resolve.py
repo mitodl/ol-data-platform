@@ -676,7 +676,7 @@ def resolve_concepts(  # noqa: PLR0912, PLR0913, PLR0915, C901
     keys = list(rows)
     mention_counts = {key: row["mention_count"] for key, row in rows.items()}
 
-    registry = {
+    registry: dict[str, dict[str, Any]] = {
         # registry snapshots written before senses have no split_from_concept_id
         row["concept_id"]: {
             "split_from_concept_id": None,

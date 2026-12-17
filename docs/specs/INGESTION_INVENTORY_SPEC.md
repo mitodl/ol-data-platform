@@ -1291,7 +1291,9 @@ Before the cutover, in any order:
   writes a table of its own (step 4 removes the Airbyte table's catalog entry), so a column
   the dlt source does not load is missing from raw, not null. A renamed or retyped column is
   listed in the cutover change, since each one writes one new version of every row (§10.4
-  step 4).
+  step 4). An `array(varchar)` column that dlt lands as `varchar` goes in the table's
+  `history.varchar_array_columns` before the cutover, or the first snapshot run after it fails
+  (§11.3).
 - A unit Airbyte synced more often than daily (unit 1 every 6 hours) sets
   `dlt.staging: after_load`. Once a unit is not `loader: airbyte`, no `sync_and_stage_*` job
   covers its staging, and `dbt_automation_sensor` leaves staging out, so by default only
@@ -1517,13 +1519,14 @@ On the unit:
   version. Markers are copied into each snapshot's `meta.raw_history.markers`.
 
 On a table, under `history`: `live` (overrides the unit; the eight xPRO pilot tables used
-it until the unit went live), `absence` (overrides the unit), `exclude_columns` (not stored) and `ignore_columns` (stored,
-not compared, so a change to them alone writes no version). MITx Online's
+it until the unit went live), `absence` (overrides the unit), `exclude_columns` (not stored), `ignore_columns` (stored,
+not compared, so a change to them alone writes no version) and `varchar_array_columns` (stored
+as an array of varchar whichever way the loader lands them, §11.3). MITx Online's
 `flexiblepricing_currencyexchangerate` sets `absence: aged_out`: the application replaces
 every rate daily under new ids, so as `deleted` each replacement leaves every current key
 missing, which the delete guard always refuses. Its superseded rates keep an open version, so
-read the current rates from staging, not from the snapshot's open rows. Settings on a table out of scope, and a key column excluded or
-ignored, fail `validate`.
+read the current rates from staging, not from the snapshot's open rows. Settings on a table out of scope, a key column excluded or
+ignored, and an array column that is a key or excluded fail `validate`.
 
 ### 11.3 What the macro does
 
@@ -1538,6 +1541,11 @@ ignored, fail `validate`.
 - compares every stored column (`check_cols: all`), or every one but `ignore_columns` through
   the `raw_history_check` strategy, which reads the column list at run time so a column the
   source adds later is compared;
+- parses the JSON text of the table's `varchar_array_columns`. Airbyte lands a Postgres `text[]`
+  as `array(varchar)` and dlt as the array's JSON text, and Trino refuses to compare the two
+  (`TYPE_MISMATCH`), so a snapshot first built on the Airbyte table would fail on its first run
+  after the cutover. A column that is already an array is stored as it is, and text that isn't a
+  JSON array fails the run;
 - maps `absence` to `hard_deletes: new_record` or `ignore`, and runs the delete guard
   (`raw_history_delete_guard`) only for `deleted`;
 - narrows its input with `raw_delete_filter` so that a deleted record leaves it.

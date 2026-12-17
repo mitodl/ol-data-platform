@@ -418,8 +418,9 @@ def _staged_models(tables: Mapping[str, TableFixture], dbt_dir: Path) -> dict[st
 def _column_facts(table: TableFixture, column: str, *, key: bool) -> dict[str, Any]:
     """Return what a dump would say of a column of ``table`` from its fixture type alone."""
     fixture_type = table.columns[column]
+    facts: dict[str, Any]
     if match := _DECIMAL.match(fixture_type):
-        facts: dict[str, Any] = {"field": "DecimalField", "internal_type": "DecimalField"}
+        facts = {"field": "DecimalField", "internal_type": "DecimalField"}
         facts["max_digits"], facts["decimal_places"] = int(match.group(1)), int(match.group(2))
     else:
         facts = {"field": _FIXTURE_TYPE_FIELDS[fixture_type], "internal_type": _FIXTURE_TYPE_FIELDS[fixture_type]}
@@ -522,7 +523,7 @@ def _scaffold(
     alphabets: dict[str, str] = {}
     for table in _parents_first(fixture.tables, unit, tables):
         db_table = _db_table(table.raw_table, unit)
-        model = tables.get(db_table)
+        model: dict[str, Any] | None = tables.get(db_table)
         if model is None:
             notes.append(f"{table.raw_table}: no model has table {db_table}; every column is drawn by its fixture type")
             model = {"model": None, "columns": {}}

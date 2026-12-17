@@ -2,7 +2,7 @@
 
 import os
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 import numpy as np
@@ -625,7 +625,7 @@ def compute_silhouette(
 
 
 def compute_cluster_agreement(
-    cluster_labels: np.ndarray, reference_labels: list[str | None]
+    cluster_labels: np.ndarray, reference_labels: Sequence[str | None]
 ) -> dict[str, float] | None:
     """ARI/NMI between cluster_id and a noisy reference (e.g. dominant Zendesk tag).
 

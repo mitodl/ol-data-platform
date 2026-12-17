@@ -178,7 +178,8 @@ class Department(DepartmentBase):
 
 @fg.table(ImageBase.raw_table, default_count=8)
 class Image(ImageBase):
-    class Params:
+    # factory_boy's metaclass pops Params, so it never overrides the base class's.
+    class Params:  # ty: ignore[incompatible-attribute-override]
         collection = COLLECTION
 
     title = factory.Sequence(lambda n: f"Generated image {n}")
@@ -245,7 +246,8 @@ class Course(CourseBase):
 
 
 class CourseRun(CourseRunBase):
-    class Params:
+    # factory_boy's metaclass pops Params, so it never overrides the base class's.
+    class Params:  # ty: ignore[incompatible-attribute-override]
         # "open" ends in 2099, "closed" started in 2024 and ended 30 to 90 days
         # later, and "upcoming" starts in 2099 with enrollment open since 2025.
         state = "open"
@@ -310,7 +312,8 @@ class ProgramRequirement(ProgramRequirementBase):
 
 
 class Page(PageBase):
-    class Params:
+    # factory_boy's metaclass pops Params, so it never overrides the base class's.
+    class Params:  # ty: ignore[incompatible-attribute-override]
         locale = LOCALE
 
     draft_title = factory.LazyAttribute(lambda row: row.title)
@@ -411,7 +414,8 @@ class ProductPageFAQ(ProductPageFAQBase):
 
 
 class SupportedVariant(SupportedVariantBase):
-    class Params:
+    # factory_boy's metaclass pops Params, so it never overrides the base class's.
+    class Params:  # ty: ignore[incompatible-attribute-override]
         # The course the variant set belongs to.
         course = None
 
