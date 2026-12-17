@@ -1114,7 +1114,7 @@ Local app is the directory under `ol-infrastructure/local-dev/apps/` that runs t
 | 18 | `mitx/api` | none | 33 | 0 | Retired. Blocks load through dlt as `mitx/course_structure`; the whole-document table had no reader (`retired.yml`) |
 | 19 | `edxorg/google_sheets` | none | 3 | 0 | |
 | 20 | `irx/bigquery` | none | 144 | 1 | |
-| 21 | `emeritus/bigquery` | none | 59 | 0 | |
+| 21 | `emeritus/bigquery` | none | 59 | 0 | dlt source built (`ol_dlt.sources.emeritus`), in CI only until the partner's service account key is in Vault |
 | 22 | `global_alumni/bigquery` | none | 59 | 0 | Retired. Frozen as the final copy, since the vendor feed ended on 2026-05-04 (`retired.yml`) |
 | 23 | `zendesk/api` | none | 17 | 0 | Production on dlt (cutover recipe, §10.5), all 29 tables under their Airbyte names; the Glue entries were removed by hand, since `unregister-airbyte` refuses an api unit |
 | 24 | `mailgun/api` | none | 0 | 0 | No modeled table |
@@ -1380,7 +1380,7 @@ The cutover:
    `_source_file`, `_file_modified_at` and `_dlt_load_id`), so staging would have to order
    each row by whichever loader wrote it, and Airbyte's files could never be deleted. Every
    append unit already on dlt works this way: on 2026-12-03 none of the 25 production tables
-   the 13 append units load had an `_airbyte_*` column, and each was at dlt's location. Two
+   the 13 append units load had an `_airbyte_*` column, and each was at dlt's location. Three
    cases follow from what the source can re-read:
 
    - A source that can re-read everything it ever served (the S3 tracking logs) loads its
@@ -1397,6 +1397,12 @@ The cutover:
      serves, not deletes. `unregister-airbyte` refuses a layer other than a database's, so for
      such a unit the Glue entries are removed by hand, after saving each one's location and
      metadata location to a backup file as the command does.
+   - A source that cannot re-read rows staging still serves loads under a new table name,
+     and staging reads both tables. Emeritus' enrollments feed is the one: on 2026-12-17,
+     2,527 of the 41,101 distinct enrollments in the Airbyte table were missing from its
+     latest sync. Under the same name, staging would lose them at the cutover. The Airbyte
+     table is retired in `retired.yml` as frozen and stays registered. Since the names
+     differ, dlt can load production beside the Airbyte connection until the two match.
 5. Merge the cutover change: `production` added to the unit's `<NAME>_DLT_ENVIRONMENTS` in
    data_loading. A unit in `QA_FIRST_APP_DATABASES` has no such set yet, so it leaves that
    table and `QA_FIRST_APP_DATABASE_CRONS` for a set of its own (`ci`, `qa`, `production`)

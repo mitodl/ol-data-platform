@@ -20,6 +20,7 @@ import pytest
 import yaml
 from data_loading.definitions import defs
 from data_loading.defs.ingestion.assets import (
+    EMERITUS_DLT_ENVIRONMENTS,
     HUBSPOT_DLT_ENVIRONMENTS,
     MAILGUN_DLT_ENVIRONMENTS,
     MICROMASTERS_APP_DLT_ENVIRONMENTS,
@@ -31,6 +32,7 @@ from data_loading.defs.ingestion.assets import (
 )
 from ol_dlt.sources import (
     edxapp,
+    emeritus,
     hubspot,
     learn_ai_app,
     mailgun,
@@ -441,6 +443,36 @@ def test_mailgun_dlt_does_not_run_outside_its_environments(environment: str) -> 
         assert asset_keys, f"code location exposed no assets under {environment}"
         assert not asset_keys & _MAILGUN_ASSET_KEYS
         assert "mailgun_ingest_schedule" not in {s.name for s in repo.schedule_defs}
+
+
+_EMERITUS_ASSET_KEYS = {f"ol_warehouse_raw_data/{emeritus.RAW_ENROLLMENTS_TABLE}"}
+
+
+@pytest.mark.parametrize("environment", sorted(EMERITUS_DLT_ENVIRONMENTS))
+def test_emeritus_assets_load_on_a_stopped_daily_schedule(environment: str) -> None:
+    with _repository_for(environment) as repo:
+        asset_keys = {key.to_user_string() for key in repo.assets_defs_by_key}
+        assert asset_keys >= _EMERITUS_ASSET_KEYS
+        schedule = repo.get_schedule_def("emeritus_ingest_schedule")
+        scheduled = {
+            key.to_user_string()
+            for key in repo.get_job(schedule.job_name).asset_layer.selected_asset_keys
+        }
+        assert scheduled == _EMERITUS_ASSET_KEYS
+        assert schedule.cron_schedule == "20 5 * * *"
+        assert schedule.default_status == dg.DefaultScheduleStatus.STOPPED
+
+
+@pytest.mark.parametrize("environment", ["dev", "qa", "production"])
+def test_emeritus_dlt_does_not_run_outside_its_environments(environment: str) -> None:
+    """Production has no key in Vault yet, and the unit is `qa: mirror` and
+    `local: fixture`.
+    """
+    with _repository_for(environment) as repo:
+        asset_keys = {key.to_user_string() for key in repo.assets_defs_by_key}
+        assert asset_keys, f"code location exposed no assets under {environment}"
+        assert not asset_keys & _EMERITUS_ASSET_KEYS
+        assert "emeritus_ingest_schedule" not in {s.name for s in repo.schedule_defs}
 
 
 def _hubspot_asset_keys(deployment: str) -> set[str]:
