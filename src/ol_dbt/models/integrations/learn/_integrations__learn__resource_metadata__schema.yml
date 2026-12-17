@@ -1,0 +1,238 @@
+---
+version: 2
+
+models:
+- name: integrations__learn__resource_metadata
+  description: >
+    Each published catalog resource as MIT Learn's loaders store the fields its
+    course-metadata document reads (LearningResourceMetadataDisplaySerializer), one
+    row per resource. The ml location renders and embeds the document from this
+    model, its runs, program children and topics, into the platform's copy of
+    Learn's content files collection. Covers MITx Online, xPRO and its partner
+    platforms, OCW, OLL, MIT PE, Sloan, podcasts and episodes, YouTube videos and
+    playlists of create_videos channels, and MIT Climate articles.
+  tests:
+  - dbt_utils.unique_combination_of_columns:
+      arguments:
+        combination_of_columns: [platform_code, readable_id, resource_type]
+  columns:
+  - name: platform_code
+    description: str, MIT Learn's platform code, e.g. mitxonline, ocw, globalalumni.
+    tests:
+    - not_null
+  - name: readable_id
+    description: str, the resource's readable id in MIT Learn.
+    tests:
+    - not_null
+  - name: resource_type
+    description: str, MIT Learn's resource type, e.g. course, program, podcast_episode,
+      video_playlist, document.
+    tests:
+    - not_null
+  - name: title
+    description: str, the resource's title.
+  - name: description
+    description: str, the description as the source gives it, before Learn's cleaning
+      (description_rule).
+  - name: description_rule
+    description: >
+      str, how Learn cleans the description: strip_tags (every tag removed, then
+      clean_data, for MITx Online), clean (clean_data), clean_with_links (clean_data
+      keeping links, for webhook sources and podcasts) or youtube (clean_data, then
+      clean_youtube_description) or none (kept as it is,
+      a YouTube playlist's missing description).
+    tests:
+    - accepted_values:
+        arguments:
+          values: [strip_tags, clean, clean_with_links, youtube, none]
+  - name: full_description
+    description: str, the full description Learn stores as it is (OLL, Climate); null
+      where Learn builds it (has_catalog_page) or has none.
+  - name: has_catalog_page
+    description: boolean, for MITx Online, whether Learn builds full_description from
+      the page sections; false elsewhere.
+  - name: page_about
+    description: str, MITx Online page About section, as stored HTML.
+  - name: page_what_you_learn
+    description: str, MITx Online page What you'll learn section, as stored HTML.
+  - name: page_prerequisites
+    description: str, MITx Online page Prerequisites section, as stored HTML.
+  - name: page_faqs
+    description: str, MITx Online page FAQs, a JSON array of question and answer.
+  - name: learn_path
+    description: str, the path of a MITx Online product page on Learn's frontend,
+      which is the resource's URL; null for a resource without a page and for other
+      sources.
+  - name: url
+    description: str, the resource's URL, for sources other than MITx Online.
+  - name: professional
+    description: boolean, whether Learn marks the resource professional, which makes
+      it never free.
+  - name: certification
+    description: boolean, whether the resource offers a certificate; without one Learn
+      stores no prices.
+  - name: certification_type
+    description: str, Learn's CertificationType code (none, completion, micromasters,
+      professional).
+    tests:
+    - accepted_values:
+        arguments:
+          values: [none, completion, micromasters, professional]
+  - name: availability
+    description: str, dated or anytime as the source gives it. Learn replaces it with
+      its best run's.
+  - name: delivery
+    description: array(str), Learn's delivery codes, in its stored order.
+  - name: location
+    description: str, the resource's location; Learn replaces it with its best run's.
+  - name: departments
+    description: array(str), each department Learn knows as "<name> (<school>)", or
+      the name alone without a school (learn_departments); null without any.
+  - name: topics
+    description: array(str), the resource's MIT Learn topic names from integrations__learn__resource_metadata_topics,
+      unordered; null without any.
+  - name: duration
+    description: str, a video's ISO 8601 duration, or a podcast episode's raw itunes:duration,
+      which Learn converts with iso8601_duration.
+  - name: platform_name
+    description: str, the platform's name in MIT Learn.
+  - name: offered_by_code
+    description: str, the offeror's code in MIT Learn; null for a resource with no
+      offeror Learn knows (e.g. a podcast).
+  - name: offered_by_name
+    description: str, the offeror's name in MIT Learn.
+  - name: offered_by_display_facet
+    description: boolean, the offeror's display_facet, for the points' payload.
+  - name: offered_by_channel_type
+    description: str, type of the offeror's first unit channel, for its channel_url.
+  - name: offered_by_channel_name
+    description: str, name of the offeror's first unit channel.
+  - name: offered_by_channel_is_published
+    description: boolean, whether that channel is published; its channel_url is null
+      when it is not.
+
+- name: integrations__learn__resource_metadata_runs
+  description: >
+    The published, non-variant runs of each resource in
+    integrations__learn__resource_metadata, as MIT Learn's loaders store them, one
+    row per run. Learn's course-metadata document lists them, picks the best one
+    for the resource's price and availability, and reads their dates, instructors,
+    levels and languages.
+  tests:
+  - dbt_utils.unique_combination_of_columns:
+      arguments:
+        combination_of_columns: [platform_code, readable_id, resource_type, run_id]
+  columns:
+  - name: platform_code
+    description: str, the resource's platform code.
+    tests:
+    - not_null
+  - name: readable_id
+    description: str, the resource's readable id.
+    tests:
+    - not_null
+  - name: resource_type
+    description: str, the resource's type, course or program.
+  - name: run_id
+    description: str, the run's id; a program's one run has the program's readable
+      id.
+    tests:
+    - not_null
+  - name: start_date
+    description: str, ISO 8601 start; null where the source has none (OCW, OLL).
+  - name: end_date
+    description: str, ISO 8601 end.
+  - name: enrollment_start
+    description: str, ISO 8601 enrollment start.
+  - name: enrollment_end
+    description: str, ISO 8601 enrollment end.
+  - name: semester
+    description: str, the run's semester (OCW, OLL), which Learn shows as taught in.
+  - name: year
+    description: int, the run's year (OCW, OLL).
+  - name: location
+    description: str, the run's location, empty for an online run.
+  - name: duration
+    description: str, free-text duration, empty without one.
+  - name: availability
+    description: str, dated or anytime; the resource takes its best run's.
+  - name: prices
+    description: array(decimal(12,2)), the run's prices; null where Learn's _resolve_run_prices
+      keeps none (an archived run, or a resource without a certificate).
+  - name: currency
+    description: str, ISO 4217 currency of the prices.
+  - name: delivery
+    description: array(str), Learn's delivery codes of the run.
+  - name: instructors
+    description: array(str), instructor full names in the run's order; null for OCW,
+      whose come from ocw_instructors.
+  - name: ocw_instructors
+    description: str, an OCW course's instructors as published (JSON), which Learn's
+      parse_instructors names.
+  - name: levels
+    description: array(str), Learn's LevelType codes of the run (OCW, OLL).
+  - name: languages
+    description: array(str), the run's language codes; null for a run in English.
+
+- name: integrations__learn__resource_metadata_program_children
+  description: >
+    The children of each program in integrations__learn__resource_metadata, as MIT
+    Learn links them, one row per child. Only children in
+    integrations__learn__resource_metadata are listed, as Learn links and counts only
+    published ones.
+  tests:
+  - dbt_utils.unique_combination_of_columns:
+      arguments:
+        combination_of_columns: [platform_code, readable_id, child_readable_id, child_resource_type]
+  columns:
+  - name: platform_code
+    description: str, the program's platform code.
+    tests:
+    - not_null
+  - name: readable_id
+    description: str, the program's readable id.
+    tests:
+    - not_null
+  - name: child_readable_id
+    description: str, the child's readable id.
+    tests:
+    - not_null
+  - name: child_resource_type
+    description: str, course or program.
+  - name: relation_type
+    description: str, PROGRAM_COURSES or PROGRAM_PROGRAMS, as Learn links the child;
+      a MITx Online child program shown as a course is PROGRAM_COURSES.
+    tests:
+    - accepted_values:
+        arguments:
+          values: [PROGRAM_COURSES, PROGRAM_PROGRAMS]
+  - name: position
+    description: int, the child's zero-based position in the program.
+
+- name: integrations__learn__resource_metadata_topics
+  description: >
+    The MIT Learn topics of each catalog resource, as Learn's loaders store them,
+    one
+    row per resource and topic: the source's topic names mapped through the offeror's
+    mappings (learn_topic_offeror_mappings) or matched by name, unknown names
+    dropped, with each topic's parent added. YouTube videos and playlists have none,
+    as Learn picks theirs from its own vector store.
+  tests:
+  - dbt_utils.unique_combination_of_columns:
+      arguments:
+        combination_of_columns: [platform_code, readable_id, resource_type, topic_name]
+  columns:
+  - name: platform_code
+    description: str, the resource's platform code.
+    tests:
+    - not_null
+  - name: readable_id
+    description: str, the resource's readable id.
+    tests:
+    - not_null
+  - name: resource_type
+    description: str, the resource's type.
+  - name: topic_name
+    description: str, the MIT Learn topic's name.
+    tests:
+    - not_null

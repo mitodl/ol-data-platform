@@ -1,6 +1,7 @@
 """Each case mirrors a resource as Learn's display_info API rendered it."""
 
 import hashlib
+import json
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -10,7 +11,12 @@ from ml.lib.learn_course_metadata import (
     Resource,
     Run,
     best_run,
+    build_resources,
     document_checksum,
+    iso8601_duration,
+    learn_description,
+    mitx_full_description,
+    ocw_instructor_names,
     render_document,
 )
 
@@ -240,3 +246,132 @@ def test_best_run_prefers_english_within_a_tier() -> None:
 def test_checksum_is_the_md5_of_the_documents_repr() -> None:
     expected = hashlib.md5(b"{'Title': 'A', 'Free': True}", usedforsecurity=False)
     assert document_checksum({"Title": "A", "Free": True}) == expected.hexdigest()
+
+
+def _resource_row(**values: object) -> dict[str, object]:
+    row: dict[str, object] = {
+        "platform_code": "mitxonline",
+        "readable_id": "course-v1:MITxT+14.100x",
+        "resource_type": "course",
+        "title": "Microeconomics",
+        "description": "<p>Use <a href='x'>models</a>.</p>",
+        "description_rule": "strip_tags",
+        "full_description": None,
+        "has_catalog_page": False,
+        "page_about": None,
+        "page_what_you_learn": None,
+        "page_prerequisites": None,
+        "page_faqs": None,
+        "learn_path": "/courses/course-v1:MITxT+14.100x",
+        "url": None,
+        "professional": False,
+        "certification": True,
+        "certification_type": "completion",
+        "availability": "dated",
+        "delivery": ["online"],
+        "location": "",
+        "departments": None,
+        "topics": ["Education Policy", "Education & Teaching"],
+        "duration": None,
+        "platform_name": "MITx Online",
+        "offered_by_name": "MITx",
+    }
+    return {**row, **values}
+
+
+def _run_row(**values: object) -> dict[str, object]:
+    row: dict[str, object] = {
+        "platform_code": "mitxonline",
+        "readable_id": "course-v1:MITxT+14.100x",
+        "resource_type": "course",
+        "run_id": "course-v1:MITxT+14.100x+1T2027",
+        "start_date": "2027-01-19T15:00:00Z",
+        "end_date": "2027-05-01T15:00:00Z",
+        "enrollment_start": "2026-11-01T00:00:00Z",
+        "enrollment_end": None,
+        "semester": None,
+        "year": None,
+        "location": "",
+        "duration": "14 weeks",
+        "availability": "dated",
+        "prices": [Decimal(250), Decimal(0)],
+        "currency": "USD",
+        "delivery": ["online"],
+        "instructors": ["Jonathan Gruber"],
+        "ocw_instructors": None,
+        "levels": None,
+        "languages": None,
+    }
+    return {**row, **values}
+
+
+def test_built_resource_has_learns_stored_values() -> None:
+    key = ("mitxonline", "course-v1:MITxT+14.100x", "course")
+    resource = build_resources(
+        [_resource_row()], [_run_row()], [], "https://learn.mit.edu"
+    )[key]
+
+    assert resource.url == "https://learn.mit.edu/courses/course-v1:MITxT+14.100x"
+    # MITx Online descriptions lose every tag
+    assert resource.description == "Use models."
+    # Postgres's collation, not code point order
+    assert resource.topics == ("Education Policy", "Education & Teaching")
+    assert resource.runs[0].prices == (Decimal(0), Decimal(250))
+    assert render_document(resource, NOW)["Extra Price Information"] == (
+        "Earn a certificate: $250.00"
+    )
+
+
+def test_mitx_full_description_is_the_page_sections_as_markdown() -> None:
+    # The image is not on Learn's allowlist, so it is gone before html2text runs
+    full = mitx_full_description(
+        "<p>About <img src='x.png' alt='a chart'> it</p>",
+        None,
+        "<ul><li>Algebra</li></ul>",
+        json.dumps([{"question": "Cost?", "answer": "<p>Free</p>"}]),
+    )
+
+    assert full == (
+        "## About\n\nAbout it\n\n## Prerequisites\n\n  * Algebra\n\n\n\n"
+        "## Frequently asked questions\n\n### Cost?\n\nFree"
+    )
+
+
+def test_episode_durations_become_iso_8601() -> None:
+    assert iso8601_duration("16:28") == "PT16M28S"
+    assert iso8601_duration("1:02:03") == "PT1H2M3S"
+    assert iso8601_duration("3600") == "PT1H"
+    assert iso8601_duration("0") == "PT0S"
+    assert iso8601_duration("not a duration") is None
+
+
+def test_ocw_instructors_get_their_salutation() -> None:
+    names = ocw_instructor_names(
+        json.dumps(
+            [
+                {"title": "Karen R. Polenske", "salutation": "Prof."},
+                {
+                    "title": "Prof. Apiwat Ratanawaraha",
+                    "salutation": "Prof.",
+                    "first_name": "Apiwat",
+                    "last_name": "Ratanawaraha",
+                },
+                {"first_name": "Ada", "middle_initial": "B.", "last_name": "Lovelace"},
+            ]
+        )
+    )
+
+    assert names == (
+        "Prof. Karen R. Polenske",
+        "Prof. Apiwat Ratanawaraha",
+        "Ada B. Lovelace",
+    )
+
+
+def test_youtube_descriptions_lose_their_boilerplate() -> None:
+    description = (
+        "A lecture on graphs.\n0:00 Intro\nLicense: CC BY-NC-SA\n"
+        "More at https://ocw.mit.edu\nMIT 6.006 Introduction to Algorithms, Spring 2020"
+    )
+
+    assert learn_description(description, "youtube") == "A lecture on graphs."
