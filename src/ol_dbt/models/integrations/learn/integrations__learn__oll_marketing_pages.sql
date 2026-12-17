@@ -26,7 +26,8 @@ with courses as (
         , {{ html_to_markdown_lines(
             regexp_replace_all(
                 'course_overview_html'
-                , "'(?is)<section\\s+class=\"access-on-edx\">.*?</section>'"
+                , "'(?i)<section\\s+class=\"access-on-edx\">"
+                    ~ "([^<]|<+[^/<]|<+/[^sS<]|<+/s[^eE<])*<+/section>'"
                 , "''"
             )
         ) }} as overview_lines

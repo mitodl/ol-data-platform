@@ -21,10 +21,14 @@
         , "'&(nbsp|emsp|ensp|thinsp|#160);|[\\x{a0}\\x{2002}\\x{2003}\\x{2009}\\x{202f}\\x{feff}]'"
         , "' '"
     ) -%}
-    {%- set dropped = "'(?is)<!--.*?-->|<(script|style)\\b[^>]*>.*?</(script|style)>'" -%}
+    {#- No lazy repeats like .*? here: over a table's rows StarRocks matches as much as
+        it can, so "<!--.*?-->" takes everything up to the last comment's end. These
+        can't run past the first end. -#}
+    {%- set dropped = "'(?i)<!--([^-]|-[^-]|--+[^->])*--+>|<(script|style)\\b[^>]*>"
+        ~ "([^<]|<+[^/<]|<+/[^sS<]|<+/s([^cCtT<]|c[^rR<]|t[^yY<]))*<+/(script|style)>'" -%}
     {%- set text = regexp_replace_all(text, dropped, "' '") -%}
     {#- Repeats are capped: a long run of unclosed tags takes Trino quadratic time -#}
-    {%- set empty = "\\b[^>]*>\\s*(<[^>]*>\\s*){0,20}?" -%}
+    {%- set empty = "\\b[^>]*>\\s*(<[^>]*>\\s*){0,20}" -%}
     {%- set text = regexp_replace_all(
         text, "'(?i)<li" ~ empty ~ "</li>|<h[1-6]" ~ empty ~ "</h[1-6]>'", "' '"
     ) -%}
