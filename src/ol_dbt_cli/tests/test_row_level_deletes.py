@@ -27,7 +27,10 @@ DELETE = re.compile(r"\bdelete\s+from\s+jinja\s+where\b", re.IGNORECASE)
 def _top_level_conditions(sql: str) -> list[str]:
     """Split the text after a WHERE on its top-level ANDs, up to the end of the statement."""
     conditions, depth, start = [], 0, 0
-    for token in re.finditer(r"[()\"]|\band\b", sql, re.IGNORECASE):
+    # String literals are matched to skip the parentheses and ANDs inside them.
+    for token in re.finditer(r"'[^']*'|[()\"]|\band\b", sql, re.IGNORECASE):
+        if token.group().startswith("'"):
+            continue
         if token.group() == "(":
             depth += 1
         elif token.group() == ")":
@@ -47,7 +50,7 @@ def _delete_conditions(source: str) -> list[str]:
         so that its conditions can't be checked.
     """
     conditions = []
-    source = COMMENT.sub("", source)
+    source = COMMENT.sub(" ", source)
     parsed = 0
     for block in re.split(r"\{%-?\s*(?:endmacro|endcall|endset)\s*-?%\}", source):
         sql = JINJA_EXPRESSION.sub("jinja", JINJA_TAG.sub("", block))
@@ -69,7 +72,7 @@ def _sources_with_deletes() -> list[Path]:
         path
         for folder in ("macros", "models", "snapshots")
         for path in sorted((DBT_DIR / folder).rglob("*.sql"))
-        if ANY_DELETE.search(COMMENT.sub("", path.read_text()))
+        if ANY_DELETE.search(COMMENT.sub(" ", path.read_text()))
     ]
 
 
@@ -99,6 +102,12 @@ def test_every_delete_condition_is_a_subquery(path: Path) -> None:
             ["a = 1"],
         ),
         ("delete from {{ t }} -- why\nwhere a = 1 and exists (select 1 from s)", ["a = 1"]),
+        (
+            "delete from {{ t }} where exists (select 1 from s where b = '(') and c in ('x')",
+            ["c in ('x')"],
+        ),
+        ("delete/**/from {{ t }} where a = 1 and exists (select 1 from s)", ["a = 1"]),
+        ("delete from {{ t }} where exists (select 1 from s where b = ') and (')", []),
         ("delete from {{ t }} where exists (select 1 from s where a and b)", []),
         ("delete from {{ t }} where a not in (select a from s) and b in (select b from s)", []),
     ],
