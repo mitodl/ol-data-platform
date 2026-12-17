@@ -212,17 +212,21 @@ def see_source(
             site=SEE_SITE_URL,
             expected=_EXPECTED_SECTIONS,
         )
+        # Courses can share a page, so there can be more rows than pages
+        rows = [
+            {
+                "course_id": course_id,
+                "url": url,
+                "sections": pages[url],
+                "retrieved_at": retrieved_at,
+            }
+            for course_id, url in course_urls.items()
+            if url in pages
+        ]
         config.guard_against_replace_truncation(
-            "raw__see__web__course_pages", len(pages)
+            "raw__see__web__course_pages", len(rows)
         )
-        for course_id, url in course_urls.items():
-            if url in pages:
-                yield {
-                    "course_id": course_id,
-                    "url": url,
-                    "sections": pages[url],
-                    "retrieved_at": retrieved_at,
-                }
+        yield from rows
 
     yield courses
     yield course_offerings

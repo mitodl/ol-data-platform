@@ -97,10 +97,17 @@ def test_a_course_without_a_url_has_no_page(monkeypatch: pytest.MonkeyPatch) -> 
 def test_courses_sharing_a_page_each_get_it(monkeypatch: pytest.MonkeyPatch) -> None:
     shared = [*COURSES, {"Course_Id": "other", "URL": COURSES[0]["URL"]}]
     monkeypatch.setitem(_RESPONSES, f"{see.SEE_API_URL}courses", shared)
+    guarded: list[tuple[str, int]] = []
+    monkeypatch.setattr(
+        see.config,
+        "guard_against_replace_truncation",
+        lambda table, rows: guarded.append((table, rows)),
+    )
 
     pages = list(see.see_source().resources["raw__see__web__course_pages"])
 
     assert [page["course_id"] for page in pages] == [COURSES[0]["Course_Id"], "other"]
+    assert guarded == [("raw__see__web__course_pages", 2)]
 
 
 @pytest.mark.usefixtures("fake_api")
