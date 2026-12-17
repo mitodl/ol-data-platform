@@ -121,7 +121,7 @@ select
     , mitxonline__users.user_first_name
     , mitxonline__users.user_last_name
     , mitxonline__users.user_gender
-    , mitxonline__users.user_birth_year as user_year_of_birth
+    , cast(mitxonline__users.user_birth_year as varchar) as user_year_of_birth
     , mitxonline__users.user_address_country as user_country
     , mitxonline__users.user_address_state as user_address_state_or_territory
     , int__mitx__users.user_address_city as user_address_city
@@ -129,7 +129,7 @@ select
     , int__mitx__users.user_street_address as user_street_address
     , mitxonline__program_certificates.programcertificate_issued_on as program_completion_timestamp
     , coalesce(mitxonline__program_certificates.programcertificate_is_revoked, false) as is_revoked
-    , mitxonline__program_certificates.programcertificate_updated_on as last_modified
+    , {{ from_iso8601_timestamp('mitxonline__program_certificates.programcertificate_updated_on') }} as last_modified
 from mitxonline__program_certificates
 left join mitxonline__users
     on mitxonline__program_certificates.user_id = mitxonline__users.user_id
