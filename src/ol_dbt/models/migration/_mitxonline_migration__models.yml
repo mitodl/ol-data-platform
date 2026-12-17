@@ -317,6 +317,10 @@ models:
     description: str, title of the program
     tests:
     - not_null
+  - name: source_program_readable_id
+    description: str, program readable ID in the source, for example program-v1:xPRO+LASERx
+    tests:
+    - not_null
   - name: program_readable_id
     description: str, program readable ID in MITx Online, formatted as program-v1:{org}+{program
       code}. The xPRO org becomes PRO, for example program-v1:PRO+LASERx.
