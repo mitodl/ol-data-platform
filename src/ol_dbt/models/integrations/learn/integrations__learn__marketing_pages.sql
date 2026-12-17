@@ -8,18 +8,105 @@
   from the platform's copy of the data the page renders. MIT PE and Sloan Executive
   Education have no such data, so theirs are built from the sections of the page.
 
+  A program's page ends with a "## Program Contents" section holding the page of each
+  of its courses that has one, in the program's order, as MIT Learn adds to the page it
+  scrapes (build_program_children_content_bulk in learning_resources/utils.py). The
+  courses of a child program count as the parent's. Unlike Learn's, the courses' headings
+  move down two levels, so they stay under the program's when the page is split.
+
   (etl_source, readable_id) is the resource as Learn keys it. checksum is the
   MD5 of content, as Learn's ContentFile.save stores it.
 #}
 
-select * from {{ ref('integrations__learn__ocw_marketing_pages') }}
-union all
-select * from {{ ref('integrations__learn__mitxonline_marketing_pages') }}
-union all
-select * from {{ ref('integrations__learn__xpro_marketing_pages') }}
-union all
-select * from {{ ref('integrations__learn__mitpe_marketing_pages') }}
-union all
-select * from {{ ref('integrations__learn__see_marketing_pages') }}
-union all
-select * from {{ ref('integrations__learn__oll_marketing_pages') }}
+with pages as (
+    select * from {{ ref('integrations__learn__ocw_marketing_pages') }}
+    union all
+    select * from {{ ref('integrations__learn__mitxonline_marketing_pages') }}
+    union all
+    select * from {{ ref('integrations__learn__xpro_marketing_pages') }}
+    union all
+    select * from {{ ref('integrations__learn__mitpe_marketing_pages') }}
+    union all
+    select * from {{ ref('integrations__learn__see_marketing_pages') }}
+    union all
+    select * from {{ ref('integrations__learn__oll_marketing_pages') }}
+)
+
+, program_courses as (
+    select
+        'mitxonline' as etl_source
+        , readable_id as program_readable_id
+        , child_readable_id as course_readable_id
+        , child_position as course_position
+    from {{ ref('integrations__learn__mitxonline_program_children') }}
+    where child_resource_type = 'course'
+    union all
+    select
+        'xpro' as etl_source
+        , programs.program_readable_id
+        , courses.course_readable_id
+        , courses.position_in_program as course_position
+    from {{ ref('stg__mitxpro__app__postgres__courses_course') }} as courses
+    inner join {{ ref('stg__mitxpro__app__postgres__courses_program') }} as programs
+        on courses.program_id = programs.program_id
+    union all
+    -- A program's feed row can list a course title twice
+    select
+        'mitpe' as etl_source
+        , program_readable_id
+        , course_readable_id
+        , min(course_position) as course_position
+    from {{ ref('int__mitpe__program_courses') }}
+    group by program_readable_id, course_readable_id
+)
+
+-- Inner join: only published courses have a page
+, program_contents as (
+    select
+        program_courses.etl_source
+        , program_courses.program_readable_id
+        , array_agg(
+            replace(course_pages.content, '{{ "\n#" }}', '{{ "\n###" }}')
+            order by program_courses.course_position nulls last, course_pages.readable_id nulls last
+        ) as course_contents
+    from program_courses
+    inner join pages as course_pages
+        on
+            program_courses.etl_source = course_pages.etl_source
+            and program_courses.course_readable_id = course_pages.readable_id
+            and course_pages.resource_type = 'course'
+    group by program_courses.etl_source, program_courses.program_readable_id
+)
+
+, pages_with_contents as (
+    select
+        pages.*
+        , case
+            when program_contents.course_contents is null then pages.content
+            else concat(
+                pages.content
+                , '{{ "\n\n" }}## Program Contents{{ "\n\n" }}##'
+                , {{ array_join('program_contents.course_contents', '\n\n##') }}
+            )
+        end as full_content
+    from pages
+    left join program_contents
+        on
+            pages.etl_source = program_contents.etl_source
+            and pages.readable_id = program_contents.program_readable_id
+            and pages.resource_type = 'program'
+)
+
+select
+    etl_source
+    , platform_code
+    , resource_type
+    , readable_id
+    , {{ adapter.quote('key') }}
+    , url
+    , title
+    , full_content as content
+    , {{ md5_hex('full_content') }} as checksum
+    , file_type
+    , file_extension
+from pages_with_contents
