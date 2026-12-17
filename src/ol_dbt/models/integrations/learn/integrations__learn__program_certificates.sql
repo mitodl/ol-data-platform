@@ -133,8 +133,8 @@ select
 from mitxonline__program_certificates
 left join mitxonline__users
     on mitxonline__program_certificates.user_id = mitxonline__users.user_id
-left join int__mitx__users
-    on mitxonline__program_certificates.user_email = int__mitx__users.user_mitxonline_email
+left join mitx__users as int__mitx__users
+    on mitxonline__program_certificates.user_id = int__mitx__users.user_mitxonline_id
 left join certificates
     on 
         mitxonline__program_certificates.program_title = certificates.program_title
