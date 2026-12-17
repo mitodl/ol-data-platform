@@ -8,21 +8,28 @@
     Headings in the source become level-3 headings, so they sit under the "##" sections
     a page model puts them in. Paragraphs, line breaks and block ends become newlines,
     list items "- " lines, and every other tag is dropped. Scripts, styles and comments
-    go with their text. Links and emphasis are not kept: the text is for search, not
-    display. markdown_tidy decodes the remaining entities (&amp; last, so &amp;lt;
+    go with their text, and headings and list items with no text are dropped. Links and
+    emphasis are not kept: the text is for search, not display. markdown_tidy decodes the remaining entities (&amp; last, so &amp;lt;
     decodes once), collapses spaces and blank lines, and trims.
 #}
 {% macro html_to_markdown_lines(html) -%}
-    {%- set dropped = "'(?is)<!--.*?-->|<(script|style)\\b[^>]*>.*?</(script|style)>'" -%}
+    {%- set dropped = "'(?is)<!--.*?-->|<(script|style)\\b[^>]*>.*?</(script|style)>"
+        ~ "|<(li|h[1-6])\\b[^>]*>(\\s|<[^>]*>)*?</(li|h[1-6])>'" -%}
     {%- set text = regexp_replace_all(html, dropped, "' '") -%}
-    {%- set text = regexp_replace_all(text, "'(?i)<h[1-6]\\b[^>]*>'", "'\n\n### '") -%}
+    {#- So the heading's text starts on the "###" line -#}
+    {%- set text = regexp_replace_all(text, "'(?i)<h[1-6]\\b[^>]*>(\\s|<[^>]*>)*'", "'\n\n### '") -%}
     {#- A paragraph opening an item stays on the bullet's line -#}
     {%- set text = regexp_replace_all(text, "'(?i)<li\\b[^>]*>\\s*(<p\\b[^>]*>\\s*)?'", "'\n- '") -%}
     {%- set text = regexp_replace_all(
         text, "'(?i)<br\\s*/?>|</(p|div|h[1-6]|ul|ol|table|tr|blockquote|section)>'", "'\n'"
     ) -%}
     {%- set text = regexp_replace_all(text, "'<[^>]*>'", "''") -%}
-    {%- set text = regexp_replace_all(text, "'&(nbsp|emsp|ensp|thinsp|#160);'", "' '") -%}
+    {#- The entities, then the characters: a scraped page has them decoded -#}
+    {%- set text = regexp_replace_all(
+        text
+        , "'&(nbsp|emsp|ensp|thinsp|#160);|[\\x{a0}\\x{2002}\\x{2003}\\x{2009}\\x{202f}\\x{feff}]'"
+        , "' '"
+    ) -%}
     {%- set text = regexp_replace_all(text, "'&([lr]squo|#8216|#8217|#39|#039|#x27|apos);'", "''''") -%}
     {%- set text = regexp_replace_all(text, "'&([lr]dquo|#8220|#8221|#34|quot);'", "'\"'") -%}
     {{ regexp_replace_all(text, "'&([mn]dash|#8211|#8212);'", "'-'") }}
@@ -62,4 +69,72 @@
             )
         else ''
     end
+{%- endmacro %}
+
+
+{#
+    page_sections_markdown_ctes: CTEs that turn a web page table's sections (a JSON array
+    of {name, heading, html}, see ol_dlt.web_pages) into one markdown string per page, in
+    page order, each section as markdown_text_section lays it out. The last CTE is
+    `page_sections`, with `key_column` and sections_markdown. Follow it with a comma.
+
+    pages: a CTE with key_column and coursepage_sections
+    title: SQL for a section's "##" heading, null for text that goes in without one
+    keep: SQL condition for the sections to use
+    html: SQL for the HTML to convert, for a section with parts to leave out
+    All three read section_name, section_heading and section_html.
+#}
+{% macro page_sections_markdown_ctes(pages, key_column, title, keep, html='section_html') -%}
+section_arrays as (
+    select
+        {{ key_column }}
+        , {{ json_extract_json_array('coursepage_sections', "'$'") }} as sections
+    from {{ pages }}
+)
+
+, section_values as (
+    select
+        section_arrays.{{ key_column }}
+        , section_items.section_order  -- noqa: RF01
+        , {{ json_extract_scalar('section_items.section', "'$.name'") }} as section_name  -- noqa: RF01
+        , {{ json_extract_scalar('section_items.section', "'$.heading'") }} as section_heading  -- noqa: RF01
+        , {{ json_extract_scalar('section_items.section', "'$.html'") }} as section_html  -- noqa: RF01
+    from section_arrays
+    cross join {{ unnest_with_ordinality('section_arrays.sections', 'section_items', 'section', 'section_order') }}  -- noqa: PRS
+)
+
+-- Rich text is converted in two steps, a CTE each (see html_to_markdown_lines).
+, section_lines as (
+    select
+        {{ key_column }}
+        , section_order
+        , {{ title }} as section_title
+        , {{ html_to_markdown_lines(html) }} as section_lines
+    from section_values
+    where {{ keep }}
+)
+
+, section_texts as (
+    select
+        {{ key_column }}
+        , section_order
+        , section_title
+        , {{ markdown_tidy('section_lines') }} as section_text
+    from section_lines
+)
+
+, page_sections as (
+    select
+        {{ key_column }}
+        , {{ array_join(
+            "array_agg("
+            ~ "case when section_title is null then concat(section_text, '\n') else "
+            ~ dbt.concat(["'\n## '", "section_title", "'\n'", "section_text", "'\n'"])
+            ~ " end order by section_order nulls last)"
+            , ''
+        ) }} as sections_markdown
+    from section_texts
+    where section_text != ''
+    group by {{ key_column }}
+)
 {%- endmacro %}
