@@ -154,6 +154,10 @@ def unpublish(name: str, /) -> None:
     _out.print(f"Unpublished {name}.")
 
 
+# By import path, so the other commands don't load the MCP SDK.
+app.command("ol_notebook.openmetadata_mcp:serve", name="openmetadata-mcp")
+
+
 def main() -> None:
     """Run the ``ol-notebook`` command."""
     app()
