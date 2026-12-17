@@ -679,9 +679,7 @@ models:
   columns:
   - name: record_hash
     description: >
-      Hashed certificate identifier from int__micromasters__program_certificates
-      (program_certificate_hashed_id). Primary/upsert key for MIT Learn's
-      profiles.ProgramCertificate.
+      Hashed certificate identifier from email and program title.
     tests: [not_null, unique]
   - name: program_title
     description: Program title at the time of certificate issuance.
@@ -761,14 +759,10 @@ models:
       incremental `since` filter.
     tests: [not_null]
   tests:
-  # One certificate per learner per program. The program is the MITx Online program, or the
-  # MicroMasters one when an edX.org title has no MITx Online mapping. micromasters_program_id
-  # alone is not the grain: Statistics and Data Science tracks share one. Each part is coalesced to
-  # '' because concat is null when any argument is, which would skip rows with neither program id.
+  # One certificate per learner per program.
   - unique:
       arguments:
-        column_name: "concat(coalesce(user_email, ''), '|', coalesce(cast(coalesce(mitxonline_program_id,\
-          \ micromasters_program_id) as varchar), ''))"
+        column_name: "user_email || program_title"
       config:
         error_if: ">0"
 
