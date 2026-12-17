@@ -53,8 +53,22 @@ with certificates as (
     select * from {{ ref('int__mitxonline__programs') }}
 )
 
+, mitxonline__program_certificates as (
+    select * from {{ ref('int__mitxonline__program_certificates') }}
+)
+
+, mitxonline__users as (
+    select * from {{ ref('int__mitxonline__users') }}
+)
+
+, mitx__users as (
+    select * from {{ ref('int__mitx__users') }}
+)
+
 select
-    certificates.program_certificate_hashed_id as record_hash
+    {{ generate_hash_id('certificates.user_email'
+        , 'certificates.program_title') 
+    }} as record_hash
     , certificates.program_title
     , certificates.user_full_name
     -- MIT Learn matches certificates to users with a case-sensitive user_email = request.user.email,
@@ -89,3 +103,40 @@ left join program_mapping
 left join mitxonline_programs
     on program_mapping.mitxonline_program_readable_id = mitxonline_programs.program_readable_id
 where certificates.program_certificate_hashed_id is not null
+
+union
+
+select
+    {{ generate_hash_id('mitxonline__program_certificates.user_email'
+        , 'mitxonline__program_certificates.program_title') 
+    }} as record_hash
+    , mitxonline__program_certificates.program_title
+    , mitxonline__program_certificates.user_full_name
+    , lower(coalesce(mitxonline__program_certificates.user_email, '')) as user_email
+    , int__mitx__users.user_edxorg_id
+    , mitxonline__program_certificates.user_edxorg_username
+    , mitxonline__program_certificates.user_username as user_mitxonline_username
+    , null as micromasters_program_id
+    , mitxonline__program_certificates.program_id as mitxonline_program_id
+    , mitxonline__users.user_first_name
+    , mitxonline__users.user_last_name
+    , mitxonline__users.user_gender
+    , mitxonline__users.user_birth_year as user_year_of_birth
+    , mitxonline__users.user_address_country as user_country
+    , mitxonline__users.user_address_state as user_address_state_or_territory
+    , int__mitx__users.user_address_city as user_address_city
+    , int__mitx__users.user_address_postal_code as user_address_postal_code
+    , int__mitx__users.user_street_address as user_street_address
+    , mitxonline__program_certificates.programcertificate_issued_on as program_completion_timestamp
+    , coalesce(mitxonline__program_certificates.programcertificate_is_revoked, false) as is_revoked
+    , mitxonline__program_certificates.programcertificate_updated_on as last_modified
+from mitxonline__program_certificates
+left join mitxonline__users
+    on mitxonline__program_certificates.user_id = mitxonline__users.user_id
+left join int__mitx__users
+    on mitxonline__program_certificates.user_email = int__mitx__users.user_mitxonline_email
+left join certificates
+    on 
+        mitxonline__program_certificates.program_title = certificates.program_title
+        and mitxonline__program_certificates.user_email = certificates.user_email
+where certificates.user_email is null
