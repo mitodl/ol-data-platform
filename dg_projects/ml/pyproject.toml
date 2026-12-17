@@ -29,6 +29,9 @@ dependencies = [
     "azure-identity>=1.25.3",
     "networkit>=11.2",
     "ahocorasick-rs>=1.0.3",
+    # Learn's course-metadata document: its duration and full-description renderers
+    "html2text>=2025.0.0,<2026",
+    "isodate>=0.7.2,<0.8",
 ]
 
 [project.optional-dependencies]
