@@ -666,6 +666,16 @@ def test_tracking_logs_runs_get_the_memory_limit_and_runtime_cap(
     assert tags["dagster/max_runtime"] == str(11 * 60 * 60)
 
 
+def test_google_ads_runs_stay_off_spot_nodes_and_keep_the_runtime_cap() -> None:
+    from dagster_k8s.job import get_user_defined_k8s_config  # noqa: PLC0415
+    from data_loading.defs.ingestion import schedules  # noqa: PLC0415
+
+    tags = schedules.google_ads_ingest_schedule.tags
+    pod_spec = get_user_defined_k8s_config(tags).pod_spec_config
+    assert pod_spec["node_selector"] == {"karpenter.sh/capacity-type": "on-demand"}
+    assert tags["dagster/max_runtime"] == str(6 * 60 * 60)
+
+
 def test_google_ads_schedule_selects_every_google_ads_api_table() -> None:
     schedule = _REPO.get_schedule_def("google_ads_ingest_daily_schedule")
     scheduled = {
