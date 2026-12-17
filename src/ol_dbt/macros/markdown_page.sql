@@ -9,27 +9,36 @@
     a page model puts them in. Paragraphs, line breaks and block ends become newlines,
     list items "- " lines, and every other tag is dropped. Scripts, styles and comments
     go with their text, and headings and list items with no text are dropped. Links and
-    emphasis are not kept: the text is for search, not display. markdown_tidy decodes the remaining entities (&amp; last, so &amp;lt;
-    decodes once), collapses spaces and blank lines, and trims.
+    emphasis are not kept: the text is for search, not display. markdown_tidy decodes the
+    remaining entities (&amp; last, so &amp;lt; decodes once), collapses spaces and blank
+    lines, and trims.
 #}
 {% macro html_to_markdown_lines(html) -%}
-    {%- set dropped = "'(?is)<!--.*?-->|<(script|style)\\b[^>]*>.*?</(script|style)>"
-        ~ "|<(li|h[1-6])\\b[^>]*>(\\s|<[^>]*>)*?</(li|h[1-6])>'" -%}
-    {%- set text = regexp_replace_all(html, dropped, "' '") -%}
-    {#- So the heading's text starts on the "###" line -#}
-    {%- set text = regexp_replace_all(text, "'(?i)<h[1-6]\\b[^>]*>(\\s|<[^>]*>)*'", "'\n\n### '") -%}
+    {#- The entities, and the characters a scraped page has in their place. First, so
+        an element holding only one counts as empty below. -#}
+    {%- set text = regexp_replace_all(
+        html
+        , "'&(nbsp|emsp|ensp|thinsp|#160);|[\\x{a0}\\x{2002}\\x{2003}\\x{2009}\\x{202f}\\x{feff}]'"
+        , "' '"
+    ) -%}
+    {%- set dropped = "'(?is)<!--.*?-->|<(script|style)\\b[^>]*>.*?</(script|style)>'" -%}
+    {%- set text = regexp_replace_all(text, dropped, "' '") -%}
+    {#- Repeats are capped: a long run of unclosed tags takes Trino quadratic time -#}
+    {%- set empty = "\\b[^>]*>\\s*(<[^>]*>\\s*){0,20}?" -%}
+    {%- set text = regexp_replace_all(
+        text, "'(?i)<li" ~ empty ~ "</li>|<h[1-6]" ~ empty ~ "</h[1-6]>'", "' '"
+    ) -%}
+    {#- Through any tags before the heading's text, so the text starts on the "###" line.
+        No closing tag starting with h, which would run past the heading's own end. -#}
+    {%- set text = regexp_replace_all(
+        text, "'(?i)<h[1-6]\\b[^>]*>\\s*(<(h|/?[a-gi-z])[^>]*>\\s*){0,20}'", "'\n\n### '"
+    ) -%}
     {#- A paragraph opening an item stays on the bullet's line -#}
     {%- set text = regexp_replace_all(text, "'(?i)<li\\b[^>]*>\\s*(<p\\b[^>]*>\\s*)?'", "'\n- '") -%}
     {%- set text = regexp_replace_all(
         text, "'(?i)<br\\s*/?>|</(p|div|h[1-6]|ul|ol|table|tr|blockquote|section)>'", "'\n'"
     ) -%}
     {%- set text = regexp_replace_all(text, "'<[^>]*>'", "''") -%}
-    {#- The entities, then the characters: a scraped page has them decoded -#}
-    {%- set text = regexp_replace_all(
-        text
-        , "'&(nbsp|emsp|ensp|thinsp|#160);|[\\x{a0}\\x{2002}\\x{2003}\\x{2009}\\x{202f}\\x{feff}]'"
-        , "' '"
-    ) -%}
     {%- set text = regexp_replace_all(text, "'&([lr]squo|#8216|#8217|#39|#039|#x27|apos);'", "''''") -%}
     {%- set text = regexp_replace_all(text, "'&([lr]dquo|#8220|#8221|#34|quot);'", "'\"'") -%}
     {{ regexp_replace_all(text, "'&([mn]dash|#8211|#8212);'", "'-'") }}
@@ -79,7 +88,8 @@
     `page_sections`, with `key_column` and sections_markdown. Follow it with a comma.
 
     pages: a CTE with key_column and coursepage_sections
-    title: SQL for a section's "##" heading, null for text that goes in without one
+    title: SQL for a section's "##" heading, null or '' for text that goes in
+        without one
     keep: SQL condition for the sections to use
     html: SQL for the HTML to convert, for a section with parts to leave out
     All three read section_name, section_heading and section_html.
@@ -108,7 +118,7 @@ section_arrays as (
     select
         {{ key_column }}
         , section_order
-        , {{ title }} as section_title
+        , nullif({{ title }}, '') as section_title
         , {{ html_to_markdown_lines(html) }} as section_lines
     from section_values
     where {{ keep }}

@@ -695,12 +695,16 @@ unit_tests:
   - input: ref('stg__mitpe__web__course_pages')
     rows:
     - course_url: /course-catalog/nuclear-plant-safety
-      coursepage_sections: '[{"name": "body", "heading": null, "html": "<p>Learn safety.</p><p>\u00a0</p>"},
-        {"name": "tab", "heading": "Resumen", "html": "<h3>\n  Topics</h3><h4></h4><ul><li>Risk</li><li>
-        </li></ul>"}, {"name": "tab", "heading": "FOLLETO", "html": "<p>Descargue</p>"},
-        {"name": "tab", "heading": "Scholarships", "html": "<div><p></p></div>"},
+      coursepage_sections: >-
+        [{"name": "body", "heading": null, "html": "<p>Learn safety.</p><p>\u00a0</p>"},
+        {"name": "tab", "heading": "Resumen", "html": "<h3>\n  Topics</h3><h4></h4><ul><li>Risk</li><li>\u00a0</li><li><h4></h4>Codes</li></ul>"},
+        {"name": "tab", "heading": "", "html": "<h3><!-- a > b --></h3><p>Untitled
+        tab.</p>"},
+        {"name": "tab", "heading": "FOLLETO", "html": "<p>Descargue</p>"},
+        {"name": "tab", "heading": "Scholarships", "html": "<h4>&nbsp;</h4><div><p></p></div>"},
         {"name": "testimonial-slider", "heading": null, "html": "<div>\n<h3>Testimonials</h3>\n<div>Great.</div><div>An
-        engineer</div></div>"}, {"name": "chart-grid", "heading": null, "html": "<p>50|50</p>"}]'
+        engineer</div></div>"},
+        {"name": "chart-grid", "heading": null, "html": "<p>50|50</p>"}]
   expect:
     rows:
     - etl_source: mitpe
@@ -715,6 +719,8 @@ unit_tests:
         ### Topics
 
         - Risk
+        - Codes
+        Untitled tab.
 
         ## What learners are saying
         Great.
@@ -757,14 +763,16 @@ unit_tests:
   - input: ref('stg__see__web__course_pages')
     rows:
     - course_id: a01
-      coursepage_sections: '[{"name": "overview", "heading": "Course Overview", "html":
-        "<p>Build agents.</p><h2 class=\"mb-3\">\n Why choose MIT Sloan?\n</h2><p>Join
-        us.</p>"}, {"name": "schedule", "heading": "Learning Path", "html": "<h4>Day
-        1</h4><p>Agents</p><h3>Course Dates &amp; Enrollment</h3><p>$5,300</p>"},
+      coursepage_sections: >-
+        [{"name": "overview", "heading": "Course Overview", "html": "<p>Build agents.</p><h2
+        class=\"mb-3\">\n Why choose MIT Sloan?\n</h2><p>Join us.</p>"},
+        {"name": "schedule", "heading": "Learning Path", "html": "<h4>Day 1</h4><p>Agents</p><h3>Course
+        Dates &amp; Enrollment</h3><p>$5,300</p>"},
         {"name": "who-should-attend", "heading": "Who Should Attend", "html": "<p>Leaders</p>"},
-        {"name": "faculty-and-team", "heading": "Faculty & Team", "html": "<p>Ana
-        Diaz</p>"}, {"name": "how-to-enroll", "heading": "How to Enroll", "html":
-        "<p>Pay</p>"}, {"name": "reviews", "heading": "Reviews", "html": ""}]'
+        {"name": "faculty-and-team", "heading": "Faculty & Team", "html": "<h3>\n<h4>Ana
+        Diaz</h4>\n</h3><p>Lecturer</p>"},
+        {"name": "how-to-enroll", "heading": "How to Enroll", "html": "<p>Pay</p>"},
+        {"name": "reviews", "heading": "Reviews", "html": ""}]
   expect:
     rows:
     - etl_source: see
@@ -784,7 +792,9 @@ unit_tests:
         Leaders
 
         ## Faculty & Team
-        Ana Diaz
+        ### Ana Diaz
+
+        Lecturer
     - etl_source: see
       platform_code: see
       readable_id: a02
