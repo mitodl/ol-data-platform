@@ -49,8 +49,7 @@
             way the loader landed them. Airbyte writes a Postgres text[] as an
             array and dlt as its JSON text, and a snapshot that holds one
             cannot be compared with the other, so the JSON text is parsed.
-            Text that isn't a JSON array fails the run (on StarRocks it is
-            stored as null).
+            Text that isn't a JSON array fails the run.
         live: false generates the snapshot disabled, for a unit not rolled out.
         max_delete_fraction: the largest share of current keys one run may
             delete. Defaults to var('raw_history_max_delete_fraction', 0.1).

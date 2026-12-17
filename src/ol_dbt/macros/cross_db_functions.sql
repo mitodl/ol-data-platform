@@ -1882,8 +1882,8 @@
 
 {#
     json_parse_varchar_array: a JSON string holding an array, as an array of varchar.
-    '["a", "b"]' -> ['a', 'b']. Raises on malformed JSON and on JSON that isn't an array
-    (not on StarRocks, which has no raising parse and gives NULL).
+    '["a", "b"]' -> ['a', 'b']. Raises on malformed JSON and on JSON that isn't an array.
+    A JSON null gives NULL.
 #}
 {% macro json_parse_varchar_array(json_col) -%}
     {{ adapter.dispatch('json_parse_varchar_array', 'open_learning')(json_col) }}
@@ -1898,7 +1898,22 @@
 {%- endmacro %}
 
 {% macro starrocks__json_parse_varchar_array(json_col) -%}
-    {{ starrocks__json_extract_varchar_array(json_col, "'$'") }}
+    {# parse_json doesn't raise: it reads text that isn't JSON, and a bare null, as a JSON
+       string. So the failure is asserted, and null is matched on the text. The lambda
+       binds the input so it is rendered once, as in starrocks_strict_convert_tz. #}
+    array_map(
+        json_text -> if(
+            assert_true(
+                json_text is null
+                or coalesce(left(json_string(parse_json(json_text)), 1) = '[', false)
+                or trim(json_text) = 'null'
+                , 'text is not a JSON array'
+            )
+            , {{ starrocks__json_extract_varchar_array('json_text', "'$'") }}
+            , null
+        )
+        , [{{ json_col }}]
+    )[1]
 {%- endmacro %}
 
 {#
