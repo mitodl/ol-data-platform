@@ -993,11 +993,16 @@ models:
       be recorded in the residential dataset.
   - name: ending_position
     description: float, the seconds into the video where the user was after seeking
-      the video.
+      the video. Null (the text 'null' on Trino) for the few seek_video events the
+      tracking log recorded with a null new_time (e.g. onSlideSeek).
     tests:
     - dbt_expectations.expect_column_values_to_not_be_null:
         arguments:
           row_condition: "event_type = 'seek_video'"
+        config:
+          # Trino stores a JSON null as the text 'null', which passes; StarRocks
+          # stores NULL.
+          severity: warn
   - name: event_timestamp_iso8601
     description: string, the canonicalized ISO 8601 timestamp string from the source
       tracking log, in the platform's local timezone. Used as the basis for time_fk
@@ -1289,11 +1294,17 @@ models:
     - not_null
   - name: commentable_id
     description: string, identifier for the specific discussion component or top-level,
-      course-wide discussion. Populated for all discussion events except for edx.forum.searched
+      course-wide discussion. Null for edx.forum.searched events, and for the edx.forum.response.mark
+      and unmark events the tracking log recorded with a null commentable_id (the
+      text 'null' on Trino).
     tests:
     - dbt_expectations.expect_column_values_to_not_be_null:
         arguments:
           row_condition: "event_type != 'edx.forum.searched'"
+        config:
+          # Trino stores a JSON null as the text 'null', which passes; StarRocks
+          # stores NULL.
+          severity: warn
   - name: post_id
     description: string, a unique identifier for this discussion event. Populated
       for all discussion events except for edx.forum.searched

@@ -151,6 +151,13 @@ vars:
     # courseware_local_tables_enabled). Set true once the asset exists.
     courseware_tagging_in_warehouse: false
     courseware_answer_check_in_warehouse: false
+    # Whether ml.assets.courseware_release has written a release to this warehouse.
+    # It creates the courseware_release* tables on its first release, and the
+    # models reading them select typed empty rows until then (macro
+    # courseware_ml_source), but a source test fails on the missing table. Those
+    # tests are enabled only when this is true. Set true once production has a
+    # release.
+    courseware_release_in_warehouse: false
 
 # Configuring models
 # Full documentation: https://docs.getdbt.com/docs/configuring-models
