@@ -11,11 +11,15 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 ENV UV_PYTHON_DOWNLOADS=0
 
 # Install build dependencies required for compiling C extensions (e.g., presidio/spaCy),
-# and git, which uv fetches the ads-optimizer git source with.
+# and git and ssh, which uv fetches the private ads-optimizer repo with.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     git \
+    openssh-client \
     && rm -rf /var/lib/apt/lists/*
+
+# GitHub's published host key (api.github.com/meta), so ssh needs no first-use prompt.
+RUN mkdir -p /root/.ssh && echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > /root/.ssh/known_hosts
 
 WORKDIR /app
 
@@ -23,22 +27,22 @@ WORKDIR /app
 COPY packages/ol-orchestrate-lib packages/ol-orchestrate-lib
 COPY dg_projects/ml dg_projects/ml
 
-# Install dependencies from the ml project. ads-optimizer is private: GIT_CONFIG_* adds
-# the github_token build secret to its URL for each sync only, so no layer keeps it.
+# Install dependencies from the ml project. ads-optimizer is private: GIT_CONFIG_* sends
+# its https URL over ssh, which uses the build's forwarded SSH agent, so no layer keeps a key.
 WORKDIR /app/dg_projects/ml
-RUN --mount=type=secret,id=github_token,env=GITHUB_TOKEN \
+RUN --mount=type=ssh \
     --mount=type=cache,target=/root/.cache/uv \
     uv venv --relocatable && \
     GIT_CONFIG_COUNT=1 \
-    GIT_CONFIG_KEY_0="url.https://x-access-token:${GITHUB_TOKEN}@github.com/mitodl/ads-optimizer.insteadOf" \
+    GIT_CONFIG_KEY_0=url.git@github.com:mitodl/ads-optimizer.insteadOf \
     GIT_CONFIG_VALUE_0=https://github.com/mitodl/ads-optimizer \
     uv sync --locked --no-install-project --no-dev --no-editable --extra google-ads
 
 # Sync the project itself
-RUN --mount=type=secret,id=github_token,env=GITHUB_TOKEN \
+RUN --mount=type=ssh \
     --mount=type=cache,target=/root/.cache/uv \
     GIT_CONFIG_COUNT=1 \
-    GIT_CONFIG_KEY_0="url.https://x-access-token:${GITHUB_TOKEN}@github.com/mitodl/ads-optimizer.insteadOf" \
+    GIT_CONFIG_KEY_0=url.git@github.com:mitodl/ads-optimizer.insteadOf \
     GIT_CONFIG_VALUE_0=https://github.com/mitodl/ads-optimizer \
     uv sync --locked --no-dev --no-editable --extra google-ads
 

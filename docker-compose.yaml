@@ -256,9 +256,9 @@ services:
     build:
       context: .
       dockerfile: dg_projects/ml/Dockerfile
-      # Read access to the private ads-optimizer repo, e.g. GITHUB_TOKEN=$(gh auth token)
-      secrets:
-      - github_token
+      # Fetches the private ads-optimizer repo with your SSH agent's GitHub key.
+      ssh:
+      - default
     entrypoint: ["dagster", "code-server", "start", "-h", "0.0.0.0", "-p", "4008",
       "--module-name", "ml.definitions"]
     ports:
@@ -337,8 +337,6 @@ secrets:
     environment: DBT_TRINO_USERNAME
   dbt_trino_password:
     environment: DBT_TRINO_PASSWORD
-  github_token:
-    environment: GITHUB_TOKEN
 
 volumes:
   pgdata:
