@@ -46,9 +46,13 @@ from ml.assets.learn_embeddings import (
     CONTENT_FILE_PARTITIONS,
     CONTENT_FILE_PAYLOAD_KEY,
     CONTENT_FILE_VECTORS_KEY,
+    COURSE_METADATA_CHUNKS_KEY,
+    COURSE_METADATA_SOURCE_KEYS,
+    COURSE_METADATA_VECTORS_KEY,
     LAYER,
     TOPIC_CHUNKS_KEY,
     TOPIC_VECTORS_KEY,
+    course_metadata_source_documents,
     partition_run,
     waiting_runs,
     waiting_runs_are_current,
@@ -56,10 +60,12 @@ from ml.assets.learn_embeddings import (
 from ml.lib.learn_embeddings import (
     CHUNK_SCHEMA,
     CONTENT_FILE_SOURCES,
+    COURSE_METADATA_DOC_KIND,
     SHARED_COLLECTION_DOC_KINDS,
     TOPIC_DOC_KIND,
     PayloadInputs,
     content_file_documents,
+    course_metadata_payload,
     strategies,
     strategies_for_run,
 )
@@ -92,11 +98,15 @@ from qdrant_client import models
 GROUP_NAME = "learn_qdrant_projection"
 CONTENT_FILE_PROJECTION_KEY = AssetKey([LAYER, "qdrant_projected_points__content_file"])
 TOPIC_PROJECTION_KEY = AssetKey([LAYER, "qdrant_projected_points__topic"])
+COURSE_METADATA_PROJECTION_KEY = AssetKey(
+    [LAYER, "qdrant_projected_points__course_metadata"]
+)
 PROJECTED_CHECK_NAME = "projected_points_are_in_qdrant"
 # Each moves when what its points carry changes (their payload fields), so every
 # partition of that projection is projected again.
 CONTENT_FILE_PROJECTION_VERSION = "3"
 TOPIC_PROJECTION_VERSION = "1"
+COURSE_METADATA_PROJECTION_VERSION = "1"
 # Upserting 1,000 points of 3,072 floats is a request of about 12 MB.
 WRITE_TIMEOUT_SECONDS = 60
 # The KV v1 path, under secret-data, of the key that can write the platform's
@@ -528,6 +538,76 @@ def topic_qdrant_projection(
     yield check
 
 
+def course_metadata_scope(keys: list[str]) -> models.Filter:
+    """Return the filter of the course-metadata points of the given documents.
+
+    ``file_type`` has no payload index, so the points are found by their
+    ``key``. A resource gone from the models is out of scope, and its points are
+    deleted from the last projection's record.
+
+    :param keys: the documents' keys
+    :rtype: models.Filter
+    """
+    return models.Filter(
+        must=[models.FieldCondition(key="key", match=models.MatchAny(any=keys))]
+    )
+
+
+@asset(
+    key=COURSE_METADATA_PROJECTION_KEY,
+    # The payload (offeror, URL) is read from the models as the chunks are, so
+    # a change to either projects again.
+    deps=[COURSE_METADATA_VECTORS_KEY, *COURSE_METADATA_SOURCE_KEYS],
+    group_name=GROUP_NAME,
+    metadata=_TABLE_METADATA,
+    code_version=COURSE_METADATA_PROJECTION_VERSION,
+    automation_condition=upstream_or_code_changes(),
+    check_specs=[
+        AssetCheckSpec(PROJECTED_CHECK_NAME, asset=COURSE_METADATA_PROJECTION_KEY)
+    ],
+    description=(
+        "The point ids each course-metadata strategy projected into its Qdrant "
+        "collection, one row per strategy and point. The asset writes each "
+        "resource's points and deletes those of resources that are gone."
+    ),
+)
+def course_metadata_qdrant_projection(
+    context: AssetExecutionContext,
+    config: QdrantProjectionConfig,
+    platform_qdrant: QdrantResource,
+):
+    """Project every resource's course-metadata chunks with Learn's payload.
+
+    The payload is rendered now; a document whose text changed since it was
+    chunked carries its new checksum until the chunks are rebuilt.
+    """
+    chosen = projected_strategies(COURSE_METADATA_DOC_KIND, config.strategy_ids)
+    documents = {
+        document.doc_key: document
+        for document in course_metadata_source_documents(datetime.now(tz=UTC))
+    }
+    chunks = (
+        require_table(LAYER, COURSE_METADATA_CHUNKS_KEY.path[-1])
+        .filter(pl.col("doc_key").is_in(list(documents)))
+        .collect()
+    )
+    vectors = read_table(LAYER, COURSE_METADATA_VECTORS_KEY.path[-1])
+    previous = read_table(LAYER, COURSE_METADATA_PROJECTION_KEY.path[-1])
+    rows, metadata, check = project(
+        context,
+        platform_qdrant,
+        chosen,
+        chunks=chunks,
+        vectors=_vectors(vectors.collect() if vectors is not None else None),
+        previous=_previous(previous.collect() if previous is not None else None),
+        retain_when_empty=False,
+        payload=lambda chunk: course_metadata_payload(documents[chunk.doc_key], chunk),
+        scope=course_metadata_scope(sorted(documents)),
+    )
+    yield Output(rows, metadata=metadata)
+    yield check
+
+
 def learn_projection_definitions(
     vault: Vault, dagster_env: str
 ) -> tuple[dict[str, ConfigurableResource], list[AssetsDefinition]]:
@@ -551,5 +631,9 @@ def learn_projection_definitions(
     )
     return (
         {"platform_qdrant": platform_qdrant},
-        [content_file_qdrant_projection, topic_qdrant_projection],
+        [
+            content_file_qdrant_projection,
+            topic_qdrant_projection,
+            course_metadata_qdrant_projection,
+        ],
     )

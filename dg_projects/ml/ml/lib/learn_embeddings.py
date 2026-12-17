@@ -23,6 +23,13 @@ from typing import Any
 from urllib.parse import urljoin
 
 import polars as pl
+from ml.lib.learn_course_metadata import (
+    build_resources,
+    document_checksum,
+    document_text,
+    render_document,
+    resource_key,
+)
 from ml.lib.learn_parity import QDRANT_BATCH_SIZE, LearnPoint
 from ol_llm import BatchFailed, BatchReport, Chunk, CircuitBreaker, process_batch
 from ol_orchestrate.lib.embeddings.chunking import Chunker
@@ -32,7 +39,9 @@ from ol_orchestrate.lib.embeddings.learn import (
     LEARN_V1_CONTENT_FILES,
     ContentFileDocument,
     ContentFilePointMapper,
+    course_metadata_key,
     resource_metadata_point_key,
+    resource_point_key,
 )
 from ol_orchestrate.lib.embeddings.learn import point_id as learn_point_id
 from ol_orchestrate.lib.embeddings.models import (
@@ -583,6 +592,96 @@ def topic_documents(topics: pl.DataFrame) -> list[Document]:
         )
         for row in topics.iter_rows(named=True)
     ]
+
+
+COURSE_METADATA_RELATION = "integrations__learn__resource_metadata"
+COURSE_METADATA_RUNS_RELATION = "integrations__learn__resource_metadata_runs"
+COURSE_METADATA_CHILDREN_RELATION = (
+    "integrations__learn__resource_metadata_program_children"
+)
+COURSE_METADATA_FILE_TYPE = "course_metadata"
+COURSE_METADATA_FILE_EXTENSION = ".txt"
+
+
+def course_metadata_documents(
+    resources: pl.DataFrame,
+    runs: pl.DataFrame,
+    children: pl.DataFrame,
+    learn_base_url: str,
+    now: datetime,
+) -> list[Document]:
+    """Render each resource's course-metadata document, keyed by Learn's key.
+
+    Learn renders the document when it embeds the resource, so the best run, and
+    the prices and dates that follow from it, are the ones current at ``now``.
+    Learn keys the document by platform and readable id alone; were a platform to
+    have two resources of one readable id, Learn's later write would replace the
+    earlier one, so the course is kept.
+
+    :param resources: rows of integrations__learn__resource_metadata
+    :param runs: rows of integrations__learn__resource_metadata_runs
+    :param children: rows of integrations__learn__resource_metadata_program_children
+    :param learn_base_url: Learn's frontend URL, for product pages and the
+        offeror's channel URL
+    :param now: the time to render at
+    :returns: one json document per resource, its metadata the payload of its
+        points but for the chunk's own fields
+    :rtype: list[Document]
+    """
+    built = build_resources(
+        resources.to_dicts(), runs.to_dicts(), children.to_dicts(), learn_base_url
+    )
+    documents: dict[str, Document] = {}
+    for row in resources.sort(
+        "platform_code", "readable_id", "resource_type"
+    ).to_dicts():
+        key = course_metadata_key(row["platform_code"], row["readable_id"])
+        if key in documents:
+            continue
+        resource = built[resource_key(row)]
+        rendered = render_document(resource, now)
+        documents[key] = Document(
+            doc_key=key,
+            doc_kind=COURSE_METADATA_DOC_KIND,
+            text=document_text(resource, rendered),
+            format="json",
+            metadata={
+                "platform_code": row["platform_code"],
+                "readable_id": row["readable_id"],
+                "payload": {
+                    "resource_point_id": learn_point_id(
+                        resource_point_key(row["platform_code"], row["readable_id"])
+                    ),
+                    "resource_readable_id": row["readable_id"],
+                    "run_readable_id": row["readable_id"],
+                    "file_extension": COURSE_METADATA_FILE_EXTENSION,
+                    "file_type": COURSE_METADATA_FILE_TYPE,
+                    "key": key,
+                    "checksum": document_checksum(rendered),
+                    "offered_by": offered_by_payload(row, learn_base_url),
+                    "platform": {
+                        "code": row["platform_code"],
+                        "name": row["platform_name"],
+                    },
+                    "url": resource.url,
+                },
+            },
+        )
+    return list(documents.values())
+
+
+def course_metadata_payload(document: Document, chunk: ChunkRow) -> dict[str, Any]:
+    """Return the payload Learn writes on a chunk of a course-metadata document.
+
+    :param document: the chunk's document, from course_metadata_documents
+    :param chunk: the chunk
+    :rtype: dict[str, Any]
+    """
+    return {
+        **document.metadata["payload"],
+        "chunk_number": chunk.chunk_number,
+        "chunk_content": chunk.chunk_text,
+    }
 
 
 def point_id(document: Document, row: ChunkRow) -> str:

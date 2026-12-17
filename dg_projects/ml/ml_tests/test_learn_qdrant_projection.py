@@ -30,14 +30,18 @@ from ml.assets.learn_embeddings import (
     CONTENT_FILE_VECTORS_KEY,
     content_file_embedding_chunks,
     content_file_embedding_vectors,
+    course_metadata_embedding_chunks,
+    course_metadata_embedding_vectors,
     learn_content_file_text,
     topic_embedding_chunks,
     topic_embedding_vectors,
 )
 from ml.assets.learn_qdrant_projection import (
     CONTENT_FILE_PROJECTION_KEY,
+    COURSE_METADATA_PROJECTION_KEY,
     TOPIC_PROJECTION_KEY,
     content_file_qdrant_projection,
+    course_metadata_qdrant_projection,
     learn_projection_definitions,
     projected_strategies,
     run_scope,
@@ -45,6 +49,7 @@ from ml.assets.learn_qdrant_projection import (
 )
 from ml.lib.learn_embeddings import (
     CONTENT_FILE_SOURCES,
+    COURSE_METADATA_RELATION,
     TOPICS_RELATION,
     PayloadInputs,
     content_file_documents,
@@ -495,6 +500,54 @@ def test_topics_are_projected_with_their_name(tables, platform):
     assert evaluation.severity == AssetCheckSeverity.ERROR
 
 
+def test_course_metadata_is_projected_with_learns_payload(tables, platform):
+    embedding_tests.course_metadata_tables(tables)
+    resources = {
+        "io_manager": Warehouse(tables),
+        "embeddings": fake_embeddings(),
+        "learn_vectors": LearnVectorsResource(),
+        "platform_qdrant": platform_qdrant(),
+    }
+    assert materialize(
+        [course_metadata_embedding_chunks, course_metadata_embedding_vectors],
+        resources=resources,
+    ).success
+
+    result = materialize([course_metadata_qdrant_projection], resources=resources)
+
+    assert result.success
+    (point,) = all_points(platform, CONTENT_FILES).values()
+    payload = dict(point.payload)
+    assert payload.pop("chunk_content").startswith("# Information about this course")
+    assert len(payload.pop("checksum")) == len(md5_hex(""))
+    assert payload == {
+        "resource_point_id": str(
+            uuid.uuid5(uuid.NAMESPACE_DNS, "mitxonline.course-v1:MITxT+18.01x")
+        ),
+        "chunk_number": 0,
+        "resource_readable_id": "course-v1:MITxT+18.01x",
+        "run_readable_id": "course-v1:MITxT+18.01x",
+        "file_extension": ".txt",
+        "file_type": "course_metadata",
+        "key": "mitxonline.course-v1:MITxT+18.01x.course_metadata",
+        "offered_by": {
+            "code": "mitx",
+            "name": "MITx",
+            "channel_url": f"{LEARN_BASE_URL}/c/unit/mitx",
+            "display_facet": True,
+        },
+        "platform": {"code": "mitxonline", "name": "MITx Online"},
+        "url": f"{LEARN_BASE_URL}/courses/course-v1:MITxT+18.01x",
+    }
+    (evaluation,) = result.get_asset_check_evaluations()
+    assert evaluation.passed
+
+    # A resource gone from the models loses its points
+    tables[COURSE_METADATA_RELATION] = tables[COURSE_METADATA_RELATION].clear()
+    assert materialize([course_metadata_qdrant_projection], resources=resources).success
+    assert all_points(platform, CONTENT_FILES) == {}
+
+
 # ---------------------------------------------------------------------- planning
 def chunk(point_id: str, text: str, number: int = 0) -> dict[str, Any]:
     return {
@@ -656,6 +709,7 @@ def test_dev_has_no_projection(monkeypatch):
     assert {asset.key for asset in assets} == {
         CONTENT_FILE_PROJECTION_KEY,
         TOPIC_PROJECTION_KEY,
+        COURSE_METADATA_PROJECTION_KEY,
     }
 
 

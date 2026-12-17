@@ -45,6 +45,8 @@ from ml.assets.learn_embeddings import (
     CONTENT_FILE_TABLE_PROPERTIES,
     CONTENT_FILE_TEXT_KEY,
     CONTENT_FILE_VECTORS_KEY,
+    COURSE_METADATA_CHUNKS_KEY,
+    COURSE_METADATA_VECTORS_KEY,
     EMPTY_TEXT_VERSION,
     TOPIC_CHUNKS_KEY,
     TOPIC_VECTORS_KEY,
@@ -52,6 +54,8 @@ from ml.assets.learn_embeddings import (
     content_file_embedding_vectors,
     content_file_text_versions,
     content_file_versions,
+    course_metadata_embedding_chunks,
+    course_metadata_embedding_vectors,
     embedding_strategies,
     learn_content_file_text,
     topic_embedding_chunks,
@@ -60,6 +64,9 @@ from ml.assets.learn_embeddings import (
 from ml.lib import warehouse
 from ml.lib.learn_embeddings import (
     CONTENT_FILE_SOURCES,
+    COURSE_METADATA_CHILDREN_RELATION,
+    COURSE_METADATA_RELATION,
+    COURSE_METADATA_RUNS_RELATION,
     KNOWN_SCHEMA,
     LEARN_MODEL_ID,
     STRATEGIES_PATH,
@@ -765,6 +772,97 @@ def test_topic_point_id_is_the_topic_uuid(tables):
     assert build().success
     assert CALLS == []
     assert tables[TOPIC_VECTORS_KEY.path[-1]].equals(vectors)
+
+
+def course_metadata_tables(tables) -> None:
+    tables[COURSE_METADATA_RELATION] = pl.DataFrame(
+        [
+            {
+                "platform_code": "mitxonline",
+                "readable_id": "course-v1:MITxT+18.01x",
+                "resource_type": "course",
+                "title": "Calculus",
+                "description": "<p>Limits and <b>derivatives</b>.</p>",
+                "description_rule": "strip_tags",
+                "full_description": None,
+                "has_catalog_page": False,
+                "page_about": None,
+                "page_what_you_learn": None,
+                "page_prerequisites": None,
+                "page_faqs": None,
+                "learn_path": "/courses/course-v1:MITxT+18.01x",
+                "url": None,
+                "professional": False,
+                "certification": False,
+                "certification_type": "none",
+                "availability": "anytime",
+                "delivery": ["online"],
+                "location": "",
+                "departments": ["Mathematics (School of Science)"],
+                "topics": ["Mathematics", "Calculus"],
+                "duration": None,
+                "platform_name": "MITx Online",
+                "offered_by_code": "mitx",
+                "offered_by_name": "MITx",
+                "offered_by_display_facet": True,
+                "offered_by_channel_type": "unit",
+                "offered_by_channel_name": "mitx",
+                "offered_by_channel_is_published": True,
+            }
+        ]
+    )
+    tables[COURSE_METADATA_RUNS_RELATION] = pl.DataFrame(
+        schema={
+            "platform_code": pl.String,
+            "readable_id": pl.String,
+            "resource_type": pl.String,
+            "run_id": pl.String,
+        }
+    )
+    tables[COURSE_METADATA_CHILDREN_RELATION] = pl.DataFrame(
+        schema={
+            "platform_code": pl.String,
+            "readable_id": pl.String,
+            "child_readable_id": pl.String,
+            "child_resource_type": pl.String,
+            "relation_type": pl.String,
+            "position": pl.Int64,
+        }
+    )
+
+
+def test_course_metadata_chunks_have_learns_point_ids(tables, monkeypatch):
+    monkeypatch.setenv("LEARN_APP_BASE_URL", "https://learn.mit.edu")
+    course_metadata_tables(tables)
+
+    def build():
+        return materialize(
+            [course_metadata_embedding_chunks, course_metadata_embedding_vectors],
+            resources={
+                "io_manager": Warehouse(tables),
+                "embeddings": fake_embeddings(),
+                "learn_vectors": LearnVectorsResource(),
+            },
+        )
+
+    assert build().success
+    chunk = tables[COURSE_METADATA_CHUNKS_KEY.path[-1]].row(0, named=True)
+    assert chunk["doc_key"] == "mitxonline.course-v1:MITxT+18.01x.course_metadata"
+    assert chunk["point_id"] == str(
+        uuid.uuid5(
+            uuid.NAMESPACE_DNS,
+            "mitxonline.course-v1:MITxT+18.01x.course_information.0",
+        )
+    )
+    assert chunk["chunk_text"].startswith("# Information about this course:\n\n")
+    assert "Limits and derivatives." in chunk["chunk_text"]
+    vectors = tables[COURSE_METADATA_VECTORS_KEY.path[-1]]
+    assert vectors["strategy_id"].to_list() == ["learn_v1_course_metadata"]
+    assert [[chunk["chunk_text"]]] == CALLS
+
+    CALLS.clear()
+    assert build().success
+    assert CALLS == []
 
 
 # ----------------------------------------------------------------------- vectors
