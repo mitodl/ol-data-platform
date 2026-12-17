@@ -5,8 +5,9 @@ schema_version: 1
 deployment: see
 layer: api
 scope: scoped
+# The API has no QA instance, so QA reads the production one too.
 strategies:
-  qa: omit
+  qa: ingest
   local: fixture
 loader: dlt
 table_prefix: raw__see__api__

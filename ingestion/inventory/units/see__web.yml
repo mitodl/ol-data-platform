@@ -5,9 +5,8 @@ schema_version: 1
 deployment: see
 layer: web
 scope: scoped
-# The page URLs come from the Sloan API, which has no QA instance (see__api).
 strategies:
-  qa: omit
+  qa: ingest
   local: fixture
 loader: dlt
 table_prefix: raw__see__web__

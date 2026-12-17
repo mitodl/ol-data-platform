@@ -246,6 +246,29 @@ def test_canvas_content_ingest_runs_in_production_only(environment: str) -> None
         assert schedule.default_status.value == expected
 
 
+@pytest.mark.parametrize("environment", ["dev", "qa", "production"])
+def test_sloan_and_catalog_pages_load_in_qa_and_production(environment: str) -> None:
+    """Sloan has no QA API, but QA loads it like the other catalogs."""
+    expected = "STOPPED" if environment == "dev" else "RUNNING"
+    with _repository_for(environment) as repo:
+        schedules = [
+            repo.get_schedule_def(f"{name}_ingest_daily_schedule")
+            for name in ("see", "catalog_pages")
+        ]
+        assert [s.default_status.value for s in schedules] == [expected] * 2
+        assert {
+            key.path[-1]
+            for s in schedules
+            for key in repo.get_job(s.job_name).asset_layer.selected_asset_keys
+        } == {
+            "raw__see__api__courses",
+            "raw__see__api__course_offerings",
+            "raw__see__web__course_pages",
+            "raw__mitpe__web__course_pages",
+            "raw__oll__api__courses",
+        }
+
+
 def test_canvas_sheet_sensor_requests_only_local_assets() -> None:
     """The webhook asset is in delivery, and a sensor cannot launch it from here.
 
