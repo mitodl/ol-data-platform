@@ -23,7 +23,8 @@ models:
       Null if the course is not in MITx Online yet.
   - name: course_readable_id
     description: str, course readable ID in MITx Online, formatted as course-v1:{org}+{course
-      code}. The xPRO org becomes PRO, for example course-v1:PRO+LASERx4.
+      code}. The x is removed from the xPRO org, so xPRO becomes PRO and xPRO-SL becomes
+      PRO-SL, for example course-v1:PRO+LASERx4.
     tests:
     - not_null
   - name: course_title
@@ -34,7 +35,8 @@ models:
     description: str, title of the course run
   - name: courseware_id
     description: str, course run readable ID in MITx Online, formatted as course-v1:{org}+{course
-      code}+{run tag}. The xPRO org becomes PRO, for example course-v1:PRO+LASERx4+R23.
+      code}+{run tag}. The x is removed from the xPRO org, so xPRO becomes PRO and
+      xPRO-SL becomes PRO-SL, for example course-v1:PRO+LASERx4+R23.
     tests:
     - not_null
     - unique:
@@ -160,7 +162,8 @@ models:
     - not_null
   - name: courserun_readable_id
     description: str, course run readable ID in MITx Online, formatted as course-v1:{org}+{course
-      code}+{run tag}. The xPRO org becomes PRO, for example course-v1:PRO+LASERx4+R23.
+      code}+{run tag}. The x is removed from the xPRO org, so xPRO becomes PRO and
+      xPRO-SL becomes PRO-SL, for example course-v1:PRO+LASERx4+R23.
     tests:
     - not_null
   - name: courserun_id
@@ -249,7 +252,8 @@ models:
     - not_null
   - name: program_readable_id
     description: str, program readable ID in MITx Online, formatted as program-v1:{org}+{program
-      code}. The xPRO org becomes PRO, for example program-v1:PRO+LASERx.
+      code}. The x is removed from the xPRO org, so xPRO becomes PRO and xPRO-SL becomes
+      PRO-SL, for example program-v1:PRO+LASERx.
     tests:
     - not_null
   - name: program_id
@@ -323,7 +327,8 @@ models:
     - not_null
   - name: program_readable_id
     description: str, program readable ID in MITx Online, formatted as program-v1:{org}+{program
-      code}. The xPRO org becomes PRO, for example program-v1:PRO+LASERx.
+      code}. The x is removed from the xPRO org, so xPRO becomes PRO and xPRO-SL becomes
+      PRO-SL, for example program-v1:PRO+LASERx.
     tests:
     - not_null
   - name: program_id
@@ -342,8 +347,9 @@ models:
     description: date, when the order was created in the source
   - name: programrun_readable_id
     description: str, the program run the order was for, formatted as program-v1:{org}+{program
-      code}+{run tag}. The xPRO org becomes PRO, for example program-v1:PRO+LASERx+R23.
-      Null if the order has no program run.
+      code}+{run tag}. The x is removed from the xPRO org, so xPRO becomes PRO and
+      xPRO-SL becomes PRO-SL, for example program-v1:PRO+LASERx+R23. Null if the order
+      has no program run.
   - name: programrun_start_on
     description: str, ISO 8601 timestamp of when the program run starts
   - name: programrun_end_on
