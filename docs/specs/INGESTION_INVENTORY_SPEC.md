@@ -1400,9 +1400,10 @@ The cutover:
    - A source that cannot re-read rows staging still serves loads under a new table name,
      and staging reads both tables. Emeritus' enrollments feed is the one: on 2026-12-17,
      2,527 of the 41,101 distinct enrollments in the Airbyte table were missing from its
-     latest sync. Under the same name, staging would lose them at the cutover. The Airbyte
-     table is retired in `retired.yml` as frozen and stays registered. Since the names
-     differ, dlt can load production beside the Airbyte connection until the two match.
+     latest sync. Under the same name, staging would lose them at the cutover. The cutover
+     change adds the Airbyte table to `retired.yml` as frozen, and the table stays
+     registered. Since the names differ, dlt can load production beside the Airbyte
+     connection until the two match.
 5. Merge the cutover change: `production` added to the unit's `<NAME>_DLT_ENVIRONMENTS` in
    data_loading. A unit in `QA_FIRST_APP_DATABASES` has no such set yet, so it leaves that
    table and `QA_FIRST_APP_DATABASE_CRONS` for a set of its own (`ci`, `qa`, `production`)
