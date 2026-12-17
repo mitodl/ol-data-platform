@@ -54,6 +54,24 @@ PARTIAL_DELETE_TAG = "parallel_build/partial_delete_models"
 PARTIAL_DELETE_UNKNOWN = "unknown"
 PARTIAL_DELETE_NONE = "none"
 
+# Run tag holding the id of the run that wrote PARTIAL_DELETE_TAG. Run monitoring
+# resumes a run whose pod died under the same id, so a run that finds its own id
+# here is a second attempt. Re-executing a run from the UI copies both tags, and the
+# id shows that they are its parent's.
+TAGGED_BY_RUN_TAG = "parallel_build/tagged_by_run"
+
+# Keeps the run pod on on-demand nodes. The run pods' karpenter.sh/do-not-disrupt
+# doesn't stop a spot reclaim, which took the 2026-12-17 run's pod two hours in.
+# The managed core nodes don't carry this label, so it keeps the pod off those too:
+# a node group rollout drains them whatever the annotation says.
+ON_DEMAND_RUN_TAGS: Mapping[str, Any] = {
+    "dagster-k8s/config": {
+        "pod_spec_config": {
+            "node_selector": {"karpenter.sh/capacity-type": "on-demand"}
+        }
+    }
+}
+
 # What StarRocks reports when a CN leaves under a running query, as opposed to a
 # fault in the model. On 2026-12-16 Karpenter replaced drifted CN nodes during
 # the build, and two queries failed with the first two: "Host is down" is
@@ -254,10 +272,20 @@ def partial_delete_tag(models: Sequence[str]) -> str:
 def uncleared_partial_deletes(previous_tag: str | None) -> str | None:
     """Return what the last finished build left uncleared, or None.
 
-    :param previous_tag: PARTIAL_DELETE_TAG of the last finished run that did
-        not succeed, None when that run succeeded, never got as far as dbt, or
-        there is none.
+    :param previous_tag: PARTIAL_DELETE_TAG of the last finished run that set one,
+        None when a later run succeeded or no run has the tag.
     """
     if previous_tag in (None, PARTIAL_DELETE_NONE):
         return None
     return previous_tag
+
+
+def interrupted_attempt(run_tags: Mapping[str, str], run_id: str) -> str | None:
+    """Return what an earlier attempt of this same run left uncleared, or None.
+
+    :param run_tags: the run's tags as the instance has them now.
+    :param run_id: the run's id.
+    """
+    if run_tags.get(TAGGED_BY_RUN_TAG) != run_id:
+        return None
+    return uncleared_partial_deletes(run_tags.get(PARTIAL_DELETE_TAG))
