@@ -600,15 +600,22 @@ def test_reader_names_the_s3_object_it_could_not_read() -> None:
     assert url in str(raised.value)
 
 
-_LEARNER_ANSWER = "made-up learner answer"
+# Worded like DuckDB's own diagnostics, so its number must not be taken for one.
+_LEARNER_NUMBER = "5551234"
+_LEARNER_ANSWER = (
+    f"made-up learner answer. CSV Error on Line: {_LEARNER_NUMBER} "
+    f"Maximum line size of {_LEARNER_NUMBER} bytes exceeded. "
+    f"Actual Size:{_LEARNER_NUMBER} bytes. "
+)
 
 
 def _assert_reported_without_the_row(
     raised: pytest.ExceptionInfo[Exception], caplog: pytest.LogCaptureFixture
 ) -> None:
     report = "".join(traceback.format_exception(raised.value))
-    assert _LEARNER_ANSWER not in report
-    assert _LEARNER_ANSWER not in caplog.text
+    for learner_text in ("made-up learner answer", _LEARNER_NUMBER):
+        assert learner_text not in report
+        assert learner_text not in caplog.text
     # Sentry follows __cause__ and __context__ itself, so neither may be set.
     assert raised.value.__cause__ is None
     assert raised.value.__context__ is None
@@ -622,7 +629,7 @@ def test_reader_keeps_the_row_it_could_not_read_out_of_the_error(
         edxorg_s3._MAX_LINE_BYTES // len(_LEARNER_ANSWER) + 1  # noqa: SLF001
     )
     over_limit = b"id\tstate\n1\t" + answer + b"\n"
-    with pytest.raises(duckdb.InvalidInputException, match=_LEARNER_ANSWER):
+    with pytest.raises(duckdb.InvalidInputException, match="made-up learner answer"):
         duckdb.from_csv_auto(io.BytesIO(over_limit), **edxorg_s3._CSV_READER_OPTIONS)
 
     with pytest.raises(edxorg_s3.EdxorgTSVUnreadableError) as raised:
@@ -631,7 +638,7 @@ def test_reader_keeps_the_row_it_could_not_read_out_of_the_error(
     _assert_reported_without_the_row(raised, caplog)
     assert "s3://bucket/long.tsv" in str(raised.value)
     assert "InvalidInputException" in str(raised.value)
-    assert "Maximum line size of" in str(raised.value)
+    assert "a line is over the size limit" in str(raised.value)
 
 
 def test_reader_keeps_the_row_out_of_an_error_raised_partway(
@@ -650,7 +657,7 @@ def test_reader_keeps_the_row_out_of_an_error_raised_partway(
         list(reader)
 
     _assert_reported_without_the_row(raised, caplog)
-    assert "OSError; Invalid Input Error; CSV Error on Line: 500002" in str(
+    assert "OSError; Invalid Input Error: CSV Error on Line: 500002" in str(
         raised.value
     )
 

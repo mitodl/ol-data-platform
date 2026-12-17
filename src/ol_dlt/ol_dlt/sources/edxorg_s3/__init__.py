@@ -125,15 +125,19 @@ _DOWNLOAD_CHUNK_BYTES = 8 * 1024 * 1024
 _DEFAULT_BUDGET_BYTES = 4 * 1024**3
 
 
-# The parts of a DuckDB CSV error that are its own words and numbers. The first
-# is its name for the error, the only trace of the type once pyarrow has
-# raised it as an OSError.
-_DUCKDB_ERROR_FACTS = re.compile(
-    r"\A[A-Za-z/ ]{1,40} Error(?=: )"
-    r"|CSV Error on Line: \d+"
-    r"|Maximum line size of \d+ bytes exceeded\. Actual Size: ?\d+ bytes"
-    r"|It was not possible to automatically detect the CSV parsing dialect"
+# How a DuckDB error starts: its name for the error and, for a bad CSV line, the
+# line number. Anchored, because the row it quotes comes next and can hold any
+# text, including text that looks like this.
+_DUCKDB_ERROR_START = re.compile(
+    r"\A[A-Za-z/ ]{1,40} Error(?:: CSV Error on Line: \d+)?(?=[:\n])"
 )
+
+# DuckDB's reasons, which can follow the quoted row, and what to report for each.
+# Nothing is copied from the message, so a row that imitates one reveals nothing.
+_DUCKDB_ERROR_REASONS = {
+    "Maximum line size of": "a line is over the size limit",
+    "automatically detect the CSV parsing dialect": "could not detect the CSV dialect",
+}
 
 
 class EdxorgTSVUnreadableError(Exception):
@@ -151,7 +155,19 @@ def _describe_duckdb_error(error: Exception) -> str:
     These files hold learners' answers and profiles, and for a bad row DuckDB
     puts up to 10 kB of the line in its message as ``Original Line:``.
     """
-    return "; ".join([type(error).__name__, *_DUCKDB_ERROR_FACTS.findall(str(error))])
+    text = str(error)
+    start = _DUCKDB_ERROR_START.match(text)
+    return "; ".join(
+        [
+            type(error).__name__,
+            *([start.group()] if start else []),
+            *(
+                reason
+                for phrase, reason in _DUCKDB_ERROR_REASONS.items()
+                if phrase in text
+            ),
+        ]
+    )
 
 
 @contextmanager
@@ -187,14 +203,14 @@ def _read_tsv(
     function's first ``yield`` -- confirmed by triggering a sniff failure
     against a real DuckDB relation, which raised at relation construction with
     zero batches fetched. That only makes the FIRST ``next()`` call safe to
-    retry, though: a ``duckdb.Error`` raised while consuming a LATER batch
-    (mid-scan corruption, an I/O hiccup) is a real possibility this function
-    does not rule out, and by then some rows have already left this generator.
-    Callers must not blanket-retry on any ``duckdb.Error`` the way they safely
-    could when this returned a fully-materialized list -- see the priming
+    retry, though: an error raised while consuming a LATER batch (mid-scan
+    corruption, an I/O hiccup) is a real possibility this function does not
+    rule out, and by then some rows have already left this generator.
+    Callers must not blanket-retry on any read error the way they safely could
+    when this returned a fully-materialized list -- see the priming
     pattern in ``read_edxorg_tsv``, which only allows the pinned-vs-unquoted
-    fallback before the first batch is yielded and surfaces anything after
-    that as a hard failure instead.
+    fallback for a ``duckdb.Error`` before the first batch is yielded and
+    surfaces an ``OSError``, or anything after that batch, as a hard failure.
 
     Streaming (rather than buffer-then-return) still matters: one edxorg
     export can be multiple GB, and the previous ``list(fetch_arrow(...))``
@@ -327,14 +343,14 @@ def read_edxorg_tsv(
     Note that pinning the dialect does not remove the sniffer: DuckDB still runs
     it to find the header and column count.
 
-    The pinned read is only retried unquoted before its first batch has been
-    yielded. Priming the generator this way still catches every sniff failure
-    (see ``_read_tsv``'s docstring for why those are guaranteed to raise
-    before any row is produced) without letting a LATER duckdb.Error trigger
-    the same fallback -- retrying then would re-read the whole file under a
-    different dialect and splice it onto rows already sent downstream from
-    the first attempt, corrupting the load with duplicated/inconsistently
-    parsed data instead of recovering it.
+    The pinned read is only retried unquoted on a ``duckdb.Error`` raised before
+    its first batch has been yielded; an ``OSError`` is never retried. Priming
+    the generator this way still catches every sniff failure (see ``_read_tsv``'s
+    docstring for why those are guaranteed to raise before any row is produced)
+    without letting a LATER error trigger the same fallback -- retrying then
+    would re-read the whole file under a different dialect and splice it onto
+    rows already sent downstream from the first attempt, corrupting the load with
+    duplicated/inconsistently parsed data instead of recovering it.
     """
     import duckdb  # noqa: PLC0415
 
