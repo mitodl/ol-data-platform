@@ -15,7 +15,7 @@ import sys
 import time
 import types
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -903,23 +903,29 @@ def exit_on_sigterm(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 _REAL_POPEN = subprocess.Popen
 
 
-def _fake_kubectl(*scripts: str) -> tuple[list[list[str]], Any]:
+class _FakeKubectl:
     """Popen stand-in that records kubectl's argv and runs ``scripts`` in turn in its place, given that argv.
 
     The last script runs for any further start.
     """
-    argv: list[list[str]] = []
-    children: list[subprocess.Popen[bytes]] = []
 
-    def popen(args: list[str], **kwargs: Any) -> subprocess.Popen[bytes]:
-        argv.append(args)
-        script = scripts[min(len(argv), len(scripts)) - 1]
+    def __init__(self, *scripts: str) -> None:
+        self._scripts = scripts
+        self.argv: list[list[str]] = []
+        # Popen[Any]: the child's stream type follows whatever kwargs the caller passes.
+        self.children: list[subprocess.Popen[Any]] = []
+
+    def __call__(self, args: list[str], **kwargs: Any) -> subprocess.Popen[Any]:
+        self.argv.append(args)
+        script = self._scripts[min(len(self.argv), len(self._scripts)) - 1]
         child = _REAL_POPEN([sys.executable, "-c", script, *args], **kwargs)  # noqa: S603
-        children.append(child)
+        self.children.append(child)
         return child
 
-    popen.children = children  # type: ignore[attr-defined]
-    return argv, popen
+
+def _fake_kubectl(*scripts: str) -> tuple[list[list[str]], _FakeKubectl]:
+    popen = _FakeKubectl(*scripts)
+    return popen.argv, popen
 
 
 def _kubectl(name: str, lifetime: float) -> str:
@@ -971,7 +977,7 @@ def _wait_for(condition: Any, timeout: float = 10) -> None:
 
 
 @contextlib.contextmanager
-def _port_forward(*scripts: str, retry: float = 0.05) -> Iterator[types.SimpleNamespace]:
+def _port_forward(*scripts: str, retry: float = 0.05) -> Generator[types.SimpleNamespace]:
     """Run _start_port_forward against ``scripts`` as kubectl, stopping it and them on the way out."""
     port = _free_port()
     argv, popen = _fake_kubectl(*scripts)

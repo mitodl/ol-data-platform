@@ -10,6 +10,7 @@ from rich.console import Console
 from rich.table import Table
 
 from ol_superset.lib.superset_api import (
+    RlsPolicy,
     apply_rls_filter,
     create_authenticated_session,
     get_instance_config,
@@ -95,7 +96,7 @@ def apply_rls(
 
     try:
         policy_data = json.loads(resolved_policy_file.read_text())
-        policies: list[dict[str, object]] = policy_data["rls_filters"]
+        policies: list[RlsPolicy] = policy_data["rls_filters"]
     except (json.JSONDecodeError, KeyError) as exc:
         console.print(f"[red]❌ Failed to parse policy file: {exc}[/red]")
         sys.exit(1)
@@ -105,8 +106,8 @@ def apply_rls(
         console.print(
             f"  • [white]{p['name']}[/white] "
             f"([dim]{p['filter_type']}[/dim], "
-            f"roles: {', '.join(p['roles'])}, "  # type: ignore[arg-type]
-            f"tables: {len(p['tables'])})"  # type: ignore[arg-type]
+            f"roles: {', '.join(p['roles'])}, "
+            f"tables: {len(p['tables'])})"
         )
     console.print()
 
@@ -175,8 +176,8 @@ def apply_rls(
         for p in policies:
             name = str(p["name"])
             action = "UPDATE" if name in existing else "CREATE"
-            roles_str = ", ".join(p["roles"])  # type: ignore[arg-type]
-            tables_str = str(len(p["tables"])) + " table(s)"  # type: ignore[arg-type]
+            roles_str = ", ".join(p["roles"])
+            tables_str = str(len(p["tables"])) + " table(s)"
             table.add_row(name, action, str(p["filter_type"]), roles_str, tables_str)
 
         console.print(table)

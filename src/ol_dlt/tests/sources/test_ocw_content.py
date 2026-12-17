@@ -4,6 +4,7 @@ import hashlib
 import json
 import runpy
 import sys
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -28,6 +29,7 @@ from tests.conftest import resource_state
 
 _BUCKET = "ocw-test"
 _EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
+PROBE_WAIT_SECONDS = 10
 
 
 class FakeS3:
@@ -89,6 +91,33 @@ class FakeTika:
         if self.fail and not (self.probe_ok and body == PROBE_DOCUMENT):
             raise requests.ConnectionError
         return f"text of {body.decode()}"
+
+
+class StallingTika(FakeTika):
+    """Tika that fails every document, and holds back the files after a run of failures.
+
+    The worker can otherwise fail every file before the load has read enough
+    results to probe. Each file past ``FAILURES_BEFORE_PROBE`` waits for the probe,
+    until one wait times out.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(fail=True)
+        self.files_before_probe: int | None = None
+        self._release = threading.Event()
+
+    def extract_text(
+        self, body: bytes, timeout: float = 0, content_type: str | None = None
+    ) -> str | None:
+        if body == PROBE_DOCUMENT:
+            if self.files_before_probe is None:
+                self.files_before_probe = self.calls
+            self._release.set()
+        elif self.calls >= FAILURES_BEFORE_PROBE and not self._release.wait(
+            PROBE_WAIT_SECONDS
+        ):
+            self._release.set()
+        return super().extract_text(body, timeout, content_type)
 
 
 def _course(slug: str, *, files: int = 1) -> dict[str, bytes]:
@@ -621,17 +650,16 @@ def test_small_course_with_every_file_failed_fails_the_load_when_tika_is_down(
 def test_run_of_failures_is_probed_before_the_rest_of_the_course_is_tried(
     test_profile: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    files = FAILURES_BEFORE_PROBE * 20
-    fake = FakeS3(_course("a-course", files=files))
+    fake = FakeS3(_course("a-course", files=FAILURES_BEFORE_PROBE * 20))
     monkeypatch.setattr(ocw_content.s3fs, "S3FileSystem", lambda **_kwargs: fake)
-    tika = FakeTika(fail=True)
+    tika = StallingTika()
     monkeypatch.setattr(ocw_content.tika, "client_for_profile", lambda: tika)
     monkeypatch.setattr(ocw_content, "WORKERS", 1)
 
     with pytest.raises(PipelineStepFailed, match="Tika outage"):
         _load()
 
-    assert tika.calls < files
+    assert tika.files_before_probe == FAILURES_BEFORE_PROBE
 
 
 @pytest.mark.integration

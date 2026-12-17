@@ -8,9 +8,15 @@ performed has to be performed here instead, or the migration to webhook
 delivery silently starts persisting raw upstream HTML.
 """
 
+from typing import overload
+
 from ol_orchestrate.lib.learn_html import learn_clean_data
 
 
+@overload
+def clean_html(value: str) -> str: ...
+@overload
+def clean_html(value: None) -> None: ...
 def clean_html(value: str | None) -> str | None:
     """Strip disallowed HTML, mirroring mit-learn's ``main.utils.clean_data``.
 

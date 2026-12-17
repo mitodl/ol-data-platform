@@ -1796,7 +1796,7 @@ def parallel_diff(  # noqa: PLR0913
             try:
                 result = compare_model(spec, query, catalog)
             except mysql.connector.Error as exc:
-                result = {
+                result: dict[str, Any] = {
                     "unique_id": spec.unique_id,
                     "layer": spec.layer,
                     "table": spec.table,

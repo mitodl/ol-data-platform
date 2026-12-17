@@ -188,6 +188,18 @@ def un_nest_course_structure(
     return course_blocks
 
 
+def read_tar_member(archive: tarfile.TarFile, member: tarfile.TarInfo) -> bytes:
+    """Return a regular file's bytes from ``archive``.
+
+    :raises ValueError: when ``member`` is a directory or link, which has no bytes
+    """
+    extracted = archive.extractfile(member)
+    if extracted is None:
+        msg = f"{member.name} is not a regular file in the archive"
+        raise ValueError(msg)
+    return extracted.read()
+
+
 def process_video_xml(archive_path: Path) -> list[dict[str, str]]:
     video_block_details = []
     with tarfile.open(archive_path, "r") as tf:
@@ -200,7 +212,7 @@ def process_video_xml(archive_path: Path) -> list[dict[str, str]]:
         course_xml_file = Path(
             NamedTemporaryFile(delete=False, suffix="_course.xml").name
         )
-        course_xml_file.write_bytes(tf.extractfile(tar_info_course).read())  # type: ignore[union-attr]
+        course_xml_file.write_bytes(read_tar_member(tf, tar_info_course))
         course_id, _course_number, _run_tag, _org = parse_course_id(
             str(course_xml_file)
         )
@@ -232,7 +244,7 @@ def process_policy_json(
         course_xml_file = Path(
             NamedTemporaryFile(delete=False, suffix="_course.xml").name
         )
-        course_xml_file.write_bytes(tf.extractfile(tar_info_course).read())  # type: ignore[union-attr]
+        course_xml_file.write_bytes(read_tar_member(tf, tar_info_course))
         course_id, _course_number, run_tag, _org = parse_course_id(str(course_xml_file))
         course_xml_file.unlink()
         for member in tf.getmembers():
@@ -353,14 +365,14 @@ def process_course_xml(archive_path: Path) -> dict[str, Any]:
         course_xml_file = Path(
             NamedTemporaryFile(delete=False, suffix="_course.xml").name
         )
-        course_xml_file.write_bytes(tf.extractfile(tar_info_course).read())  # type: ignore[union-attr]
+        course_xml_file.write_bytes(read_tar_member(tf, tar_info_course))
         course_id, course_number, run_tag, org = parse_course_id(str(course_xml_file))
         # use the run_tag to find the course metadata file
         tar_info_metadata = tf.getmember(f"{archive_root.name}/course/{run_tag}.xml")
         course_metadata_file = Path(
             NamedTemporaryFile(delete=False, suffix="_metadata.xml").name
         )
-        course_metadata_file.write_bytes(tf.extractfile(tar_info_metadata).read())  # type: ignore[union-attr]
+        course_metadata_file.write_bytes(read_tar_member(tf, tar_info_metadata))
         course_metadata = parse_course_xml(str(course_metadata_file))
         # add courserun data from the parse_course_id output
         course_metadata["course_id"] = course_id
@@ -616,7 +628,7 @@ def process_course_xml_blocks(  # noqa: C901, PLR0912, PLR0915
             course_xml_file = Path(
                 NamedTemporaryFile(delete=False, suffix="_course.xml").name
             )
-            course_xml_file.write_bytes(tf.extractfile(tar_info_course).read())  # type: ignore[union-attr]
+            course_xml_file.write_bytes(read_tar_member(tf, tar_info_course))
             course_id, _course_number, _run_tag, _org = parse_course_id(
                 str(course_xml_file)
             )

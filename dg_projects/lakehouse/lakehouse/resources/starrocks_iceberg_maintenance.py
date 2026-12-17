@@ -156,7 +156,7 @@ class StarRocksIcebergMaintenanceResource(
                 last_exc = exc
                 continue
             return list(rows)
-        raise last_exc  # type: ignore[misc]  # loop always sets last_exc before falling through
+        raise last_exc  # loop always sets last_exc before falling through
 
     def delete_file_count(self, schema: str, table: str) -> int:
         """Return how many position and equality delete files the table holds."""

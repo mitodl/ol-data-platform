@@ -58,8 +58,8 @@ ruff format .
 # 2. Auto-fix linting issues (5-10 sec)
 ruff check --fix .
 
-# 3. Type check (10-15 sec)
-mypy packages/ dg_projects/ --config-file=pyproject.toml
+# 3. Type check (5-10 sec)
+uv run prek run ty --all-files
 
 # 4. Run prek (IMPORTANT: sqlfluff can take 60+ seconds)
 uv run prek run --all-files
@@ -101,7 +101,7 @@ uv run prek run --all-files
 2. yamlfmt, yamllint
 3. detect-secrets (scans for leaked credentials)
 4. ruff-format, ruff (Python linting)
-5. mypy (type checking)
+5. ty (type checking)
 6. sqlfluff-fix, sqlfluff-lint (SQL - SLOWEST, 60+ seconds)
 
 **Skip slow hooks during iteration**:
@@ -123,8 +123,8 @@ SKIP=sqlfluff-lint uv run prek run --all-files
 **Error: "prek sqlfluff timeout"**
 → Solution: sqlfluff-lint is slow (60+ sec). Run on specific files or skip: `SKIP=sqlfluff-lint uv run prek run`
 
-**Error: "mypy import errors"**
-→ Solution: Ensure `uv sync` completed; check `[tool.mypy]` has `ignore_missing_imports = true`
+**Error: ty doesn't see a third-party package's types**
+→ Expected: the `ty` hook checks against its own environment (pydantic and a few stub packages), not `.venv`, so CI and every checkout get the same result. `[tool.ty.rules]` ignores `import-not-found`, and those imports are typed as Unknown. Run ty through prek, not from `.venv`.
 
 **Error: "Docker build fails"**
 → Solution: Verify .env configured; Docker daemon running; `docker compose up --build` (2-5 min first time)
@@ -185,7 +185,7 @@ uv run bin/uv-operations.py exec pip list
 - `bin/`: Utility scripts (dbt-create-staging-models.py, uv-operations.py)
 
 **Configuration Files** (IMPORTANT):
-- Root `pyproject.toml`: Workspace configuration, uv settings, tool config (ruff, mypy, sqlfluff)
+- Root `pyproject.toml`: Workspace configuration, uv settings, tool config (ruff, ty, sqlfluff)
 - `.pre-commit-config.yaml`: All hooks, run by prek (must pass for CI)
 - `docker-compose.yaml`: Local dev environment (7 code location services + webserver + daemon)
 - `.env.example`: Template for required environment variables

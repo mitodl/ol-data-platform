@@ -732,9 +732,9 @@ def _videos(
         )
 
 
-def _batched(items: Iterable[str], size: int) -> Generator[list[str]]:
+def _batched[T](items: Iterable[T], size: int) -> Generator[list[T]]:
     """Yield successive lists of at most ``size`` items."""
-    batch: list[str] = []
+    batch: list[T] = []
     for item in items:
         batch.append(item)
         if len(batch) >= size:
@@ -762,7 +762,8 @@ def _refuse_empty(
             rows += 1
             yield row
         if not rows:
-            msg = f"{transform.__name__} produced no rows; refusing an empty snapshot"
+            # wraps() copied transform's name; a Callable isn't typed to have one.
+            msg = f"{_wrapped.__name__} produced no rows; refusing an empty snapshot"
             raise ValueError(msg)
 
     return _wrapped

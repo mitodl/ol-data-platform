@@ -6,7 +6,7 @@ import sys
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -415,10 +415,10 @@ def test_the_next_load_starts_where_the_last_one_ended(
     later = datetime.now(tz=UTC) + timedelta(hours=1)
     real_datetime = hubspot.datetime
 
-    class _Later(real_datetime):  # type: ignore[misc,valid-type]
+    class _Later(real_datetime):
         @classmethod
-        def now(cls, tz: Any = None) -> datetime:  # noqa: ANN401
-            return later
+        def now(cls, tz: Any = None) -> Self:  # noqa: ANN401
+            return cls.fromtimestamp(later.timestamp(), tz=UTC)
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(hubspot, "datetime", _Later)

@@ -9,7 +9,7 @@ import pytest
 import ol_dlt
 from ol_dlt import s3
 
-PACKAGE = Path(ol_dlt.__file__).parent
+PACKAGE = Path(ol_dlt.__path__[0])
 
 
 def test_filesystem_turns_off_the_listing_cache(
