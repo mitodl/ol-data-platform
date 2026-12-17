@@ -118,6 +118,9 @@ class ContentFileSource:
     content_tags_column: str | None = None
     payload_runs_relation: str = CONTENT_FILE_RUNS_RELATION
     cleans_description: bool = False
+    # Every platform code a run of the source can have, for a source whose
+    # platform_code is per run
+    platform_codes: tuple[str, ...] = ()
 
     @property
     def relations(self) -> tuple[str, ...]:
@@ -327,6 +330,15 @@ CONTENT_FILE_SOURCES = {
     ),
     "xpro": ContentFileSource(
         platform_code=None,
+        # The codes macros/xpro_platform_code.sql gives
+        platform_codes=(
+            "xpro",
+            "emeritus",
+            "globalalumni",
+            "simplilearn",
+            "susskind",
+            "whu",
+        ),
         files_relation="integrations__learn__content_files",
         runs_relation="integrations__learn__xpro_runs",
         source_path_column="source_path",

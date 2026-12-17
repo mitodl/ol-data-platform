@@ -542,8 +542,22 @@ def test_course_metadata_is_projected_with_learns_payload(tables, platform):
     (evaluation,) = result.get_asset_check_evaluations()
     assert evaluation.passed
 
+    # An empty model keeps the points rather than deleting them all
+    full = tables[COURSE_METADATA_RELATION]
+    tables[COURSE_METADATA_RELATION] = full.clear()
+    assert not materialize(
+        [course_metadata_qdrant_projection], resources=resources, raise_on_error=False
+    ).success
+    assert len(all_points(platform, CONTENT_FILES)) == 1
+
     # A resource gone from the models loses its points
-    tables[COURSE_METADATA_RELATION] = tables[COURSE_METADATA_RELATION].clear()
+    tables[COURSE_METADATA_RELATION] = pl.concat(
+        [full, full.with_columns(pl.lit("course-v1:MITxT+18.02x").alias("readable_id"))]
+    )
+    assert materialize([course_metadata_qdrant_projection], resources=resources).success
+    tables[COURSE_METADATA_RELATION] = full.with_columns(
+        pl.lit("course-v1:MITxT+18.02x").alias("readable_id")
+    )
     assert materialize([course_metadata_qdrant_projection], resources=resources).success
     assert all_points(platform, CONTENT_FILES) == {}
 
@@ -683,6 +697,28 @@ def test_a_run_scope_leaves_out_its_resources_course_metadata():
             key="key",
             match=models.MatchAny(
                 any=["mitxonline.program-v1:MITx+DEDP.course_metadata"]
+            ),
+        )
+    ]
+
+
+def test_a_run_without_platform_codes_leaves_out_every_possible_metadata_key():
+    # An xPRO program's one run, gone from the runs model, has the program's id
+    scope = run_scope("program-v1:xPRO+DV", [], ("xpro", "emeritus"))
+
+    assert scope.must == [
+        models.FieldCondition(
+            key="run_readable_id", match=models.MatchValue(value="program-v1:xPRO+DV")
+        )
+    ]
+    assert scope.must_not == [
+        models.FieldCondition(
+            key="key",
+            match=models.MatchAny(
+                any=[
+                    "xpro.program-v1:xPRO+DV.course_metadata",
+                    "emeritus.program-v1:xPRO+DV.course_metadata",
+                ]
             ),
         )
     ]

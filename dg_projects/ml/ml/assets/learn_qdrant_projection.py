@@ -20,7 +20,7 @@ defined only in qa and production (:func:`learn_projection_definitions`).
 """
 
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -313,43 +313,44 @@ def project(  # noqa: PLR0913
     return rows, metadata, check
 
 
-def run_scope(run: str, platform_codes: list[str]) -> models.Filter:
+def run_scope(
+    run: str, platform_codes: list[str], possible_platform_codes: Sequence[str] = ()
+) -> models.Filter:
     """Return the filter of a course run's points, on keys Learn indexes.
 
     A resource's course-metadata points carry its readable id as their run, so a
-    run whose id is its resource's (a MITx Online program's one run) would select
-    them; their key leaves them out.
+    run whose id is its resource's (a program's one run) would select them; their
+    key leaves them out.
 
     :param run: the run's readable id
     :param platform_codes: the run's platform codes, from the runs model or else
         the source's own; none only for a run gone from the runs model of a
         source with more than one platform (xPRO), and then the run id alone
         selects
+    :param possible_platform_codes: every platform code a run of the source can
+        have, whose course-metadata keys a run without platform codes leaves out
     :rtype: models.Filter
     """
     conditions = [
         models.FieldCondition(key="run_readable_id", match=models.MatchValue(value=run))
     ]
-    if not platform_codes:
-        return models.Filter(must=conditions)
-    conditions.append(
-        models.FieldCondition(
-            key="platform.code", match=models.MatchAny(any=platform_codes)
+    if platform_codes:
+        conditions.append(
+            models.FieldCondition(
+                key="platform.code", match=models.MatchAny(any=platform_codes)
+            )
         )
-    )
+    metadata_keys = [
+        course_metadata_key(platform_code, run)
+        for platform_code in platform_codes or possible_platform_codes
+    ]
     return models.Filter(
         must=conditions,
         must_not=[
-            models.FieldCondition(
-                key="key",
-                match=models.MatchAny(
-                    any=[
-                        course_metadata_key(platform_code, run)
-                        for platform_code in platform_codes
-                    ]
-                ),
-            )
-        ],
+            models.FieldCondition(key="key", match=models.MatchAny(any=metadata_keys))
+        ]
+        if metadata_keys
+        else None,
     )
 
 
@@ -488,6 +489,7 @@ def content_file_qdrant_projection(
             run,
             runs["platform_code"].drop_nulls().unique().to_list()
             or ([source.platform_code] if source.platform_code else []),
+            source.platform_codes,
         ),
     )
     yield Output(
@@ -586,6 +588,13 @@ def course_metadata_qdrant_projection(
         document.doc_key: document
         for document in course_metadata_source_documents(datetime.now(tz=UTC))
     }
+    # An empty model would delete every point the last projection recorded
+    if not documents:
+        msg = (
+            "integrations__learn__resource_metadata has no resources, so the "
+            "course-metadata points are kept as they are"
+        )
+        raise Failure(msg)
     chunks = (
         require_table(LAYER, COURSE_METADATA_CHUNKS_KEY.path[-1])
         .filter(pl.col("doc_key").is_in(list(documents)))
