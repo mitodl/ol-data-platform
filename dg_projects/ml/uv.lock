@@ -2052,7 +2052,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.28" },
     { name = "httpx2", specifier = ">=2.2.0" },
     { name = "networkit", specifier = ">=11.2" },
-    { name = "ol-llm", extras = ["anthropic", "bedrock", "google", "openai"], specifier = "==0.0.22" },
+    { name = "ol-llm", extras = ["anthropic", "bedrock", "google", "openai"], specifier = "==0.0.25" },
     { name = "ol-orchestrate-lib", extras = ["embeddings"], editable = "../../packages/ol-orchestrate-lib" },
     { name = "openai" },
     { name = "opik", specifier = ">=2.2.58" },
@@ -2375,7 +2375,7 @@ wheels = [
 
 [[package]]
 name = "ol-llm"
-version = "0.0.22"
+version = "0.0.25"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -2389,9 +2389,9 @@ dependencies = [
     { name = "pyyaml" },
     { name = "requests" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/00/d5/1ef430979651c15d755fcdebef33dede7bae9e4d5c6a42f138afb2c5e8e4/ol_llm-0.0.22.tar.gz", hash = "sha256:5effa6fcdc68e5c5a0c53b553f48735be8ea2c7c4a8362c45367daa4cfc3eb6f", size = 462057, upload-time = "2026-12-04T20:02:24.281Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/56/bd/06ef942b5fafeb7587126e410f8377fb01f7b35146847e81159d98dd113c/ol_llm-0.0.25.tar.gz", hash = "sha256:488b1725cf886f765ea79aae25a431711f3d53171f8178c46176e37769ca988b", size = 472782, upload-time = "2026-12-14T20:39:18.591Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/fc/9d/7d3b3e1641a48efb6ee0e0d8fcf0068bf39239ced39ee16a3584bda20f0a/ol_llm-0.0.22-py3-none-any.whl", hash = "sha256:1fbc7d5cd6cf279f8a9bbb30d7ff06bc73d7cb32926e33db95ea875132a55a75", size = 259075, upload-time = "2026-12-04T20:02:22.714Z" },
+    { url = "https://files.pythonhosted.org/packages/09/7b/f34c74502ec1c8631f7cb6faf834bec0fff1ed8440e73dff9077a455a1cc/ol_llm-0.0.25-py3-none-any.whl", hash = "sha256:e4ad54c5bf1f13215cc8c27fa25a94911e63097203273ade2fa2814fc36b5961", size = 264433, upload-time = "2026-12-14T20:39:17.282Z" },
 ]
 
 [package.optional-dependencies]
@@ -2464,7 +2464,7 @@ requires-dist = [
     { name = "hvac", specifier = "~=2.4.0" },
     { name = "langchain-text-splitters", marker = "extra == 'embeddings'", specifier = "==1.2.0" },
     { name = "nh3", specifier = ">=0.2.0" },
-    { name = "ol-llm", extras = ["bedrock", "google", "openai"], marker = "extra == 'embeddings'", specifier = "==0.0.22" },
+    { name = "ol-llm", extras = ["bedrock", "google", "openai"], marker = "extra == 'embeddings'", specifier = "==0.0.25" },
     { name = "pandas", specifier = "~=3.1.0" },
     { name = "polars", specifier = ">=1.35.1" },
     { name = "psycopg2-binary", specifier = "~=2.9.10" },

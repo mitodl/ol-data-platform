@@ -98,6 +98,79 @@ SUMMARY_DEFAULT = load_default(
 )
 SUMMARY_PROMPT = SUMMARY_DEFAULT.template
 
+# Summarized once, after the last chunk, when every conversation a run sent was
+# rejected (400/413/422) or a run of rejections opened the circuit (ol-llm's
+# BatchReport.request_rejections). process_batch cannot tell a request the model
+# refuses for every conversation (e.g. a parameter it no longer takes) from
+# conversations each rejected for their own text, and this conversation is known to
+# be accepted. Its turns are joined the way int__feedback__conversation joins them,
+# and its pk is the Opik thread id of its trace. It is never written to the table.
+#
+# It is as long as a long conversation, because a probe far shorter than the rows
+# would pass a request that rejects only long inputs (a smaller context window, a
+# lower body-size cap), and those rows would be recorded as rejected for their own
+# text. In production on 2026-12-16, conversation_text was at most 2,074 characters
+# for 90% of conversations, 3,561 for 95%, and 7,723 for 99%; this is about the 95th
+# percentile, in six turns. A longer conversation rejected that way is still
+# recorded.
+PROBE_CONVERSATION = {
+    "feedback_conversation_pk": "feedback-summaries-probe",
+    "conversation_text": (
+        "Hello, I enrolled in the verified track of the course last month and paid "
+        "for the certificate, but when I open my dashboard the course still shows "
+        "the audit badge and the progress page says I am not eligible for a "
+        "certificate. I have finished the first four modules, passed every graded "
+        "problem set with at least 80%, and submitted the midterm project on time. "
+        "I am worried that the payment did not go through or that my grades were "
+        "recorded against an old enrollment. My employer is reimbursing the fee "
+        "only if I can show the certificate by the end of the quarter, so I need to "
+        "know whether I should pay again, contact my bank, or wait. I can send the "
+        "receipt from the payment confirmation email if that helps. Could you also "
+        "tell me whether switching tracks resets any of the work I already "
+        "submitted? I would rather not redo the midterm project.\n---\n"
+        "Thank you for writing in, and I am sorry for the confusion. I looked up "
+        "your account and the payment was received; there is a single verified "
+        "enrollment and no second charge, so please do not pay again or contact "
+        "your bank. What happened is that the enrollment was upgraded to verified "
+        "after you had already started, and the dashboard badge is cached until the "
+        "nightly refresh, which failed to run for a few days last week. The "
+        "progress page reads the same cached record, which is why it says you are "
+        "not eligible. Your grades are attached to the verified enrollment, and "
+        "upgrading a track never resets submitted work, so your problem sets and "
+        "the midterm project are all still counted. I have queued a manual refresh "
+        "for your account, which usually completes within a few hours.\n---\n"
+        "Thanks, that is a relief. I checked again this morning and the badge now "
+        "says verified, but the progress page still lists the midterm project as "
+        "ungraded even though I received peer feedback on it two weeks ago. Two of "
+        "the three peer reviewers gave it full marks and the third left a comment "
+        "asking about my data sources but no score. Does the project need all three "
+        "scores before it is graded, and is there anything I should do to prompt "
+        "the third reviewer? The deadline for the final project is in three weeks "
+        "and I want to make sure the midterm is not holding anything up.\n---\n"
+        "The project is graded once it has three peer scores, so it is waiting on "
+        "the third reviewer. Reviewers who leave a comment without a score are "
+        "reassigned automatically after fourteen days, and yours passes that point "
+        "tomorrow, so a new reviewer will be assigned and the grade should appear "
+        "within a few days after that. You do not need to do anything, and the "
+        "pending grade does not block the final project, which opens on schedule. "
+        "Once both projects are graded and your overall grade is above the passing "
+        "mark, the certificate is issued automatically and appears on your "
+        "dashboard and in your profile, where you can download it as a PDF for your "
+        "employer. Please reply here if the grade has not appeared by the end of "
+        "next week and we will look into it.\n---\n"
+        "That makes sense, thank you. One last question: the final project asks for "
+        "a dataset of at least ten thousand rows, and the one I planned to use from "
+        "my job is confidential. Can I use a public dataset instead, and will the "
+        "reviewers be able to see the files I upload? I want to be careful not to "
+        "share anything my employer has not approved.\n---\n"
+        "Yes, a public dataset is fine and is what most learners use; the project "
+        "page links a few that meet the size requirement. Peer reviewers see the "
+        "files you upload, so only upload data you are allowed to share. If you "
+        "describe your work data in the write-up, describe it in general terms "
+        "without names or figures. Good luck with the final project."
+    ),
+}
+
 logger = logging.getLogger(__name__)
 
 
@@ -394,7 +467,10 @@ def recorded_failures(
     request every row makes (e.g. a parameter the model no longer takes). Fixing
     the request does not change a row's key, so recording those would keep the
     rows from being summarized after the fix. They are left out and retried next
-    run, as is every failure ol-llm says to retry.
+    run, as is every failure ol-llm says to retry. summarize_and_checkpoint
+    settles them with PROBE_CONVERSATION, so a rejection stays there only when the
+    probe failed too: a run whose only conversation is rejected for its own text
+    records it.
 
     :param report: what the batch did, from process_batch or BatchFailed.
     :rtype: list[RowFailure]
@@ -539,6 +615,7 @@ def summarize_and_checkpoint(  # noqa: PLR0913 -- each is an independent tuning 
             chunk_size=batch_size,
             max_workers=max_concurrency,
             logger=log,
+            probe=PROBE_CONVERSATION,
         )
     except BatchFailed as exc:
         record_row_rejections(exc.report)
