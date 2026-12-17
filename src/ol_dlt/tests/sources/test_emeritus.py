@@ -143,7 +143,9 @@ def test_column_names_are_matched_without_case(
     test_profile: Path,  # noqa: ARG001
     partner: FakeBigQuery,
 ) -> None:
-    partner.schema = SCHEMA.rename_columns([name.title() for name in SCHEMA.names])
+    partner.schema = pa.schema(
+        [field.with_name(field.name.title()) for field in SCHEMA]
+    )
     partner.rows = [
         {name.title(): value for name, value in row.items()} for row in partner.rows
     ]
