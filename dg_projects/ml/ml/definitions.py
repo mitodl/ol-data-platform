@@ -192,12 +192,12 @@ learn_embeddings_automation_sensor = AutomationConditionSensorDefinition(
     run_tags={LEARN_EMBEDDINGS_TAG: "true"},
     default_status=DefaultSensorStatus.STOPPED,
 )
-# Running by default: the checks are read-only and cheap, unlike the model-calling
-# assets this location's other sensors start.
+# Stopped by default: QA has no google_ads tables. Turn it on in production after
+# deploy.
 google_ads_optimizer_inputs_automation_sensor = AutomationConditionSensorDefinition(
     name="google_ads_optimizer_inputs_automation_sensor",
     target=AssetSelection.checks(google_ads_optimizer_inputs),
-    default_status=DefaultSensorStatus.RUNNING,
+    default_status=DefaultSensorStatus.STOPPED,
 )
 
 
