@@ -138,7 +138,7 @@ with tfact_enrollment as (
                     when mitxpro__ecommerce_line.courserun_id = mitxpro_enrollments.courserun_id then 1
                     when mitxpro__ecommerce_line.program_id is not null then 2
                     else 3
-                end
+                end nulls last
                 , mitxpro__ecommerce_line.line_id desc
         ) as row_num
     from mitxpro_enrollments
