@@ -101,8 +101,8 @@ def read_enrollments(client: bigquery.Client) -> pa.Table:
     """Return every row Emeritus currently publishes.
 
     Raises when the table is empty or lacks a column staging identifies an
-    enrollment by. Both are checked before the rows are downloaded, so the
-    error's frames hold no learner data.
+    enrollment by. Both are checked before the rows are read into a table, so
+    the error's frames hold no learner data.
 
     :param client: A client for the project that holds the dataset.
 
@@ -114,7 +114,7 @@ def read_enrollments(client: bigquery.Client) -> pa.Table:
     if not rows.total_rows:
         msg = f"{name} returned no rows"
         raise ValueError(msg)
-    # dlt lower-cases the names when it loads them.
+    # Upper case is fine: dlt loads Email and Batch_ID as email and batch_id.
     missing = ENROLLMENT_KEY_COLUMNS - {field.name.lower() for field in rows.schema}
     if missing:
         msg = f"{name} no longer has the column(s) {', '.join(sorted(missing))}"
