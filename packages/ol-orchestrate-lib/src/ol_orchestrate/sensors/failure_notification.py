@@ -61,6 +61,20 @@ from ol_orchestrate.lib.utils import authenticate_vault
 # stable and documented.
 RETRY_NUMBER_TAG = "dagster/retry_number"
 
+# Also Dagster's own: why a run failed (a RunFailureReason value), and the run
+# the retry daemon created to retry it.
+FAILURE_REASON_TAG = "dagster/failure_reason"
+AUTO_RETRY_RUN_ID_TAG = "dagster/auto_retry_run_id"
+
+# Key prefix, in the same run storage table as the Slack windows below, for the
+# runs this sensor has reported. Not a run tag: Dagster writes a run's tags back
+# whole with no lock, so tagging here could drop the retry daemon's tag.
+REPORTED_RUN_KEY_PREFIX = "ol/run_failure_reported/"
+
+# RunFailureReason.START_TIMEOUT's value, which run monitoring records for a run
+# whose worker never started.
+START_TIMEOUT_REASON = "START_TIMEOUT"
+
 # What a run that ran out of resume attempts is reported as. Its step failures
 # are all interruptions, or there are none, so without a type of its own it
 # would be titled and grouped as DagsterExecutionInterruptedError (which reads
@@ -185,7 +199,22 @@ def get_exception(text: str, substring: str = "\n\nStack Trace:") -> str:
         return f"*Error:*\n```{body}```"
 
 
-def is_retry_of_a_reported_failure(run: DagsterRun) -> bool:
+def is_a_retried_start_timeout(run: DagsterRun) -> bool:
+    """Whether the run's worker never started and a retry of it exists.
+
+    Run pods are preemptible, so one can be evicted before its container starts.
+    No user code ran and the retry is the recovery. This reads the retry's run id
+    and not ``dagster/will_retry``, which stays true when the daemon decides not
+    to launch the retry. A run the sensor reaches before its retry is created is
+    reported.
+    """
+    return (
+        run.tags.get(FAILURE_REASON_TAG) == START_TIMEOUT_REASON
+        and AUTO_RETRY_RUN_ID_TAG in run.tags
+    )
+
+
+def is_retry_of_a_reported_failure(instance: Any, run: DagsterRun) -> bool:
     """Whether an earlier attempt of this run already raised the alert.
 
     The deployment runs ``run_retries.max_retries: 3``, and the sensor fires per
@@ -197,8 +226,36 @@ def is_retry_of_a_reported_failure(run: DagsterRun) -> bool:
     passed on retry had every attempt suppressed and was never reported at all.
     That is the common case for infrastructure races, which are exactly the
     failures worth seeing once.
+
+    An attempt can also be skipped (a start timeout, or interrupted step pods),
+    so a retry is suppressed only when ``mark_reported`` recorded an earlier
+    attempt. If the chain breaks at a deleted run before one is found, the retry
+    is reported: a duplicate is better than silence.
     """
-    return int(run.tags.get(RETRY_NUMBER_TAG, 0)) > 0
+    while int(run.tags.get(RETRY_NUMBER_TAG, 0)) > 0:
+        key = REPORTED_RUN_KEY_PREFIX + str(run.parent_run_id)
+        if instance.run_storage.get_cursor_values({key}).get(key):
+            return True
+        parent = instance.get_run_by_id(run.parent_run_id)
+        if parent is None:
+            return False
+        run = parent
+    return False
+
+
+def mark_reported(instance: Any, run: DagsterRun) -> None:
+    """Record that the run's failure was reported, for its retries to find."""
+    instance.run_storage.set_cursor_values(
+        {REPORTED_RUN_KEY_PREFIX + run.run_id: "true"}
+    )
+
+
+def is_the_last_retry(run: DagsterRun) -> bool:
+    """Whether the run is an automatic retry with no retry of its own."""
+    return (
+        int(run.tags.get(RETRY_NUMBER_TAG, 0)) > 0
+        and AUTO_RETRY_RUN_ID_TAG not in run.tags
+    )
 
 
 # Dagster wraps anything raised by user code in one of these before putting it
@@ -458,6 +515,7 @@ def failure_to_report(
 
     - Interrupted step pods under a live worker (``failed_on_steps``): the
       preemption or eviction the skip exists for, whatever the resume count.
+      The sensor still reports one that is the last retry of its chain.
     - Nothing resumes runs here (run monitoring off, as in dev): an interrupted
       worker is the deploy or drain the skip exists for. A run with no step
       failure reports as it is.
@@ -818,6 +876,62 @@ def get_slack_token() -> str:
     )["data"]["token"]
 
 
+def announce_in_slack(
+    context: RunFailureSensorContext,
+    step_failure_events: Sequence[Any],
+    failure: StepFailure | None,
+    resume_attempts: int,
+    sentry_event_id: str | None,
+) -> None:
+    """Post the failure to Slack unless the same one was announced recently."""
+    # Sentry still receives every failure -- it aggregates, and the count is the
+    # signal. Slack does not aggregate, so the same failure repeating is rate
+    # limited to one message per window with a count of what it swallowed.
+    #
+    # The window is measured in wall-clock time rather than the run's creation
+    # time: a backlog of old failures drained in one tick carries creation
+    # timestamps hours apart and out of order, which would both let several
+    # messages through at once and suppress newer failures behind older ones.
+    run = context.dagster_run
+    fingerprint = sentry_fingerprint(context, failure)
+    announced_at = datetime.now(tz=UTC).timestamp()
+    announcement_key = slack_announcement_key(fingerprint)
+    repeats = repeats_to_announce(context.instance, announcement_key, announced_at)
+    if repeats is None:
+        context.log.info(
+            "Suppressing Slack notification for run %s: %s was already "
+            "announced within the last %d minutes.",
+            run.run_id,
+            "|".join(fingerprint),
+            SLACK_REPEAT_WINDOW_SECONDS // 60,
+        )
+        return
+
+    # Deliberately unguarded. A failure here fails the sensor tick, which
+    # surfaces in the Dagster UI and in Sentry -- the alternative is alerting
+    # that has quietly stopped working and nobody knowing. The window is opened
+    # only after the post succeeds, so a failed post does not silence the next
+    # thirty minutes.
+    client = WebClient(token=get_slack_token())
+    client.chat_postMessage(
+        channel=slack_channel,
+        blocks=error_message(
+            context,
+            step_failure_events,
+            resume_summary=summarize_resumes(
+                failure,
+                resume_attempts,
+                step_failure_events,
+                context.failure_event.message,
+            ),
+            sentry_event_id=sentry_event_id,
+            suppressed_repeats=repeats,
+        ),
+        text=f"Dagster {DAGSTER_ENV} run failure: {run.job_name}",
+    )
+    record_announcement(context.instance, announcement_key, announced_at)
+
+
 @run_failure_sensor(
     name="run_failure_notification_sensor",
     monitor_all_code_locations=True,
@@ -831,6 +945,7 @@ def get_slack_token() -> str:
         "Reports run failures across all code locations to Sentry and Slack. "
         "Reports the first failed attempt and suppresses its automatic retries, "
         "so a failure is announced once whether or not a retry clears it. "
+        "A run whose worker never started is skipped if it is being retried. "
         "Slack is rate-limited per distinct failure; Sentry gets every one."
     ),
 )
@@ -859,10 +974,19 @@ def run_failure_notification_sensor(context: RunFailureSensorContext) -> None:
     """
     run = context.dagster_run
 
-    if is_retry_of_a_reported_failure(run):
+    if is_a_retried_start_timeout(run):
+        context.log.info(
+            "Skipping notification for run %s: its worker never started, and "
+            "run %s retries it.",
+            run.run_id,
+            run.tags[AUTO_RETRY_RUN_ID_TAG],
+        )
+        return
+
+    if is_retry_of_a_reported_failure(context.instance, run):
         context.log.info(
             "Skipping notification for run %s: it is retry %s of a failure "
-            "already reported on the first attempt.",
+            "already reported on an earlier attempt.",
             run.run_id,
             run.tags.get(RETRY_NUMBER_TAG),
         )
@@ -882,6 +1006,10 @@ def run_failure_notification_sensor(context: RunFailureSensorContext) -> None:
         failure,
         failed_on_steps=failed_on_its_steps(context.failure_event),
     )
+    # No report is recorded for an earlier attempt, and no retry exists to
+    # recover this one. If one is created later, it is suppressed.
+    if reportable is None and is_the_last_retry(run):
+        reportable = (failure, 0)
     if reportable is None:
         context.log.info(
             "Skipping notification for run %s: its steps or worker were "
@@ -892,53 +1020,15 @@ def run_failure_notification_sensor(context: RunFailureSensorContext) -> None:
         return
     failure, resume_attempts = reportable
 
-    fingerprint = sentry_fingerprint(context, failure)
     sentry_event_id = capture_run_failure_to_sentry(context, failure)
-
-    # Sentry still receives every failure -- it aggregates, and the count is the
-    # signal. Slack does not aggregate, so the same failure repeating is rate
-    # limited to one message per window with a count of what it swallowed.
-    #
-    # The window is measured in wall-clock time rather than the run's creation
-    # time: a backlog of old failures drained in one tick carries creation
-    # timestamps hours apart and out of order, which would both let several
-    # messages through at once and suppress newer failures behind older ones.
-    announced_at = datetime.now(tz=UTC).timestamp()
-    announcement_key = slack_announcement_key(fingerprint)
-    repeats = repeats_to_announce(context.instance, announcement_key, announced_at)
-    if repeats is None:
-        context.log.info(
-            "Suppressing Slack notification for run %s: %s was already "
-            "announced within the last %d minutes.",
-            run.run_id,
-            "|".join(fingerprint),
-            SLACK_REPEAT_WINDOW_SECONDS // 60,
+    # Sentry has the failure now, so its retries stay suppressed even if Slack
+    # fails. Marked last so that a failed write cannot cost the Slack message.
+    try:
+        announce_in_slack(
+            context, step_failure_events, failure, resume_attempts, sentry_event_id
         )
-        return
-
-    # Deliberately unguarded. A failure here fails the sensor tick, which
-    # surfaces in the Dagster UI and in Sentry -- the alternative is alerting
-    # that has quietly stopped working and nobody knowing. The window is opened
-    # only after the post succeeds, so a failed tick retries rather than
-    # silencing the next thirty minutes.
-    client = WebClient(token=get_slack_token())
-    client.chat_postMessage(
-        channel=slack_channel,
-        blocks=error_message(
-            context,
-            step_failure_events,
-            resume_summary=summarize_resumes(
-                failure,
-                resume_attempts,
-                step_failure_events,
-                context.failure_event.message,
-            ),
-            sentry_event_id=sentry_event_id,
-            suppressed_repeats=repeats,
-        ),
-        text=f"Dagster {DAGSTER_ENV} run failure: {run.job_name}",
-    )
-    record_announcement(context.instance, announcement_key, announced_at)
+    finally:
+        mark_reported(context.instance, run)
 
 
 def is_reported_by_the_run_failure_sensor(evaluation: Any) -> bool:
