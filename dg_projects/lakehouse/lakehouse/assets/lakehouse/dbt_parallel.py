@@ -81,7 +81,8 @@ class ParallelBuildConfig(Config):
             "models with deleted keys (its parallel_build/partial_delete_models "
             "run tag). Set it only after reseeding each one in SEEDED_MODELS "
             "from Trino and dropping each other one's parallel table "
-            "(docs/STARROCKS_MIGRATION.md, the production parallel run)."
+            "(docs/STARROCKS_MIGRATION.md, the production parallel run). It has no "
+            "effect on a re-execution, which copies its parent's config."
         ),
     )
 
@@ -93,7 +94,8 @@ def _previous_run_tag(context: OpExecutionContext) -> str | None:
     and says nothing about the tables, so the search goes on past it. The tags of a
     run re-executed from the UI are its parent's until it writes its own.
 
-    :returns: None when a later run succeeded, or no run has the tag.
+    :returns: None when a later run succeeded, or no run has the tag;
+        PARTIAL_DELETE_UNKNOWN when the search gives up before it can tell.
     """
     runs = context.instance.get_runs(
         filters=RunsFilter(
@@ -112,7 +114,7 @@ def _previous_run_tag(context: OpExecutionContext) -> str | None:
         copied = run.tags.get(TAGGED_BY_RUN_TAG, run.run_id) != run.run_id
         if PARTIAL_DELETE_TAG in run.tags and not copied:
             return run.tags[PARTIAL_DELETE_TAG]
-    return None
+    return PARTIAL_DELETE_UNKNOWN if len(runs) == MAX_RUNS_SEARCHED else None
 
 
 def _tag_run(context: OpExecutionContext, value: str) -> None:
@@ -137,17 +139,21 @@ def _refuse_interrupted_attempt(context: OpExecutionContext) -> None:
                 f"still to clear, which may have keys deleted ({uncleared}). "
                 "Check that no pod of this run is still running dbt, clear them "
                 "(docs/STARROCKS_MIGRATION.md, the production parallel run), then "
-                "launch a new run with previous_run_checked: true. Don't re-execute "
-                "this one from the UI: that repeats its previous_run_checked."
+                "launch a new run with previous_run_checked: true (it has no "
+                "effect on a re-execution)."
             ),
             metadata={"partial_delete_models": uncleared},
         )
 
 
 def _refuse_uncleared_models(context: OpExecutionContext, *, checked: bool) -> None:
-    """Fail when an earlier run left models with keys deleted, unless checked."""
+    """Fail when an earlier run left models with keys deleted, unless checked.
+
+    A re-execution copies its parent's config, so there the flag says nothing about
+    the tables the parent left.
+    """
     uncleared = uncleared_partial_deletes(_previous_run_tag(context))
-    if uncleared and not checked:
+    if uncleared and (not checked or context.run.parent_run_id is not None):
         # Carried forward, so a night this refuses doesn't clear it.
         _tag_run(context, uncleared)
         raise Failure(
@@ -155,8 +161,9 @@ def _refuse_uncleared_models(context: OpExecutionContext, *, checked: bool) -> N
                 "The last build may have left delete+insert models with keys "
                 f"deleted and not reinserted ({uncleared}; 'unknown' means it "
                 "stopped before dbt finished, so any of them). Reseed the seeded "
-                "ones from Trino, drop the others' parallel tables, then run with "
-                "previous_run_checked: true."
+                "ones from Trino, drop the others' parallel tables, then launch a "
+                "new run with previous_run_checked: true (it has no effect on a "
+                "re-execution)."
             ),
             metadata={"partial_delete_models": uncleared},
         )

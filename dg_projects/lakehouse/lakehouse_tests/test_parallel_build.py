@@ -512,6 +512,43 @@ def test_a_checked_run_that_fails_before_dbt_still_clears_the_block(op_module):
     assert len(calls) == 2
 
 
+def test_reexecuting_a_checked_run_does_not_lift_its_block(op_module):
+    module, calls, outcome = op_module
+    instance = DagsterInstance.ephemeral()
+    starrocks = _StubStarRocks(_seeded_tables())
+    _interrupted_build(module, outcome, instance, starrocks)
+    parent = instance.get_runs(limit=1)[0]
+    run = instance.create_run_for_job(
+        module.starrocks_parallel_build_job,
+        parent_run_id=parent.run_id,
+        root_run_id=parent.run_id,
+        tags=dict(parent.tags),
+    )
+    context = types.SimpleNamespace(
+        instance=instance, run=run, run_id=run.run_id, job_name=run.job_name
+    )
+    with pytest.raises(Failure, match="new run with previous_run_checked"):
+        module.build_starrocks_parallel_warehouse.compute_fn.decorated_fn(
+            context, module.ParallelBuildConfig(previous_run_checked=True), starrocks
+        )
+    tags = instance.get_run_by_id(run.run_id).tags
+    assert tags[PARTIAL_DELETE_TAG] == PARTIAL_DELETE_UNKNOWN
+    assert len(calls) == 1
+
+
+def test_a_search_that_gives_up_blocks(op_module, monkeypatch):
+    module, calls, outcome = op_module
+    monkeypatch.setattr(module, "MAX_RUNS_SEARCHED", 2)
+    instance = DagsterInstance.ephemeral()
+    starrocks = _StubStarRocks(_seeded_tables())
+    _interrupted_build(module, outcome, instance, starrocks)
+    for _ in range(2):
+        _finished_run(instance, module, DagsterRunStatus.FAILURE)
+    with pytest.raises(Failure, match="previous_run_checked"):
+        _run(module, starrocks, instance=instance)
+    assert len(calls) == 1
+
+
 def test_tags_copied_from_a_refused_run_do_not_block_after_clearing(op_module):
     module, calls, outcome = op_module
     instance = DagsterInstance.ephemeral()
