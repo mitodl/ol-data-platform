@@ -32,7 +32,9 @@ from ol_orchestrate.lib.embeddings.learn import (
     LEARN_V1_CONTENT_FILES,
     ContentFileDocument,
     ContentFilePointMapper,
+    resource_metadata_point_key,
 )
+from ol_orchestrate.lib.embeddings.learn import point_id as learn_point_id
 from ol_orchestrate.lib.embeddings.models import (
     Embedder,
     EmbeddingBatch,
@@ -54,6 +56,15 @@ STRATEGIES_PATH = Path(__file__).parents[1] / "embedding_strategies.yaml"
 LEARN_MODEL_ID = LEARN_V1_CONTENT_FILES.model.model_id
 LEARN_VECTOR_SPACE = LEARN_V1_CONTENT_FILES.model.vector_space_id
 TOPIC_DOC_KIND = "topic"
+# Learn's per-resource catalog document, a content file of its own in Learn's
+# collection (file_type course_metadata)
+COURSE_METADATA_DOC_KIND = "course_metadata"
+# Kinds whose strategies may share a Qdrant collection, one strategy per kind, as
+# Learn keeps both in its content files collection. Their projections' scopes do
+# not overlap: a run's scope leaves out course-metadata keys.
+SHARED_COLLECTION_DOC_KINDS = frozenset(
+    {CONTENT_FILE_DOC_KIND, COURSE_METADATA_DOC_KIND}
+)
 TOPICS_RELATION = (
     "stg__mitlearn__app__postgres__learning_resources_learningresourcetopic"
 )
@@ -590,6 +601,14 @@ def point_id(document: Document, row: ChunkRow) -> str:
             msg = f"topic {document.doc_key} has chunk {row.chunk_number}"
             raise ValueError(msg)
         return document.doc_key
+    if document.doc_kind == COURSE_METADATA_DOC_KIND:
+        return learn_point_id(
+            resource_metadata_point_key(
+                document.metadata["platform_code"],
+                document.metadata["readable_id"],
+                row.chunk_number,
+            )
+        )
     msg = f"no point id for {document.doc_kind}"
     raise ValueError(msg)
 

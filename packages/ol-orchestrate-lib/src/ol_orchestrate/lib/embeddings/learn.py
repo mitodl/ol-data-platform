@@ -184,6 +184,17 @@ def resource_metadata_point_key(
     return f"{platform_code or ''}.{readable_id}.course_information.{chunk_number}"
 
 
+def course_metadata_key(platform_code: str | None, readable_id: str) -> str:
+    """Key Learn gives a resource's course-metadata content file and its points.
+
+    :param platform_code: the resource's ``platform.code``
+    :param readable_id: the resource's ``readable_id``
+    :returns: ``{platform}.{readable_id}.course_metadata``
+    :rtype: str
+    """
+    return f"{platform_code or ''}.{readable_id}.course_metadata"
+
+
 def is_markdown(file_type: str | None, file_extension: str | None) -> bool:
     """Whether Learn splits a content file on markdown headers before chunking it.
 

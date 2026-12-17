@@ -2563,6 +2563,7 @@ def test_strategy_table_has_a_row_per_strategy(tables):
     assert result.success
     assert sorted(tables["embedding_strategies"]["strategy_id"]) == [
         "learn_v1_content_files",
+        "learn_v1_course_metadata",
         "learn_v1_topics",
     ]
 

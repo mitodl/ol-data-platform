@@ -40,6 +40,7 @@ from ml.assets.learn_qdrant_projection import (
     content_file_qdrant_projection,
     learn_projection_definitions,
     projected_strategies,
+    run_scope,
     topic_qdrant_projection,
 )
 from ml.lib.learn_embeddings import (
@@ -609,6 +610,29 @@ def test_a_topic_strategy_in_the_content_file_collection_is_refused(monkeypatch)
     for doc_kind in ("content_file", "topic"):
         with pytest.raises(ValueError, match="platform_content_files"):
             projected_strategies(doc_kind, None)
+
+
+def test_course_metadata_shares_the_content_file_collection():
+    # Learn keeps both in its content files collection; the scopes keep apart
+    for doc_kind in ("content_file", "course_metadata"):
+        chosen = projected_strategies(doc_kind, None)
+        assert [s.qdrant.collection for s in chosen if s.qdrant] == [
+            "platform_content_files"
+        ]
+
+
+def test_a_run_scope_leaves_out_its_resources_course_metadata():
+    # A MITx Online program's one run has the program's readable id
+    scope = run_scope("program-v1:MITx+DEDP", ["mitxonline"])
+
+    assert scope.must_not == [
+        models.FieldCondition(
+            key="key",
+            match=models.MatchAny(
+                any=["mitxonline.program-v1:MITx+DEDP.course_metadata"]
+            ),
+        )
+    ]
 
 
 def test_a_retired_strategy_keeps_no_claim_on_its_collection(monkeypatch):

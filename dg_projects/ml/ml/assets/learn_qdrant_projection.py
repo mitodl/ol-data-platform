@@ -56,6 +56,7 @@ from ml.assets.learn_embeddings import (
 from ml.lib.learn_embeddings import (
     CHUNK_SCHEMA,
     CONTENT_FILE_SOURCES,
+    SHARED_COLLECTION_DOC_KINDS,
     TOPIC_DOC_KIND,
     PayloadInputs,
     content_file_documents,
@@ -73,6 +74,7 @@ from ol_orchestrate.lib.embeddings.learn import (
     CONTENT_FILE_DOC_KIND,
     QDRANT_RETAINED_SOURCES,
     ContentFilePointMapper,
+    course_metadata_key,
 )
 from ol_orchestrate.lib.embeddings.pipeline import ChunkRow
 from ol_orchestrate.lib.embeddings.qdrant import (
@@ -125,16 +127,24 @@ def projected_strategies(
         with a Qdrant target
     :rtype: list[EmbeddingStrategy]
     :raises ValueError: when a named strategy has no Qdrant target, or two
-        active strategies of any kind share a collection: an upsert replaces a
-        whole point, and each strategy deletes what it no longer has (the topic
-        projection, unscoped, deletes every point it did not write)
+        active strategies share a collection other than as one strategy per kind
+        of SHARED_COLLECTION_DOC_KINDS: an upsert replaces a whole point, and each
+        strategy deletes what it no longer has (the topic projection, unscoped,
+        deletes every point it did not write)
     """
-    collections = [
-        s.qdrant.collection
-        for s in strategies().values()
-        if s.role != "retired" and s.qdrant is not None
-    ]
-    if shared := sorted({c for c in collections if collections.count(c) > 1}):
+    kinds_by_collection: dict[str, list[str]] = {}
+    for s in strategies().values():
+        if s.role != "retired" and s.qdrant is not None:
+            kinds_by_collection.setdefault(s.qdrant.collection, []).append(s.doc_kind)
+    if shared := sorted(
+        collection
+        for collection, kinds in kinds_by_collection.items()
+        if len(kinds) > 1
+        and (
+            len(set(kinds)) < len(kinds)
+            or not set(kinds) <= SHARED_COLLECTION_DOC_KINDS
+        )
+    ):
         msg = f"active strategies share Qdrant collections: {shared}"
         raise ValueError(msg)
     chosen = strategies_for_run(doc_kind, strategy_ids)
@@ -296,6 +306,10 @@ def project(  # noqa: PLR0913
 def run_scope(run: str, platform_codes: list[str]) -> models.Filter:
     """Return the filter of a course run's points, on keys Learn indexes.
 
+    A resource's course-metadata points carry its readable id as their run, so a
+    run whose id is its resource's (a MITx Online program's one run) would select
+    them; their key leaves them out.
+
     :param run: the run's readable id
     :param platform_codes: the run's platform codes, from the runs model or else
         the source's own; none only for a run gone from the runs model of a
@@ -306,13 +320,27 @@ def run_scope(run: str, platform_codes: list[str]) -> models.Filter:
     conditions = [
         models.FieldCondition(key="run_readable_id", match=models.MatchValue(value=run))
     ]
-    if platform_codes:
-        conditions.append(
-            models.FieldCondition(
-                key="platform.code", match=models.MatchAny(any=platform_codes)
-            )
+    if not platform_codes:
+        return models.Filter(must=conditions)
+    conditions.append(
+        models.FieldCondition(
+            key="platform.code", match=models.MatchAny(any=platform_codes)
         )
-    return models.Filter(must=conditions)
+    )
+    return models.Filter(
+        must=conditions,
+        must_not=[
+            models.FieldCondition(
+                key="key",
+                match=models.MatchAny(
+                    any=[
+                        course_metadata_key(platform_code, run)
+                        for platform_code in platform_codes
+                    ]
+                ),
+            )
+        ],
+    )
 
 
 def _vectors(rows: pl.DataFrame | None) -> pl.DataFrame:
