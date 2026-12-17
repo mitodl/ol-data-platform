@@ -368,14 +368,24 @@ class TestRender:
             "exclude_columns": ["notes"],
             "ignore_columns": ["modified"],
             "varchar_array_columns": ["goals"],
+            "max_delete_fraction": 0.75,
         }
         sql = _render([_unit(data)])[SNAPSHOT_DIR / "mitxonline__mysql.sql"]
         assert "{% snapshot snapshot_raw__mitxonline__openedx__mysql__course_overviews %}" in sql
         assert (
             "    exclude_columns=['notes'],\n    ignore_columns=['modified'],\n"
-            "    varchar_array_columns=['goals'],\n    live=true\n"
+            "    varchar_array_columns=['goals'],\n    max_delete_fraction=0.75,\n    live=true\n"
         ) in sql
         assert "absence=" not in sql
+
+    def test_meta_carries_the_delete_fraction_to_the_load_guard(self) -> None:
+        data = copy.deepcopy(DB_UNIT)
+        data["tables"][1]["history"] = {"max_delete_fraction": 0.75}
+        files = _render([_unit(data)])
+        (docs,) = (text for path, text in files.items() if path.suffix == ".yml" and "mitxonline__mysql" in path.name)
+        meta = {s["name"]: s["config"]["meta"]["raw_history"] for s in yaml.safe_load(docs)["snapshots"]}
+        assert meta["snapshot_raw__mitxonline__openedx__mysql__course_overviews"]["max_delete_fraction"] == 0.75
+        assert "max_delete_fraction" not in meta["snapshot_raw__mitxonline__openedx__mysql__auth_user"]
 
     def test_docs_name_the_columns_that_are_not_versioned(self) -> None:
         data = copy.deepcopy(DB_UNIT)
@@ -578,6 +588,21 @@ class TestValidation:
         data["tables"][1]["history"] = {"exclude_columns": ["notes"], "varchar_array_columns": ["goals", column]}
         errors = _errors(_validate(inventory, ("mitxonline__mysql", data)))
         assert any(f"names ['{column.lower()}'] in varchar_array_columns" in message for message in errors)
+
+    @pytest.mark.parametrize("fraction", [0, 1, 1.5, "0.5"])
+    def test_delete_fraction_is_between_zero_and_one(self, inventory: Path, fraction: object) -> None:
+        data = copy.deepcopy(DB_UNIT)
+        data["tables"][1]["history"] = {"max_delete_fraction": fraction}
+        errors = _errors(_validate(inventory, ("mitxonline__mysql", data)))
+        assert any("max_delete_fraction" in message for message in errors)
+
+    def test_delete_fraction_needs_a_table_that_records_deletes(self, inventory: Path) -> None:
+        data = copy.deepcopy(DB_UNIT)
+        data["tables"][1]["history"] = {"max_delete_fraction": 0.75}
+        assert _errors(_validate(inventory, ("mitxonline__mysql", data))) == []
+        data["tables"][1]["history"]["absence"] = "aged_out"
+        errors = _errors(_validate(inventory, ("mitxonline__mysql", data)))
+        assert any("sets history.max_delete_fraction but its absence is aged_out" in message for message in errors)
 
     def test_marker_names_unknown_table(self, inventory: Path) -> None:
         data = copy.deepcopy(DB_UNIT)

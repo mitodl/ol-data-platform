@@ -12,8 +12,8 @@ an Airbyte table, and in a run of its own after the load for a table another
 code location loads (dlt, in data_loading), which has no dbt.
 
 The counting is the dbt macro ``raw_history_load_guard``, so it reads the same
-relations on the same engine as the snapshot, and trips on the same rule and
-vars as the snapshot-side guard.
+relations on the same engine as the snapshot, and trips on the same rule, vars and
+per-table ``max_delete_fraction`` as the snapshot-side guard.
 
 Kept apart from ``assets.history_load_guard`` so it can be tested without a
 parsed manifest.
@@ -43,6 +43,7 @@ class GuardedTable:
     snapshot: str
     raw_table: str
     unique_key: tuple[str, ...]
+    max_delete_fraction: float | None = None
 
     @property
     def raw_key(self) -> AssetKey:
@@ -55,6 +56,7 @@ class GuardedTable:
             "snapshot": self.snapshot,
             "raw_table": self.raw_table,
             "unique_key": list(self.unique_key),
+            "max_delete_fraction": self.max_delete_fraction,
         }
 
 
@@ -173,6 +175,9 @@ def guarded_tables(manifest: Mapping[str, Any]) -> list[GuardedTable]:
                 # target's quote. The macro quotes for the engine it runs on, so
                 # it takes the bare name.
                 unique_key=tuple(key.strip('"') for key in keys),
+                max_delete_fraction=node["config"]["meta"]["raw_history"].get(
+                    "max_delete_fraction"
+                ),
             )
         )
     return sorted(tables, key=lambda table: table.snapshot)
