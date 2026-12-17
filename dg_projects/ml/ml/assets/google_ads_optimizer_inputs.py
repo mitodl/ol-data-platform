@@ -52,19 +52,24 @@ def _read(optimizer_input: OptimizerInput) -> pd.DataFrame:
     )
 
 
+def _failed(optimizer_input: OptimizerInput, error: str) -> AssetCheckResult:
+    return AssetCheckResult(
+        asset_key=optimizer_input.key,
+        check_name=CHECK_NAME,
+        passed=False,
+        severity=AssetCheckSeverity.ERROR,
+        metadata={"error": error},
+    )
+
+
 def _result(optimizer_input: OptimizerInput) -> AssetCheckResult:
-    # A model that can't be read fails its own check, so the others still report.
+    # Any error fails only this model's check, so the others in the run still report.
     try:
-        frame = _read(optimizer_input)
+        report = validate_by_course(_read(optimizer_input), optimizer_input)
     except _UnreadableError as error:
-        return AssetCheckResult(
-            asset_key=optimizer_input.key,
-            check_name=CHECK_NAME,
-            passed=False,
-            severity=AssetCheckSeverity.ERROR,
-            metadata={"error": str(error)},
-        )
-    report = validate_by_course(frame, optimizer_input)
+        return _failed(optimizer_input, str(error))
+    except Exception as error:  # noqa: BLE001
+        return _failed(optimizer_input, f"{type(error).__name__}: {error}")
     return AssetCheckResult(
         asset_key=optimizer_input.key,
         check_name=CHECK_NAME,
