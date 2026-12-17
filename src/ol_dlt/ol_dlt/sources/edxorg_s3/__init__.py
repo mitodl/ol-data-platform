@@ -16,6 +16,7 @@ Run standalone:
 """
 
 import logging
+import re
 import shutil
 import tempfile
 from bisect import bisect_left
@@ -124,8 +125,33 @@ _DOWNLOAD_CHUNK_BYTES = 8 * 1024 * 1024
 _DEFAULT_BUDGET_BYTES = 4 * 1024**3
 
 
+# The parts of a DuckDB CSV error that are its own words and numbers. The first
+# is its name for the error, the only trace of the type once pyarrow has
+# raised it as an OSError.
+_DUCKDB_ERROR_FACTS = re.compile(
+    r"\A[A-Za-z/ ]{1,40} Error(?=: )"
+    r"|CSV Error on Line: \d+"
+    r"|Maximum line size of \d+ bytes exceeded\. Actual Size: ?\d+ bytes"
+    r"|It was not possible to automatically detect the CSV parsing dialect"
+)
+
+
 class EdxorgTSVUnreadableError(Exception):
-    """DuckDB could not read one edxorg TSV, named in the message."""
+    """DuckDB could not read one edxorg TSV, named in the message.
+
+    Raised without the DuckDB error as its cause or context, because that
+    error's text can quote the row it failed on (see ``_describe_duckdb_error``)
+    and Sentry and Dagster report every error in the chain.
+    """
+
+
+def _describe_duckdb_error(error: Exception) -> str:
+    """Say what went wrong without the row DuckDB quotes.
+
+    These files hold learners' answers and profiles, and for a bad row DuckDB
+    puts up to 10 kB of the line in its message as ``Original Line:``.
+    """
+    return "; ".join([type(error).__name__, *_DUCKDB_ERROR_FACTS.findall(str(error))])
 
 
 @contextmanager
@@ -197,6 +223,8 @@ def _read_tsv(
     """
     import duckdb  # noqa: PLC0415
 
+    # An error DuckDB hits while streaming arrives through pyarrow as an OSError
+    # with DuckDB's text, so callers have to catch that as well as duckdb.Error.
     connection = duckdb.default_connection().cursor()
     try:
         relation = connection.from_csv_auto(str(path), **duckdb_kwargs)
@@ -242,8 +270,12 @@ def _read_unquoted_tsv(
         batches = list(
             _read_tsv(path, chunk_size, {**duckdb_kwargs, **_UNQUOTED_READER_OVERRIDES})
         )
-    except duckdb.Error:
-        logger.exception("Unquoted read of edxorg TSV %s failed too.", file_url)
+    except (duckdb.Error, OSError) as error:
+        logger.warning(
+            "Unquoted read of edxorg TSV %s failed too: %s",
+            file_url,
+            _describe_duckdb_error(error),
+        )
         return None
 
     rows = sum(batch.num_rows for batch in batches)
@@ -322,24 +354,36 @@ def read_edxorg_tsv(
 
         with _local_copy(item) as path:
             reader = _read_tsv(path, chunk_size, duckdb_kwargs)
+            failure = None
+            retry_unquoted = False
             try:
                 first_batch = next(reader)
             except StopIteration:
                 continue  # pinned dialect read the whole file; it just had no rows
-            except duckdb.Error as error:
-                logger.warning(
-                    "Pinned dialect could not read edxorg TSV %s; retrying unquoted.",
-                    item["file_url"],
-                )
-                unquoted = _read_unquoted_tsv(
-                    path, item["file_url"], chunk_size, duckdb_kwargs
-                )
+            except (duckdb.Error, OSError) as error:
+                failure = _describe_duckdb_error(error)
+                # An OSError says nothing about the quoting, and a properly
+                # quoted file read unquoted can keep its line count and load
+                # with the quotes left in its values.
+                retry_unquoted = isinstance(error, duckdb.Error)
+
+            if failure is not None:
+                unquoted = None
+                if retry_unquoted:
+                    logger.warning(
+                        "Pinned dialect could not read edxorg TSV %s; "
+                        "retrying unquoted.",
+                        item["file_url"],
+                    )
+                    unquoted = _read_unquoted_tsv(
+                        path, item["file_url"], chunk_size, duckdb_kwargs
+                    )
                 if unquoted is None:
                     msg = (
                         f"DuckDB could not read the edxorg TSV {item['file_url']} "
-                        f"({item.get('size_in_bytes')} bytes): {error}"
+                        f"({item.get('size_in_bytes')} bytes): {failure}"
                     )
-                    raise EdxorgTSVUnreadableError(msg) from error
+                    raise EdxorgTSVUnreadableError(msg)
                 for batch in unquoted:
                     yield _stamp(batch)
                 continue
@@ -348,14 +392,17 @@ def read_edxorg_tsv(
             try:
                 for batch in reader:
                     yield _stamp(batch)
-            except duckdb.Error as error:
+            except (duckdb.Error, OSError) as error:
+                failure = _describe_duckdb_error(error)
+
+            if failure is not None:
                 msg = (
                     f"DuckDB failed partway through the edxorg TSV {item['file_url']} "
                     f"({item.get('size_in_bytes')} bytes) after already yielding "
                     "rows read under the pinned dialect, so it cannot be safely "
-                    f"retried unquoted: {error}"
+                    f"retried unquoted: {failure}"
                 )
-                raise EdxorgTSVUnreadableError(msg) from error
+                raise EdxorgTSVUnreadableError(msg)
 
 
 def _modification_date(file_item: FileItem) -> datetime:

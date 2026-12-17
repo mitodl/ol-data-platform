@@ -11,6 +11,7 @@ import io
 import json
 import os
 import tempfile
+import traceback
 from collections.abc import Iterable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -597,3 +598,81 @@ def test_reader_names_the_s3_object_it_could_not_read() -> None:
         _read([_FakeFileItem(url, unreadable)])
 
     assert url in str(raised.value)
+
+
+_LEARNER_ANSWER = "made-up learner answer"
+
+
+def _assert_reported_without_the_row(
+    raised: pytest.ExceptionInfo[Exception], caplog: pytest.LogCaptureFixture
+) -> None:
+    report = "".join(traceback.format_exception(raised.value))
+    assert _LEARNER_ANSWER not in report
+    assert _LEARNER_ANSWER not in caplog.text
+    # Sentry follows __cause__ and __context__ itself, so neither may be set.
+    assert raised.value.__cause__ is None
+    assert raised.value.__context__ is None
+
+
+def test_reader_keeps_the_row_it_could_not_read_out_of_the_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """DuckDB quotes the bad row; the error and the logs must not."""
+    answer = _LEARNER_ANSWER.encode() * (
+        edxorg_s3._MAX_LINE_BYTES // len(_LEARNER_ANSWER) + 1  # noqa: SLF001
+    )
+    over_limit = b"id\tstate\n1\t" + answer + b"\n"
+    with pytest.raises(duckdb.InvalidInputException, match=_LEARNER_ANSWER):
+        duckdb.from_csv_auto(io.BytesIO(over_limit), **edxorg_s3._CSV_READER_OPTIONS)
+
+    with pytest.raises(edxorg_s3.EdxorgTSVUnreadableError) as raised:
+        _read([_FakeFileItem("s3://bucket/long.tsv", over_limit)])
+
+    _assert_reported_without_the_row(raised, caplog)
+    assert "s3://bucket/long.tsv" in str(raised.value)
+    assert "InvalidInputException" in str(raised.value)
+    assert "Maximum line size of" in str(raised.value)
+
+
+def test_reader_keeps_the_row_out_of_an_error_raised_partway(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """DuckDB's own error from deep in a file, which pyarrow raises as OSError."""
+    rows = b"".join(b"%d\tanswer %d\n" % (i, i) for i in range(500_000))
+    bad_row = b"7\t" + _LEARNER_ANSWER.encode() + b"\xff\n"
+    item = _FakeFileItem("s3://bucket/deep.tsv", b"id\tstate\n" + rows + bad_row)
+    # ignore_errors would skip the row; off, it stands in for a failure
+    # ignore_errors does not cover.
+    options = {**edxorg_s3._CSV_READER_OPTIONS, "ignore_errors": False}  # noqa: SLF001
+
+    reader = edxorg_s3.read_edxorg_tsv._pipe.gen([item], **options)  # noqa: SLF001
+    with pytest.raises(edxorg_s3.EdxorgTSVUnreadableError, match="partway") as raised:
+        list(reader)
+
+    _assert_reported_without_the_row(raised, caplog)
+    assert "OSError; Invalid Input Error; CSV Error on Line: 500002" in str(
+        raised.value
+    )
+
+
+def test_reader_does_not_retry_unquoted_after_an_os_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The file would load unquoted, with its quotes left in the values."""
+    real_fetch_arrow = edxorg_s3.fetch_arrow
+    calls = 0
+
+    def fail_once(relation: object, chunk_size: int) -> Iterator[pa.RecordBatch]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            msg = "IO Error: made-up disk failure"
+            raise OSError(msg)
+        yield from real_fetch_arrow(relation, chunk_size)
+
+    monkeypatch.setattr(edxorg_s3, "fetch_arrow", fail_once)
+    quoted = b'id\tbio\n1\t"he said ""hi"""\n'
+
+    with pytest.raises(edxorg_s3.EdxorgTSVUnreadableError, match="OSError; IO Error"):
+        _read([_FakeFileItem("s3://bucket/quoted.tsv", quoted)])
+    assert calls == 1
