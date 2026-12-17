@@ -119,14 +119,13 @@ class Project:
         return self._dbt("snapshot")
 
     def short_loads(self, *max_delete_fractions: float | None) -> list[bool]:
-        """Run the load-side guard once, with one entry per limit."""
+        """Run the load-side guard once, with one entry per limit.
+
+        An entry for ``None`` leaves ``max_delete_fraction`` out.
+        """
+        table = {"snapshot": SNAPSHOT, "raw_table": RAW_TABLE, "unique_key": ["id"]}
         tables = [
-            {
-                "snapshot": SNAPSHOT,
-                "raw_table": RAW_TABLE,
-                "unique_key": ["id"],
-                "max_delete_fraction": fraction,
-            }
+            table if fraction is None else {**table, "max_delete_fraction": fraction}
             for fraction in max_delete_fractions
         ]
         args = json.dumps({"tables": tables})

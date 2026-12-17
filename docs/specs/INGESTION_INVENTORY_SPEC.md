@@ -1622,7 +1622,7 @@ running delays deletes but not changes.
 | File | Contents |
 |---|---|
 | `src/ol_dbt/snapshots/raw_history/<deployment>__<layer>.sql` | One snapshot per table, named `snapshot_<raw_table>` (the pilot's names, which production tables carry) |
-| `src/ol_dbt/snapshots/raw_history/_<deployment>__<layer>__snapshots.yml` | Docs, and `meta.raw_history` (unit, absence, delete capture, markers, and for a keyset table its `keyset_table` and `keyset_lakes`) |
+| `src/ol_dbt/snapshots/raw_history/_<deployment>__<layer>__snapshots.yml` | Docs, and `meta.raw_history` (unit, absence, delete capture, markers, `max_delete_fraction` where the table sets one, and for a keyset table its `keyset_table` and `keyset_lakes`) |
 | `src/ol_dbt/models/staging/_raw_keysets__sources.yml` | The keyset tables as dbt sources |
 | `src/ol_dbt/macros/_raw_delete_filters.sql` | `raw_delete_filter_map()` |
 
