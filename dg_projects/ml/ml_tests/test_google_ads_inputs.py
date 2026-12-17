@@ -3,7 +3,7 @@
 import pandas as pd
 import pytest
 
-# ads-optimizer is a private repo, which CI installs only when it has the read token.
+# ads-optimizer is a private repo, which CI (on a public repo) never installs.
 pytest.importorskip("ads_optimizer")
 
 from ads_optimizer.schemas import CampaignDayPanel
