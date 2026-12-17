@@ -129,7 +129,10 @@ select
     , null as user_street_address
     , mitxonline__program_certificates.programcertificate_issued_on as program_completion_timestamp
     , coalesce(mitxonline__program_certificates.programcertificate_is_revoked, false) as is_revoked
-    , mitxonline__program_certificates.programcertificate_updated_on as last_modified
+    , coalesce(
+        {{ from_iso8601_timestamp('mitxonline__program_certificates.programcertificate_updated_on') }}
+        , {{ current_timestamptz() }}
+    ) as last_modified
 from mitxonline__program_certificates
 left join mitxonline__users
     on mitxonline__program_certificates.user_id = mitxonline__users.user_id
