@@ -7,9 +7,9 @@ its JSON text. It can't reproduce Trino's refusal to compare the two, because
 DuckDB casts text when it compares, so it checks the stored column type and the
 versions written. Row 1 holds a newline because DuckDB's own cast of JSON text to
 a list reads the escape as the letter n, so leaving the text unparsed writes a
-version. DuckDB also accepts a lenient parse, and a parse of a column that is
-already an array, which the production engines don't, so the compiled SQL is
-checked too.
+version. On DuckDB a lenient parse still raises on malformed text, and parsing a
+column that is already an array changes nothing. Neither can be relied on in
+production, so the compiled SQL is checked too.
 
 Parsing the whole project takes minutes, so each test builds a project of one
 source and one snapshot, with the repo's macros.
