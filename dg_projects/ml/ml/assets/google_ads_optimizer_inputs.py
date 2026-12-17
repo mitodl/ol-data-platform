@@ -1,7 +1,8 @@
 """Checks that each google_ads model ads-optimizer reads passes its schema, by course.
 
 The models are lakehouse assets, so no job here materializes them: each check has an
-automation condition, and the sensor below requests it after its model updates.
+automation condition, and a sensor in definitions.py requests it after its model
+updates.
 """
 
 from collections.abc import Iterator
@@ -12,10 +13,7 @@ from dagster import (
     AssetCheckResult,
     AssetCheckSeverity,
     AssetCheckSpec,
-    AssetSelection,
     AutomationCondition,
-    AutomationConditionSensorDefinition,
-    DefaultSensorStatus,
     MetadataValue,
     multi_asset_check,
 )
@@ -105,12 +103,3 @@ def google_ads_optimizer_inputs(
 ) -> Iterator[AssetCheckResult]:
     for check_key in context.selected_asset_check_keys:
         yield _result(INPUTS_BY_KEY[check_key.asset_key])
-
-
-# Running by default: the checks are read-only and cheap, unlike the model-calling
-# assets this location's other sensors start.
-google_ads_optimizer_inputs_automation_sensor = AutomationConditionSensorDefinition(
-    name="google_ads_optimizer_inputs_automation_sensor",
-    target=AssetSelection.checks(google_ads_optimizer_inputs),
-    default_status=DefaultSensorStatus.RUNNING,
-)
