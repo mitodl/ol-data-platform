@@ -47,17 +47,25 @@ with pages as (
         , readable_id as program_readable_id
         , child_readable_id as course_readable_id
         , child_position as course_position
+        , cast(null as bigint) as position_in_child
     from mitxonline_children
     where child_resource_type = 'course'
     union all
-    -- A child program shown as a course does not have its courses among the parent's
+    -- A child program shown as a course does not have its courses among the parent's.
+    -- Only a published program has a page.
     select
         'mitxonline' as etl_source
         , parents.readable_id as program_readable_id
         , courses.child_readable_id as course_readable_id
         , parents.child_position as course_position
+        , courses.child_position as position_in_child
     from mitxonline_children as parents
     inner join mitxonline_children as courses on parents.child_readable_id = courses.readable_id
+    inner join pages as child_pages
+        on
+            parents.child_readable_id = child_pages.readable_id
+            and child_pages.etl_source = 'mitxonline'
+            and child_pages.resource_type = 'program'
     where
         parents.child_resource_type = 'program'
         and parents.child_display_mode = 'course'
@@ -68,6 +76,7 @@ with pages as (
         , programs.program_readable_id
         , courses.course_readable_id
         , courses.position_in_program as course_position
+        , cast(null as bigint) as position_in_child
     from {{ ref('stg__mitxpro__app__postgres__courses_course') }} as courses
     inner join {{ ref('stg__mitxpro__app__postgres__courses_program') }} as programs
         on courses.program_id = programs.program_id
@@ -77,6 +86,7 @@ with pages as (
         , program_readable_id
         , course_readable_id
         , course_position
+        , cast(null as bigint) as position_in_child
     from {{ ref('int__mitpe__program_courses') }}
 )
 
@@ -88,6 +98,7 @@ with pages as (
         , program_readable_id
         , course_readable_id
         , min(course_position) as course_position
+        , min(position_in_child) as position_in_child
     from program_course_links
     group by etl_source, program_readable_id, course_readable_id
 )
@@ -99,7 +110,10 @@ with pages as (
         , program_courses.program_readable_id
         , array_agg(
             {{ ns.course_content }}
-            order by program_courses.course_position nulls last, course_pages.readable_id nulls last
+            order by
+                program_courses.course_position nulls last
+                , program_courses.position_in_child nulls last
+                , course_pages.readable_id nulls last
         ) as course_contents
     from program_courses
     inner join pages as course_pages
