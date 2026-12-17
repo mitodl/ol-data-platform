@@ -153,7 +153,8 @@ models:
           glossary:
           - open-learning.active-enrollment
   - name: enrollment_mode
-    description: Enrollment mode (audit, verified, no-id-professional, etc.)
+    description: Enrollment mode (audit, verified, upgrade, etc.). Null where the
+      source has no mode, such as xPRO programs.
     config:
       meta:
         openmetadata:

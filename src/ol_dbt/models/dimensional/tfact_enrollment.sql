@@ -156,8 +156,8 @@ with mitxonline_enrollments as (
         , programenrollment_created_on as enrollment_created_on
         , programenrollment_updated_on as enrollment_updated_on
         , programenrollment_is_active as enrollment_is_active
-        -- xPRO stores no mode for programs; this is the one all its course enrollments have
-        , 'no-id-professional' as enrollment_mode
+        -- xPRO has no mode on program enrollments
+        , cast(null as varchar) as enrollment_mode
         , programenrollment_enrollment_status as enrollment_status
         , 'mitxpro' as platform
         , 'mitxpro' as platform_code
