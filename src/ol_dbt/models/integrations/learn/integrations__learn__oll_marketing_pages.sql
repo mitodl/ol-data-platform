@@ -24,11 +24,11 @@ with courses as (
     select
         courserun_key
         , {{ html_to_markdown_lines(
-            regexp_replace_all(
+            html_spans_removed(
                 'course_overview_html'
-                , "'(?i)<section\\s+class=\"access-on-edx\">"
-                    ~ "([^<]|<+[^/<]|<+/[^sS<]|<+/s[^eE<])*<+/section>'"
-                , "''"
+                , "<section\\s+class=\"access-on-edx\">"
+                , "</section\\s*>"
+                , "</section>"
             )
         ) }} as overview_lines
     from {{ ref('stg__oll__api__courses') }}

@@ -1,4 +1,22 @@
 {#
+    html_spans_removed: `html` with each span from a match of the regex `start` to the
+    first match of the regex `end` after it replaced by a space. An `end` that closes no
+    span is put back as `end_text`.
+
+    Use this and not "start.*?end": over a table's rows StarRocks' regexp_replace ignores
+    lazy repeats, and takes everything up to the last `end`. Each `end` is first turned
+    into one private-use character, which a negated class can stop at.
+#}
+{% macro html_spans_removed(html, start, end, end_text) -%}
+    {%- set text = regexp_replace_all(html, "'(?i)" ~ end ~ "'", "'\ue000'") -%}
+    {%- set text = regexp_replace_all(
+        text, "'(?i)" ~ start ~ "[^\\x{e000}]*\\x{e000}'", "' '"
+    ) -%}
+    replace({{ text }}, '{{ "\ue000" }}', '{{ end_text }}')
+{%- endmacro %}
+
+
+{#
     html_to_markdown_lines and markdown_tidy: rich text from a CMS or an OCW data.json as
     markdown that keeps its paragraphs, list items and headings, for a page built to be
     split on its headings. Apply html_to_markdown_lines in one CTE and markdown_tidy to
@@ -15,22 +33,23 @@
 #}
 {% macro html_to_markdown_lines(html) -%}
     {#- The entities, and the characters a scraped page has in their place. First, so
-        an element holding only one counts as empty below. -#}
+        an element holding only one counts as empty below. U+E000 is the mark
+        html_spans_removed uses. -#}
     {%- set text = regexp_replace_all(
         html
-        , "'&(nbsp|emsp|ensp|thinsp|#160);|[\\x{a0}\\x{2002}\\x{2003}\\x{2009}\\x{202f}\\x{feff}]'"
+        , "'&(nbsp|emsp|ensp|thinsp|#160);|[\\x{a0}\\x{2002}\\x{2003}\\x{2009}\\x{202f}\\x{e000}\\x{feff}]'"
         , "' '"
     ) -%}
-    {#- No lazy repeats like .*? here: over a table's rows StarRocks matches as much as
-        it can, so "<!--.*?-->" takes everything up to the last comment's end. These
-        can't run past the first end. -#}
-    {%- set dropped = "'(?i)<!--([^-]|-[^-]|--+[^->])*--+>|<(script|style)\\b[^>]*>"
-        ~ "([^<]|<+[^/<]|<+/[^sS<]|<+/s([^cCtT<]|c[^rR<]|t[^yY<]))*<+/(script|style)>'" -%}
-    {%- set text = regexp_replace_all(text, dropped, "' '") -%}
-    {#- Repeats are capped: a long run of unclosed tags takes Trino quadratic time -#}
-    {%- set empty = "\\b[^>]*>\\s*(<[^>]*>\\s*){0,20}" -%}
+    {%- set text = html_spans_removed(text, "<!--", "-->", "-->") -%}
+    {%- set text = html_spans_removed(
+        text, "<(script|style)\\b[^>]*>", "</(script|style)\\s*>", "</script>"
+    ) -%}
+    {#- Through tags with no text, up to the element's own end. Repeats are capped: a
+        long run of unclosed tags takes Trino quadratic time. -#}
+    {%- set empty_item = "<li\\b[^>]*>\\s*(<([^/>]|/([^lL>]|l[^iI>]))[^>]*>\\s*){0,20}</li>" -%}
+    {%- set empty_heading = "<h[1-6]\\b[^>]*>\\s*(<([^/>]|/([^hH>]|h[^1-6>]))[^>]*>\\s*){0,20}</h[1-6]>" -%}
     {%- set text = regexp_replace_all(
-        text, "'(?i)<li" ~ empty ~ "</li>|<h[1-6]" ~ empty ~ "</h[1-6]>'", "' '"
+        text, "'(?i)" ~ empty_item ~ "|" ~ empty_heading ~ "'", "' '"
     ) -%}
     {#- Through any tags before the heading's text, so the text starts on the "###" line.
         No closing tag starting with h, which would run past the heading's own end. -#}
