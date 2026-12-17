@@ -61,7 +61,8 @@ models:
     description: >
       str, the page as markdown: the title as "#", one "##" section per part of
       the page, and headings from the source's rich text as "###". Empty
-      sections are left out.
+      sections are left out. A program's page ends with "## Program Contents", its
+      courses' pages with their headings two levels lower.
     tests: [not_null]
   - name: checksum
     description: str, MD5 of content as 32 lowercase hex characters.
@@ -158,8 +159,11 @@ unit_tests:
   description: >
     A program's page ends with the pages of its courses in program order, their
     headings two levels down. A course with no page is left out, a course in two
-    programs is in both, a program with no course pages is unchanged, and an id shared
-    by two sources does not mix their pages.
+    programs is in both, a child program shown as a course brings its own courses,
+    a
+    program with no course pages is unchanged, and an id shared by two sources does
+    not
+    mix their pages.
   model: integrations__learn__marketing_pages
   given:
   - input: ref('integrations__learn__ocw_marketing_pages')
@@ -174,9 +178,12 @@ unit_tests:
         \ Empty", file_type: marketing_page, file_extension: .md}
     - {etl_source: mitxonline, platform_code: mitxonline, resource_type: course, readable_id: c1,
       key: 'https://x/c1', url: 'https://x/c1', title: c1, content: "# One\n\n## About\n\
-        ### Why\n\nText #1", file_type: marketing_page, file_extension: .md}
+        ### Why\n\nText\n#1 ranked", file_type: marketing_page, file_extension: .md}
     - {etl_source: mitxonline, platform_code: mitxonline, resource_type: course, readable_id: c2,
       key: 'https://x/c2', url: 'https://x/c2', title: c2, content: "# Two", file_type: marketing_page,
+      file_extension: .md}
+    - {etl_source: mitxonline, platform_code: mitxonline, resource_type: course, readable_id: c3,
+      key: 'https://x/c3', url: 'https://x/c3', title: c3, content: "# Three", file_type: marketing_page,
       file_extension: .md}
   - input: ref('integrations__learn__xpro_marketing_pages')
     rows:
@@ -208,6 +215,10 @@ unit_tests:
     - {readable_id: p1, child_resource_type: course, child_readable_id: unpublished,
       child_position: 1}
     - {readable_id: p1, child_resource_type: program, child_readable_id: p2, child_position: null}
+    - {readable_id: p1, child_resource_type: program, child_readable_id: p4, child_display_mode: course,
+      child_position: 1}
+    - {readable_id: p4, child_resource_type: course, child_readable_id: c2, child_position: 0}
+    - {readable_id: p4, child_resource_type: course, child_readable_id: c3, child_position: 1}
     - {readable_id: p2, child_resource_type: course, child_readable_id: unpublished,
       child_position: 0}
   - input: ref('stg__mitxpro__app__postgres__courses_course')
@@ -224,12 +235,13 @@ unit_tests:
   expect:
     rows:
     - {etl_source: mitxonline, readable_id: p1, content: "# Program\n\n## About\n\
-        A program.\n\n## Program Contents\n\n### Two\n\n### One\n\n#### About\n#####\
-        \ Why\n\nText #1"}
+        A program.\n\n## Program Contents\n\n### Two\n\n### Three\n\n### One\n\n####\
+        \ About\n##### Why\n\nText\n#1 ranked"}
     - {etl_source: mitxonline, readable_id: p2, content: "# Empty"}
     - {etl_source: mitxonline, readable_id: c1, content: "# One\n\n## About\n### Why\n\
-        \nText #1"}
+        \nText\n#1 ranked"}
     - {etl_source: mitxonline, readable_id: c2, content: "# Two"}
+    - {etl_source: mitxonline, readable_id: c3, content: "# Three"}
     - {etl_source: xpro, readable_id: p1, content: "# xPRO\n\n## Program Contents\n\
         \n### xOne"}
     - {etl_source: xpro, readable_id: c1, content: "# xOne"}

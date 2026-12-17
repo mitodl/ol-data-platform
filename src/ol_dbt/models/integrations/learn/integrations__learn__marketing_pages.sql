@@ -18,6 +18,11 @@
   MD5 of content, as Learn's ContentFile.save stores it.
 #}
 
+{%- set ns = namespace(course_content="course_pages.content") -%}
+{%- for level in ["###", "##", "#"] -%}
+    {%- set ns.course_content = "replace(" ~ ns.course_content ~ ", '\n" ~ level ~ " ', '\n##" ~ level ~ " ')" -%}
+{%- endfor %}
+
 with pages as (
     select * from {{ ref('integrations__learn__ocw_marketing_pages') }}
     union all
@@ -32,14 +37,31 @@ with pages as (
     select * from {{ ref('integrations__learn__oll_marketing_pages') }}
 )
 
-, program_courses as (
+, mitxonline_children as (
+    select * from {{ ref('integrations__learn__mitxonline_program_children') }}
+)
+
+, program_course_links as (
     select
         'mitxonline' as etl_source
         , readable_id as program_readable_id
         , child_readable_id as course_readable_id
         , child_position as course_position
-    from {{ ref('integrations__learn__mitxonline_program_children') }}
+    from mitxonline_children
     where child_resource_type = 'course'
+    union all
+    -- A child program shown as a course does not have its courses among the parent's
+    select
+        'mitxonline' as etl_source
+        , parents.readable_id as program_readable_id
+        , courses.child_readable_id as course_readable_id
+        , parents.child_position as course_position
+    from mitxonline_children as parents
+    inner join mitxonline_children as courses on parents.child_readable_id = courses.readable_id
+    where
+        parents.child_resource_type = 'program'
+        and parents.child_display_mode = 'course'
+        and courses.child_resource_type = 'course'
     union all
     select
         'xpro' as etl_source
@@ -50,14 +72,24 @@ with pages as (
     inner join {{ ref('stg__mitxpro__app__postgres__courses_program') }} as programs
         on courses.program_id = programs.program_id
     union all
-    -- A program's feed row can list a course title twice
     select
         'mitpe' as etl_source
         , program_readable_id
         , course_readable_id
-        , min(course_position) as course_position
+        , course_position
     from {{ ref('int__mitpe__program_courses') }}
-    group by program_readable_id, course_readable_id
+)
+
+-- A course can be in a program twice: on its own and in a child program, or with its
+-- title listed twice in MIT PE's feed
+, program_courses as (
+    select
+        etl_source
+        , program_readable_id
+        , course_readable_id
+        , min(course_position) as course_position
+    from program_course_links
+    group by etl_source, program_readable_id, course_readable_id
 )
 
 -- Inner join: only published courses have a page
@@ -66,7 +98,7 @@ with pages as (
         program_courses.etl_source
         , program_courses.program_readable_id
         , array_agg(
-            replace(course_pages.content, '{{ "\n#" }}', '{{ "\n###" }}')
+            {{ ns.course_content }}
             order by program_courses.course_position nulls last, course_pages.readable_id nulls last
         ) as course_contents
     from program_courses
