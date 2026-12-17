@@ -133,6 +133,11 @@ CHECK_EVALUATIONS_PER_TICK = 500
 # 50 blocks.
 MAX_FAILURES_PER_MESSAGE = 49
 
+# The same 50-block limit for error_message. Its other blocks are the header, the
+# job, the count of steps left out, the repeat count, the Sentry event and the
+# link to the run.
+MAX_STEP_FAILURES_PER_MESSAGE = 44
+
 # Metadata dagster-dbt stamps on every check evaluation it builds from a dbt
 # result. Matched as a set: any one of these keys can occur on a hand-written
 # check, but the three together identify the evaluation as dbt's.
@@ -199,18 +204,25 @@ def get_exception(text: str, substring: str = "\n\nStack Trace:") -> str:
         return f"*Error:*\n```{body}```"
 
 
-def is_a_retried_start_timeout(run: DagsterRun) -> bool:
+def has_a_retry(instance: Any, run: DagsterRun) -> bool:
+    """Whether the retry daemon created a retry of this run that still exists.
+
+    Not read from ``dagster/will_retry``, which stays true when the daemon
+    decides not to launch the retry.
+    """
+    retry_run_id = run.tags.get(AUTO_RETRY_RUN_ID_TAG)
+    return retry_run_id is not None and instance.get_run_by_id(retry_run_id) is not None
+
+
+def is_a_retried_start_timeout(instance: Any, run: DagsterRun) -> bool:
     """Whether the run's worker never started and a retry of it exists.
 
     Run pods are preemptible, so one can be evicted before its container starts.
-    No user code ran and the retry is the recovery. This reads the retry's run id
-    and not ``dagster/will_retry``, which stays true when the daemon decides not
-    to launch the retry. A run the sensor reaches before its retry is created is
-    reported.
+    No user code ran and the retry is the recovery. A run the sensor reaches
+    before its retry is created is reported.
     """
-    return (
-        run.tags.get(FAILURE_REASON_TAG) == START_TIMEOUT_REASON
-        and AUTO_RETRY_RUN_ID_TAG in run.tags
+    return run.tags.get(FAILURE_REASON_TAG) == START_TIMEOUT_REASON and has_a_retry(
+        instance, run
     )
 
 
@@ -250,12 +262,9 @@ def mark_reported(instance: Any, run: DagsterRun) -> None:
     )
 
 
-def is_the_last_retry(run: DagsterRun) -> bool:
+def is_the_last_retry(instance: Any, run: DagsterRun) -> bool:
     """Whether the run is an automatic retry with no retry of its own."""
-    return (
-        int(run.tags.get(RETRY_NUMBER_TAG, 0)) > 0
-        and AUTO_RETRY_RUN_ID_TAG not in run.tags
-    )
+    return int(run.tags.get(RETRY_NUMBER_TAG, 0)) > 0 and not has_a_retry(instance, run)
 
 
 # Dagster wraps anything raised by user code in one of these before putting it
@@ -702,8 +711,19 @@ def error_message(
             },
             "expand": False,
         }
-        for event in step_failure_events
+        for event in step_failure_events[:MAX_STEP_FAILURES_PER_MESSAGE]
     ]
+    omitted = len(step_failure_events) - len(error_details)
+    if omitted:
+        error_details.append(
+            {
+                "type": "section",
+                "text": {
+                    "type": "mrkdwn",
+                    "text": f"{omitted} more failed step(s) not listed here.",
+                },
+            }
+        )
 
     if resume_summary is not None:
         error_details = [
@@ -943,9 +963,11 @@ def announce_in_slack(
     default_status=DefaultSensorStatus.RUNNING,
     description=(
         "Reports run failures across all code locations to Sentry and Slack. "
-        "Reports the first failed attempt and suppresses its automatic retries, "
-        "so a failure is announced once whether or not a retry clears it. "
-        "A run whose worker never started is skipped if it is being retried. "
+        "Reports one failed attempt of a run and suppresses the automatic retries "
+        "after it, so a failure is announced once whether or not a retry clears "
+        "it. That is the first attempt, except that one whose worker never "
+        "started is skipped if it has a retry, and one whose step pods were "
+        "interrupted is skipped unless it is the last retry. "
         "Slack is rate-limited per distinct failure; Sentry gets every one."
     ),
 )
@@ -974,7 +996,7 @@ def run_failure_notification_sensor(context: RunFailureSensorContext) -> None:
     """
     run = context.dagster_run
 
-    if is_a_retried_start_timeout(run):
+    if is_a_retried_start_timeout(context.instance, run):
         context.log.info(
             "Skipping notification for run %s: its worker never started, and "
             "run %s retries it.",
@@ -1008,7 +1030,7 @@ def run_failure_notification_sensor(context: RunFailureSensorContext) -> None:
     )
     # No report is recorded for an earlier attempt, and no retry exists to
     # recover this one. If one is created later, it is suppressed.
-    if reportable is None and is_the_last_retry(run):
+    if reportable is None and is_the_last_retry(context.instance, run):
         reportable = (failure, 0)
     if reportable is None:
         context.log.info(

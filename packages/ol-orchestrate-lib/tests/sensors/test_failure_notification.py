@@ -358,6 +358,33 @@ def test_a_retry_whose_parent_was_deleted(
         assert is_retry_of_a_reported_failure(instance, retry) is expected
 
 
+def test_a_start_timeout_whose_retry_was_deleted_is_reported(
+    reported_runs: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with instance_for_test() as instance:
+        run_id = create_run_for_test(instance).run_id
+        _fail(instance, run_id, TIMED_OUT)
+        instance.delete_run(_retry(instance, run_id, 1))
+        _tick(instance, monkeypatch, run_id, TIMED_OUT)
+
+    assert reported_runs == [run_id]
+
+
+def test_an_interrupted_retry_whose_own_retry_was_deleted_is_reported(
+    reported_runs: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with instance_for_test() as instance:
+        run_id = create_run_for_test(instance).run_id
+        _fail(instance, run_id, EVICTED)
+        retry_id = _retry(instance, run_id, 1)
+        _tick(instance, monkeypatch, run_id, EVICTED)
+        _fail(instance, retry_id, EVICTED)
+        instance.delete_run(_retry(instance, retry_id, 2))
+        _tick(instance, monkeypatch, retry_id, EVICTED)
+
+    assert reported_runs == [retry_id]
+
+
 def test_reporting_a_run_leaves_its_tags_alone(
     reported_runs: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -433,12 +460,13 @@ def test_dagster_tags_a_start_timeout_the_way_the_sensor_reads_it() -> None:
         _fail(instance, run_id, TIMED_OUT)
         timed_out = instance.get_run_by_id(run_id)
         assert timed_out is not None
-        assert not is_a_retried_start_timeout(timed_out)
+        assert not is_a_retried_start_timeout(instance, timed_out)
 
-        instance.add_run_tags(run_id, {DAGSTER_AUTO_RETRY_RUN_ID_TAG: "a-retry"})
+        retry_id = create_run_for_test(instance).run_id
+        instance.add_run_tags(run_id, {DAGSTER_AUTO_RETRY_RUN_ID_TAG: retry_id})
         retried = instance.get_run_by_id(run_id)
         assert retried is not None
-        assert is_a_retried_start_timeout(retried)
+        assert is_a_retried_start_timeout(instance, retried)
 
 
 # ── Message formatting ────────────────────────────────────────────────────────
@@ -483,6 +511,24 @@ def test_error_message_omits_sentry_block_when_sentry_disabled() -> None:
     )
 
     assert not [b for b in blocks if b["type"] == "context"]
+
+
+@pytest.mark.parametrize(("failed", "omitted"), [(44, 0), (45, 1), (200, 156)])
+def test_error_message_stays_within_slacks_block_limit(
+    failed: int, omitted: int
+) -> None:
+    """Slack rejects a message over 50 blocks, which loses the alert."""
+    steps = [_step_failure(f"step_{n}", "boom") for n in range(failed)]
+
+    blocks = error_message(
+        _context(steps), steps, sentry_event_id="cafebabe", suppressed_repeats=3
+    )
+
+    assert len(blocks) <= 50
+    text = _block_text(blocks)
+    assert "step_43" in text
+    assert (f"{omitted} more" in text) is (omitted > 0)
+    assert blocks[-1]["type"] == "actions"
 
 
 def test_error_message_always_links_back_to_the_run() -> None:
