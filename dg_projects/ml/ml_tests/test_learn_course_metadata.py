@@ -375,3 +375,30 @@ def test_youtube_descriptions_lose_their_boilerplate() -> None:
     )
 
     assert learn_description(description, "youtube") == "A lecture on graphs."
+
+
+def test_mitx_online_paragraphs_become_lines() -> None:
+    description = (
+        '<p data-block-key="a">Differential equations.</p>'
+        '<p data-block-key="b">You can too.</p><p data-block-key="c"></p>'
+    )
+
+    assert learn_description(description, "strip_tags") == (
+        "Differential equations.\nYou can too.\n"
+    )
+
+
+def test_a_video_without_a_description_has_none() -> None:
+    assert learn_description("", "youtube") is None
+    assert learn_description("https://ocw.mit.edu", "youtube") is None
+
+
+def test_a_run_lists_a_repeated_instructor_once() -> None:
+    key = ("mitxonline", "course-v1:MITxT+14.100x", "course")
+    run = _run_row(instructors=["Chris Terman", "Chris Terman", "Silvina Wachman"])
+
+    resource = build_resources([_resource_row()], [run], [], "https://learn.mit.edu")[
+        key
+    ]
+
+    assert resource.runs[0].instructors == ("Chris Terman", "Silvina Wachman")

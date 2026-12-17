@@ -294,8 +294,8 @@ seeds:
     - not_null
     - unique
   - name: school_name
-    description: string, the name of the department's school, empty for a department
-      in none
+    description: string, the name of the department's school, null for a department
+      in none (an empty field loads as null)
 
 - name: learn_topic_offeror_mappings
   description: >

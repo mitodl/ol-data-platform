@@ -592,7 +592,7 @@ with offerors as (
         , resources.resource_type
         , array_agg(
             case
-                when departments.school_name = '' then departments.department_name
+                when coalesce(departments.school_name, '') = '' then departments.department_name
                 else concat(departments.department_name, ' (', departments.school_name, ')')
             end
         ) as departments
@@ -609,7 +609,7 @@ with offerors as (
         , resources.resource_type
         , array_agg(
             case
-                when departments.school_name = '' then departments.department_name
+                when coalesce(departments.school_name, '') = '' then departments.department_name
                 else concat(departments.department_name, ' (', departments.school_name, ')')
             end
         ) as departments

@@ -104,7 +104,7 @@ with resources as (
 )
 
 , runs as (
-    -- A run's languages are blank when it is in English
+    -- A run's languages are blank when it is in English or names none
     select
         'mitxonline' as platform_code
         , mitxonline_runs.readable_id
@@ -130,7 +130,7 @@ with resources as (
         , cast(null as varchar) as ocw_instructors
         , {{ null_varchar_array() }} as levels
         , case
-            when mitxonline_runs.language is not null and mitxonline_runs.language != 'en'
+            when nullif(mitxonline_runs.language, '') is not null and mitxonline_runs.language != 'en'
                 then {{ array_of(['mitxonline_runs.language']) }}
         end as languages
     from mitxonline_runs

@@ -535,6 +535,9 @@ YOUTUBE_OCW_BOILERPLATE = (
     "inappropriate comments are not allowed and may be removed."
 )
 MARKDOWN_IMAGE_RE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
+# MITx Online's API gives a page's rich-text description as its paragraphs' text,
+# one per line, which is what Learn stores; the warehouse has the HTML.
+PARAGRAPH_BREAK_RE = re.compile(r"</p>\s*(?=<p[\s>])")
 
 # django.utils.dateparse's duration formats, which Learn's iso8601_duration reads
 STANDARD_DURATION_RE = re.compile(
@@ -604,16 +607,19 @@ def learn_description(description: str | None, rule: str) -> str | None:
     :raises ValueError: for a rule this does not know
     """
     if rule == "strip_tags":
-        return (
-            learn_clean_data(nh3.clean(description, tags=set())) if description else ""
-        )
+        if not description:
+            return ""
+        paragraphs = PARAGRAPH_BREAK_RE.sub("</p>\n", description)
+        return learn_clean_data(nh3.clean(paragraphs, tags=set()))
     if rule == "clean":
         return learn_clean_data(description)
     if rule == "clean_with_links":
         # Learn cleans only a description it has, and keeps a missing one
         return learn_clean_data(description, links=True) if description else description
     if rule == "youtube":
-        return clean_youtube_description(learn_clean_data(description))
+        # Learn keeps no description for a video without one: QA Learn's
+        # display_info has null for every such video
+        return clean_youtube_description(learn_clean_data(description)) or None
     if rule == "none":
         return description
     msg = f"unknown description rule {rule}"
@@ -751,7 +757,12 @@ def _run(row: Mapping[str, Any]) -> Run:
     instructors = (
         ocw_instructor_names(row["ocw_instructors"])
         if row["ocw_instructors"] is not None
-        else tuple(name.strip() for name in row["instructors"] or [] if name.strip())
+        # Learn links an instructor to a run once, at its first position
+        else tuple(
+            dict.fromkeys(
+                name.strip() for name in row["instructors"] or [] if name.strip()
+            )
+        )
     )
     return Run(
         start_date=_timestamp(row["start_date"]),
