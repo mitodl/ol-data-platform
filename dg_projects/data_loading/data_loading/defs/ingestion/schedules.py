@@ -148,8 +148,7 @@ search_console_ingest_schedule = dg.ScheduleDefinition(
 )
 
 # Sloan Executive Education, ahead of the lakehouse's non_airbyte_staging_daily
-# at 06:00. RUNNING by default in production. The API has no QA instance, so a
-# QA tick would call the partner's production endpoint.
+# at 06:00. The API has no QA instance, so QA reads the production one too.
 see_ingest_schedule = dg.ScheduleDefinition(
     name="see_ingest_daily_schedule",
     target=dg.AssetSelection.keys(
@@ -160,7 +159,7 @@ see_ingest_schedule = dg.ScheduleDefinition(
     execution_timezone="Etc/UTC",
     default_status=(
         dg.DefaultScheduleStatus.RUNNING
-        if DAGSTER_ENV == "production"
+        if DAGSTER_ENV in {"qa", "production"}
         else dg.DefaultScheduleStatus.STOPPED
     ),
 )
@@ -183,6 +182,27 @@ news_events_ingest_schedule = dg.ScheduleDefinition(
     default_status=(
         dg.DefaultScheduleStatus.RUNNING
         if DAGSTER_ENV == "production"
+        else dg.DefaultScheduleStatus.STOPPED
+    ),
+)
+
+# The catalog page text MIT Learn scrapes for its marketing pages, from MIT PE's and
+# Sloan's sites and OLL's courses API, ahead of the lakehouse's
+# non_airbyte_staging_daily at 06:00. One request per course (about 300 in all), so
+# it is apart from the feeds' own schedules: a page that fails to load does not hold
+# back the catalog.
+catalog_pages_ingest_schedule = dg.ScheduleDefinition(
+    name="catalog_pages_ingest_daily_schedule",
+    target=dg.AssetSelection.keys(
+        ["ol_warehouse_raw_data", "raw__mitpe__web__course_pages"],
+        ["ol_warehouse_raw_data", "raw__oll__api__courses"],
+        ["ol_warehouse_raw_data", "raw__see__web__course_pages"],
+    ),
+    cron_schedule="35 4 * * *",
+    execution_timezone="Etc/UTC",
+    default_status=(
+        dg.DefaultScheduleStatus.RUNNING
+        if DAGSTER_ENV in {"qa", "production"}
         else dg.DefaultScheduleStatus.STOPPED
     ),
 )
@@ -659,6 +679,7 @@ defs = dg.Definitions(
         search_console_ingest_schedule,
         see_ingest_schedule,
         news_events_ingest_schedule,
+        catalog_pages_ingest_schedule,
         keycloak_ingest_schedule,
         *([superset_app_ingest_schedule] if superset_app_ingest_schedule else []),
         *([mitxonline_app_ingest_schedule] if mitxonline_app_ingest_schedule else []),
