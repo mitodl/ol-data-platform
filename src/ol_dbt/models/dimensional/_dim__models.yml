@@ -631,16 +631,21 @@ models:
           - open-learning.ferpa-classification.directory-information
   - name: address_country
     description: str, country code provided by the user on the corresponding platform.
-      A blank value is filled from the user's other accounts, Learn first, then MITx
-      Online, then the rest.
+      Taken from the user's newest account. If that account has no value, the data
+      is populated with a ranked fill order sourcing from accounts linked by a global
+      ID first, then MIT Learn, then MITx Online, then other platforms, using the
+      newest accounts within each group. A value on the newest account is never replaced.
     config:
       meta:
         openmetadata:
           glossary:
           - open-learning.identifiability.indirect-identifier
   - name: highest_education
-    description: str, user's level of education. A blank value is filled from the
-      user's other accounts, Learn first, then MITx Online, then the rest.
+    description: str, user's level of education. Taken from the user's newest account.
+      If that account has no value, the data is populated with a ranked fill order
+      sourcing from accounts linked by a global ID first, then MIT Learn, then MITx
+      Online, then other platforms, using the newest accounts within each group. A
+      value on the newest account is never replaced.
     config:
       meta:
         openmetadata:
@@ -648,8 +653,11 @@ models:
           - open-learning.identifiability.indirect-identifier
   - name: gender
     description: str, Gender selected by the user on their profile on the corresponding
-      platform. A blank value is filled from the user's other accounts, Learn first,
-      then MITx Online, then the rest.
+      platform. Taken from the user's newest account. If that account has no value,
+      the data is populated with a ranked fill order sourcing from accounts linked
+      by a global ID first, then MIT Learn, then MITx Online, then other platforms,
+      using the newest accounts within each group. A value on the newest account is
+      never replaced.
     config:
       meta:
         openmetadata:
@@ -657,17 +665,24 @@ models:
           - open-learning.identifiability.indirect-identifier
           - open-learning.ferpa-classification.education-record
   - name: birth_year
-    description: int, user's birth year. A blank value is filled from the user's other
-      accounts, Learn first, then MITx Online, then the rest.
+    description: int, user's birth year. Taken from the user's newest account. If
+      that account has no value, the data is populated with a ranked fill order sourcing
+      from accounts linked by a global ID first, then MIT Learn, then MITx Online,
+      then other platforms, using the newest accounts within each group. A value on
+      the newest account is never replaced.
     config:
       meta:
         openmetadata:
           glossary:
           - open-learning.identifiability.indirect-identifier
   - name: company
-    description: str, user's company. A blank value is filled from the user's other
-      accounts, Learn first, then MITx Online, then the rest. Blank company, job title
-      and industry are filled together from one account.
+    description: str, user's company. Taken from the user's newest account. If that
+      account has no value, the data is populated with a ranked fill order sourcing
+      from accounts linked by a global ID first, then MIT Learn, then MITx Online,
+      then other platforms, using the newest accounts within each group. Company,
+      job title and industry are filled together from one other account, the first
+      in that order with any of the three, so a field that account lacks stays blank.
+      A value on the newest account is never replaced.
     config:
       meta:
         openmetadata:
@@ -675,9 +690,13 @@ models:
           - open-learning.identifiability.indirect-identifier
           - open-learning.ferpa-classification.education-record
   - name: job_title
-    description: str, user's job title. A blank value is filled from the user's other
-      accounts, Learn first, then MITx Online, then the rest. Blank company, job title
-      and industry are filled together from one account.
+    description: str, user's job title. Taken from the user's newest account. If that
+      account has no value, the data is populated with a ranked fill order sourcing
+      from accounts linked by a global ID first, then MIT Learn, then MITx Online,
+      then other platforms, using the newest accounts within each group. Company,
+      job title and industry are filled together from one other account, the first
+      in that order with any of the three, so a field that account lacks stays blank.
+      A value on the newest account is never replaced.
     config:
       meta:
         openmetadata:
@@ -685,9 +704,13 @@ models:
           - open-learning.identifiability.indirect-identifier
           - open-learning.ferpa-classification.education-record
   - name: industry
-    description: str, user's job industry. A blank value is filled from the user's
-      other accounts, Learn first, then MITx Online, then the rest. Blank company,
-      job title and industry are filled together from one account.
+    description: str, user's job industry. Taken from the user's newest account. If
+      that account has no value, the data is populated with a ranked fill order sourcing
+      from accounts linked by a global ID first, then MIT Learn, then MITx Online,
+      then other platforms, using the newest accounts within each group. Company,
+      job title and industry are filled together from one other account, the first
+      in that order with any of the three, so a field that account lacks stays blank.
+      A value on the newest account is never replaced.
     config:
       meta:
         openmetadata:
