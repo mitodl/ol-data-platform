@@ -741,6 +741,7 @@ with content as (
             'second_cell_text', "'\\((PDF|ZIP|PY|TXT|MP4|MP3|PPT|PPTX|DOC|DOCX|XLS|XLSX|IPYNB)\\b[^)]*\\)'", "''"
         )) }} as session_topic
         , row_html
+        , {{ courseware_html_text('row_html') }} as row_text
     from ocw_table_cells
     where
         {{ regexp_like('header_text', "'^(ses|session|lec|lecture|class|day|l|week|wk)s?\\b'") }}
@@ -778,7 +779,7 @@ with content as (
         , concat(session_kind, '-', cast(session_number as varchar)) as scope_id
         , table_index
         , row_index
-        , {{ regexp_extract_all("lower(" ~ courseware_html_text('row_html') ~ ")", ocw_problem_set_release, 1) }}
+        , {{ regexp_extract_all("lower(row_text)", ocw_problem_set_release, 1) }}
             as problem_sets
     from ocw_session_rows
     where section = 'calendar'

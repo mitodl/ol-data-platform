@@ -201,6 +201,14 @@ These were the first macros written, and each is applied across the models:
    - DuckDB: `len(arr)` (DuckDB's `cardinality()` only accepts maps)
    - StarRocks: `array_length(arr)` (`cardinality()` only exists from v3)
 
+`regexp_replace_all` refuses a pattern with a lazy repeat (`.*?`) at compile time.
+StarRocks' `regexp_replace` always takes the longest match, so it reads `.*?` as `.*`
+and drops everything up to the last end, while Trino and DuckDB stop at the first. A
+query on a single literal honors the lazy repeat, so test a pattern over a table's
+rows. Cut a span of HTML with `html_spans_removed`, or `html_span_set_removed` for
+several kinds at once. Elsewhere use a negated class that cannot match past the end.
+`regexp_extract` and `regexp_extract_all` honor lazy repeats on all three engines.
+
 Many more exist (JSON extraction and construction, date formatting and parsing,
 regex replace and split, unnesting, `try_cast`, hashing). Search `macros/` before
 writing a new one.

@@ -26,6 +26,34 @@
 
 
 {#
+    html_span_set_removed: html_spans_removed for any number of kinds of span, so a
+    span inside another goes with the outer one, whichever kind it is. `spans` is a list
+    of [start, end] regexes, where no text matches the `end` of two kinds. An `end` that
+    closes no span stays. U+E000 in the input becomes a space.
+
+    One U+E000 goes before every end, and a span runs past the ends of other kinds to
+    the first of its own. One mark per kind would nest one call per kind, deeper than
+    sqlfluff parses for the 16 kinds of courseware_problem_question_text.
+#}
+{% macro html_span_set_removed(html, spans) -%}
+    {%- set ends = spans | map(attribute=1) | list -%}
+    {%- set text = regexp_replace_with_backreferences(
+        "replace(" ~ html ~ ", '\ue000', ' ')", "'(?i)(" ~ ends | join("|") ~ ")'", "'\ue000$1'"
+    ) -%}
+    {%- set ns = namespace(cuts=[]) -%}
+    {%- for start, end in spans -%}
+        {%- set other_ends = ends | reject("equalto", end) | join("|") -%}
+        {%- set ns.cuts = ns.cuts + [
+            start ~ "[^\\x{e000}]*"
+            ~ ("(\\x{e000}(" ~ other_ends ~ ")[^\\x{e000}]*)*" if other_ends else "")
+            ~ "\\x{e000}" ~ end
+        ] -%}
+    {%- endfor -%}
+    replace({{ regexp_replace_all(text, "'(?i)" ~ ns.cuts | join("|") ~ "'", "' '") }}, '{{ "\ue000" }}', '')
+{%- endmacro %}
+
+
+{#
     html_to_markdown_lines and markdown_tidy: rich text from a CMS or an OCW data.json as
     markdown that keeps its paragraphs, list items and headings, for a page built to be
     split on its headings. Apply html_to_markdown_lines in one CTE and markdown_tidy to
