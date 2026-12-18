@@ -3,6 +3,7 @@
 with enrollments as (
     select
         enrollment_key
+        , order_id
         , platform
         , user_fk
         , courserun_fk
@@ -18,7 +19,8 @@ with enrollments as (
 )
 
 -- An enrollment from a program purchase carries the program's order, so only a course run
--- line counts. A deferred enrollment keeps the order of the run it was bought for.
+-- line counts. A deferred enrollment keeps the order of the run it was bought for. The join
+-- below keeps only the enrollment's own order, not tfact_enrollment_order's product match.
 , xpro_orders as (
     select
         enrollment_orders.enrollment_key
@@ -29,8 +31,8 @@ with enrollments as (
         , orders.order_total_price_paid
         , orders.order_tax_amount
         , orders.order_tax_rate
-        , tax_rates.country_code as order_tax_country_code
-        , tax_rates.tax_rate_name as order_tax_rate_name
+        , xpro_order_headers.order_tax_country_code
+        , xpro_order_headers.order_tax_rate_name
     from {{ ref('tfact_enrollment_order') }} as enrollment_orders
     inner join {{ ref('tfact_order') }} as orders
         on enrollment_orders.order_fk = orders.order_key
@@ -38,8 +40,8 @@ with enrollments as (
         on orders.line_id = cast(order_lines.line_id as varchar)
     left join {{ ref('dim_date') }} as order_dates
         on orders.order_date_key = order_dates.date_key
-    left join {{ ref('dim_tax_rate') }} as tax_rates
-        on orders.tax_rate_fk = tax_rates.tax_rate_pk
+    left join {{ ref('stg__mitxpro__app__postgres__ecommerce_order') }} as xpro_order_headers
+        on orders.order_id = xpro_order_headers.order_id
     where
         orders.platform = 'mitxpro'
         and orders.order_state = 'fulfilled'
@@ -51,7 +53,7 @@ with enrollments as (
 , xpro_program_orders as (
     select
         enrollment_orders.enrollment_key
-        , max(orders.order_id) as order_id
+        , orders.order_id
     from {{ ref('tfact_enrollment_order') }} as enrollment_orders
     inner join {{ ref('tfact_order') }} as orders
         on enrollment_orders.order_fk = orders.order_key
@@ -61,7 +63,6 @@ with enrollments as (
         orders.platform = 'mitxpro'
         and orders.order_state = 'fulfilled'
         and order_lines.program_id is not null
-    group by enrollment_orders.enrollment_key
 )
 
 , grades as (
@@ -289,9 +290,13 @@ with enrollments as (
             xpro_runs.source_id = xpro_revision_signatories.courserun_id
             and xpro_certificate.user_fk is not null
     left join xpro_orders
-        on xpro_enrollment.enrollment_key = xpro_orders.enrollment_key
+        on
+            xpro_enrollment.enrollment_key = xpro_orders.enrollment_key
+            and xpro_enrollment.order_id = xpro_orders.order_id
     left join xpro_program_orders
-        on xpro_enrollment.enrollment_key = xpro_program_orders.enrollment_key
+        on
+            xpro_enrollment.enrollment_key = xpro_program_orders.enrollment_key
+            and xpro_enrollment.order_id = xpro_program_orders.order_id
     left join {{ ref('int__mitxonline__course_runs') }} as mitxonline_run_courses
         on mitxonline_runs.source_id = mitxonline_run_courses.courserun_id
     left join mitxonline_certificate_revisions

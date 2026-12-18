@@ -2,6 +2,7 @@ with enrollments as (
     select
         enrollment_key
         , enrollment_id
+        , order_id
         , platform
         , user_fk
         , program_fk
@@ -25,8 +26,8 @@ with enrollments as (
         , orders.order_total_price_paid
         , orders.order_tax_amount
         , orders.order_tax_rate
-        , tax_rates.country_code as order_tax_country_code
-        , tax_rates.tax_rate_name as order_tax_rate_name
+        , xpro_order_headers.order_tax_country_code
+        , xpro_order_headers.order_tax_rate_name
         , program_runs.programrun_readable_id
         , program_runs.programrun_start_on
         , program_runs.programrun_end_on
@@ -35,8 +36,8 @@ with enrollments as (
         on enrollment_orders.order_fk = orders.order_key
     left join {{ ref('dim_date') }} as order_dates
         on orders.order_date_key = order_dates.date_key
-    left join {{ ref('dim_tax_rate') }} as tax_rates
-        on orders.tax_rate_fk = tax_rates.tax_rate_pk
+    left join {{ ref('stg__mitxpro__app__postgres__ecommerce_order') }} as xpro_order_headers
+        on orders.order_id = xpro_order_headers.order_id
     inner join {{ ref('int__mitxpro__ecommerce_line') }} as order_lines
         on orders.line_id = cast(order_lines.line_id as varchar)
     inner join {{ ref('dim_program') }} as order_programs
@@ -80,6 +81,8 @@ with enrollments as (
         on
             enrollments.enrollment_key = xpro_orders.enrollment_key
             and enrollments.program_fk = xpro_orders.program_fk
+            -- tfact_enrollment_order can match another order of the learner by product
+            and enrollments.order_id = xpro_orders.order_id
     where enrollments.platform = 'mitxpro' and enrollments.enrollment_is_active = true
 )
 
