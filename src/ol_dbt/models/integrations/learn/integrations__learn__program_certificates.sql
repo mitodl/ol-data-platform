@@ -148,7 +148,7 @@ with certificates as (
 , ranked_records as (
     select 
         *
-        , RANK() OVER (
+        , ROW_NUMBER() OVER (
             PARTITION BY user_email, program_title 
             ORDER BY micromasters_program_id, last_modified DESC
         ) AS rnk
