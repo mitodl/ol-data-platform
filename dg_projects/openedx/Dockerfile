@@ -78,7 +78,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
         opentelemetry-instrumentation-urllib3==0.67b1
 
 # Then, use a final image without uv
-FROM python:3.14-slim-bookworm@sha256:e60ad028afdcdd14772a3d46decf0eaf616720f9102aeb4397a2045ff6718c3d
+FROM python:3.15-slim-bookworm@sha256:703fe652e2a2e47adbeaad9e7513221004a80f013c7c2e01a5ddccf2854c43cc
 # It is important to use the image that matches the builder, as the path to the
 # Python executable must be the same.
 
