@@ -101,7 +101,8 @@
     {%- elif stored_load_id is not none and before is none
         and raw_relation is not none and raw_unchanged_since_last_build(raw_relation) -%}
         {%- set unread_loads = load_column ~ " > '" ~ stored_load_id ~ "'" -%}
-        {%- if target.type == 'starrocks' -%}
+        {#- A unit test's raw relation is a fixture CTE that run_query can't see. -#}
+        {%- if target.type == 'starrocks' and execute and model.resource_type != 'unit_test' -%}
             {%- set unread_rows = run_query('select 1 from ' ~ raw_relation ~ ' where ' ~ unread_loads ~ ' limit 1') -%}
             {%- if unread_rows.rows | length == 0 -%}
                 {%- set unread_loads = 'false' -%}

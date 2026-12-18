@@ -14,16 +14,18 @@ RAW_RELATION = "raw.studentmodule"
 
 
 @pytest.mark.parametrize(
-    ("engine", "unchanged", "stored_load", "variables", "rows", "expected", "probes"),
+    ("engine", "resource_type", "unchanged", "stored_load", "variables", "rows", "expected", "probes"),
     [
-        ("starrocks", True, STORED_LOAD, {}, [], "false", 1),
-        ("starrocks", True, STORED_LOAD, {}, [(1,)], f"_dlt_load_id > '{STORED_LOAD}'", 1),
-        ("trino", True, STORED_LOAD, {}, [], f"_dlt_load_id > '{STORED_LOAD}'", 0),
-        ("duckdb", True, STORED_LOAD, {}, [], f"_dlt_load_id > '{STORED_LOAD}'", 0),
-        ("starrocks", False, STORED_LOAD, {}, [], "_dlt_load_id >= '1797017991'", 0),
-        ("starrocks", True, None, {}, [], "true", 0),
+        ("starrocks", "model", True, STORED_LOAD, {}, [], "false", 1),
+        ("starrocks", "model", True, STORED_LOAD, {}, [(1,)], f"_dlt_load_id > '{STORED_LOAD}'", 1),
+        ("starrocks", "unit_test", True, STORED_LOAD, {}, [], f"_dlt_load_id > '{STORED_LOAD}'", 0),
+        ("trino", "model", True, STORED_LOAD, {}, [], f"_dlt_load_id > '{STORED_LOAD}'", 0),
+        ("duckdb", "model", True, STORED_LOAD, {}, [], f"_dlt_load_id > '{STORED_LOAD}'", 0),
+        ("starrocks", "model", False, STORED_LOAD, {}, [], "_dlt_load_id >= '1797017991'", 0),
+        ("starrocks", "model", True, None, {}, [], "true", 0),
         (
             "starrocks",
+            "model",
             True,
             STORED_LOAD,
             {"raw_load_id_before": "1797030000"},
@@ -33,6 +35,7 @@ RAW_RELATION = "raw.studentmodule"
         ),
         (
             "starrocks",
+            "model",
             True,
             STORED_LOAD,
             {"raw_load_id_from": "1797030000"},
@@ -44,6 +47,7 @@ RAW_RELATION = "raw.studentmodule"
 )
 def test_load_window(
     engine: str,
+    resource_type: str,
     unchanged: bool,
     stored_load: str | None,
     variables: dict[str, str],
@@ -66,6 +70,7 @@ def test_load_window(
             "execute": True,
             "modules": SimpleNamespace(re=re),
             "target": SimpleNamespace(type=engine),
+            "model": SimpleNamespace(resource_type=resource_type),
             "var": lambda name, default=None: variables.get(name, default),
             "raw_unchanged_since_last_build": lambda relation: unchanged,
             "dlt_load_id_floor": lambda load: "1797017991",
