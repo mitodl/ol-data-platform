@@ -11,6 +11,20 @@ models:
     Learn's content files collection. Covers MITx Online, xPRO and its partner
     platforms, OCW, OLL, MIT PE, Sloan, podcasts and episodes, YouTube videos and
     playlists of create_videos channels, and MIT Climate articles.
+  config:
+    meta:
+      qa_branches:
+      - mit_climate/api
+      - mitlearn/app_postgres
+      - mitpe/api
+      - mitxonline/app_postgres
+      - ocw/app_postgres
+      - ocw/s3
+      - oll/google_sheets
+      - podcast/rss
+      - see/api
+      - xpro/app_postgres
+      - youtube/api
   tests:
   - dbt_utils.unique_combination_of_columns:
       arguments:
@@ -118,6 +132,20 @@ models:
     row per run. Learn's course-metadata document lists them, picks the best one
     for the resource's price and availability, and reads their dates, instructors,
     levels and languages.
+  config:
+    meta:
+      qa_branches:
+      - mit_climate/api
+      - mitlearn/app_postgres
+      - mitpe/api
+      - mitxonline/app_postgres
+      - ocw/app_postgres
+      - ocw/s3
+      - oll/google_sheets
+      - podcast/rss
+      - see/api
+      - xpro/app_postgres
+      - youtube/api
   tests:
   - dbt_utils.unique_combination_of_columns:
       arguments:
@@ -180,6 +208,20 @@ models:
     Learn links them, one row per child. Only children in
     integrations__learn__resource_metadata are listed, as Learn links and counts only
     published ones.
+  config:
+    meta:
+      qa_branches:
+      - mit_climate/api
+      - mitlearn/app_postgres
+      - mitpe/api
+      - mitxonline/app_postgres
+      - ocw/app_postgres
+      - ocw/s3
+      - oll/google_sheets
+      - podcast/rss
+      - see/api
+      - xpro/app_postgres
+      - youtube/api
   tests:
   - dbt_utils.unique_combination_of_columns:
       arguments:
@@ -217,6 +259,19 @@ models:
     mappings (learn_topic_offeror_mappings) or matched by name, unknown names
     dropped, with each topic's parent added. YouTube videos and playlists have none,
     as Learn picks theirs from its own vector store.
+  config:
+    meta:
+      qa_branches:
+      - mit_climate/api
+      - mitlearn/app_postgres
+      - mitpe/api
+      - mitxonline/app_postgres
+      - ocw/app_postgres
+      - ocw/s3
+      - oll/google_sheets
+      - podcast/rss
+      - see/api
+      - xpro/app_postgres
   tests:
   - dbt_utils.unique_combination_of_columns:
       arguments:

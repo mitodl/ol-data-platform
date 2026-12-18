@@ -84,10 +84,10 @@ select
     , row_number() over (
         partition by children.platform_code, children.readable_id
         order by
-            children.unpositioned
-            , children.source_position
-            , children.source_order
-            , children.child_readable_id
+            children.unpositioned nulls last
+            , children.source_position nulls last
+            , children.source_order nulls last
+            , children.child_readable_id nulls last
     ) - 1 as position
 from children
 inner join resources as parents
