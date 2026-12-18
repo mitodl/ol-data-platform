@@ -146,6 +146,11 @@ def init_sentry(code_location: str) -> bool:
             # than once per logger that happens to shout about it.
             integrations=[LoggingIntegration(level=logging.INFO, event_level=None)],
             before_send=drop_interruptions,
+            # On by default. When a load fails, dlt's and the API clients'
+            # frames hold the rows and credentials they were handling, and the
+            # SDK's scrubber only matches variable names. A count or an id
+            # that helps diagnose a failure belongs in the exception's message.
+            include_local_variables=False,
         )
         # Dagster logs the full failure of every step through its own logger.
         # Left alone it floods the breadcrumb trail with the same traceback we
@@ -191,8 +196,8 @@ def capture_exception_to_sentry(context: HookContext) -> None:
     """Report a failed step to Sentry from inside the run worker.
 
     Runs in the process where the failure happened, so ``op_exception`` is the
-    live exception object and Sentry gets real frames and locals instead of a
-    traceback that has been flattened to a string.
+    live exception object and Sentry gets real frames instead of a traceback
+    that has been flattened to a string.
     """
     exception = context.op_exception
     if exception is None:

@@ -163,6 +163,13 @@ cells) is set to Claude by default. Pick a different model under
 Settings > AI and your choice sticks. Model names are
 `bedrock/<inference profile>`, e.g. `bedrock/us.anthropic.claude-sonnet-5`.
 
+**The data catalog**: in the chat panel's ask and agent modes, the assistant can
+look things up in OpenMetadata: search for tables, read their columns and
+descriptions, follow lineage. Ask it, e.g., "which table has one row per course
+enrollment?" It looks them up as you, so it sees what you can see, and these
+tools only read the catalog. To add another MCP server, put it under `[mcp.mcpServers]` in
+`~/.config/marimo/marimo.toml` and restart your server.
+
 **In a cell**: add `boto3` to the `/// script` header, then:
 
 ```python
@@ -197,6 +204,7 @@ doesn't.
 |---|---|
 | `WarehouseAccessError: Your JupyterHub login has expired` | The hub could not renew your token because your hub login ended. Reload the JupyterHub page, sign in again, and re-run the cell. |
 | `WarehouseAccessError: JupyterHub returned no Keycloak token for this server` | Your server started before JupyterHub could hand tokens to it. Stop it from `/hub/home`, start it again, and re-run the cell. |
+| The assistant has no OpenMetadata tools, or they say your login has expired | Reload the JupyterHub page and sign in again, then restart your server from `/hub/home`. |
 | `No database selected` or `Unknown database` | A table name without its catalog. Use `{dimensional}.table`, or the full `catalog.schema.table`. |
 | `StarRocks planner use long time ... in logical phase` | StarRocks stopped planning at its time limit, which fetching a lake table's metadata can run past. Re-run the cell, or put `/*+ SET_VAR(new_planner_optimize_timeout = 10000) */` right after `SELECT`. |
 | Counts look too high | A join to an SCD2 dimension missing `AND is_current`. |

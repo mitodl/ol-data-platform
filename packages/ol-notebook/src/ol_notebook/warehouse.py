@@ -41,6 +41,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from http import HTTPStatus
 from pathlib import Path
+from typing import Any
 
 import mysql.connector
 import sqlalchemy
@@ -178,26 +179,33 @@ def viewer_access_token() -> str:
     return token
 
 
+def token_claims(token: str) -> dict[str, Any]:
+    """Return a Keycloak token's claims, without verifying its signature.
+
+    The service the token is sent to verifies it.
+
+    :param token: A Keycloak JWT.
+    :returns: The token's payload.
+    :rtype: dict[str, Any]
+    :raises WarehouseAccessError: If the token isn't a JWT.
+    """
+    try:
+        payload = token.split(".")[1]
+        return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    except (IndexError, ValueError, binascii.Error) as error:
+        msg = "The access token is not a JWT."
+        raise WarehouseAccessError(msg) from error
+
+
 def login_name(token: str) -> str:
     """Return the StarRocks login name a Keycloak token was issued to.
-
-    StarRocks verifies the token's signature at login, so the payload is only
-    decoded here to name the user.
 
     :param token: A Keycloak JWT.
     :returns: The token's ``starrocks_username`` claim.
     :rtype: str
     :raises WarehouseAccessError: If the token isn't a JWT or lacks the claim.
     """
-    try:
-        payload = token.split(".")[1]
-        claims = json.loads(
-            base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))
-        )
-    except (IndexError, ValueError, binascii.Error) as error:
-        msg = "The access token is not a JWT."
-        raise WarehouseAccessError(msg) from error
-    name = claims.get(PRINCIPAL_CLAIM)
+    name = token_claims(token).get(PRINCIPAL_CLAIM)
     if not name:
         msg = (
             f"The access token has no {PRINCIPAL_CLAIM} claim, so StarRocks can't"

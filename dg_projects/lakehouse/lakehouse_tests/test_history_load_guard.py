@@ -133,6 +133,19 @@ def test_a_composite_key_is_kept_whole() -> None:
     assert guarded_tables(manifest)[0].unique_key == ("a", "b")
 
 
+def test_the_snapshot_delete_fraction_reaches_the_macro() -> None:
+    node = _snapshot("snapshot_raw__x__a", ["raw__x__a"])
+    node["config"]["meta"]["raw_history"]["max_delete_fraction"] = 0.75
+    other = _snapshot("snapshot_raw__x__b", ["raw__x__b"])
+
+    tables = guarded_tables(_manifest(node, other))
+
+    assert [table.macro_arg()["max_delete_fraction"] for table in tables] == [
+        0.75,
+        None,
+    ]
+
+
 def test_a_key_the_snapshot_quoted_is_passed_bare() -> None:
     """The macro quotes it again for its own engine; twice breaks the SQL."""
     manifest = _manifest(

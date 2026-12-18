@@ -105,6 +105,7 @@ class HistoryTable:
     exclude_columns: tuple[str, ...] = ()
     ignore_columns: tuple[str, ...] = ()
     varchar_array_columns: tuple[str, ...] = ()
+    max_delete_fraction: float | None = None
     delete_filter: DeleteFilter | None = None
     full_read: bool = False
     markers: tuple[dict[str, Any], ...] = field(default=())
@@ -186,6 +187,7 @@ def history_tables(units: list[Unit]) -> dict[str, list[HistoryTable]]:
                     exclude_columns=tuple(settings.get("exclude_columns", [])),
                     ignore_columns=tuple(settings.get("ignore_columns", [])),
                     varchar_array_columns=tuple(settings.get("varchar_array_columns", [])),
+                    max_delete_fraction=settings.get("max_delete_fraction"),
                     delete_filter=delete_filter,
                     full_read=str(table["sync_mode"]).startswith("full_refresh"),
                     markers=markers,
@@ -196,7 +198,7 @@ def history_tables(units: list[Unit]) -> dict[str, list[HistoryTable]]:
 
 
 def _jinja(value: object) -> str:
-    """Spell a str, list or bool as a Jinja literal."""
+    """Spell a str, number, list, dict or bool as a Jinja literal."""
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, str):
@@ -207,7 +209,7 @@ def _jinja(value: object) -> str:
         return "{" + ", ".join(f"{_jinja(key)}: {_jinja(item)}" for key, item in value.items()) + "}"
     if value is None:
         return "none"
-    if isinstance(value, int):
+    if isinstance(value, (int, float)):
         return str(value)
     msg = f"cannot spell {value!r} as Jinja"
     raise TypeError(msg)
@@ -237,6 +239,8 @@ def _render_snapshot_sql(unit_key: str, tables: list[HistoryTable]) -> str:
             arguments.append(f"ignore_columns={_jinja(table.ignore_columns)}")
         if table.varchar_array_columns:
             arguments.append(f"varchar_array_columns={_jinja(table.varchar_array_columns)}")
+        if table.max_delete_fraction is not None:
+            arguments.append(f"max_delete_fraction={_jinja(table.max_delete_fraction)}")
         arguments.append(f"live={_jinja(table.live)}")
         lines += [
             "",
@@ -362,6 +366,10 @@ def _snapshot_meta(table: HistoryTable) -> dict[str, Any]:
         # keyset's load rather than the raw table's, where the keyset runs.
         meta["keyset_table"] = f"{table.raw_table}{KEYSET_SUFFIX}"
         meta["keyset_lakes"] = list(table.delete_filter.keyset_lakes)
+    if table.max_delete_fraction is not None:
+        # The lakehouse location passes it to the load-side guard, so both guards
+        # use one limit.
+        meta["max_delete_fraction"] = table.max_delete_fraction
     if table.markers:
         meta["markers"] = [dict(marker) for marker in table.markers]
     return meta

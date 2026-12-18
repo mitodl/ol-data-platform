@@ -25,11 +25,15 @@ from lakehouse.assets.lakehouse.dbt import DBT_REPO_DIR, dbt_project
 from lakehouse.lib.dbt_environment import SKIP_UNIT_TESTS_ARGS
 from lakehouse.lib.history_load_guard import allowed_delete_snapshots
 from lakehouse.lib.parallel_build import (
+    ON_DEMAND_RUN_TAGS,
     PARALLEL_CATALOG,
     PARALLEL_TARGET,
+    PARTIAL_DELETE_NONE,
     PARTIAL_DELETE_TAG,
     PARTIAL_DELETE_UNKNOWN,
+    TAGGED_BY_RUN_TAG,
     create_profile_schema_sql,
+    interrupted_attempt,
     merge_retry_results,
     missing_seeded_tables,
     node_loss_retry,
@@ -52,6 +56,10 @@ MAX_LOGGED_FAILURES = 200
 # when it starts at its 13:00 tick.
 PARALLEL_BUILD_MAX_RUNTIME_SECONDS = 10 * 60 * 60
 
+# How many finished runs to search for the last one that built anything. Only runs
+# that never got as far as dbt are passed over.
+MAX_RUNS_SEARCHED = 100
+
 
 class ParallelBuildConfig(Config):
     """Run config for one parallel build, never a default."""
@@ -73,15 +81,21 @@ class ParallelBuildConfig(Config):
             "models with deleted keys (its parallel_build/partial_delete_models "
             "run tag). Set it only after reseeding each one in SEEDED_MODELS "
             "from Trino and dropping each other one's parallel table "
-            "(docs/STARROCKS_MIGRATION.md, the production parallel run)."
+            "(docs/STARROCKS_MIGRATION.md, the production parallel run). It has no "
+            "effect on a re-execution, which copies its parent's config."
         ),
     )
 
 
 def _previous_run_tag(context: OpExecutionContext) -> str | None:
-    """Return the PARTIAL_DELETE_TAG of this job's last finished run.
+    """Return the PARTIAL_DELETE_TAG of this job's last finished run that set one.
 
-    :returns: None when that run succeeded, or there is none.
+    A run canceled in the queue, or whose pod never started, has no tag of its own
+    and says nothing about the tables, so the search goes on past it. The tags of a
+    run re-executed from the UI are its parent's until it writes its own.
+
+    :returns: None when a later run succeeded, or no run has the tag;
+        PARTIAL_DELETE_UNKNOWN when the search gives up before it can tell.
     """
     runs = context.instance.get_runs(
         filters=RunsFilter(
@@ -92,15 +106,70 @@ def _previous_run_tag(context: OpExecutionContext) -> str | None:
                 DagsterRunStatus.CANCELED,
             ],
         ),
-        limit=1,
+        limit=MAX_RUNS_SEARCHED,
     )
-    if not runs or runs[0].status == DagsterRunStatus.SUCCESS:
-        return None
-    return runs[0].tags.get(PARTIAL_DELETE_TAG)
+    for run in runs:
+        if run.status == DagsterRunStatus.SUCCESS:
+            return None
+        copied = run.tags.get(TAGGED_BY_RUN_TAG, run.run_id) != run.run_id
+        if PARTIAL_DELETE_TAG in run.tags and not copied:
+            return run.tags[PARTIAL_DELETE_TAG]
+    return PARTIAL_DELETE_UNKNOWN if len(runs) == MAX_RUNS_SEARCHED else None
 
 
 def _tag_run(context: OpExecutionContext, value: str) -> None:
-    context.instance.add_run_tags(context.run_id, {PARTIAL_DELETE_TAG: value})
+    context.instance.add_run_tags(
+        context.run_id, {PARTIAL_DELETE_TAG: value, TAGGED_BY_RUN_TAG: context.run_id}
+    )
+
+
+def _refuse_interrupted_attempt(context: OpExecutionContext) -> None:
+    """Fail a run that Dagster resumed after its pod died, if it left a block.
+
+    previous_run_checked doesn't lift this: it was set before the interrupted
+    attempt started, so it says nothing about the tables that attempt left.
+    """
+    run = context.instance.get_run_by_id(context.run_id)
+    if run is None:
+        return
+    if uncleared := interrupted_attempt(run.tags, context.run_id):
+        raise Failure(
+            description=(
+                "An earlier attempt of this run ended with delete+insert models "
+                f"still to clear, which may have keys deleted ({uncleared}). "
+                "Check that no pod of this run is still running dbt, clear them "
+                "(docs/STARROCKS_MIGRATION.md, the production parallel run), then "
+                "launch a new run with previous_run_checked: true (it has no "
+                "effect on a re-execution)."
+            ),
+            metadata={"partial_delete_models": uncleared},
+        )
+
+
+def _refuse_uncleared_models(context: OpExecutionContext, *, checked: bool) -> None:
+    """Fail when an earlier run left models with keys deleted, unless checked.
+
+    A re-execution copies its parent's config, so there the flag says nothing about
+    the tables the parent left.
+    """
+    uncleared = uncleared_partial_deletes(_previous_run_tag(context))
+    if uncleared and (not checked or context.run.parent_run_id is not None):
+        # Carried forward, so a night this refuses doesn't clear it.
+        _tag_run(context, uncleared)
+        raise Failure(
+            description=(
+                "The last build may have left delete+insert models with keys "
+                f"deleted and not reinserted ({uncleared}; 'unknown' means it "
+                "stopped before dbt finished, so any of them). Reseed the seeded "
+                "ones from Trino, drop the others' parallel tables, then launch a "
+                "new run with previous_run_checked: true (it has no effect on a "
+                "re-execution)."
+            ),
+            metadata={"partial_delete_models": uncleared},
+        )
+    if uncleared:
+        # Recorded now, so failing before dbt doesn't bring the block back.
+        _tag_run(context, PARTIAL_DELETE_NONE)
 
 
 def _tables_in(
@@ -159,27 +228,17 @@ def _retry_node_loss(  # noqa: PLR0913
     description=(
         "Build the dbt project on StarRocks into ol_warehouse_production_starrocks_* "
         "for the parallel run against the Trino build."
-    )
+    ),
+    # For a step pod, which doesn't get the job's tags (lakehouse.lib.executor).
+    tags=ON_DEMAND_RUN_TAGS,
 )
 def build_starrocks_parallel_warehouse(
     context: OpExecutionContext,
     config: ParallelBuildConfig,
     starrocks: StarRocksResource,
 ) -> None:
-    uncleared = uncleared_partial_deletes(_previous_run_tag(context))
-    if uncleared and not config.previous_run_checked:
-        # Carried forward, so a night this refuses doesn't clear it.
-        _tag_run(context, uncleared)
-        raise Failure(
-            description=(
-                "The last build may have left delete+insert models with keys "
-                f"deleted and not reinserted ({uncleared}; 'unknown' means it "
-                "stopped before dbt finished, so any of them). Reseed the seeded "
-                "ones from Trino, drop the others' parallel tables, then run with "
-                "previous_run_checked: true."
-            ),
-            metadata={"partial_delete_models": uncleared},
-        )
+    _refuse_interrupted_attempt(context)
+    _refuse_uncleared_models(context, checked=config.previous_run_checked)
     allow_deletes: list[str] = []
     if config.raw_history_allow_deletes:
         # Every snapshot is in the build, so resolve against all of them.
@@ -223,9 +282,10 @@ def build_starrocks_parallel_warehouse(
         profiles_dir=str(DBT_REPO_DIR),
         target=PARALLEL_TARGET,
     )
-    _tag_run(context, PARTIAL_DELETE_UNKNOWN)
     build_args = [*SKIP_UNIT_TESTS_ARGS, *parallel_build_vars(allow_deletes)]
     with starrocks_credentials(starrocks):
+        # Once the credentials work: failing to get them leaves no model half-built.
+        _tag_run(context, PARTIAL_DELETE_UNKNOWN)
         invocation = dbt.cli(["build", *build_args], raise_on_error=False)
     invocation.wait()
 
@@ -273,6 +333,7 @@ def build_starrocks_parallel_warehouse(
         # failed would then run up to 4 times in a row, into the quiet window.
         # A missed night costs the rehearsal nothing.
         "dagster/max_retries": "0",
+        **ON_DEMAND_RUN_TAGS,
     },
 )
 def starrocks_parallel_build_job() -> None:

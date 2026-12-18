@@ -5,7 +5,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-DocumentFormat = Literal["text", "markdown"]
+DocumentFormat = Literal["text", "markdown", "json"]
 
 
 def md5_hex(text: str) -> str:

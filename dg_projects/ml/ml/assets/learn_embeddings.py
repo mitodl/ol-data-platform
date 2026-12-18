@@ -20,6 +20,7 @@ Nothing here writes to Qdrant; projecting these tables into Learn's collections 
 a separate step.
 """
 
+import os
 from collections.abc import Callable, Collection, Iterable
 from datetime import UTC, datetime
 from functools import cache, partial
@@ -45,6 +46,10 @@ from dagster import (
 from ml.lib.learn_embeddings import (
     CHUNK_SCHEMA,
     CONTENT_FILE_SOURCES,
+    COURSE_METADATA_CHILDREN_RELATION,
+    COURSE_METADATA_DOC_KIND,
+    COURSE_METADATA_RELATION,
+    COURSE_METADATA_RUNS_RELATION,
     EMBEDDED_SCHEMA,
     FAILED_EXTRACTION,
     KNOWN_SCHEMA,
@@ -60,6 +65,7 @@ from ml.lib.learn_embeddings import (
     chunk_frame,
     chunkers_version,
     content_file_documents,
+    course_metadata_documents,
     embed_strategy,
     known_vectors,
     learn_vectors,
@@ -85,7 +91,7 @@ from ml.lib.warehouse import (
 )
 from ml.resources.learn_vectors import LearnVectorsResource, PointFetch
 from ol_orchestrate.lib.automation_policies import upstream_or_code_changes
-from ol_orchestrate.lib.embeddings.documents import md5_hex
+from ol_orchestrate.lib.embeddings.documents import Document, md5_hex
 from ol_orchestrate.lib.embeddings.learn import (
     CONTENT_FILE_DOC_KIND,
     LEARN_CONTENT_FILES_COLLECTION,
@@ -143,6 +149,16 @@ CONTENT_FILE_CHUNKS_KEY = AssetKey([LAYER, "embedding_chunks__content_file"])
 CONTENT_FILE_VECTORS_KEY = AssetKey([LAYER, "embedding_vectors__content_file"])
 TOPIC_CHUNKS_KEY = AssetKey([LAYER, "embedding_chunks__topic"])
 TOPIC_VECTORS_KEY = AssetKey([LAYER, "embedding_vectors__topic"])
+COURSE_METADATA_CHUNKS_KEY = AssetKey([LAYER, "embedding_chunks__course_metadata"])
+COURSE_METADATA_VECTORS_KEY = AssetKey([LAYER, "embedding_vectors__course_metadata"])
+COURSE_METADATA_SOURCE_KEYS = [
+    AssetKey([LAYER, relation])
+    for relation in (
+        COURSE_METADATA_RELATION,
+        COURSE_METADATA_RUNS_RELATION,
+        COURSE_METADATA_CHILDREN_RELATION,
+    )
+]
 STRATEGIES_KEY = AssetKey([LAYER, "embedding_strategies"])
 TOPICS_SOURCE_KEY = AssetKey(["staging", TOPICS_RELATION])
 CONTENT_FILE_SOURCE_KEYS = sorted(
@@ -631,6 +647,56 @@ def topic_embedding_chunks() -> Output[pl.DataFrame]:
     return Output(chunks, metadata={"row_count": MetadataValue.int(chunks.height)})
 
 
+def course_metadata_source_documents(now: datetime) -> list[Document]:
+    """Render every resource's course-metadata document from the warehouse.
+
+    :param now: the time to render at, which picks each resource's best run
+    :rtype: list[Document]
+    """
+    return course_metadata_documents(
+        require_table(LAYER, COURSE_METADATA_RELATION).collect(),
+        require_table(LAYER, COURSE_METADATA_RUNS_RELATION).collect(),
+        require_table(LAYER, COURSE_METADATA_CHILDREN_RELATION).collect(),
+        # e.g. https://learn.mit.edu, for product pages and offeror channels
+        os.environ["LEARN_APP_BASE_URL"],
+        now,
+    )
+
+
+@asset(
+    key=COURSE_METADATA_CHUNKS_KEY,
+    deps=COURSE_METADATA_SOURCE_KEYS,
+    group_name=GROUP_NAME,
+    metadata=_TABLE_METADATA,
+    code_version=chunkers_version(COURSE_METADATA_DOC_KIND),
+    automation_condition=upstream_or_code_changes(),
+    description=(
+        "One row per chunk of each catalog resource's course-metadata document "
+        "(Learn's LearningResourceMetadataDisplaySerializer) per chunker of the "
+        "course-metadata strategies, with Learn's point id for the chunk."
+    ),
+)
+def course_metadata_embedding_chunks() -> Output[pl.DataFrame]:
+    """Render and chunk every resource's document, as of now.
+
+    A document names the best run current when it is rendered, as Learn's does,
+    so the models' daily rebuild renders it again.
+    """
+    documents = course_metadata_source_documents(datetime.now(tz=UTC))
+    chunks = chunk_frame(
+        documents,
+        active_chunkers(COURSE_METADATA_DOC_KIND),
+        COURSE_METADATA_RELATION,
+    )
+    return Output(
+        chunks,
+        metadata={
+            "row_count": MetadataValue.int(chunks.height),
+            "document_count": MetadataValue.int(len(documents)),
+        },
+    )
+
+
 class EmbeddingVectorsConfig(Config):
     strategy_ids: list[str] | None = Field(
         default=None,
@@ -926,6 +992,48 @@ def topic_embedding_vectors(
         ),
         stored=stored,
         learn_fetch=learn_vectors.fetch(LEARN_TOPICS_COLLECTION, text_field="name"),
+    )
+    yield Output(rows, metadata=metadata)
+    _fail_on_request_failures(failures)
+
+
+@asset(
+    key=COURSE_METADATA_VECTORS_KEY,
+    deps=[COURSE_METADATA_CHUNKS_KEY],
+    group_name=GROUP_NAME,
+    metadata=_TABLE_METADATA,
+    automation_condition=upstream_or_code_changes(),
+    description=(
+        "One row per course-metadata chunk per strategy, keyed (chunk_key, "
+        "strategy_id), with the vector, its vector space and the checksum of the "
+        "text embedded."
+    ),
+)
+def course_metadata_embedding_vectors(
+    context: AssetExecutionContext,
+    config: EmbeddingVectorsConfig,
+    embeddings: EmbeddingsResource,
+    learn_vectors: LearnVectorsResource,
+):
+    """Embed the course-metadata chunks, reusing every stored vector of the space
+    and Learn's vectors of the chunks it embedded with the same text.
+    """
+    chunks = require_table(LAYER, COURSE_METADATA_CHUNKS_KEY.path[-1]).collect()
+    vectors = read_table(LAYER, COURSE_METADATA_VECTORS_KEY.path[-1])
+    stored = vectors.collect() if vectors is not None else None
+    rows, metadata, failures = embed_vectors(
+        context,
+        config,
+        embeddings,
+        doc_kind=COURSE_METADATA_DOC_KIND,
+        chunks=chunks,
+        stored_lookup=partial(
+            known_vectors, stored.lazy() if stored is not None else None
+        ),
+        stored=stored,
+        learn_fetch=learn_vectors.fetch(
+            LEARN_CONTENT_FILES_COLLECTION, text_field="chunk_content"
+        ),
     )
     yield Output(rows, metadata=metadata)
     _fail_on_request_failures(failures)

@@ -81,6 +81,17 @@ def _summarize(messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
     return ModelResponse(parts=[TextPart(f"summary of: {text}")])
 
 
+def _summarize_rejecting_the_probe(
+    messages: list[ModelMessage], info: AgentInfo
+) -> ModelResponse:
+    """_summarize, but reject the probe conversation too, as a model does for a
+    request it refuses whatever the conversation.
+    """
+    if summarize.PROBE_CONVERSATION["conversation_text"] in _sent_text(messages):
+        raise ModelHTTPError(400, "claude-haiku-4-5", body="unsupported parameter")
+    return _summarize(messages, info)
+
+
 @dataclass(frozen=True, kw_only=True)
 class _RateLimitedSummarizer(summarize.Summarizer):
     """Rate-limits any conversation containing "rate limited", without the batch
@@ -748,12 +759,38 @@ def test_a_blank_summary_alone_fails_one_run_not_every_run(
     assert summarize.filter_unsummarized(df, stored, SUMMARIZER.keys).height == 0
 
 
+def test_a_conversation_rejected_alone_fails_one_run_not_every_run(
+    iceberg_catalog: SqlCatalog,
+) -> None:
+    """Regression: a conversation rejected (400) with nothing else new was read as
+    a rejection of the request, never stored, and failed every run. The model
+    accepts the probe conversation, so the rejection is the conversation's own.
+    """
+    df = pl.DataFrame(
+        [_conversation_row(conversation_ref="1", conversation_text="too long")]
+    )
+
+    with (
+        override_models(FunctionModel(_summarize)),
+        pytest.raises(BatchFailed, match="1 of 1 rows failed") as excinfo,
+    ):
+        summarize.summarize_and_checkpoint(
+            df, SUMMARIZER, (iceberg_catalog, TABLE), max_concurrency=1
+        )
+
+    assert excinfo.value.report.request_rejections == []
+    stored = _stored_rows(iceberg_catalog)
+    assert stored["conversation_ref"].to_list() == ["1"]
+    assert stored["summary_failure"].to_list() == ["LLMRejected"]
+    assert summarize.filter_unsummarized(df, stored, SUMMARIZER.keys).height == 0
+
+
 def test_summarize_and_checkpoint_raises_when_every_call_fails(
     iceberg_catalog: SqlCatalog,
 ) -> None:
-    """100% failure must not look like "nothing new to summarize". Rows that were
-    all rejected were more likely rejected for the request, so none is recorded
-    and the next run, after the request is fixed, submits them again.
+    """100% failure must not look like "nothing new to summarize". When the probe
+    conversation is rejected too, the request is at fault, so no rejection is
+    recorded and the next run, after the request is fixed, submits them again.
     """
     df = pl.DataFrame(
         [
@@ -763,7 +800,7 @@ def test_summarize_and_checkpoint_raises_when_every_call_fails(
     )
 
     with (
-        override_models(FunctionModel(_summarize)),
+        override_models(FunctionModel(_summarize_rejecting_the_probe)),
         pytest.raises(BatchFailed, match="3 of 3 rows failed") as excinfo,
     ):
         summarize.summarize_and_checkpoint(
@@ -778,13 +815,9 @@ def test_summarize_and_checkpoint_raises_when_every_call_fails(
     assert not table_exists(iceberg_catalog, TABLE)
 
 
-def test_a_run_of_rejections_is_not_recorded_but_an_earlier_one_is(
-    iceberg_catalog: SqlCatalog,
-) -> None:
-    """The run of rejections that opens the circuit spans chunks, and only the
-    final report names it; a rejection before a success is the row's own.
-    """
-    df = pl.DataFrame(
+def _rejection_run() -> pl.DataFrame:
+    """One rejection, a success, then ten rejections, enough to open the circuit."""
+    return pl.DataFrame(
         [
             _conversation_row(conversation_ref="00", conversation_text="too long"),
             _conversation_row(conversation_ref="01"),
@@ -797,12 +830,20 @@ def test_a_run_of_rejections_is_not_recorded_but_an_earlier_one_is(
         ]
     )
 
+
+def test_a_run_of_rejections_is_not_recorded_but_an_earlier_one_is(
+    iceberg_catalog: SqlCatalog,
+) -> None:
+    """The run of rejections that opens the circuit spans chunks, and only the
+    final report names it; a rejection before a success is the row's own. The
+    model rejects the probe too, so the run stays a rejection of the request.
+    """
     with (
-        override_models(FunctionModel(_summarize)),
+        override_models(FunctionModel(_summarize_rejecting_the_probe)),
         pytest.raises(BatchFailed, match="opened the circuit") as excinfo,
     ):
         summarize.summarize_and_checkpoint(
-            df,
+            _rejection_run(),
             SUMMARIZER,
             (iceberg_catalog, TABLE),
             batch_size=3,
@@ -813,6 +854,30 @@ def test_a_run_of_rejections_is_not_recorded_but_an_earlier_one_is(
     stored = _stored_rows(iceberg_catalog)
     assert stored["conversation_ref"].to_list() == ["00", "01"]
     assert stored["summary_failure"].to_list() == ["LLMRejected", None]
+
+
+def test_a_run_of_rejections_the_probe_does_not_share_is_recorded(
+    iceberg_catalog: SqlCatalog,
+) -> None:
+    """The model accepts the probe, so the run that opened the circuit is the
+    rows' own rejections and every one is recorded.
+    """
+    with (
+        override_models(FunctionModel(_summarize)),
+        pytest.raises(BatchFailed, match="opened the circuit") as excinfo,
+    ):
+        summarize.summarize_and_checkpoint(
+            _rejection_run(),
+            SUMMARIZER,
+            (iceberg_catalog, TABLE),
+            batch_size=3,
+            max_concurrency=1,
+        )
+
+    assert excinfo.value.report.request_rejections == []
+    stored = _stored_rows(iceberg_catalog)
+    assert stored.height == 12
+    assert stored["summary_failure"].to_list().count("LLMRejected") == 11
 
 
 def test_fetch_summary_prompt_warns_when_opik_differs_from_the_embedded_copy(

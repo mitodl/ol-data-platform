@@ -1,0 +1,39 @@
+department_id,department_name,school_name
+1,Civil and Environmental Engineering,School of Engineering
+10,Chemical Engineering,School of Engineering
+11,Urban Studies and Planning,School of Architecture and Planning
+12,"Earth, Atmospheric, and Planetary Sciences",School of Science
+14,Economics,"School of Humanities, Arts, and Social Sciences"
+15,Management,Sloan School of Management
+16,Aeronautics and Astronautics,School of Engineering
+17,Political Science,"School of Humanities, Arts, and Social Sciences"
+18,Mathematics,School of Science
+2,Mechanical Engineering,School of Engineering
+20,Biological Engineering,School of Engineering
+21A,Anthropology,"School of Humanities, Arts, and Social Sciences"
+21G,Global Languages,"School of Humanities, Arts, and Social Sciences"
+21H,History,"School of Humanities, Arts, and Social Sciences"
+21L,Literature,"School of Humanities, Arts, and Social Sciences"
+21M,Music,"School of Humanities, Arts, and Social Sciences"
+21T,Theater Arts,"School of Humanities, Arts, and Social Sciences"
+22,Nuclear Science and Engineering,School of Engineering
+24,Linguistics and Philosophy,"School of Humanities, Arts, and Social Sciences"
+3,Materials Science and Engineering,School of Engineering
+4,Architecture,School of Architecture and Planning
+5,Chemistry,School of Science
+6,Electrical Engineering and Computer Science,School of Engineering
+7,Biology,School of Science
+8,Physics,School of Science
+9,Brain and Cognitive Sciences,School of Science
+CC,Concourse,
+CMS-W,Comparative Media Studies/Writing,"School of Humanities, Arts, and Social Sciences"
+EC,Edgerton Center,
+ES,Experimental Study Group,
+ESD,Engineering Systems Division,
+HST,Medical Engineering and Science,School of Engineering
+IDS,"Data, Systems, and Society",MIT Schwarzman College of Computing
+MAS,Media Arts and Sciences,School of Architecture and Planning
+PE,"Athletics, Physical Education and Recreation",
+SP,Special Programs,
+STS,"Science, Technology, and Society","School of Humanities, Arts, and Social Sciences"
+WGS,Women's and Gender Studies,"School of Humanities, Arts, and Social Sciences"

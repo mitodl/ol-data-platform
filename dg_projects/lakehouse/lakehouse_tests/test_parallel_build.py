@@ -8,8 +8,9 @@ from typing import Any
 
 import pytest
 import yaml
-from dagster import DagsterInstance, Failure
+from dagster import DagsterInstance, DagsterRunStatus, Failure
 from dagster_dbt.asset_utils import extract_runtime_selection_from_args
+from dagster_k8s.job import get_user_defined_k8s_config
 from lakehouse.lib.dbt_environment import SKIP_UNIT_TESTS_ARGS
 from lakehouse.lib.parallel_build import (
     PARALLEL_SCHEMA,
@@ -17,7 +18,9 @@ from lakehouse.lib.parallel_build import (
     PARTIAL_DELETE_TAG,
     PARTIAL_DELETE_UNKNOWN,
     SEEDED_MODELS,
+    TAGGED_BY_RUN_TAG,
     create_profile_schema_sql,
+    interrupted_attempt,
     merge_retry_results,
     missing_seeded_tables,
     node_loss_retry,
@@ -409,6 +412,184 @@ def test_a_build_stopped_inside_dbt_blocks_the_next_one(op_module):
     with pytest.raises(Failure, match="unknown"):
         _run(module, starrocks, instance=instance)
     assert len(calls) == 1
+
+
+def test_the_run_pod_is_pinned_to_on_demand_nodes(op_module):
+    module, _, _ = op_module
+    config = get_user_defined_k8s_config(module.starrocks_parallel_build_job.tags)
+    step_config = get_user_defined_k8s_config(
+        module.build_starrocks_parallel_warehouse.tags
+    )
+    assert config.pod_spec_config == {
+        "node_selector": {"karpenter.sh/capacity-type": "on-demand"}
+    }
+    assert step_config == config
+
+
+@pytest.mark.parametrize("checked", [False, True])
+def test_a_resumed_run_does_not_build_over_its_interrupted_attempt(op_module, checked):
+    module, calls, _ = op_module
+    instance = DagsterInstance.ephemeral()
+    # Run monitoring resumes under the same run id, with the tags the first
+    # attempt wrote.
+    run = instance.create_run_for_job(module.starrocks_parallel_build_job)
+    instance.add_run_tags(
+        run.run_id,
+        {PARTIAL_DELETE_TAG: PARTIAL_DELETE_UNKNOWN, TAGGED_BY_RUN_TAG: run.run_id},
+    )
+    context = types.SimpleNamespace(
+        instance=instance, run_id=run.run_id, job_name=run.job_name
+    )
+    with pytest.raises(Failure, match="earlier attempt of this run"):
+        module.build_starrocks_parallel_warehouse.compute_fn.decorated_fn(
+            context,
+            module.ParallelBuildConfig(previous_run_checked=checked),
+            _StubStarRocks(_seeded_tables()),
+        )
+    assert calls == []
+
+
+def test_a_build_records_that_this_run_started_dbt(op_module):
+    module, _, outcome = op_module
+    instance = DagsterInstance.ephemeral()
+    outcome["interrupt"] = RuntimeError("pod evicted")
+    with pytest.raises(RuntimeError):
+        _run(module, _StubStarRocks(_seeded_tables()), instance=instance)
+    run = instance.get_runs(limit=1)[0]
+    assert interrupted_attempt(run.tags, run.run_id) == PARTIAL_DELETE_UNKNOWN
+
+
+def _finished_run(instance, module, status, tags=None) -> None:
+    """Record a run that ended without entering the op."""
+    instance.create_run_for_job(
+        module.starrocks_parallel_build_job, status=status, tags=tags
+    )
+
+
+@pytest.mark.parametrize(
+    "status", [DagsterRunStatus.FAILURE, DagsterRunStatus.CANCELED]
+)
+@pytest.mark.parametrize(
+    "tags",
+    [
+        None,
+        # Copied by the UI from a run that finished cleanly.
+        {PARTIAL_DELETE_TAG: "none", TAGGED_BY_RUN_TAG: "parent"},
+    ],
+)
+def test_a_run_that_never_built_does_not_lift_the_block(op_module, status, tags):
+    module, calls, outcome = op_module
+    instance = DagsterInstance.ephemeral()
+    starrocks = _StubStarRocks(_seeded_tables())
+    _interrupted_build(module, outcome, instance, starrocks)
+    _finished_run(instance, module, status, tags)
+    with pytest.raises(Failure, match="previous_run_checked"):
+        _run(module, starrocks, instance=instance)
+    assert len(calls) == 1
+
+
+def _interrupted_build(module, outcome, instance, starrocks) -> None:
+    outcome["interrupt"] = RuntimeError("pod evicted")
+    with pytest.raises(RuntimeError):
+        _run(module, starrocks, instance=instance)
+    del outcome["interrupt"]
+    outcome["run_results"] = _results(tfact_problem_events="success")
+
+
+def test_a_checked_run_that_fails_before_dbt_still_clears_the_block(op_module):
+    module, calls, outcome = op_module
+    instance = DagsterInstance.ephemeral()
+    starrocks = _StubStarRocks(_seeded_tables())
+    _interrupted_build(module, outcome, instance, starrocks)
+    with pytest.raises(Failure, match="lack the tables"):
+        _run(
+            module,
+            _StubStarRocks({}),
+            config={"previous_run_checked": True},
+            instance=instance,
+        )
+    _run(module, starrocks, instance=instance)
+    assert len(calls) == 2
+
+
+def test_reexecuting_a_checked_run_does_not_lift_its_block(op_module):
+    module, calls, outcome = op_module
+    instance = DagsterInstance.ephemeral()
+    starrocks = _StubStarRocks(_seeded_tables())
+    _interrupted_build(module, outcome, instance, starrocks)
+    parent = instance.get_runs(limit=1)[0]
+    run = instance.create_run_for_job(
+        module.starrocks_parallel_build_job,
+        parent_run_id=parent.run_id,
+        root_run_id=parent.run_id,
+        tags=dict(parent.tags),
+    )
+    context = types.SimpleNamespace(
+        instance=instance, run=run, run_id=run.run_id, job_name=run.job_name
+    )
+    with pytest.raises(Failure, match="new run with previous_run_checked"):
+        module.build_starrocks_parallel_warehouse.compute_fn.decorated_fn(
+            context, module.ParallelBuildConfig(previous_run_checked=True), starrocks
+        )
+    tags = instance.get_run_by_id(run.run_id).tags
+    assert tags[PARTIAL_DELETE_TAG] == PARTIAL_DELETE_UNKNOWN
+    assert len(calls) == 1
+
+
+def test_a_search_that_gives_up_blocks(op_module, monkeypatch):
+    module, calls, outcome = op_module
+    monkeypatch.setattr(module, "MAX_RUNS_SEARCHED", 2)
+    instance = DagsterInstance.ephemeral()
+    starrocks = _StubStarRocks(_seeded_tables())
+    _interrupted_build(module, outcome, instance, starrocks)
+    for _ in range(2):
+        _finished_run(instance, module, DagsterRunStatus.FAILURE)
+    with pytest.raises(Failure, match="previous_run_checked"):
+        _run(module, starrocks, instance=instance)
+    assert len(calls) == 1
+
+
+def test_tags_copied_from_a_refused_run_do_not_block_after_clearing(op_module):
+    module, calls, outcome = op_module
+    instance = DagsterInstance.ephemeral()
+    starrocks = _StubStarRocks(_seeded_tables())
+    _interrupted_build(module, outcome, instance, starrocks)
+    with pytest.raises(Failure, match="previous_run_checked"):
+        _run(module, starrocks, instance=instance)
+    refused = instance.get_runs(limit=1)[0]
+    _run(module, starrocks, config={"previous_run_checked": True}, instance=instance)
+    _finished_run(instance, module, DagsterRunStatus.CANCELED, dict(refused.tags))
+    _run(module, starrocks, instance=instance)
+    assert len(calls) == 3
+
+
+def test_failing_to_get_credentials_does_not_block_later_builds(op_module, monkeypatch):
+    module, calls, outcome = op_module
+    instance = DagsterInstance.ephemeral()
+    starrocks = _StubStarRocks(_seeded_tables())
+    outcome["run_results"] = _results(tfact_problem_events="success")
+    with monkeypatch.context() as patch:
+
+        def no_credentials(_starrocks):
+            raise ConnectionError
+
+        patch.setattr(module, "starrocks_credentials", no_credentials)
+        with pytest.raises(ConnectionError):
+            _run(module, starrocks, instance=instance)
+    assert _last_tag(instance) is None
+    _run(module, starrocks, instance=instance)
+    assert len(calls) == 1
+
+
+def test_a_reexecution_is_not_a_resumed_attempt():
+    # The UI copies the parent run's tags onto the new run.
+    tags = {PARTIAL_DELETE_TAG: PARTIAL_DELETE_UNKNOWN, TAGGED_BY_RUN_TAG: "parent"}
+    assert interrupted_attempt(tags, "child") is None
+
+
+def test_an_attempt_that_finished_dbt_cleanly_can_resume():
+    tags = {PARTIAL_DELETE_TAG: "none", TAGGED_BY_RUN_TAG: "run"}
+    assert interrupted_attempt(tags, "run") is None
 
 
 def test_a_failure_outside_delete_insert_models_does_not_block(op_module):

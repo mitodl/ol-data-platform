@@ -179,16 +179,22 @@
     Delete the open row of every version that also has a closed row: the
     second statement of starrocks__snapshot_merge_sql, and the repair for a run
     interrupted between its two statements.
+
+    The open-row test is inside the EXISTS because StarRocks 4.1.9 ignores a
+    subquery that sits beside a plain condition in an Iceberg DELETE, and drops
+    every data file whose rows all meet the plain one
+    (https://github.com/StarRocks/starrocks/pull/84275). With
+    `dbt_valid_to is null` outside, that was every open row in the table.
 -#}
 {% macro starrocks_snapshot_drop_closed_open_rows_sql(target, columns) -%}
     delete from {{ target }}
-    where {{ columns.dbt_valid_to }} is null
-        and exists (
-            select 1
-            from {{ target }} as dbt_internal_closed
-            where dbt_internal_closed.{{ columns.dbt_scd_id }} = {{ target.identifier }}.{{ columns.dbt_scd_id }}
-                and dbt_internal_closed.{{ columns.dbt_valid_to }} is not null
-        )
+    where exists (
+        select 1
+        from {{ target }} as dbt_internal_closed
+        where dbt_internal_closed.{{ columns.dbt_scd_id }} = {{ target.identifier }}.{{ columns.dbt_scd_id }}
+            and dbt_internal_closed.{{ columns.dbt_valid_to }} is not null
+            and {{ target.identifier }}.{{ columns.dbt_valid_to }} is null
+    )
 {%- endmacro %}
 
 

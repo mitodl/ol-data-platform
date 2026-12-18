@@ -3,7 +3,8 @@
     snapshot holds open, for the lakehouse's history_load_not_short checks
     (dg_projects/lakehouse/lakehouse/assets/history_load_guard.py). Run as
     `dbt run-operation raw_history_load_guard --args '{tables: [...]}'`, where
-    each entry names `snapshot`, `raw_table` and `unique_key` (a list).
+    each entry names `snapshot`, `raw_table`, `unique_key` (a list) and
+    optionally `max_delete_fraction`.
 
     The load is the raw table's distinct keys, or the newest load's for a dlt
     merge feed raw_delete_filter reads by latest_load. A keyset table is
@@ -14,15 +15,15 @@
     and passes.
 
     The open records whose key the load lacks trip with the rule and vars
-    raw_history_delete_guard uses (raw_history_guard_trips). A per-table
-    `max_delete_fraction` on the snapshot is not read here; no snapshot sets
-    one and the generator writes none, so add it to `tables` before one does.
+    raw_history_delete_guard uses (raw_history_guard_trips). An entry's
+    `max_delete_fraction` is the one its snapshot sets; without it, or with
+    null, the default applies.
     Each table logs one line, `raw_history_load_guard {json}`, which the
     check parses.
 -#}
 {% macro raw_history_load_guard(tables) %}
-    {%- set limit, floor = raw_history_guard_limits() -%}
     {%- for table in tables -%}
+        {%- set limit, floor = raw_history_guard_limits(table.get('max_delete_fraction')) -%}
         {%- set keys = [] -%}
         {%- for key in table['unique_key'] -%}
             {%- do keys.append(key if modules.re.fullmatch('[a-z_][a-z0-9_]*', key) else adapter.quote(key)) -%}

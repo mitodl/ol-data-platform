@@ -273,6 +273,7 @@
 {{ raw_history_snapshot(
     'raw__xpro__app__postgres__ecommerce_basket',
     unique_key='id',
+    max_delete_fraction=0.75,
     live=true
 ) }}
 {% endsnapshot %}
@@ -281,6 +282,7 @@
 {{ raw_history_snapshot(
     'raw__xpro__app__postgres__ecommerce_basketitem',
     unique_key='id',
+    max_delete_fraction=0.75,
     live=true
 ) }}
 {% endsnapshot %}
@@ -345,6 +347,7 @@
 {{ raw_history_snapshot(
     'raw__xpro__app__postgres__ecommerce_couponselection',
     unique_key='id',
+    max_delete_fraction=0.75,
     live=true
 ) }}
 {% endsnapshot %}
@@ -361,6 +364,7 @@
 {{ raw_history_snapshot(
     'raw__xpro__app__postgres__ecommerce_courserunselection',
     unique_key='id',
+    max_delete_fraction=0.75,
     live=true
 ) }}
 {% endsnapshot %}
