@@ -1,0 +1,20 @@
+cache_timeout: null
+certification_details: null
+certified_by: null
+dataset_uuid: 146b8c4c-4d3c-4882-b3f2-f6ce1d93be95  # learner_support_lookup_report
+description: Distinct learners matching the filters. Compare with the number of addresses
+  pasted into User Email to see whether any were not found.
+params:
+  adhoc_filters: []
+  extra_form_data: {}
+  header_font_size: 0.4
+  metric: learners
+  subheader: learners match the filters
+  subheader_font_size: 0.15
+  time_format: smart_date
+  viz_type: big_number_total
+  y_axis_format: SMART_NUMBER
+slice_name: Learners Found
+uuid: 0d2c6a8e-3f1b-4b9e-8c47-6a1f5e2d9b30
+version: 1.0.0
+viz_type: big_number_total
