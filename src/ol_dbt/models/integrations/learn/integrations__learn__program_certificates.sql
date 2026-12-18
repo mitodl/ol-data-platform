@@ -61,15 +61,11 @@ with certificates as (
     select * from {{ ref('int__mitxonline__users') }}
 )
 
-, mitx__users as (
-    select * from {{ ref('int__mitx__users') }}
-)
-
 select
     {{ generate_hash_id('certificates.user_email
         || certificates.program_title')
     }} as record_hash
-    , certificates.program_title
+    , trim(certificates.program_title) as program_title
     , certificates.user_full_name
     -- MIT Learn matches certificates to users with a case-sensitive user_email = request.user.email,
     -- and its user emails are almost all lowercase
@@ -110,7 +106,7 @@ select
     {{ generate_hash_id('mitxonline__program_certificates.user_email
         || mitxonline__program_certificates.program_title')
     }} as record_hash
-    , mitxonline__program_certificates.program_title
+    , trim(mitxonline__program_certificates.program_title) as program_title
     , mitxonline__program_certificates.user_full_name
     , lower(coalesce(mitxonline__program_certificates.user_email, '')) as user_email
     , null as user_edxorg_id
@@ -138,6 +134,8 @@ left join mitxonline__users
     on mitxonline__program_certificates.user_id = mitxonline__users.user_id
 left join certificates
     on 
-        mitxonline__program_certificates.program_title = certificates.program_title
+        trim(mitxonline__program_certificates.program_title) = trim(certificates.program_title)
         and mitxonline__program_certificates.user_email = certificates.user_email
-where certificates.user_email is null
+where 
+    certificates.user_email is null
+    and trim(certificates.program_title) is null
