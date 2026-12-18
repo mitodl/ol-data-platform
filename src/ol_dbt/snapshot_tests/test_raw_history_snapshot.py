@@ -54,7 +54,7 @@ AIRBYTE_ROWS = """
 class Project:
     """A dbt project holding the one snapshot, and the DuckDB file it runs on."""
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, snapshot_sql: str = SNAPSHOT_SQL) -> None:
         self.root = root
         self.database = root / "history.duckdb"
         self._write(
@@ -95,7 +95,7 @@ class Project:
         )
         snapshots = root / "snapshots"
         snapshots.mkdir()
-        (snapshots / "raw_history.sql").write_text(SNAPSHOT_SQL)
+        (snapshots / "raw_history.sql").write_text(snapshot_sql)
 
     def _write(self, name: str, content: dict[str, object]) -> None:
         path = self.root / name
@@ -116,10 +116,32 @@ class Project:
 
     def snapshot(self) -> subprocess.CompletedProcess[str]:
         """Run `dbt snapshot`."""
+        return self._dbt("snapshot")
+
+    def short_loads(self, *max_delete_fractions: float | None) -> list[bool]:
+        """Run the load-side guard once, with one entry per limit.
+
+        An entry for ``None`` leaves ``max_delete_fraction`` out.
+        """
+        table = {"snapshot": SNAPSHOT, "raw_table": RAW_TABLE, "unique_key": ["id"]}
+        tables = [
+            table if fraction is None else {**table, "max_delete_fraction": fraction}
+            for fraction in max_delete_fractions
+        ]
+        args = json.dumps({"tables": tables})
+        result = self._dbt("run-operation", "raw_history_load_guard", "--args", args)
+        assert result.returncode == 0, result.stdout
+        return [
+            json.loads(line[line.index("{") :])["short"]
+            for line in result.stdout.splitlines()
+            if '"max_fraction"' in line
+        ]
+
+    def _dbt(self, *command: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(  # noqa: S603
             [
                 str(Path(sys.executable).parent / "dbt"),
-                "snapshot",
+                *command,
                 "--project-dir",
                 str(self.root),
                 "--profiles-dir",
@@ -223,3 +245,38 @@ def test_text_that_is_not_a_json_array_fails_and_writes_nothing(
     assert result.returncode != 0
     assert "Malformed JSON" in result.stdout
     assert project.history() == before
+
+
+def _rows(ids: range) -> str:
+    return ", ".join(f"({i}, ['career'], ['online'], 1, '1')" for i in ids)
+
+
+@pytest.mark.parametrize(
+    ("max_delete_fraction", "kept", "passes"),
+    [(None, 20, False), (0.75, 20, True), (0.75, 8, False), (0.75, 0, False)],
+    ids=["default", "raised", "over-the-raised-limit", "empty-load"],
+)
+def test_both_guards_use_the_tables_delete_fraction(
+    tmp_path: Path, max_delete_fraction: float | None, kept: int, *, passes: bool
+) -> None:
+    sql = SNAPSHOT_SQL
+    if max_delete_fraction is not None:
+        sql = sql.replace(
+            "unique_key='id',",
+            f"unique_key='id',\n    max_delete_fraction={max_delete_fraction},",
+        )
+    project = Project(tmp_path, sql)
+    project.load_raw(_rows(range(40)), "varchar[]")
+    assert project.snapshot().returncode == 0
+
+    project.load_raw(_rows(range(40)), "varchar[]")
+    with duckdb.connect(str(project.database)) as connection:
+        connection.execute(f"delete from {RAW_RELATION} where id >= {kept}")  # noqa: S608
+
+    # The second entry shows that one table's limit does not reach the next.
+    assert project.short_loads(max_delete_fraction, None) == [not passes, True]
+    result = project.snapshot()
+    assert (result.returncode == 0) is passes, result.stdout
+    assert "raw_history_delete_guard" in result.stdout
+    deleted = [row for row in project.history() if row[4] == "True"]
+    assert len(deleted) == (40 - kept if passes else 0)

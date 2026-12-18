@@ -630,6 +630,14 @@ def _check_history(unit: Unit, report: ValidationReport) -> None:
                 "Nothing reads these settings for a table without a snapshot.",
             )
             continue
+        if "max_delete_fraction" in settings and settings.get("absence", history_absence(unit)) == "aged_out":
+            report.add(
+                CHECK,
+                Severity.ERROR,
+                unit.key,
+                f"{raw_table} sets history.max_delete_fraction but its absence is aged_out",
+                "An aged_out snapshot records no deletes, so no guard reads the limit.",
+            )
         key_columns = {path[0].lower() for path in keys if path}
         excluded = {column.lower() for column in settings.get("exclude_columns", [])}
         ignored = {column.lower() for column in settings.get("ignore_columns", [])}
