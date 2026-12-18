@@ -15,6 +15,7 @@ from ol_orchestrate.lib.runs import IN_FLIGHT_RUN_STATUSES, no_run_in_flight
 from data_loading.defs.ingestion.assets import (
     OCW_CONTENT_RUN_TAGS,
     TRACKING_LOGS_DEPLOYMENTS,
+    emeritus_assets,
     ga4_events_assets,
     google_ads_assets,
     hubspot_assets,
@@ -299,6 +300,20 @@ mailgun_ingest_schedule = (
         execution_timezone="Etc/UTC",
     )
     if mailgun_assets
+    else None
+)
+# Defined only where the assets are (see EMERITUS_DLT_ENVIRONMENTS). Daily, the
+# cadence of the Airbyte connection "Emeritus BigQuery → S3 Data Lake".
+# No default_status: it deploys stopped, and is started once the first hand-run
+# load matches the Airbyte sync of the same day.
+emeritus_ingest_schedule = (
+    dg.ScheduleDefinition(
+        name="emeritus_ingest_schedule",
+        target=dg.AssetSelection.assets(emeritus_assets),
+        cron_schedule="20 5 * * *",
+        execution_timezone="Etc/UTC",
+    )
+    if emeritus_assets
     else None
 )
 # Defined only where the assets are (see HUBSPOT_DLT_ENVIRONMENTS). Daily, the
@@ -702,6 +717,7 @@ defs = dg.Definitions(
             else []
         ),
         *([mailgun_ingest_schedule] if mailgun_ingest_schedule else []),
+        *([emeritus_ingest_schedule] if emeritus_ingest_schedule else []),
         *hubspot_ingest_schedules,
         *([zendesk_ingest_schedule] if zendesk_ingest_schedule else []),
         *qa_first_app_database_schedules,
