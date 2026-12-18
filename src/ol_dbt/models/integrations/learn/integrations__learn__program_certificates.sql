@@ -132,10 +132,8 @@ select
 from mitxonline__program_certificates
 left join mitxonline__users
     on mitxonline__program_certificates.user_id = mitxonline__users.user_id
-left join certificates
-    on
-        trim(mitxonline__program_certificates.program_title) = trim(certificates.program_title)
-        and mitxonline__program_certificates.user_email = certificates.user_email
-where
-    certificates.user_email is null
-    and trim(certificates.program_title) is null
+where (mitxonline__program_certificates.program_title || '|' 
+    || mitxonline__program_certificates.user_email) not in
+        (select (certificates.program_title || '|' || certificates.user_email) 
+            as program_title_user_email  
+        from certificates)
