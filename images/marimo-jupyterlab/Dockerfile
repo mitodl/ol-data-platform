@@ -14,7 +14,7 @@ RUN uv build --wheel --out-dir /wheels /src/ol-notebook
 # The JupyterLab "Publish notebook…" command (packages/ol-notebook-jupyterlab).
 # Its labextension is built with Node.js, and it finds ol-notebook at
 # ../ol-notebook, so the two sit side by side here as they do in the repo.
-FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS ol-notebook-jupyterlab-wheel
+FROM node:26-slim@sha256:733cc443cf6497f7bbaa3e522c0367f36a806b53713eae68cbc28bfbc5e8849b AS ol-notebook-jupyterlab-wheel
 COPY --from=uv /uv /usr/bin/uv
 COPY --from=ol-notebook . /src/ol-notebook
 COPY --from=ol-notebook-jupyterlab . /src/ol-notebook-jupyterlab
