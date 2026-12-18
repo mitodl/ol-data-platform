@@ -50,6 +50,11 @@
         loads after `stored_load_id` instead, which is none of them (see
         raw_unchanged_since_last_build).
 
+        On StarRocks, probe that bound and emit a literal false when it matches
+        no rows. An empty Iceberg scan alone does not stop the stored-row merge
+        from scanning and spilling the target. A literal false lets the planner
+        remove that join. A raw commit after the probe waits for the next build.
+
         Both bounds are literals, so Iceberg can skip every raw file outside them.
 
         The vars are for a first build too large for one query, e.g. on StarRocks,
@@ -95,7 +100,14 @@
         {%- do conditions.append(load_column ~ " >= '" ~ after ~ "'") -%}
     {%- elif stored_load_id is not none and before is none
         and raw_relation is not none and raw_unchanged_since_last_build(raw_relation) -%}
-        {%- do conditions.append(load_column ~ " > '" ~ stored_load_id ~ "'") -%}
+        {%- set unread_loads = load_column ~ " > '" ~ stored_load_id ~ "'" -%}
+        {%- if target.type == 'starrocks' -%}
+            {%- set unread_rows = run_query('select 1 from ' ~ raw_relation ~ ' where ' ~ unread_loads ~ ' limit 1') -%}
+            {%- if unread_rows.rows | length == 0 -%}
+                {%- set unread_loads = 'false' -%}
+            {%- endif -%}
+        {%- endif -%}
+        {%- do conditions.append(unread_loads) -%}
     {%- elif stored_load_id is not none -%}
         {%- do conditions.append(load_column ~ " >= '" ~ dlt_load_id_floor(stored_load_id) ~ "'") -%}
     {%- endif -%}
