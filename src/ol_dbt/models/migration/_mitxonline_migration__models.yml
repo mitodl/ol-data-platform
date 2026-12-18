@@ -372,8 +372,9 @@ models:
     description: str, ISO 8601 timestamp of when the program enrollment was created
       in the source
   - name: source_order_id
-    description: int, ID of the fulfilled order in the source. The newest one if the
-      user has several for the program.
+    description: int, ID of the fulfilled order the enrollment was bought with in
+      the source. If the user has several enrollments for the program, the newest
+      of their orders.
   - name: order_date
     description: date, when the order was created in the source
   - name: programrun_readable_id
