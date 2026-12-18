@@ -20,6 +20,7 @@ defined only in qa and production (:func:`learn_projection_definitions`).
 """
 
 import os
+from collections import Counter
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from typing import Any
@@ -98,6 +99,8 @@ from qdrant_client import models
 GROUP_NAME = "learn_qdrant_projection"
 CONTENT_FILE_PROJECTION_KEY = AssetKey([LAYER, "qdrant_projected_points__content_file"])
 TOPIC_PROJECTION_KEY = AssetKey([LAYER, "qdrant_projected_points__topic"])
+# The course-metadata projection's metadata entry of its documents per platform
+DOCUMENTS_BY_PLATFORM = "documents_by_platform"
 COURSE_METADATA_PROJECTION_KEY = AssetKey(
     [LAYER, "qdrant_projected_points__course_metadata"]
 )
@@ -123,6 +126,17 @@ class QdrantProjectionConfig(Config):
             "Strategies to project. Unset projects the serving strategies with a "
             "Qdrant target; name a candidate here to project it. Strategies not "
             "named keep their points and their record."
+        ),
+    )
+
+
+class CourseMetadataProjectionConfig(QdrantProjectionConfig):
+    retired_platforms: list[str] = Field(
+        default=[],
+        description=(
+            "Platform codes whose course-metadata points are deleted although "
+            "the last projection had documents for them. Any other platform "
+            "with no documents now fails the run."
         ),
     )
 
@@ -575,7 +589,7 @@ def course_metadata_scope(keys: list[str]) -> models.Filter:
 )
 def course_metadata_qdrant_projection(
     context: AssetExecutionContext,
-    config: QdrantProjectionConfig,
+    config: CourseMetadataProjectionConfig,
     platform_qdrant: QdrantResource,
 ):
     """Project every resource's course-metadata chunks with Learn's payload.
@@ -593,6 +607,31 @@ def course_metadata_qdrant_projection(
         msg = (
             "integrations__learn__resource_metadata has no resources, so the "
             "course-metadata points are kept as they are"
+        )
+        raise Failure(msg)
+    by_platform = Counter(
+        document.metadata["platform_code"] for document in documents.values()
+    )
+    # The models union every source, so one source's upstream emptying would
+    # delete only that source's points; a platform the last run had and this
+    # one lacks fails the run unless it is named as retired.
+    last = context.instance.get_latest_materialization_event(context.asset_key)
+    recorded = (
+        last.asset_materialization.metadata.get(DOCUMENTS_BY_PLATFORM)
+        if last is not None and last.asset_materialization is not None
+        else None
+    )
+    missing = sorted(
+        set(recorded.value if recorded is not None else {})
+        - set(by_platform)
+        - set(config.retired_platforms)
+    )
+    if missing:
+        msg = (
+            f"integrations__learn__resource_metadata has no resources for "
+            f"{', '.join(missing)}, which the last projection had, so the "
+            "course-metadata points are kept as they are. Name a platform in "
+            "retired_platforms to delete its points."
         )
         raise Failure(msg)
     chunks = (
@@ -613,7 +652,15 @@ def course_metadata_qdrant_projection(
         payload=lambda chunk: course_metadata_payload(documents[chunk.doc_key], chunk),
         scope=course_metadata_scope(sorted(documents)),
     )
-    yield Output(rows, metadata=metadata)
+    yield Output(
+        rows,
+        metadata={
+            **metadata,
+            DOCUMENTS_BY_PLATFORM: MetadataValue.json(
+                dict(sorted(by_platform.items()))
+            ),
+        },
+    )
     yield check
 
 

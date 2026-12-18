@@ -17,6 +17,7 @@ from dagster import (
     AssetMaterialization,
     AssetObservation,
     AssetSelection,
+    DagsterInstance,
     Definitions,
     evaluate_automation_conditions,
     materialize,
@@ -549,6 +550,39 @@ def test_course_metadata_is_projected_with_learns_payload(tables, platform):
         [course_metadata_qdrant_projection], resources=resources, raise_on_error=False
     ).success
     assert len(all_points(platform, CONTENT_FILES)) == 1
+
+    # A platform the last projection had fails the run when it has no documents
+    tables[COURSE_METADATA_RELATION] = full
+    instance = DagsterInstance.ephemeral()
+    assert materialize(
+        [course_metadata_qdrant_projection], resources=resources, instance=instance
+    ).success
+    tables[COURSE_METADATA_RELATION] = full.with_columns(
+        pl.lit("ocw").alias("platform_code")
+    )
+    assert not materialize(
+        [course_metadata_qdrant_projection],
+        resources=resources,
+        instance=instance,
+        raise_on_error=False,
+    ).success
+    assert len(all_points(platform, CONTENT_FILES)) == 1
+    retired = {
+        "ops": {
+            projection.COURSE_METADATA_PROJECTION_KEY.to_python_identifier(): {
+                "config": {"retired_platforms": ["mitxonline"]}
+            }
+        }
+    }
+    assert materialize(
+        [course_metadata_qdrant_projection],
+        resources=resources,
+        instance=instance,
+        run_config=retired,
+    ).success
+    # The chunks are mitxonline's, so the retired platform's point is all that changes
+    assert all_points(platform, CONTENT_FILES) == {}
+    tables[COURSE_METADATA_RELATION] = full
 
     # A resource gone from the models loses its points
     tables[COURSE_METADATA_RELATION] = pl.concat(
