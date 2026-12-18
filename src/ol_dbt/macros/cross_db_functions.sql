@@ -1225,8 +1225,22 @@
 {#
     regexp_replace_all: replace every match. DuckDB's regexp_replace replaces only the
     first match unless given the 'g' option; Trino's always replaces all.
+
+    A lazy repeat (`.*?`) fails the compile. StarRocks' regexp_replace always takes the
+    longest match, so it reads `.*?` as `.*` and drops everything up to the last end.
+    Cut a span with html_spans_removed or html_span_set_removed. For the same reason an
+    alternation takes its longest branch there, not its first. A pattern that starts
+    with ^ or ends with $ replaces only its first match there.
 #}
 {% macro regexp_replace_all(subject, pattern, replacement) -%}
+    {#- without its escapes and classes, where a "?" after a repeat character is no repeat -#}
+    {%- set repeats = modules.re.sub('\\\\x[{][^}]*[}]|\\\\.|\\[(\\\\.|[^\\]\\\\])*\\]', 'x', pattern) -%}
+    {%- if modules.re.search('[*+?}][?]', repeats) -%}
+        {{ exceptions.raise_compiler_error(
+            "regexp_replace_all: " ~ pattern ~ " has a lazy repeat, which StarRocks reads as greedy. "
+            ~ "Use html_spans_removed, or a class that cannot match past the end."
+        ) }}
+    {%- endif -%}
     {{ adapter.dispatch('regexp_replace_all', 'open_learning')(subject, pattern, replacement) }}
 {%- endmacro %}
 

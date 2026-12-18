@@ -4,8 +4,9 @@ unit_tests:
   description: >
     A problem's source text is its question and choices. A solution that holds a hint
     goes whole, text after the hint included, and a self-closing hint does not run
-    on
-    to the next closing hint tag and take the question with it.
+    on to the next closing hint tag and take the question with it. Tag names match
+    in
+    any case.
   model: int__courseware__extraction_sources
   given:
   - input: ref('dim_course_content')
@@ -33,7 +34,7 @@ unit_tests:
         <solution><p>Seven is prime.</p><hint>Think of divisors.</hint><p>Nine is
         three squared.</p></solution>
         <demandhint><hint>First hint</hint><hint>Second hint</hint></demandhint>
-        <p>Explain why.</p></problem>
+        <p>Explain <Hint/>why.</p><SCRIPT>hide()</SCRIPT><hint>Last hint</hint></problem>
   - input: ref('stg__openedx__s3__course_file_exclusions')
     rows: []
   - input: ref('stg__openedx__s3__course_transcript_text')

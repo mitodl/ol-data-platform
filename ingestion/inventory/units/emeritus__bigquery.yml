@@ -11,6 +11,15 @@ strategies:
 mirror_max_age_days: 90
 loader: airbyte
 table_prefix: raw__emeritus__bigquery__
+# Loads nowhere yet: data_loading builds its asset in CI only, and production is
+# still the Airbyte connection below. The dlt source appends a full copy into a
+# table of its own, raw__emeritus__bigquery__enrollments, which the production
+# cutover adds to `tables:`. Emeritus stops sending some rows, so the Airbyte
+# table below stays the only record of those. The cutover retires it in place,
+# with staging reading both, rather than archiving and unregistering it.
+dlt:
+  source_module: ol_dlt.sources.emeritus
+  write_disposition: append
 airbyte:
   source_kind: source-bigquery
   replication_method: n/a

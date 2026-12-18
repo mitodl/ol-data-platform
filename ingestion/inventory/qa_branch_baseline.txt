@@ -13,5 +13,3 @@
 # Regenerate with: ol-dbt validate --update-qa-baseline
 
 mitx/mysql raw__mitx__openedx__mysql__courseware_studentmodulehistory: empty
-see/api raw__see__api__course_offerings: unobserved
-see/api raw__see__api__courses: unobserved

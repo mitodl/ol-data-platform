@@ -8,12 +8,11 @@
     the question is unreadable without it.
 
     This is the question side of the split https://github.com/mitodl/hq/discussions/13220
-    asks for, until that lands upstream. RE2 and Java regex have no backreferences, so
-    the pattern is one alternative per answer element, each running to its own closing
-    tag; a shared closing-tag group would stop at the first closing tag of any, and
-    leave the rest of a solution that holds a hint. Matching is leftmost-first, so a
-    hint inside a solution goes with the solution. Self-closing answer elements go
-    first, or their alternative would run on to the next closing tag of that name.
+    asks for, until that lands upstream. Each answer element runs to its own closing
+    tag (html_span_set_removed); a shared closing tag would stop at the first closing
+    tag of any, and leave the rest of a solution that holds a hint. A hint inside a
+    solution goes with the solution. Self-closing answer elements go first, or they
+    would run on to the next closing tag of that name.
 #}
 {% macro courseware_problem_question_text(raw_xml) -%}
     {%- set answer_elements = [
@@ -21,13 +20,13 @@
         'correcthint', 'optionhint', 'stringequalhint', 'numericalhint', 'compoundhint',
         'targetedfeedbackset', 'feedback', 'answer', 'script', 'style',
     ] -%}
-    {%- set elements = namespace(paired=[]) -%}
+    {%- set paired = namespace(spans=[]) -%}
     {%- for element in answer_elements -%}
-        {%- set elements.paired = elements.paired + ["<" ~ element ~ "\\b[^>]*>.*?</" ~ element ~ "\\s*>"] -%}
+        {%- set paired.spans = paired.spans + [["<" ~ element ~ "\\b[^>]*>", "</" ~ element ~ "\\s*>"]] -%}
     {%- endfor -%}
-    {%- set text = regexp_replace_all(raw_xml, "'(?s)<!--.*?-->'", "' '") -%}
-    {%- set text = regexp_replace_all(text, "'<(" ~ answer_elements | join('|') ~ ")\\b[^>]*/>'", "' '") -%}
-    {%- set text = regexp_replace_all(text, "'(?s)" ~ elements.paired | join('|') ~ "'", "' '") -%}
+    {%- set text = html_spans_removed("replace(" ~ raw_xml ~ ", '\ue000', ' ')", [["<!--", "-->", "-->"]]) -%}
+    {%- set text = regexp_replace_all(text, "'(?i)<(" ~ answer_elements | join('|') ~ ")\\b[^>]*/>'", "' '") -%}
+    {%- set text = html_span_set_removed(text, paired.spans) -%}
     {%- set text = regexp_replace_all(text, "'<[^>]*>'", "' '") -%}
     {%- set text = "replace(replace(replace(replace(" ~ text ~ ", '&lt;', '<'), '&gt;', '>'), '&quot;', '\"'), '&nbsp;', ' ')" -%}
     {%- set text = "replace(replace(" ~ text ~ ", '&#39;', ''''), '&amp;', '&')" -%}

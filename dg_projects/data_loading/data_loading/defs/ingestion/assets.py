@@ -36,6 +36,7 @@ from ol_dlt.sources import (
     edxapp,
     edxorg_program_reports,
     edxorg_s3,
+    emeritus,
     ga4_api,
     ga4_events,
     google_ads,
@@ -463,6 +464,22 @@ zendesk_assets = (
         pipeline=zendesk.zendesk_pipeline,
     )
     if DAGSTER_ENV in ZENDESK_DLT_ENVIRONMENTS
+    else None
+)
+# Environments where dlt loads Emeritus' enrollments (inventory unit
+# emeritus/bigquery). Production waits for the partner's service account key in
+# Vault (secret-data/pipelines/emeritus). The dlt table has a name of its own,
+# so once the key is there production can load it beside the Airbyte connection.
+# QA mirrors production (`qa: mirror`), and `dev` is `strategies.local: fixture`.
+EMERITUS_DLT_ENVIRONMENTS = frozenset({"ci"})
+
+emeritus_assets = (
+    build_ingest_assets(
+        name="emeritus_ingest",
+        source=emeritus.build_source(),
+        pipeline=emeritus.emeritus_pipeline,
+    )
+    if DAGSTER_ENV in EMERITUS_DLT_ENVIRONMENTS
     else None
 )
 see_assets = build_ingest_assets(
@@ -1097,6 +1114,7 @@ defs = Definitions(
             *([micromasters_app_assets] if micromasters_app_assets else []),
             *qa_first_app_database_assets.values(),
             *([mailgun_assets] if mailgun_assets else []),
+            *([emeritus_assets] if emeritus_assets else []),
             *hubspot_assets.values(),
             *([zendesk_assets] if zendesk_assets else []),
             youtube_assets,
