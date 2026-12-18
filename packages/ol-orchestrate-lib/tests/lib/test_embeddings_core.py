@@ -1,6 +1,7 @@
 """Chunkers, strategies, the embedding pipeline and the ol-llm embedder."""
 
-from collections.abc import Sequence
+import json
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -14,7 +15,11 @@ from ol_llm import (
     configure_tracing,
 )
 from ol_llm.embeddings import override_embedding_models
-from ol_orchestrate.lib.embeddings.chunking import TokenChunker, WholeDocumentChunker
+from ol_orchestrate.lib.embeddings.chunking import (
+    JsonMarkdownChunker,
+    TokenChunker,
+    WholeDocumentChunker,
+)
 from ol_orchestrate.lib.embeddings.documents import Document, md5_hex
 from ol_orchestrate.lib.embeddings.models import (
     EmbeddingBatch,
@@ -104,6 +109,8 @@ def test_chunker_ids_carry_their_parameters() -> None:
         {"kind": "whole", "encoding": "cl100k_base"},
         {"kind": "whole", "max_tokens": 5},
         {"kind": "whole"},
+        {"kind": "json_markdown", "max_chunk_chars": 0},
+        {"kind": "json_markdown"},
     ],
 )
 def test_bad_chunkers_are_rejected(chunker: dict[str, object]) -> None:
@@ -118,6 +125,62 @@ def test_whole_document_chunker_cuts_to_the_token_limit() -> None:
     assert WHOLE.chunk(_document("b", "")) == []
     [chunk] = WHOLE.chunk(_document("c", "ends <|endoftext|>"))
     assert chunk.text == "ends <|endoftext|>"
+
+
+def _json_document(fields: Mapping[str, object]) -> Document:
+    return Document(
+        doc_key="j",
+        doc_kind="course_metadata",
+        format="json",
+        text=json.dumps({"heading": "# About:", "fields": fields}),
+    )
+
+
+def test_json_markdown_chunker_renders_fields_under_the_heading() -> None:
+    chunker = JsonMarkdownChunker(max_chunk_chars=2048)
+    assert chunker.chunker_id == "json_markdown:2048"
+    fields = {
+        "Title": "Physics",
+        "Topics": ["Science", "Math"],
+        "Runs/Sessions": [
+            {"start_date": "May 01, 2026", "price": None, "format": ["Online"]}
+        ],
+        "Free": True,
+    }
+    [chunk] = chunker.chunk(_json_document(fields))
+    assert chunk.chunk_number == 0
+    assert chunk.text == (
+        "# About:\n\n"
+        "\n**Title**\n\n  Physics\n\n"
+        "\n**Topics**\n\n  - Science\n  - Math\n"
+        "\n**Runs/Sessions**\n\n"
+        "| format | price | start_date |\n| --- | --- | --- |\n"
+        "| 'Online' | None | May 01, 2026 |\n"
+        "\n**Free**\n\n  True\n\n"
+    )
+
+
+def test_json_markdown_chunker_splits_between_fields() -> None:
+    chunker = JsonMarkdownChunker(max_chunk_chars=40)
+    fields = {"Title": "Physics", "Description": "x" * 30, "Free": False}
+    chunks = chunker.chunk(_json_document(fields))
+    assert [chunk.chunk_number for chunk in chunks] == [0, 1]
+    assert [chunk.text for chunk in chunks] == [
+        (
+            "# About:\n\n"
+            "\n**Title**\n\n  Physics\n\n"
+            f"\n**Description**\n\n  {'x' * 30}\n\n"
+        ),
+        "# About:\n\n\n**Free**\n\n  False\n\n",
+    ]
+
+
+def test_json_markdown_chunker_needs_a_json_document() -> None:
+    chunker = JsonMarkdownChunker(max_chunk_chars=2048)
+    with pytest.raises(ValueError, match="chunks json documents"):
+        chunker.chunk(_document("t", "Physics"))
+    empty = Document(doc_key="e", doc_kind="course_metadata", format="json", text="")
+    assert chunker.chunk(empty) == []
 
 
 def test_markdown_split_only_applies_to_markdown_documents() -> None:

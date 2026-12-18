@@ -17,6 +17,7 @@ from dagster import (
     AssetMaterialization,
     AssetObservation,
     AssetSelection,
+    DagsterInstance,
     Definitions,
     evaluate_automation_conditions,
     materialize,
@@ -30,20 +31,26 @@ from ml.assets.learn_embeddings import (
     CONTENT_FILE_VECTORS_KEY,
     content_file_embedding_chunks,
     content_file_embedding_vectors,
+    course_metadata_embedding_chunks,
+    course_metadata_embedding_vectors,
     learn_content_file_text,
     topic_embedding_chunks,
     topic_embedding_vectors,
 )
 from ml.assets.learn_qdrant_projection import (
     CONTENT_FILE_PROJECTION_KEY,
+    COURSE_METADATA_PROJECTION_KEY,
     TOPIC_PROJECTION_KEY,
     content_file_qdrant_projection,
+    course_metadata_qdrant_projection,
     learn_projection_definitions,
     projected_strategies,
+    run_scope,
     topic_qdrant_projection,
 )
 from ml.lib.learn_embeddings import (
     CONTENT_FILE_SOURCES,
+    COURSE_METADATA_RELATION,
     TOPICS_RELATION,
     PayloadInputs,
     content_file_documents,
@@ -494,6 +501,101 @@ def test_topics_are_projected_with_their_name(tables, platform):
     assert evaluation.severity == AssetCheckSeverity.ERROR
 
 
+def test_course_metadata_is_projected_with_learns_payload(tables, platform):
+    embedding_tests.course_metadata_tables(tables)
+    resources = {
+        "io_manager": Warehouse(tables),
+        "embeddings": fake_embeddings(),
+        "learn_vectors": LearnVectorsResource(),
+        "platform_qdrant": platform_qdrant(),
+    }
+    assert materialize(
+        [course_metadata_embedding_chunks, course_metadata_embedding_vectors],
+        resources=resources,
+    ).success
+
+    result = materialize([course_metadata_qdrant_projection], resources=resources)
+
+    assert result.success
+    (point,) = all_points(platform, CONTENT_FILES).values()
+    payload = dict(point.payload)
+    assert payload.pop("chunk_content").startswith("# Information about this course")
+    assert len(payload.pop("checksum")) == len(md5_hex(""))
+    assert payload == {
+        "resource_point_id": str(
+            uuid.uuid5(uuid.NAMESPACE_DNS, "mitxonline.course-v1:MITxT+18.01x")
+        ),
+        "chunk_number": 0,
+        "resource_readable_id": "course-v1:MITxT+18.01x",
+        "run_readable_id": "course-v1:MITxT+18.01x",
+        "file_extension": ".txt",
+        "file_type": "course_metadata",
+        "key": "mitxonline.course-v1:MITxT+18.01x.course_metadata",
+        "offered_by": {
+            "code": "mitx",
+            "name": "MITx",
+            "channel_url": f"{LEARN_BASE_URL}/c/unit/mitx",
+            "display_facet": True,
+        },
+        "platform": {"code": "mitxonline", "name": "MITx Online"},
+        "url": f"{LEARN_BASE_URL}/courses/course-v1:MITxT+18.01x",
+    }
+    (evaluation,) = result.get_asset_check_evaluations()
+    assert evaluation.passed
+
+    # An empty model keeps the points rather than deleting them all
+    full = tables[COURSE_METADATA_RELATION]
+    tables[COURSE_METADATA_RELATION] = full.clear()
+    assert not materialize(
+        [course_metadata_qdrant_projection], resources=resources, raise_on_error=False
+    ).success
+    assert len(all_points(platform, CONTENT_FILES)) == 1
+
+    # A platform the last projection had fails the run when it has no documents
+    tables[COURSE_METADATA_RELATION] = full
+    instance = DagsterInstance.ephemeral()
+    assert materialize(
+        [course_metadata_qdrant_projection], resources=resources, instance=instance
+    ).success
+    tables[COURSE_METADATA_RELATION] = full.with_columns(
+        pl.lit("ocw").alias("platform_code")
+    )
+    assert not materialize(
+        [course_metadata_qdrant_projection],
+        resources=resources,
+        instance=instance,
+        raise_on_error=False,
+    ).success
+    assert len(all_points(platform, CONTENT_FILES)) == 1
+    retired = {
+        "ops": {
+            projection.COURSE_METADATA_PROJECTION_KEY.to_python_identifier(): {
+                "config": {"retired_platforms": ["mitxonline"]}
+            }
+        }
+    }
+    assert materialize(
+        [course_metadata_qdrant_projection],
+        resources=resources,
+        instance=instance,
+        run_config=retired,
+    ).success
+    # The chunks are mitxonline's, so the retired platform's point is all that changes
+    assert all_points(platform, CONTENT_FILES) == {}
+    tables[COURSE_METADATA_RELATION] = full
+
+    # A resource gone from the models loses its points
+    tables[COURSE_METADATA_RELATION] = pl.concat(
+        [full, full.with_columns(pl.lit("course-v1:MITxT+18.02x").alias("readable_id"))]
+    )
+    assert materialize([course_metadata_qdrant_projection], resources=resources).success
+    tables[COURSE_METADATA_RELATION] = full.with_columns(
+        pl.lit("course-v1:MITxT+18.02x").alias("readable_id")
+    )
+    assert materialize([course_metadata_qdrant_projection], resources=resources).success
+    assert all_points(platform, CONTENT_FILES) == {}
+
+
 # ---------------------------------------------------------------------- planning
 def chunk(point_id: str, text: str, number: int = 0) -> dict[str, Any]:
     return {
@@ -611,6 +713,51 @@ def test_a_topic_strategy_in_the_content_file_collection_is_refused(monkeypatch)
             projected_strategies(doc_kind, None)
 
 
+def test_course_metadata_shares_the_content_file_collection():
+    # Learn keeps both in its content files collection; the scopes keep apart
+    for doc_kind in ("content_file", "course_metadata"):
+        chosen = projected_strategies(doc_kind, None)
+        assert [s.qdrant.collection for s in chosen if s.qdrant] == [
+            "platform_content_files"
+        ]
+
+
+def test_a_run_scope_leaves_out_its_resources_course_metadata():
+    # A MITx Online program's one run has the program's readable id
+    scope = run_scope("program-v1:MITx+DEDP", ["mitxonline"])
+
+    assert scope.must_not == [
+        models.FieldCondition(
+            key="key",
+            match=models.MatchAny(
+                any=["mitxonline.program-v1:MITx+DEDP.course_metadata"]
+            ),
+        )
+    ]
+
+
+def test_a_run_without_platform_codes_leaves_out_every_possible_metadata_key():
+    # An xPRO program's one run, gone from the runs model, has the program's id
+    scope = run_scope("program-v1:xPRO+DV", [], ("xpro", "emeritus"))
+
+    assert scope.must == [
+        models.FieldCondition(
+            key="run_readable_id", match=models.MatchValue(value="program-v1:xPRO+DV")
+        )
+    ]
+    assert scope.must_not == [
+        models.FieldCondition(
+            key="key",
+            match=models.MatchAny(
+                any=[
+                    "xpro.program-v1:xPRO+DV.course_metadata",
+                    "emeritus.program-v1:xPRO+DV.course_metadata",
+                ]
+            ),
+        )
+    ]
+
+
 def test_a_retired_strategy_keeps_no_claim_on_its_collection(monkeypatch):
     known = strategies()
     retired = known["learn_v1_content_files"].model_copy(
@@ -632,6 +779,7 @@ def test_dev_has_no_projection(monkeypatch):
     assert {asset.key for asset in assets} == {
         CONTENT_FILE_PROJECTION_KEY,
         TOPIC_PROJECTION_KEY,
+        COURSE_METADATA_PROJECTION_KEY,
     }
 
 

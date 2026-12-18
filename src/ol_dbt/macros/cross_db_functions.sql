@@ -938,6 +938,17 @@
 
 {% macro starrocks__null_double_array() -%}cast(null as array<double>){%- endmacro %}
 
+{# A null array of decimal(precision, scale), e.g. prices a run does not have. #}
+{% macro null_decimal_array(precision, scale) -%}
+    {{ adapter.dispatch('null_decimal_array', 'open_learning')(precision, scale) }}
+{%- endmacro %}
+
+{% macro default__null_decimal_array(precision, scale) -%}cast(null as array(decimal({{ precision }}, {{ scale }}))){%- endmacro %}
+
+{% macro duckdb__null_decimal_array(precision, scale) -%}cast(null as decimal({{ precision }}, {{ scale }})[]){%- endmacro %}
+
+{% macro starrocks__null_decimal_array(precision, scale) -%}cast(null as array<decimal({{ precision }}, {{ scale }})>){%- endmacro %}
+
 {# Trino's array(double) syntax is rejected by DuckDB's parser (double[] there) --
    same per-adapter split as null_double_array, for casting a real column instead
    of a literal null. #}
