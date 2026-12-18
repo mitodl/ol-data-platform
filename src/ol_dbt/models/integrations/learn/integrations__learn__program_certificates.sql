@@ -61,79 +61,91 @@ with certificates as (
     select * from {{ ref('int__mitxonline__users') }}
 )
 
-select
-    {{ generate_hash_id('certificates.user_email
-        || certificates.program_title')
-    }} as record_hash
-    , trim(certificates.program_title) as program_title
-    , certificates.user_full_name
-    -- MIT Learn matches certificates to users with a case-sensitive user_email = request.user.email,
-    -- and its user emails are almost all lowercase
-    , lower(coalesce(certificates.user_email, '')) as user_email
-    , certificates.user_edxorg_id
-    , certificates.user_edxorg_username
-    , certificates.user_mitxonline_username
-    , certificates.micromasters_program_id
-    , coalesce(certificates.mitxonline_program_id, mitxonline_programs.program_id) as mitxonline_program_id
-    , certificates.user_first_name
-    , certificates.user_last_name
-    , certificates.user_gender
-    -- Cast intentional: profiles.ProgramCertificate.user_year_of_birth is a
-    -- Django CharField (not an IntegerField) on the MIT Learn side.
-    , cast(certificates.user_year_of_birth as varchar) as user_year_of_birth
-    , certificates.user_country
-    , certificates.user_address_state_or_territory
-    , certificates.user_address_city
-    , certificates.user_address_postal_code
-    , certificates.user_street_address
-    , certificates.program_completion_timestamp
-    -- Null upstream for edX.org and MicroMasters certificates, which have no revocation
-    , coalesce(certificates.programcertificate_is_revoked, false) as is_revoked
-    , coalesce(
-        {{ from_iso8601_timestamp('certificates.program_completion_timestamp') }}
-        , {{ current_timestamptz() }}
-    ) as last_modified
-from certificates
-left join program_mapping
-    on certificates.program_title = program_mapping.edxorg_program_title
-left join mitxonline_programs
-    on program_mapping.mitxonline_program_readable_id = mitxonline_programs.program_readable_id
-where certificates.program_certificate_hashed_id is not null
+, mm_program_certificates as (
+    select
+        {{ generate_hash_id('certificates.user_email
+            || certificates.program_title')
+        }} as record_hash
+        , trim(certificates.program_title) as program_title
+        , certificates.user_full_name
+        -- MIT Learn matches certificates to users with a case-sensitive user_email = request.user.email,
+        -- and its user emails are almost all lowercase
+        , lower(coalesce(certificates.user_email, '')) as user_email
+        , certificates.user_edxorg_id
+        , certificates.user_edxorg_username
+        , certificates.user_mitxonline_username
+        , certificates.micromasters_program_id
+        , coalesce(certificates.mitxonline_program_id, mitxonline_programs.program_id) as mitxonline_program_id
+        , certificates.user_first_name
+        , certificates.user_last_name
+        , certificates.user_gender
+        -- Cast intentional: profiles.ProgramCertificate.user_year_of_birth is a
+        -- Django CharField (not an IntegerField) on the MIT Learn side.
+        , cast(certificates.user_year_of_birth as varchar) as user_year_of_birth
+        , certificates.user_country
+        , certificates.user_address_state_or_territory
+        , certificates.user_address_city
+        , certificates.user_address_postal_code
+        , certificates.user_street_address
+        , certificates.program_completion_timestamp
+        -- Null upstream for edX.org and MicroMasters certificates, which have no revocation
+        , coalesce(certificates.programcertificate_is_revoked, false) as is_revoked
+        , coalesce(
+            {{ from_iso8601_timestamp('certificates.program_completion_timestamp') }}
+            , {{ current_timestamptz() }}
+        ) as last_modified
+    from certificates
+    left join program_mapping
+        on certificates.program_title = program_mapping.edxorg_program_title
+    left join mitxonline_programs
+        on program_mapping.mitxonline_program_readable_id = mitxonline_programs.program_readable_id
+    where certificates.program_certificate_hashed_id is not null
+)
 
-union
+, mitxonline__program_certs as (
+    select
+        {{ generate_hash_id('mitxonline__program_certificates.user_email
+            || mitxonline__program_certificates.program_title')
+        }} as record_hash
+        , trim(mitxonline__program_certificates.program_title) as program_title
+        , mitxonline__program_certificates.user_full_name
+        , lower(coalesce(mitxonline__program_certificates.user_email, '')) as user_email
+        , null as user_edxorg_id
+        , mitxonline__program_certificates.user_edxorg_username
+        , mitxonline__program_certificates.user_username as user_mitxonline_username
+        , null as micromasters_program_id
+        , mitxonline__program_certificates.program_id as mitxonline_program_id
+        , mitxonline__users.user_first_name
+        , mitxonline__users.user_last_name
+        , mitxonline__users.user_gender
+        , cast(mitxonline__users.user_birth_year as varchar) as user_year_of_birth
+        , mitxonline__users.user_address_country as user_country
+        , mitxonline__users.user_address_state as user_address_state_or_territory
+        , null as user_address_city
+        , null as user_address_postal_code
+        , null as user_street_address
+        , mitxonline__program_certificates.programcertificate_issued_on as program_completion_timestamp
+        , coalesce(mitxonline__program_certificates.programcertificate_is_revoked, false) as is_revoked
+        , coalesce(
+            {{ from_iso8601_timestamp('mitxonline__program_certificates.programcertificate_updated_on') }}
+            , {{ current_timestamptz() }}
+        ) as last_modified
+    from mitxonline__program_certificates
+    left join mitxonline__users
+        on mitxonline__program_certificates.user_id = mitxonline__users.user_id
+)
 
-select
-    {{ generate_hash_id('mitxonline__program_certificates.user_email
-        || mitxonline__program_certificates.program_title')
-    }} as record_hash
-    , trim(mitxonline__program_certificates.program_title) as program_title
-    , mitxonline__program_certificates.user_full_name
-    , lower(coalesce(mitxonline__program_certificates.user_email, '')) as user_email
-    , null as user_edxorg_id
-    , mitxonline__program_certificates.user_edxorg_username
-    , mitxonline__program_certificates.user_username as user_mitxonline_username
-    , null as micromasters_program_id
-    , mitxonline__program_certificates.program_id as mitxonline_program_id
-    , mitxonline__users.user_first_name
-    , mitxonline__users.user_last_name
-    , mitxonline__users.user_gender
-    , cast(mitxonline__users.user_birth_year as varchar) as user_year_of_birth
-    , mitxonline__users.user_address_country as user_country
-    , mitxonline__users.user_address_state as user_address_state_or_territory
-    , null as user_address_city
-    , null as user_address_postal_code
-    , null as user_street_address
-    , mitxonline__program_certificates.programcertificate_issued_on as program_completion_timestamp
-    , coalesce(mitxonline__program_certificates.programcertificate_is_revoked, false) as is_revoked
-    , coalesce(
-        {{ from_iso8601_timestamp('mitxonline__program_certificates.programcertificate_updated_on') }}
-        , {{ current_timestamptz() }}
-    ) as last_modified
-from mitxonline__program_certificates
-left join mitxonline__users
-    on mitxonline__program_certificates.user_id = mitxonline__users.user_id
-where (mitxonline__program_certificates.program_title || '|'
-    || mitxonline__program_certificates.user_email) not in
-        (select (certificates.program_title || '|' || certificates.user_email)
-            as program_title_user_email
-        from certificates)
+, all_records as (
+    select * 
+    from mm_program_certificates
+
+    union
+
+    select * 
+    from mitxonline__program_certs
+)
+
+select *
+from all_records
+QUALIFY RANK() OVER (PARTITION BY user_email, program_title 
+    ORDER BY micromasters_program_id, last_modified DESC) = 1
