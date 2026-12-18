@@ -178,6 +178,127 @@ sources:
     - name: created_at
       description: str, the time comment was created
 
+  - name: raw__thirdparty__zendesk_support__categories
+    description: Help Center categories, read from every brand's Help Center
+    columns:
+    - name: id
+      description: int, primary key for the category
+    - name: url
+      description: str, the API url of the category
+    - name: html_url
+      description: str, the url of the category in the Help Center
+    - name: name
+      description: str, the name of the category
+    - name: description
+      description: str, the description of the category
+    - name: locale
+      description: str, the locale the category is displayed in
+    - name: source_locale
+      description: str, the source (default) locale of the category
+    - name: position
+      description: int, the position of the category relative to other categories
+    - name: brand_id
+      description: int, foreign key to the brand whose Help Center holds the category.
+        Added by the dlt source.
+    - name: created_at
+      description: timestamp, the time the category was created
+    - name: updated_at
+      description: timestamp, the time the category was last updated
+
+  - name: raw__thirdparty__zendesk_support__sections
+    description: Help Center sections, read from every brand's Help Center
+    columns:
+    - name: id
+      description: int, primary key for the section
+    - name: url
+      description: str, the API url of the section
+    - name: html_url
+      description: str, the url of the section in the Help Center
+    - name: name
+      description: str, the name of the section
+    - name: description
+      description: str, the description of the section
+    - name: locale
+      description: str, the locale the section is displayed in
+    - name: source_locale
+      description: str, the source (default) locale of the section
+    - name: position
+      description: int, the position of the section relative to other sections in
+        its category
+    - name: category_id
+      description: int, foreign key to the category the section belongs to
+    - name: parent_section_id
+      description: int, foreign key to the section this one is nested in, null for
+        a top-level section
+    - name: brand_id
+      description: int, foreign key to the brand whose Help Center holds the section.
+        Added by the dlt source.
+    - name: created_at
+      description: timestamp, the time the section was created
+    - name: updated_at
+      description: timestamp, the time the section was last updated
+
+  - name: raw__thirdparty__zendesk_support__articles
+    description: Help Center articles, read from every brand's Help Center. Drafts
+      are included, since the source reads with an admin token.
+    columns:
+    - name: id
+      description: int, primary key for the article
+    - name: url
+      description: str, the API url of the article
+    - name: html_url
+      description: str, the url of the article in the Help Center
+    - name: title
+      description: str, the title of the article
+    - name: body
+      description: str, the HTML body of the article
+    - name: draft
+      description: bool, true if the article is a draft
+    - name: locale
+      description: str, the locale the article is displayed in
+    - name: source_locale
+      description: str, the source (default) locale of the article
+    - name: outdated
+      description: bool, whether the article is out of date
+    - name: position
+      description: int, the position of the article relative to other articles in
+        its section
+    - name: promoted
+      description: bool, true if the article is promoted
+    - name: vote_sum
+      description: int, the sum of upvotes (+1) and downvotes (-1)
+    - name: vote_count
+      description: int, the total number of upvotes and downvotes
+    - name: author_id
+      description: int, foreign key to the Zendesk user who wrote the article
+      config:
+        meta:
+          openmetadata:
+            tags:
+            - PII.Sensitive
+    - name: section_id
+      description: int, foreign key to the section the article belongs to
+    - name: brand_id
+      description: int, foreign key to the brand whose Help Center holds the article.
+        Added by the dlt source.
+    - name: user_segment_id
+      description: int, the user segment that can view the article; null when no segment
+        restricts it (user_segment_ids, for several segments, is not loaded)
+    - name: permission_group_id
+      description: int, the permission group that defines who can edit and publish
+        the article
+    - name: label_names
+      description: str, JSON array of the article's labels
+    - name: comments_disabled
+      description: bool, true if comments are disabled
+    - name: created_at
+      description: timestamp, the time the article was created
+    - name: updated_at
+      description: timestamp, the time the article was last updated
+    - name: edited_at
+      description: timestamp, the time the article was last edited in its displayed
+        locale
+
   - name: raw__thirdparty__zendesk_support__brands
     description: Brands in Zendesk system
     columns:

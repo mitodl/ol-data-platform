@@ -5,9 +5,26 @@
     ingestion/inventory/units/zendesk__api.yml disagree.
 -#}
 
+{% snapshot snapshot_raw__thirdparty__zendesk_support__articles %}
+{{ raw_history_snapshot(
+    'raw__thirdparty__zendesk_support__articles',
+    unique_key='id',
+    ignore_columns=['vote_sum', 'vote_count'],
+    live=true
+) }}
+{% endsnapshot %}
+
 {% snapshot snapshot_raw__thirdparty__zendesk_support__brands %}
 {{ raw_history_snapshot(
     'raw__thirdparty__zendesk_support__brands',
+    unique_key='id',
+    live=true
+) }}
+{% endsnapshot %}
+
+{% snapshot snapshot_raw__thirdparty__zendesk_support__categories %}
+{{ raw_history_snapshot(
+    'raw__thirdparty__zendesk_support__categories',
     unique_key='id',
     live=true
 ) }}
@@ -32,6 +49,14 @@
 {% snapshot snapshot_raw__thirdparty__zendesk_support__organizations %}
 {{ raw_history_snapshot(
     'raw__thirdparty__zendesk_support__organizations',
+    unique_key='id',
+    live=true
+) }}
+{% endsnapshot %}
+
+{% snapshot snapshot_raw__thirdparty__zendesk_support__sections %}
+{{ raw_history_snapshot(
+    'raw__thirdparty__zendesk_support__sections',
     unique_key='id',
     live=true
 ) }}
