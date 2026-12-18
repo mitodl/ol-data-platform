@@ -9,7 +9,7 @@ blocking the rest of the run behind it.
 
 import logging
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Generator, Iterable, Iterator
 from contextlib import contextmanager
 from functools import partial
 from typing import Any
@@ -199,7 +199,9 @@ _GOOGLE_ADS_OTHER_TABLES = tuple(
 
 
 @contextmanager
-def _source_logs_in_run_log(context: AssetExecutionContext) -> Iterator[None]:
+def _source_logs_in_run_log(
+    context: AssetExecutionContext,
+) -> Generator[None, None, None]:
     class Handler(logging.Handler):
         def emit(self, record: logging.LogRecord) -> None:
             context.log.log(record.levelno, self.format(record))
@@ -345,6 +347,26 @@ xpro_app_assets = (
     if DAGSTER_ENV in XPRO_APP_DLT_ENVIRONMENTS
     else None
 )
+# Environments where dlt owns the MicroMasters app-database load. Production
+# joined at the cutover, after the Airbyte connection "MicroMasters Production
+# App DB → S3 Data Lake" was paused and the lakehouse pods restarted, for the
+# reason MITXONLINE_APP_DLT_ENVIRONMENTS gives. `dev` is absent for the reason
+# QA_FIRST_APP_DATABASES gives: the unit is `strategies.local: fixture`.
+#
+# Production reads the MicroMasters RDS read replica: ol-infrastructure's
+# Dagster stack sets MICROMASTERS_APP_DB_HOST to the app stack's
+# rds_replica_host there.
+MICROMASTERS_APP_DLT_ENVIRONMENTS = frozenset({"ci", "qa", "production"})
+
+micromasters_app_assets = (
+    build_ingest_assets(
+        name="micromasters_app_ingest",
+        source=micromasters_app.build_source(),
+        pipeline=micromasters_app.micromasters_app_pipeline,
+    )
+    if DAGSTER_ENV in MICROMASTERS_APP_DLT_ENVIRONMENTS
+    else None
+)
 # App databases whose dlt source loads QA (and CI) ahead of the unit's
 # production cutover, so that QA raw holds data from the QA application (RFC
 # 12711). Production is absent for the reason MITXONLINE_APP_DLT_ENVIRONMENTS
@@ -370,10 +392,6 @@ QA_FIRST_APP_DATABASES: dict[str, tuple[Callable[[], Any], Any]] = {
     "ocw_studio_app": (
         ocw_studio_app.build_source,
         ocw_studio_app.ocw_studio_app_pipeline,
-    ),
-    "micromasters_app": (
-        micromasters_app.build_source,
-        micromasters_app.micromasters_app_pipeline,
     ),
     "ovs_app": (ovs_app.build_source, ovs_app.ovs_app_pipeline),
     **{
@@ -1076,6 +1094,7 @@ defs = Definitions(
             *([superset_app_assets] if superset_app_assets else []),
             *([mitxonline_app_assets] if mitxonline_app_assets else []),
             *([xpro_app_assets] if xpro_app_assets else []),
+            *([micromasters_app_assets] if micromasters_app_assets else []),
             *qa_first_app_database_assets.values(),
             *([mailgun_assets] if mailgun_assets else []),
             *hubspot_assets.values(),

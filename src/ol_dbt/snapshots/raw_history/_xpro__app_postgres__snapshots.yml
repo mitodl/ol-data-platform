@@ -1922,6 +1922,7 @@ snapshots:
         unit: xpro/app_postgres
         absence: deleted
         delete_capture: full_read
+        max_delete_fraction: 0.75
         markers:
         - at: 2026-12-11T17:18Z
           kind: airbyte_archive
@@ -1968,6 +1969,7 @@ snapshots:
         unit: xpro/app_postgres
         absence: deleted
         delete_capture: full_read
+        max_delete_fraction: 0.75
         markers:
         - at: 2026-12-11T17:18Z
           kind: airbyte_archive
@@ -2436,6 +2438,7 @@ snapshots:
         unit: xpro/app_postgres
         absence: deleted
         delete_capture: full_read
+        max_delete_fraction: 0.75
         markers:
         - at: 2026-12-11T17:18Z
           kind: airbyte_archive
@@ -2537,6 +2540,7 @@ snapshots:
         unit: xpro/app_postgres
         absence: deleted
         delete_capture: full_read
+        max_delete_fraction: 0.75
         markers:
         - at: 2026-12-11T17:18Z
           kind: airbyte_archive

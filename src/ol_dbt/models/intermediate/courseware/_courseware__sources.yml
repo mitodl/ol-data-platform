@@ -13,7 +13,7 @@ sources:
 - name: courseware_intermediate
   loader: dagster
   database: '{{ target.database | default(none) }}'
-  schema: '{{ target.schema }}_intermediate'
+  schema: '{{ var("dagster_source_schema", target.schema) }}_intermediate'
   tables:
   - name: courseware_claim_extraction
     config:
@@ -768,8 +768,12 @@ sources:
     - name: release_id
       description: str, UUID of the release
       tests:
-      - unique
-      - not_null
+      - unique:
+          config:
+            enabled: "{{ var('courseware_release_in_warehouse') }}"
+      - not_null:
+          config:
+            enabled: "{{ var('courseware_release_in_warehouse') }}"
     - name: built_at
       description: timestamp, when the candidate was written
     - name: candidate_checksum
@@ -827,7 +831,9 @@ sources:
     - name: release_id
       description: str, the release
       tests:
-      - not_null
+      - not_null:
+          config:
+            enabled: "{{ var('courseware_release_in_warehouse') }}"
     - name: concept_id
       description: str, the concept's UUID
     - name: name
@@ -857,6 +863,8 @@ sources:
     tests:
     - dbt_expectations.expect_compound_columns_to_be_unique:
         column_list: [release_id, concept_id]
+        config:
+          enabled: "{{ var('courseware_release_in_warehouse') }}"
   - name: courseware_release_resource_knowledge
     config:
       meta:
@@ -868,7 +876,9 @@ sources:
     - name: release_id
       description: str, the release
       tests:
-      - not_null
+      - not_null:
+          config:
+            enabled: "{{ var('courseware_release_in_warehouse') }}"
     - name: etl_source
       description: str, Learn's etl_source for the course
     - name: readable_id
@@ -901,6 +911,8 @@ sources:
     tests:
     - dbt_expectations.expect_compound_columns_to_be_unique:
         column_list: [release_id, etl_source, readable_id]
+        config:
+          enabled: "{{ var('courseware_release_in_warehouse') }}"
   - name: courseware_release_resource_concept
     config:
       meta:
@@ -912,7 +924,9 @@ sources:
     - name: release_id
       description: str, the release
       tests:
-      - not_null
+      - not_null:
+          config:
+            enabled: "{{ var('courseware_release_in_warehouse') }}"
     - name: etl_source
       description: str, Learn's etl_source for the course
     - name: readable_id
@@ -935,6 +949,8 @@ sources:
     tests:
     - dbt_expectations.expect_compound_columns_to_be_unique:
         column_list: [release_id, etl_source, readable_id, concept_id, relation, requirement_source]
+        config:
+          enabled: "{{ var('courseware_release_in_warehouse') }}"
   - name: courseware_release_publication
     config:
       meta:
@@ -946,7 +962,9 @@ sources:
     - name: release_id
       description: str, the release published
       tests:
-      - not_null
+      - not_null:
+          config:
+            enabled: "{{ var('courseware_release_in_warehouse') }}"
     - name: published_at
       description: timestamp, when it was published
     - name: previous_release_id

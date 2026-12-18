@@ -15,15 +15,22 @@ from dagster import (
     DagsterInstance,
     MetadataValue,
     RetryPolicy,
+    build_run_status_sensor_context,
 )
-from dagster._core.events import JobFailureData, RunFailureReason
+from dagster._core.events import DagsterEvent, JobFailureData, RunFailureReason
+from dagster._core.storage.tags import (
+    AUTO_RETRY_RUN_ID_TAG as DAGSTER_AUTO_RETRY_RUN_ID_TAG,
+)
+from dagster._core.test_utils import create_run_for_test, instance_for_test
 from ol_orchestrate.lib.constants import DAGSTER_ENV
 from ol_orchestrate.lib.failed_partitions import (
     FAILED_PARTITION_CHECK_NAME,
     FAILED_PARTITION_JOB_NAME,
 )
 from ol_orchestrate.lib.sentry import PARTITION_NAME_TAG
+from ol_orchestrate.sensors import failure_notification
 from ol_orchestrate.sensors.failure_notification import (
+    AUTO_RETRY_RUN_ID_TAG,
     CHECK_EVALUATIONS_PER_TICK,
     FAILURE_NOTIFICATION_SENSORS,
     MAX_FAILURES_PER_MESSAGE,
@@ -48,13 +55,16 @@ from ol_orchestrate.sensors.failure_notification import (
     freshness_failure_message,
     freshness_failure_sensor,
     get_exception,
+    is_a_retried_start_timeout,
     is_an_interrupted_worker,
     is_reported_by_the_run_failure_sensor,
     is_retry_of_a_reported_failure,
     latest_check_evaluation_cursor,
     latest_event_cursor,
+    mark_reported,
     record_announcement,
     repeats_to_announce,
+    run_failure_notification_sensor,
     sentry_failure_detail,
     sentry_fingerprint,
     sentry_message,
@@ -175,30 +185,288 @@ def _block_text(blocks: list[dict[str, Any]]) -> str:
 
 # ── Retry suppression ─────────────────────────────────────────────────────────
 
-
-def test_the_first_attempt_of_a_failure_is_reported() -> None:
-    """Regression: suppressing every attempt Dagster might retry meant a
-    transient failure that passed on the next attempt was never reported.
-
-    An Iceberg split on a __dbt_tmp path or a staging table that vanished
-    mid-test clears on rerun, so each of those runs had all of its failed
-    attempts suppressed and the only surviving alert was the asset check
-    message, which carries no error text.
-    """
-    assert is_retry_of_a_reported_failure(_run()) is False
+# What fails an attempt of a run in these tests.
+REAL = "a step failed"
+EVICTED = "its step pods were interrupted"
+TIMED_OUT = "its worker never started"
 
 
-@pytest.mark.parametrize("retry_number", ["1", "2", "3"])
-def test_automatic_retries_of_a_reported_failure_are_suppressed(
-    retry_number: str,
+@pytest.fixture
+def reported_runs(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Collect the run ids the sensor sends to Sentry, and swallow Slack posts."""
+    reported: list[str] = []
+    monkeypatch.setattr(
+        failure_notification,
+        "capture_run_failure_to_sentry",
+        lambda context, _failure: reported.append(context.dagster_run.run_id),
+    )
+    monkeypatch.setattr(failure_notification, "get_slack_token", lambda: "token")
+    monkeypatch.setattr(
+        failure_notification,
+        "WebClient",
+        lambda **_: SimpleNamespace(chat_postMessage=lambda **_: None),
+    )
+    return reported
+
+
+def _fail(instance: DagsterInstance, run_id: str, cause: str) -> None:
+    """Fail a run the way Dagster does for this cause."""
+    run = instance.get_run_by_id(run_id)
+    assert run is not None
+    reason = (
+        RunFailureReason.START_TIMEOUT
+        if cause == TIMED_OUT
+        else RunFailureReason.STEP_FAILURE
+    )
+    instance.report_run_failed(
+        run, cause, JobFailureData(error=None, failure_reason=reason)
+    )
+
+
+def _tick(
+    instance: DagsterInstance,
+    monkeypatch: pytest.MonkeyPatch,
+    run_id: str,
+    cause: str,
 ) -> None:
-    """One alert per broken run, not one per attempt: under the deployment's
-    run_retries.max_retries of 3 a persistent failure would otherwise announce
-    itself four times.
-    """
-    run = _run(**{RETRY_NUMBER_TAG: retry_number})
+    """Evaluate the sensor for a failed run, read back as the daemon reads it."""
+    run = instance.get_run_by_id(run_id)
+    assert run is not None
+    event = DagsterEvent(
+        event_type_value=DagsterEventType.RUN_FAILURE.value,
+        job_name=run.job_name,
+        message=cause,
+        event_specific_data=JobFailureData(
+            error=None,
+            failure_reason=RunFailureReason(run.tags["dagster/failure_reason"]),
+        ),
+    )
+    context = build_run_status_sensor_context(
+        sensor_name="run_failure_notification_sensor",
+        dagster_event=event,
+        dagster_instance=instance,
+        dagster_run=run,
+    ).for_run_failure()
+    cls_name = {REAL: "ValueError", EVICTED: "DagsterExecutionInterruptedError"}
+    steps = (
+        []
+        if cause == TIMED_OUT
+        else [_step_failure("a_step", cause, cls_name=cls_name[cause])]
+    )
+    monkeypatch.setattr(type(context), "get_step_failure_events", lambda _self: steps)
+    run_failure_notification_sensor(context)
 
-    assert is_retry_of_a_reported_failure(run) is True
+
+def _retry(instance: DagsterInstance, run_id: str, number: int) -> str:
+    """Create a run's automatic retry and link the two as the daemon does."""
+    parent = instance.get_run_by_id(run_id)
+    assert parent is not None
+    inherited = {k: v for k, v in parent.tags.items() if not k.startswith("dagster/")}
+    retry = create_run_for_test(
+        instance,
+        job_name=parent.job_name,
+        parent_run_id=run_id,
+        root_run_id=parent.root_run_id or run_id,
+        tags={**inherited, RETRY_NUMBER_TAG: str(number)},
+    )
+    instance.add_run_tags(run_id, {AUTO_RETRY_RUN_ID_TAG: retry.run_id})
+    return retry.run_id
+
+
+@pytest.mark.parametrize(
+    ("attempts", "reported_attempts"),
+    [
+        ([REAL, REAL, REAL, REAL], [0]),
+        ([TIMED_OUT, REAL, REAL], [1]),
+        ([TIMED_OUT, TIMED_OUT, TIMED_OUT, TIMED_OUT], [3]),
+        ([TIMED_OUT, EVICTED, REAL, REAL], [2]),
+        ([EVICTED, REAL, REAL], [1]),
+        ([REAL, TIMED_OUT, REAL], [0]),
+        ([REAL, EVICTED, TIMED_OUT], [0]),
+        ([TIMED_OUT], [0]),
+        ([TIMED_OUT, EVICTED], [1]),
+        ([TIMED_OUT, EVICTED, EVICTED, EVICTED], [3]),
+        ([EVICTED, EVICTED], [1]),
+        ([REAL, EVICTED], [0]),
+    ],
+    ids=lambda value: " > ".join(map(str, value)),
+)
+def test_a_run_whose_attempts_all_fail_is_reported_once(
+    attempts: list[str],
+    reported_attempts: list[int],
+    reported_runs: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The last attempt listed has no retry after it.
+
+    Each retry is created before the sensor reads its parent, as happened for
+    every start timeout in production from 2026-12-10 to 12-17.
+    """
+    with instance_for_test() as instance:
+        run_ids = [create_run_for_test(instance).run_id]
+        for number, cause in enumerate(attempts, start=1):
+            run_id = run_ids[-1]
+            _fail(instance, run_id, cause)
+            if number < len(attempts):
+                run_ids.append(_retry(instance, run_id, number))
+            _tick(instance, monkeypatch, run_id, cause)
+
+    assert reported_runs == [run_ids[n] for n in reported_attempts]
+
+
+def test_a_start_timeout_read_before_its_retry_exists_is_reported_once(
+    reported_runs: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Covers a retry that is created later and one that never is."""
+    with instance_for_test() as instance:
+        run_id = create_run_for_test(instance).run_id
+        _fail(instance, run_id, TIMED_OUT)
+        _tick(instance, monkeypatch, run_id, TIMED_OUT)
+        retry_id = _retry(instance, run_id, 1)
+        _fail(instance, retry_id, REAL)
+        _tick(instance, monkeypatch, retry_id, REAL)
+
+    assert reported_runs == [run_id]
+
+
+def test_an_interrupted_first_attempt_with_no_retry_is_still_skipped(
+    reported_runs: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with instance_for_test() as instance:
+        run_id = create_run_for_test(instance).run_id
+        _fail(instance, run_id, EVICTED)
+        _tick(instance, monkeypatch, run_id, EVICTED)
+
+    assert reported_runs == []
+
+
+@pytest.mark.parametrize(
+    ("parent_reported", "expected"), [(True, True), (False, False)]
+)
+def test_a_retry_whose_parent_was_deleted(
+    *, parent_reported: bool, expected: bool
+) -> None:
+    """The record of a report outlives the run it is about."""
+    with instance_for_test() as instance:
+        parent = create_run_for_test(instance)
+        retry = instance.get_run_by_id(_retry(instance, parent.run_id, 1))
+        assert retry is not None
+        if parent_reported:
+            mark_reported(instance, parent)
+        instance.delete_run(parent.run_id)
+
+        assert is_retry_of_a_reported_failure(instance, retry) is expected
+
+
+def test_a_start_timeout_whose_retry_was_deleted_is_reported(
+    reported_runs: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with instance_for_test() as instance:
+        run_id = create_run_for_test(instance).run_id
+        _fail(instance, run_id, TIMED_OUT)
+        instance.delete_run(_retry(instance, run_id, 1))
+        _tick(instance, monkeypatch, run_id, TIMED_OUT)
+
+    assert reported_runs == [run_id]
+
+
+def test_an_interrupted_retry_whose_own_retry_was_deleted_is_reported(
+    reported_runs: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with instance_for_test() as instance:
+        run_id = create_run_for_test(instance).run_id
+        _fail(instance, run_id, EVICTED)
+        retry_id = _retry(instance, run_id, 1)
+        _tick(instance, monkeypatch, run_id, EVICTED)
+        _fail(instance, retry_id, EVICTED)
+        instance.delete_run(_retry(instance, retry_id, 2))
+        _tick(instance, monkeypatch, retry_id, EVICTED)
+
+    assert reported_runs == [retry_id]
+
+
+def test_reporting_a_run_leaves_its_tags_alone(
+    reported_runs: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Dagster writes a run's tags back whole, so a write here could drop the
+    retry daemon's tag and leave the run waiting for a retry forever.
+    """
+    with instance_for_test() as instance:
+        run_id = create_run_for_test(instance).run_id
+        _fail(instance, run_id, REAL)
+        before = instance.get_run_by_id(run_id)
+        _tick(instance, monkeypatch, run_id, REAL)
+        after = instance.get_run_by_id(run_id)
+
+    assert reported_runs == [run_id]
+    assert before is not None
+    assert after is not None
+    assert after.tags == before.tags
+
+
+def test_a_failed_slack_post_still_suppresses_the_retries(
+    reported_runs: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(**_: Any) -> None:
+        msg = "slack is down"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(
+        failure_notification,
+        "WebClient",
+        lambda **_: SimpleNamespace(chat_postMessage=refuse),
+    )
+    with instance_for_test() as instance:
+        run_id = create_run_for_test(instance).run_id
+        _fail(instance, run_id, REAL)
+        retry_id = _retry(instance, run_id, 1)
+        with pytest.raises(RuntimeError, match="slack is down"):
+            _tick(instance, monkeypatch, run_id, REAL)
+        _fail(instance, retry_id, REAL)
+        _tick(instance, monkeypatch, retry_id, REAL)
+
+    assert reported_runs == [run_id]
+
+
+@pytest.mark.usefixtures("reported_runs")
+def test_a_failed_marker_write_does_not_cost_the_slack_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    posts: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        failure_notification,
+        "WebClient",
+        lambda **_: SimpleNamespace(chat_postMessage=lambda **post: posts.append(post)),
+    )
+
+    def fail_to_write(*_: Any) -> None:
+        msg = "database is gone"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(failure_notification, "mark_reported", fail_to_write)
+    with instance_for_test() as instance:
+        run_id = create_run_for_test(instance).run_id
+        _fail(instance, run_id, REAL)
+        with pytest.raises(RuntimeError, match="database is gone"):
+            _tick(instance, monkeypatch, run_id, REAL)
+
+    assert len(posts) == 1
+
+
+def test_dagster_tags_a_start_timeout_the_way_the_sensor_reads_it() -> None:
+    """The retry tag is compared with Dagster's constant, the reason with a run."""
+    with instance_for_test() as instance:
+        run_id = create_run_for_test(instance).run_id
+        _fail(instance, run_id, TIMED_OUT)
+        timed_out = instance.get_run_by_id(run_id)
+        assert timed_out is not None
+        assert not is_a_retried_start_timeout(instance, timed_out)
+
+        retry_id = create_run_for_test(instance).run_id
+        instance.add_run_tags(run_id, {DAGSTER_AUTO_RETRY_RUN_ID_TAG: retry_id})
+        retried = instance.get_run_by_id(run_id)
+        assert retried is not None
+        assert is_a_retried_start_timeout(instance, retried)
 
 
 # ── Message formatting ────────────────────────────────────────────────────────
@@ -243,6 +511,24 @@ def test_error_message_omits_sentry_block_when_sentry_disabled() -> None:
     )
 
     assert not [b for b in blocks if b["type"] == "context"]
+
+
+@pytest.mark.parametrize(("failed", "omitted"), [(44, 0), (45, 1), (200, 156)])
+def test_error_message_stays_within_slacks_block_limit(
+    failed: int, omitted: int
+) -> None:
+    """Slack rejects a message over 50 blocks, which loses the alert."""
+    steps = [_step_failure(f"step_{n}", "boom") for n in range(failed)]
+
+    blocks = error_message(
+        _context(steps), steps, sentry_event_id="cafebabe", suppressed_repeats=3
+    )
+
+    assert len(blocks) <= 50
+    text = _block_text(blocks)
+    assert "step_43" in text
+    assert (f"{omitted} more" in text) is (omitted > 0)
+    assert blocks[-1]["type"] == "actions"
 
 
 def test_error_message_always_links_back_to_the_run() -> None:

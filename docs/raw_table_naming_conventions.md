@@ -53,6 +53,7 @@ with a single data store.
 | `s3` | Files on Amazon S3 (CSV, TSV, JSON, Parquet) |
 | `api` | REST or JSON API endpoint |
 | `rss` | RSS / Atom feed |
+| `web` | Public web pages, fetched as HTML and stored as sections |
 | `google_sheets` | Google Sheets CSV export |
 | `bigquery` | Google BigQuery (via IRx or partner data delivery) |
 
@@ -99,11 +100,14 @@ raw__mit_climate__api__articles            ← MIT Climate Portal Explainers + A
 raw__mitpe__api__courses                   ← MIT Professional Education course feed
 raw__mitpe__api__news                      ← MIT Professional Education news feed
 raw__mitpe__api__events                    ← MIT Professional Education events feed
+raw__mitpe__web__course_pages              ← MIT Professional Education course pages, as sections
 raw__openlearning__api__events             ← openlearning.mit.edu events (Drupal JSON:API)
 raw__medium__rss__posts                    ← MIT Open Learning's Medium publication (RSS)
 raw__see__api__courses                     ← Sloan Executive Education courses
 raw__see__api__course_offerings            ← Sloan Executive Education course offerings (runs)
+raw__see__web__course_pages                ← Sloan Executive Education course pages, as sections
 raw__oll__google_sheets__courses           ← Open Learning Library (Google Sheets CSV export)
+raw__oll__api__courses                     ← Open Learning Library courses (Open edX courses API)
 ```
 
 ### Media / feeds (via dlt)

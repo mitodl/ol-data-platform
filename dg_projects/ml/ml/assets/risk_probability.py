@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from pathlib import Path
 
 import polars as pl
 from dagster import (
@@ -64,7 +65,7 @@ def student_risk_probability(context: AssetExecutionContext) -> pl.DataFrame:
 
     # Calculate risk probabilities using logistic regression weights
     probabilities = risk_probability(
-        weights_path="ml/resources/weights.json",
+        weights_path=Path("ml/resources/weights.json"),
         features=scaled_df,
     )
 

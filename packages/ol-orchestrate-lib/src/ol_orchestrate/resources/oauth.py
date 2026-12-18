@@ -7,7 +7,7 @@ from typing import Any, Self
 
 import httpx2 as httpx
 from dagster import ConfigurableResource, InitResourceContext, ResourceDependency
-from pydantic import Field, PrivateAttr, ValidationError, validator
+from pydantic import Field, PrivateAttr, ValidationError, field_validator
 
 from ol_orchestrate.resources.secrets.vault import Vault
 
@@ -62,8 +62,9 @@ class OAuthApiClient(ConfigurableResource):
             )
         return self._http_client
 
-    @validator("token_type")
-    def validate_token_type(cls, token_type):  # noqa: N805
+    @field_validator("token_type")
+    @classmethod
+    def validate_token_type(cls, token_type):
         if token_type.lower() not in ["jwt", "bearer"]:
             raise ValidationError
         return token_type
@@ -127,7 +128,7 @@ class OAuthApiClient(ConfigurableResource):
         page_size: int = 100,
         extra_params: dict[str, Any] | None = None,
         rate_limit_retries: int = MAX_RATE_LIMIT_RETRIES,
-    ) -> dict[Any, Any] | tuple[dict[Any, Any], int]:
+    ) -> dict[str, Any]:
         if self.token_url == f"{self.base_url}/oauth2/access_token":
             request_params = {"username": self._username, "page_size": page_size}
         else:

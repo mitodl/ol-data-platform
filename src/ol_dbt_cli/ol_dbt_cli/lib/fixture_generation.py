@@ -225,8 +225,8 @@ def table[FactoryT: type[RowFactory]](raw_table: str, default_count: int) -> Cal
                 __doc__=cls.__doc__,
             ),
         )
-        declared.raw_table = raw_table  # type: ignore[attr-defined]
-        declared.default_count = default_count  # type: ignore[attr-defined]
+        declared.raw_table = raw_table
+        declared.default_count = default_count
         if first is None or redeclared:
             _TABLE_FACTORIES[raw_table] = declared
         return cast("FactoryT", declared)

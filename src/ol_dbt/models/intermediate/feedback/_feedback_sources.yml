@@ -9,7 +9,7 @@ sources:
 - name: feedback_intermediate
   loader: dagster
   database: '{{ target.database | default(none) }}'
-  schema: '{{ target.schema }}_intermediate'
+  schema: '{{ var("dagster_source_schema", target.schema) }}_intermediate'
   tables:
   - name: feedback_redacted
     config:
@@ -196,11 +196,13 @@ sources:
         it failed in a way the asset records rather than retries under the same idempotency_key.
         That is LLMInvalidOutput (a summary still blank or cut off after its retry,
         or thinking that used the whole max_tokens), LLMContentFiltered, LLMBudgetExceeded,
-        or LLMRejected (a 400, 413, or 422 rejection of the row's input, unless every
-        row the run attempted was rejected). Null when the latest recorded attempt
-        succeeded, for a row with no text, and for a row written before the column
-        existed. A failure the asset retries next run is not recorded. A conversation
-        summarized before the failure keeps its earlier summary alongside it.
+        or LLMRejected (a 400, 413, or 422 rejection of the row's input; when every
+        row the run attempted was rejected, or a run of rejections stopped it, only
+        if the model accepted the asset's probe conversation). Null when the latest
+        recorded attempt succeeded, for a row with no text, and for a row written
+        before the column existed. A failure the asset retries next run is not recorded.
+        A conversation summarized before the failure keeps its earlier summary alongside
+        it.
   - name: feedback_embeddings
     config:
       meta:

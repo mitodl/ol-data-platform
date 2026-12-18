@@ -1,5 +1,5 @@
 import os
-from typing import Literal, get_args
+from typing import Literal, cast, get_args
 
 DagsterEnv = Literal["dev", "ci", "qa", "production"]
 
@@ -22,7 +22,8 @@ if _dagster_env not in VALID_DAGSTER_ENVS:
     )
     raise ValueError(msg)
 
-DAGSTER_ENV: DagsterEnv = _dagster_env  # type: ignore[assignment]
+# Checked against VALID_DAGSTER_ENVS just above.
+DAGSTER_ENV = cast(DagsterEnv, _dagster_env)
 
 if DAGSTER_ENV == "dev":
     VAULT_ADDRESS = os.getenv("VAULT_ADDR", "https://vault-qa.odl.mit.edu")

@@ -6,13 +6,15 @@ share chunk rows and a change of parameters is a new id rather than a silent
 change. ``Chunker`` is the union a strategy file names a chunker with.
 """
 
+import json
 from functools import cache
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 import tiktoken
 from langchain_text_splitters import (
     MarkdownHeaderTextSplitter,
     RecursiveCharacterTextSplitter,
+    RecursiveJsonSplitter,
 )
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -176,4 +178,108 @@ class WholeDocumentChunker(BaseModel):
         return [Chunk(chunk_number=0, text=text)]
 
 
-Chunker = Annotated[TokenChunker | WholeDocumentChunker, Field(discriminator="kind")]
+def json_to_markdown(obj: Any, indent: int = 0) -> str:
+    """Render a JSON value as markdown, as MIT Learn's ``json_to_markdown`` does.
+
+    A copy of mit-learn's ``learning_resources.utils.json_to_markdown``, whose
+    output is the text Learn embeds for a resource's metadata: an object is a
+    bold title-cased heading per non-null key, a list of objects a table, any
+    other list bullets.
+
+    :param obj: a value parsed from JSON
+    :param indent: the nesting depth, two spaces each
+    :rtype: str
+    """
+    markdown = ""
+    indent_str = " " * (indent * 2)
+    if isinstance(obj, dict):
+        for key, value in obj.items():
+            if value is not None:
+                markdown += f"\n{indent_str}**{key.replace('_', ' ').title()}**\n\n"
+                markdown += json_to_markdown(value, indent + 1)
+    elif isinstance(obj, list):
+        if all(isinstance(item, dict) for item in obj):
+            keys = sorted({key for item in obj for key in item})
+            markdown += f"| {' | '.join(keys)} |\n"
+            markdown += f"| {' | '.join(['---'] * len(keys))} |\n"
+            for item in obj:
+                row = [
+                    str(item.get(key, "N/A"))
+                    .replace("[", "")
+                    .replace("]", "")
+                    .replace("{", "")
+                    .replace("}", "")
+                    for key in keys
+                ]
+                markdown += f"| {' | '.join(row)} |\n"
+        else:
+            for item in obj:
+                markdown += (
+                    f"{indent_str}- {json_to_markdown(item, indent + 1).strip()}\n"
+                )
+    elif obj is None:
+        markdown += f"{indent_str}N/A\n\n"
+    else:
+        markdown += f"{indent_str}{obj}\n\n"
+    return markdown
+
+
+class JsonMarkdownChunker(BaseModel):
+    """A JSON object split into sub-objects, each rendered as markdown.
+
+    The document's text is a JSON object with a ``heading`` string and a
+    ``fields`` object. ``fields`` is split with langchain's
+    ``RecursiveJsonSplitter`` into pieces of at most ``max_chunk_chars``
+    characters of JSON (lists kept whole), and each chunk is the heading, a
+    blank line and the piece rendered by :func:`json_to_markdown`. This is how
+    MIT Learn chunks a resource's metadata document (``render_chunks`` of its
+    ``LearningResourceMetadataDisplaySerializer``).
+
+    :param max_chunk_chars: the splitter's ``max_chunk_size``, in characters of
+        the piece's JSON
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: Literal["json_markdown"] = "json_markdown"
+    max_chunk_chars: int = Field(gt=0)
+
+    @property
+    def chunker_id(self) -> str:
+        """``json_markdown:{max_chunk_chars}``.
+
+        :rtype: str
+        """
+        return f"json_markdown:{self.max_chunk_chars}"
+
+    def chunk(self, document: Document) -> list[Chunk]:
+        """Split the document's ``fields`` and render each piece under its heading.
+
+        :param document: a ``json`` document
+        :returns: the chunks; none for a document without text or fields
+        :rtype: list[Chunk]
+        :raises ValueError: when the document is not ``json``
+        """
+        if document.format != "json":
+            msg = f"{self.chunker_id} chunks json documents, not {document.format}"
+            raise ValueError(msg)
+        if not document.text:
+            return []
+        parsed = json.loads(document.text)
+        heading = parsed["heading"]
+        pieces = RecursiveJsonSplitter(max_chunk_size=self.max_chunk_chars).split_text(
+            json_data=parsed["fields"], convert_lists=False
+        )
+        return [
+            Chunk(
+                chunk_number=number,
+                text=f"{heading}\n\n{json_to_markdown(json.loads(piece))}",
+            )
+            for number, piece in enumerate(pieces)
+        ]
+
+
+Chunker = Annotated[
+    TokenChunker | WholeDocumentChunker | JsonMarkdownChunker,
+    Field(discriminator="kind"),
+]

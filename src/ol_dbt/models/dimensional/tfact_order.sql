@@ -4,11 +4,12 @@
     incremental_strategy='delete+insert',
     on_schema_change='append_new_columns',
     post_hook="delete from {{ this }}
-    where platform = 'micromasters'
-    and order_id in (
-        select order_id
-        from {{ ref('int__micromasters__orders') }}
-        where order_is_migrated_to_mitxonline
+    where exists (
+        select 1
+        from {{ ref('int__micromasters__orders') }} as migrated_orders
+        where migrated_orders.order_is_migrated_to_mitxonline
+            and migrated_orders.order_id = {{ this.identifier }}.order_id
+            and {{ this.identifier }}.platform = 'micromasters'
     )"
 ) }}
 
@@ -23,7 +24,9 @@
 {%- endif %}
 
 -- The post_hook deletes MicroMasters orders counted under mitxonline, which delete+insert
--- would otherwise keep: it only deletes keys the run selects.
+-- would otherwise keep: it only deletes keys the run selects. Its platform test is inside
+-- the EXISTS because StarRocks 4.1.9 would otherwise delete every MicroMasters order (see
+-- starrocks_snapshot_drop_closed_open_rows_sql).
 -- E-commerce order line fact table. Grain: one row per (order_id, line_id, platform).
 -- All source models are natively at line grain (one product per line).
 -- order_total_price_paid is a repeated order-header value — NOT additive across lines

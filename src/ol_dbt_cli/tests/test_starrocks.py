@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import datetime
 import importlib.machinery
 import json
 import os
 import re
 import socket
+import subprocess
+import sys
 import time
 import types
+from collections import deque
+from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -113,8 +118,10 @@ def test_every_lake_profile_is_declared() -> None:
         for name, output in _PROFILE_OUTPUTS.items()
         if output["type"] == "starrocks" and output.get("catalog", "default_catalog") != "default_catalog"
     }
-    # The local-dev stack creates ol_warehouse_local itself.
-    assert lake_outputs - {"starrocks_local"} == set(_LAKE_TARGETS)
+    # The local-dev stack creates ol_warehouse_local itself, and the production
+    # lakehouse job that alone builds starrocks_production_parallel creates its
+    # profile schema (lakehouse.lib.parallel_build.create_profile_schema_sql).
+    assert lake_outputs - {"starrocks_local", "starrocks_production_parallel"} == set(_LAKE_TARGETS)
 
 
 @pytest.mark.parametrize("target", list(_LAKE_TARGETS))
@@ -884,63 +891,189 @@ def test_port_is_free_false_when_bound() -> None:
 _KUBECTL_ENV = {"eks_context": "ctx", "k8s_namespace": "starrocks", "fe_service": "fe"}
 
 
-def _fake_kubectl(script: str) -> tuple[list[list[str]], Any]:
-    """Popen stand-in that records kubectl's argv and runs ``script`` in its place."""
-    import subprocess  # noqa: PLC0415
-    import sys  # noqa: PLC0415
+@pytest.fixture(autouse=True)
+def exit_on_sigterm(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    """Keep _start_port_forward from installing a SIGTERM handler in the test process."""
+    installed = MagicMock()
+    monkeypatch.setattr("ol_dbt_cli.commands.starrocks.exit_on_sigterm", installed)
+    return installed
 
-    argv: list[list[str]] = []
-    children: list[subprocess.Popen[bytes]] = []
-    # Captured now: the patch replaces subprocess.Popen itself, not a module-local name.
-    real_popen = subprocess.Popen
 
-    def popen(args: list[str], **kwargs: Any) -> subprocess.Popen[bytes]:
-        argv.append(args)
-        child = real_popen([sys.executable, "-c", script], **kwargs)  # noqa: S603
-        children.append(child)
+# Captured at import: the tests patch subprocess.Popen itself, not a module-local name.
+_REAL_POPEN = subprocess.Popen
+
+
+class _FakeKubectl:
+    """Popen stand-in that records kubectl's argv and runs ``scripts`` in turn in its place, given that argv.
+
+    The last script runs for any further start.
+    """
+
+    def __init__(self, *scripts: str) -> None:
+        self._scripts = scripts
+        self.argv: list[list[str]] = []
+        # Popen[Any]: the child's stream type follows whatever kwargs the caller passes.
+        self.children: list[subprocess.Popen[Any]] = []
+
+    def __call__(self, args: list[str], **kwargs: Any) -> subprocess.Popen[Any]:
+        self.argv.append(args)
+        script = self._scripts[min(len(self.argv), len(self._scripts)) - 1]
+        child = _REAL_POPEN([sys.executable, "-c", script, *args], **kwargs)  # noqa: S603
+        self.children.append(child)
         return child
 
-    popen.children = children  # type: ignore[attr-defined]
-    return argv, popen
+
+def _fake_kubectl(*scripts: str) -> tuple[list[list[str]], _FakeKubectl]:
+    popen = _FakeKubectl(*scripts)
+    return popen.argv, popen
 
 
-def test_port_forward_is_ready_when_kubectl_says_it_bound_the_port() -> None:
-    argv, popen = _fake_kubectl(
-        "import time; print('Forwarding from 127.0.0.1:19031 -> 9030', flush=True); time.sleep(30)"
-    )
+def _kubectl(name: str, lifetime: float) -> str:
+    """Return a stand-in for kubectl port-forward that binds as kubectl does.
+
+    It sends ``name`` to each connection and exits after ``lifetime`` seconds.
+    """
+    return f"""
+import socket, sys, time
+local = sys.argv[-1].split(":")[0]
+try:
+    server = socket.create_server(("127.0.0.1", int(local or 0)))
+except OSError:
+    print(f"Unable to listen on port {{local}}: bind: address already in use", flush=True)
+    sys.exit(1)
+print(f"Forwarding from 127.0.0.1:{{server.getsockname()[1]}} -> 9030", flush=True)
+deadline = time.monotonic() + {lifetime}
+while (left := deadline - time.monotonic()) > 0:
+    server.settimeout(left)
+    try:
+        conn, _ = server.accept()
+    except TimeoutError:
+        break
+    conn.sendall({name!r}.encode())
+    conn.close()
+"""
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+def _answer(port: int) -> bytes:
+    """Return what a connection to localhost:``port`` is sent before it closes."""
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as conn:
+        try:
+            return conn.recv(64)
+        except ConnectionResetError:
+            return b""
+
+
+def _wait_for(condition: Any, timeout: float = 10) -> None:
+    deadline = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.05)
+
+
+@contextlib.contextmanager
+def _port_forward(*scripts: str, retry: float = 0.05) -> Generator[types.SimpleNamespace]:
+    """Run _start_port_forward against ``scripts`` as kubectl, stopping it and them on the way out."""
+    port = _free_port()
+    argv, popen = _fake_kubectl(*scripts)
+    stops: list[Any] = []
     with (
-        patch("ol_dbt_cli.commands.starrocks._local_port", return_value=19031),
+        patch("ol_dbt_cli.commands.starrocks._local_port", return_value=port),
+        patch("ol_dbt_cli.commands.starrocks._PORT_FORWARD_RETRY_SECONDS", retry),
         patch("ol_dbt_cli.commands.starrocks.subprocess.Popen", popen),
+        patch("ol_dbt_cli.commands.starrocks.atexit.register", stops.append),
     ):
         try:
-            assert _start_port_forward(_KUBECTL_ENV) == 19031
+            assert _start_port_forward(_KUBECTL_ENV) == port
+            (stop,) = stops
+            yield types.SimpleNamespace(port=port, argv=argv, children=popen.children, stop=stop)
         finally:
+            for stop in stops:
+                stop()
             for child in popen.children:
                 child.kill()
-    assert argv[0][argv[0].index("--address") + 1] == "127.0.0.1"
-    assert argv[0][-1] == "19031:9030"
 
 
-def test_port_forward_fails_when_another_tunnel_answers_on_the_port() -> None:
-    """Two runs both picked the port; this one's kubectl lost the bind.
+def test_port_forward_serves_dbt_s_port_through_kubectl(exit_on_sigterm: MagicMock) -> None:
+    with _port_forward(_kubectl("fe", 30)) as forwarded:
+        assert _answer(forwarded.port) == b"fe"
+    (argv,) = forwarded.argv
+    assert argv[argv.index("--address") + 1] == "127.0.0.1"
+    assert argv[-1] == ":9030", "kubectl forwards from a port of its own"
+    # Python's default SIGTERM action skips atexit, so the stop registered there needs it.
+    exit_on_sigterm.assert_called_once_with()
 
-    The winner's listener answers on the port, so a connect test would pass and
-    hand dbt a tunnel that may lead to another cluster.
-    """
-    script = (
-        "import sys; print('Unable to listen on port {port}: bind: address already in use', flush=True); sys.exit(1)"
-    )
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as winner:
-        winner.bind(("127.0.0.1", 0))
-        winner.listen(1)
-        port = winner.getsockname()[1]
-        _, popen = _fake_kubectl(script.format(port=port))
+
+def test_port_forward_refuses_a_port_taken_before_it_binds() -> None:
+    """Two runs both saw the port free; the loser stops before starting kubectl."""
+    with socket.create_server(("127.0.0.1", 0)) as winner:
+        argv, popen = _fake_kubectl(_kubectl("fe", 30))
         with (
-            patch("ol_dbt_cli.commands.starrocks._local_port", return_value=port),
+            patch("ol_dbt_cli.commands.starrocks._local_port", return_value=winner.getsockname()[1]),
             patch("ol_dbt_cli.commands.starrocks.subprocess.Popen", popen),
             pytest.raises(SystemExit),
         ):
             _start_port_forward(_KUBECTL_ENV)
+    assert argv == []
+
+
+def test_port_forward_is_replaced_when_its_fe_pod_goes() -> None:
+    """An evicted FE pod takes its kubectl with it; dbt's next connection needs another."""
+    with _port_forward(_kubectl("first", 2), _kubectl("second", 30)) as forwarded:
+        assert _answer(forwarded.port) == b"first"
+        _wait_for(lambda: _answer(forwarded.port) == b"second")
+    first, second = forwarded.argv
+    assert first == second
+
+
+def test_no_other_tunnel_takes_dbt_s_port_while_kubectl_is_replaced() -> None:
+    """Dbt's connections between kubectls must not reach another run's tunnel, which may lead to another cluster."""
+    with _port_forward(_kubectl("ours", 1), _kubectl("ours", 30), retry=3) as forwarded:
+        forwarded.children[0].wait(timeout=10)
+        theirs = _REAL_POPEN(  # noqa: S603
+            [sys.executable, "-c", _kubectl("theirs", 30), f"{forwarded.port}:9030"], stdout=subprocess.PIPE
+        )
+        try:
+            assert theirs.stdout is not None
+            theirs.stdout.readline()
+            assert _answer(forwarded.port) == b""
+            _wait_for(lambda: _answer(forwarded.port) == b"ours")
+        finally:
+            theirs.kill()
+
+
+class _LaggingDeque(deque[str]):
+    """A deque whose appends lag, as the output reader can behind kubectl's exit."""
+
+    def append(self, line: str) -> None:
+        time.sleep(0.5)
+        super().append(line)
+
+
+def test_kubectl_s_last_output_is_reported_when_it_exits_before_it_is_read(capsys: pytest.CaptureFixture[str]) -> None:
+    _, popen = _fake_kubectl("import sys; print('error: unable to forward port', flush=True); sys.exit(1)")
+    with (
+        patch("ol_dbt_cli.commands.starrocks._local_port", return_value=_free_port()),
+        patch("ol_dbt_cli.commands.starrocks.deque", _LaggingDeque),
+        patch("ol_dbt_cli.commands.starrocks.subprocess.Popen", popen),
+        pytest.raises(SystemExit),
+    ):
+        _start_port_forward(_KUBECTL_ENV)
+    assert "error: unable to forward port" in capsys.readouterr().err
+
+
+def test_stopped_port_forward_is_not_replaced_and_frees_dbt_s_port() -> None:
+    with _port_forward(_kubectl("fe", 30)) as forwarded:
+        forwarded.stop()
+        forwarded.children[0].wait(timeout=5)
+        time.sleep(0.3)
+        assert len(forwarded.argv) == 1
+        socket.create_server(("127.0.0.1", forwarded.port)).close()
 
 
 # ---------------------------------------------------------------------------

@@ -6,8 +6,11 @@ files and is observed, not materialized: learn_content_file_text_sensor register
 each run and reports a digest of its files' keys, source paths, checksums, types
 and extensions, the run's resource and platform code, and
 CONTENT_FILE_DOC_KEY_VERSION as the data version, and the chunk and vector assets
-run for the partitions whose version moved. Topics are one small table, rebuilt
-when the topic model is.
+run for the partitions whose version moved. learn_content_file_payload is observed
+beside it with a digest of the run's payload-only fields (file titles, URLs and
+descriptions, the run's title and offeror), which only the Qdrant projection
+depends on, so a renamed file or run is projected again without being chunked.
+Topics are one small table, rebuilt when the topic model is.
 
 The vector assets send a model only the texts with no stored vector in the
 strategy model's vector space, so a re-run over unchanged chunks embeds nothing.
@@ -17,6 +20,7 @@ Nothing here writes to Qdrant; projecting these tables into Learn's collections 
 a separate step.
 """
 
+import os
 from collections.abc import Callable, Collection, Iterable
 from datetime import UTC, datetime
 from functools import cache, partial
@@ -42,10 +46,16 @@ from dagster import (
 from ml.lib.learn_embeddings import (
     CHUNK_SCHEMA,
     CONTENT_FILE_SOURCES,
+    COURSE_METADATA_CHILDREN_RELATION,
+    COURSE_METADATA_DOC_KIND,
+    COURSE_METADATA_RELATION,
+    COURSE_METADATA_RUNS_RELATION,
     EMBEDDED_SCHEMA,
     FAILED_EXTRACTION,
     KNOWN_SCHEMA,
     LEARN_VECTOR_SPACE,
+    RUN_PAYLOAD_IDENTITY,
+    RUN_RESOURCE_IDENTITY,
     TOPIC_DOC_KIND,
     TOPICS_RELATION,
     VECTOR_SCHEMA,
@@ -55,6 +65,7 @@ from ml.lib.learn_embeddings import (
     chunk_frame,
     chunkers_version,
     content_file_documents,
+    course_metadata_documents,
     embed_strategy,
     known_vectors,
     learn_vectors,
@@ -80,7 +91,7 @@ from ml.lib.warehouse import (
 )
 from ml.resources.learn_vectors import LearnVectorsResource, PointFetch
 from ol_orchestrate.lib.automation_policies import upstream_or_code_changes
-from ol_orchestrate.lib.embeddings.documents import md5_hex
+from ol_orchestrate.lib.embeddings.documents import Document, md5_hex
 from ol_orchestrate.lib.embeddings.learn import (
     CONTENT_FILE_DOC_KIND,
     LEARN_CONTENT_FILES_COLLECTION,
@@ -133,10 +144,21 @@ EMPTY_TEXT_VERSION = md5_hex("")
 CONTENT_FILE_DOC_KEY_VERSION = "source_path"
 
 CONTENT_FILE_TEXT_KEY = AssetKey([GROUP_NAME, "learn_content_file_text"])
+CONTENT_FILE_PAYLOAD_KEY = AssetKey([GROUP_NAME, "learn_content_file_payload"])
 CONTENT_FILE_CHUNKS_KEY = AssetKey([LAYER, "embedding_chunks__content_file"])
 CONTENT_FILE_VECTORS_KEY = AssetKey([LAYER, "embedding_vectors__content_file"])
 TOPIC_CHUNKS_KEY = AssetKey([LAYER, "embedding_chunks__topic"])
 TOPIC_VECTORS_KEY = AssetKey([LAYER, "embedding_vectors__topic"])
+COURSE_METADATA_CHUNKS_KEY = AssetKey([LAYER, "embedding_chunks__course_metadata"])
+COURSE_METADATA_VECTORS_KEY = AssetKey([LAYER, "embedding_vectors__course_metadata"])
+COURSE_METADATA_SOURCE_KEYS = [
+    AssetKey([LAYER, relation])
+    for relation in (
+        COURSE_METADATA_RELATION,
+        COURSE_METADATA_RUNS_RELATION,
+        COURSE_METADATA_CHILDREN_RELATION,
+    )
+]
 STRATEGIES_KEY = AssetKey([LAYER, "embedding_strategies"])
 TOPICS_SOURCE_KEY = AssetKey(["staging", TOPICS_RELATION])
 CONTENT_FILE_SOURCE_KEYS = sorted(
@@ -238,6 +260,12 @@ def content_file_text_versions(
     content files. No run gets ``EMPTY_TEXT_VERSION`` while the waiting-runs
     table is older than the files table (``waiting_runs_are_current``).
 
+    A run with no row in the source's payload model
+    (``ContentFileSource.payload_runs_relation``) naming its current resource and
+    platform gets no version either, so it is not observed until that model has
+    its row: the projection cannot write its points without it, and the model can
+    be rebuilt hours after the runs model.
+
     :param etl_source: the source
     :param run_readable_id: one run, or every run of the source when omitted
     :param registered: the runs that have a partition
@@ -248,8 +276,20 @@ def content_file_text_versions(
     files = require_table(LAYER, source.files_relation).filter(
         pl.col("etl_source") == etl_source
     )
-    runs = source.run_resources(require_table(LAYER, source.runs_relation)).rename(
-        {"run_id": "run_readable_id"}
+    runs = (
+        source.run_resources(require_table(LAYER, source.runs_relation))
+        .rename({"run_id": "run_readable_id"})
+        .join(
+            require_table(LAYER, source.payload_runs_relation)
+            .filter(pl.col("etl_source") == etl_source)
+            .select(RUN_PAYLOAD_IDENTITY),
+            left_on=RUN_RESOURCE_IDENTITY,
+            right_on=RUN_PAYLOAD_IDENTITY,
+            how="semi",
+            # A run with no platform code has no documents, but it is still
+            # observed, as it was before payload rows were required.
+            nulls_equal=True,
+        )
     )
     if run_readable_id is not None:
         files = files.filter(pl.col("run_readable_id") == run_readable_id)
@@ -329,6 +369,100 @@ def content_file_text_versions(
     )
 
 
+def content_file_payload_versions(
+    etl_source: str, run_readable_id: str | None = None
+) -> pl.DataFrame:
+    """Return a digest of each run's payload-only fields.
+
+    It covers what a point's payload carries and the text version doesn't: each
+    file's ``ContentFileSource.payload_columns`` but its checksum, and every
+    column of the run's rows in ``ContentFileSource.payload_runs_relation``. Only
+    the Qdrant projection depends on it, so a change re-projects a run without
+    re-chunking it. The checksum and the file key are left out because the text
+    version already covers them, so a text edit or a moved file moves only the
+    text version and the projection waits for the rebuilt vectors. A text edit
+    together with a payload field, or a file added or removed, moves both, and
+    the projection runs first with the run's current chunks: the points keep the
+    checksum of the text they were chunked from, and a removed file's points
+    are deleted sooner. Which
+    runs are observed is the text version's call; a run this has no row for gets
+    ``EMPTY_TEXT_VERSION``.
+
+    Not covered, so a change to them needs ``CONTENT_FILE_PROJECTION_VERSION``
+    moved: LEARN_APP_BASE_URL and the code that builds the payload.
+
+    :param etl_source: the source
+    :param run_readable_id: one run, or every run of the source when omitted
+    :returns: ``etl_source``, ``run_readable_id`` and ``payload_version`` rows
+    :rtype: pl.DataFrame
+    """
+    source = CONTENT_FILE_SOURCES[etl_source]
+    frames = [
+        require_table(LAYER, source.files_relation).select(
+            "etl_source",
+            "run_readable_id",
+            pl.struct(*(c for c in source.payload_columns if c != "checksum")).alias(
+                "row"
+            ),
+        ),
+        require_table(LAYER, source.payload_runs_relation).select(
+            "etl_source",
+            "run_readable_id",
+            pl.struct(pl.all().exclude("etl_source", "run_readable_id")).alias("row"),
+        ),
+    ]
+    rows = pl.concat(
+        [
+            frame.filter(pl.col("etl_source") == etl_source).select(
+                "run_readable_id", pl.col("row").struct.json_encode()
+            )
+            for frame in frames
+        ]
+    )
+    if run_readable_id is not None:
+        rows = rows.filter(pl.col("run_readable_id") == run_readable_id)
+    return (
+        rows.group_by("run_readable_id")
+        .agg(pl.col("row").sort().str.join("\n"))
+        .collect()
+        .select(
+            pl.lit(etl_source).alias("etl_source"),
+            "run_readable_id",
+            pl.col("row")
+            .map_elements(md5_hex, return_dtype=pl.String)
+            .alias("payload_version"),
+        )
+        .sort("run_readable_id")
+    )
+
+
+def content_file_versions(
+    etl_source: str,
+    run_readable_id: str | None = None,
+    *,
+    registered: Collection[str] = (),
+) -> pl.DataFrame:
+    """Return each observed run's text and payload versions.
+
+    :param etl_source: the source
+    :param run_readable_id: one run, or every run of the source when omitted
+    :param registered: the runs that have a partition
+    :returns: ``etl_source``, ``run_readable_id``, ``text_version`` and
+        ``payload_version`` rows, for the runs ``content_file_text_versions``
+        returns
+    :rtype: pl.DataFrame
+    """
+    return (
+        content_file_text_versions(etl_source, run_readable_id, registered=registered)
+        .join(
+            content_file_payload_versions(etl_source, run_readable_id),
+            on=["etl_source", "run_readable_id"],
+            how="left",
+        )
+        .with_columns(pl.col("payload_version").fill_null(EMPTY_TEXT_VERSION))
+    )
+
+
 @multi_observable_source_asset(
     specs=[
         AssetSpec(
@@ -342,28 +476,46 @@ def content_file_text_versions(
                 "extensions, the run's resource and platform code, and "
                 "CONTENT_FILE_DOC_KEY_VERSION."
             ),
-        )
+        ),
+        AssetSpec(
+            CONTENT_FILE_PAYLOAD_KEY,
+            partitions_def=CONTENT_FILE_PARTITIONS,
+            deps=CONTENT_FILE_SOURCE_KEYS,
+            group_name=GROUP_NAME,
+            description=(
+                "The Qdrant payload fields of one MIT Learn course run's content "
+                "files that its text version leaves out (file titles, URLs and "
+                "descriptions, the run's title and offeror), versioned by their "
+                "digest."
+            ),
+        ),
     ],
 )
-def learn_content_file_text(context: AssetExecutionContext) -> ObserveResult:
-    """Report one run's text version.
+def learn_content_file_text(context: AssetExecutionContext):
+    """Report one run's text and payload versions.
 
     Routine observation comes from learn_content_file_text_sensor. This is kept so
-    the asset is observable (only observable upstreams take part in the data
+    the assets are observable (only observable upstreams take part in the data
     version comparison) and so a single run can be observed on demand.
     """
     etl_source, run = partition_run(context.partition_key)
-    versions = content_file_text_versions(etl_source, run, registered=[run])
+    versions = content_file_versions(etl_source, run, registered=[run])
     if versions.is_empty():
-        runs_relation = CONTENT_FILE_SOURCES[etl_source].runs_relation
+        source = CONTENT_FILE_SOURCES[etl_source]
         msg = (
-            f"{etl_source} {run} has no text version: it is not in {runs_relation}, "
-            "or its files are held back until they are ready"
+            f"{etl_source} {run} has no text version: it is not in "
+            f"{source.runs_relation}, {source.payload_runs_relation} has no row "
+            "with its current resource and platform, or its files are held back "
+            "until they are ready"
         )
         raise Failure(msg)
-    return ObserveResult(
+    yield ObserveResult(
         asset_key=CONTENT_FILE_TEXT_KEY,
         data_version=DataVersion(versions["text_version"][0]),
+    )
+    yield ObserveResult(
+        asset_key=CONTENT_FILE_PAYLOAD_KEY,
+        data_version=DataVersion(versions["payload_version"][0]),
     )
 
 
@@ -493,6 +645,56 @@ def topic_embedding_chunks() -> Output[pl.DataFrame]:
         topic_documents(topics), active_chunkers(TOPIC_DOC_KIND), TOPICS_RELATION
     )
     return Output(chunks, metadata={"row_count": MetadataValue.int(chunks.height)})
+
+
+def course_metadata_source_documents(now: datetime) -> list[Document]:
+    """Render every resource's course-metadata document from the warehouse.
+
+    :param now: the time to render at, which picks each resource's best run
+    :rtype: list[Document]
+    """
+    return course_metadata_documents(
+        require_table(LAYER, COURSE_METADATA_RELATION).collect(),
+        require_table(LAYER, COURSE_METADATA_RUNS_RELATION).collect(),
+        require_table(LAYER, COURSE_METADATA_CHILDREN_RELATION).collect(),
+        # e.g. https://learn.mit.edu, for product pages and offeror channels
+        os.environ["LEARN_APP_BASE_URL"],
+        now,
+    )
+
+
+@asset(
+    key=COURSE_METADATA_CHUNKS_KEY,
+    deps=COURSE_METADATA_SOURCE_KEYS,
+    group_name=GROUP_NAME,
+    metadata=_TABLE_METADATA,
+    code_version=chunkers_version(COURSE_METADATA_DOC_KIND),
+    automation_condition=upstream_or_code_changes(),
+    description=(
+        "One row per chunk of each catalog resource's course-metadata document "
+        "(Learn's LearningResourceMetadataDisplaySerializer) per chunker of the "
+        "course-metadata strategies, with Learn's point id for the chunk."
+    ),
+)
+def course_metadata_embedding_chunks() -> Output[pl.DataFrame]:
+    """Render and chunk every resource's document, as of now.
+
+    A document names the best run current when it is rendered, as Learn's does,
+    so the models' daily rebuild renders it again.
+    """
+    documents = course_metadata_source_documents(datetime.now(tz=UTC))
+    chunks = chunk_frame(
+        documents,
+        active_chunkers(COURSE_METADATA_DOC_KIND),
+        COURSE_METADATA_RELATION,
+    )
+    return Output(
+        chunks,
+        metadata={
+            "row_count": MetadataValue.int(chunks.height),
+            "document_count": MetadataValue.int(len(documents)),
+        },
+    )
 
 
 class EmbeddingVectorsConfig(Config):
@@ -790,6 +992,48 @@ def topic_embedding_vectors(
         ),
         stored=stored,
         learn_fetch=learn_vectors.fetch(LEARN_TOPICS_COLLECTION, text_field="name"),
+    )
+    yield Output(rows, metadata=metadata)
+    _fail_on_request_failures(failures)
+
+
+@asset(
+    key=COURSE_METADATA_VECTORS_KEY,
+    deps=[COURSE_METADATA_CHUNKS_KEY],
+    group_name=GROUP_NAME,
+    metadata=_TABLE_METADATA,
+    automation_condition=upstream_or_code_changes(),
+    description=(
+        "One row per course-metadata chunk per strategy, keyed (chunk_key, "
+        "strategy_id), with the vector, its vector space and the checksum of the "
+        "text embedded."
+    ),
+)
+def course_metadata_embedding_vectors(
+    context: AssetExecutionContext,
+    config: EmbeddingVectorsConfig,
+    embeddings: EmbeddingsResource,
+    learn_vectors: LearnVectorsResource,
+):
+    """Embed the course-metadata chunks, reusing every stored vector of the space
+    and Learn's vectors of the chunks it embedded with the same text.
+    """
+    chunks = require_table(LAYER, COURSE_METADATA_CHUNKS_KEY.path[-1]).collect()
+    vectors = read_table(LAYER, COURSE_METADATA_VECTORS_KEY.path[-1])
+    stored = vectors.collect() if vectors is not None else None
+    rows, metadata, failures = embed_vectors(
+        context,
+        config,
+        embeddings,
+        doc_kind=COURSE_METADATA_DOC_KIND,
+        chunks=chunks,
+        stored_lookup=partial(
+            known_vectors, stored.lazy() if stored is not None else None
+        ),
+        stored=stored,
+        learn_fetch=learn_vectors.fetch(
+            LEARN_CONTENT_FILES_COLLECTION, text_field="chunk_content"
+        ),
     )
     yield Output(rows, metadata=metadata)
     _fail_on_request_failures(failures)

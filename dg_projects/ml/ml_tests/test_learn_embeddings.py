@@ -41,15 +41,21 @@ from ml.assets.learn_embedding_checks import (
 )
 from ml.assets.learn_embeddings import (
     CONTENT_FILE_CHUNKS_KEY,
+    CONTENT_FILE_PAYLOAD_KEY,
     CONTENT_FILE_TABLE_PROPERTIES,
     CONTENT_FILE_TEXT_KEY,
     CONTENT_FILE_VECTORS_KEY,
+    COURSE_METADATA_CHUNKS_KEY,
+    COURSE_METADATA_VECTORS_KEY,
     EMPTY_TEXT_VERSION,
     TOPIC_CHUNKS_KEY,
     TOPIC_VECTORS_KEY,
     content_file_embedding_chunks,
     content_file_embedding_vectors,
     content_file_text_versions,
+    content_file_versions,
+    course_metadata_embedding_chunks,
+    course_metadata_embedding_vectors,
     embedding_strategies,
     learn_content_file_text,
     topic_embedding_chunks,
@@ -58,6 +64,9 @@ from ml.assets.learn_embeddings import (
 from ml.lib import warehouse
 from ml.lib.learn_embeddings import (
     CONTENT_FILE_SOURCES,
+    COURSE_METADATA_CHILDREN_RELATION,
+    COURSE_METADATA_RELATION,
+    COURSE_METADATA_RUNS_RELATION,
     KNOWN_SCHEMA,
     LEARN_MODEL_ID,
     STRATEGIES_PATH,
@@ -129,6 +138,42 @@ class Warehouse(IOManager):
 
 # When each fake table was last built, in ms; a table not named here reads 0.
 BUILT_AT: dict[str, int] = {}
+PAYLOAD_RELATIONS = {
+    source.payload_runs_relation for source in CONTENT_FILE_SOURCES.values()
+}
+PAYLOAD_IDENTITY_SCHEMA = {
+    "etl_source": pl.String,
+    "run_readable_id": pl.String,
+    "resource_readable_id": pl.String,
+    "platform_code": pl.String,
+}
+
+
+def derived_payload_runs(
+    store: dict[str, pl.DataFrame], table_name: str
+) -> pl.DataFrame:
+    """Return a payload model with a row for every run of the runs models loaded.
+
+    A test that stores the payload model itself reads that instead.
+    """
+    return pl.concat(
+        [
+            pl.DataFrame(schema=PAYLOAD_IDENTITY_SCHEMA),
+            *(
+                source.run_resources(store[source.runs_relation].lazy())
+                .select(
+                    pl.lit(etl_source).alias("etl_source"),
+                    pl.col("run_id").alias("run_readable_id"),
+                    pl.col("readable_id").alias("resource_readable_id"),
+                    "platform_code",
+                )
+                .collect()
+                for etl_source, source in CONTENT_FILE_SOURCES.items()
+                if source.payload_runs_relation == table_name
+                and source.runs_relation in store
+            ),
+        ]
+    )
 
 
 @pytest.fixture
@@ -145,6 +190,8 @@ def tables(monkeypatch) -> dict[str, pl.DataFrame]:
 
     def read(database_name: str, table_name: str) -> pl.LazyFrame:
         assert database_name.startswith("ol_warehouse_production_test_")
+        if table_name not in store and table_name in PAYLOAD_RELATIONS:
+            return derived_payload_runs(store, table_name).lazy()
         if table_name not in store:
             raise NoSuchTableError(table_name)
         return store[table_name].lazy()
@@ -221,7 +268,7 @@ class FakeEmbeddings(EmbeddingsResource):
     def setup_for_execution(self, context) -> None:
         pass
 
-    def embedder(self, strategy: EmbeddingStrategy) -> FakeEmbedder:  # type: ignore[override,unused-ignore]
+    def embedder(self, strategy: EmbeddingStrategy) -> FakeEmbedder:
         return FakeEmbedder(strategy.model, CALLS, FAILING, REJECTED)
 
 
@@ -259,10 +306,24 @@ def content_files(**contents: str | None) -> pl.DataFrame:
                 "file_type": None,
                 "file_extension": ".html",
                 "extraction_status": "extracted" if content else None,
+                # The payload-only columns (ContentFileSource.payload_columns);
+                # content_tags is only OCW's, and the other models ignore it.
+                "edx_module_id": None,
+                "title": key,
+                "description": None,
+                "url": None,
+                "content_type": "file",
+                "content_tags": "[]",
             }
             for key, content in contents.items()
         ],
-        schema_overrides={"content": pl.String, "extraction_status": pl.String},
+        schema_overrides={
+            "content": pl.String,
+            "extraction_status": pl.String,
+            "edx_module_id": pl.String,
+            "description": pl.String,
+            "url": pl.String,
+        },
     )
 
 
@@ -321,6 +382,15 @@ def build_content_files(tables, dagster_instance: DagsterInstance | None = None)
         },
         raise_on_error=False,
     )
+
+
+def text_events(result: Any) -> list[Any]:
+    """Return a sensor result's text-version observations, one per run."""
+    return [
+        event
+        for event in result.asset_events
+        if event.asset_key == CONTENT_FILE_TEXT_KEY
+    ]
 
 
 def learn_point_id(*parts: str) -> str:
@@ -565,6 +635,110 @@ def test_a_source_path_change_moves_the_text_version(tables):
     assert before != after
 
 
+def test_a_run_waits_for_its_payload_row(tables):
+    """A run the payload model has no row for yet is neither observed nor emptied."""
+    load_sources(tables, **{"block-v1:a": "Text."})
+    tables["integrations__learn__content_file_runs"] = pl.DataFrame(
+        schema=PAYLOAD_IDENTITY_SCHEMA
+    )
+
+    assert content_file_text_versions("mitxonline", registered=[RUN]).is_empty()
+
+    tables["integrations__learn__content_file_runs"] = pl.DataFrame(
+        [
+            {
+                "etl_source": "mitxonline",
+                "run_readable_id": RUN,
+                "resource_readable_id": RESOURCE,
+                "platform_code": "mitxonline",
+            }
+        ]
+    )
+    (version,) = content_file_text_versions("mitxonline", registered=[RUN])[
+        "text_version"
+    ]
+    assert version != EMPTY_TEXT_VERSION
+
+
+def test_a_run_waits_for_a_payload_row_naming_its_current_platform(tables):
+    """An xPRO run moved to another platform waits for the payload model to follow.
+
+    Its payload row still names the old platform until the payload model is
+    rebuilt, and a point built from it would pair the new code with the old name.
+    """
+    load_xpro(tables, "emeritus")
+    payload_row = {
+        "etl_source": "xpro",
+        "run_readable_id": XPRO_RUN,
+        "resource_readable_id": XPRO_COURSE,
+        "platform_code": "xpro",
+    }
+    tables["integrations__learn__content_file_runs"] = pl.DataFrame([payload_row])
+
+    assert content_file_text_versions("xpro", registered=[XPRO_RUN]).is_empty()
+
+    tables["integrations__learn__content_file_runs"] = pl.DataFrame(
+        [{**payload_row, "platform_code": "emeritus"}]
+    )
+    assert content_file_text_versions("xpro", registered=[XPRO_RUN]).height == 1
+
+
+def rename_files(tables: dict[str, pl.DataFrame], title: str) -> None:
+    files = tables["integrations__learn__content_files"]
+    tables["integrations__learn__content_files"] = files.with_columns(
+        pl.lit(title).alias("title")
+    )
+
+
+def test_a_file_title_change_moves_only_the_payload_version(tables):
+    """A renamed file is projected again without being chunked again."""
+    load_sources(tables, **{"block-v1:a": "Text."})
+    before = content_file_versions("mitxonline", registered=[RUN])
+    rename_files(tables, "Renamed")
+
+    after = content_file_versions("mitxonline", registered=[RUN])
+
+    assert before.height == after.height == 1
+    assert after["text_version"].equals(before["text_version"])
+    assert not after["payload_version"].equals(before["payload_version"])
+
+
+def test_a_text_edit_moves_only_the_text_version(tables):
+    """Its new checksum is the text version's, so the projection waits for the
+    vectors instead of running on the same tick with the old text.
+    """
+    load_sources(tables, **{"block-v1:a": "Text."})
+    before = content_file_versions("mitxonline", registered=[RUN])
+    load_sources(tables, **{"block-v1:a": "Edited text."})
+
+    after = content_file_versions("mitxonline", registered=[RUN])
+
+    assert not after["text_version"].equals(before["text_version"])
+    assert after["payload_version"].equals(before["payload_version"])
+
+
+def test_a_run_title_change_moves_only_the_payload_version(tables):
+    load_sources(tables, **{"block-v1:a": "Text."})
+    payload_row = {
+        "etl_source": "mitxonline",
+        "run_readable_id": RUN,
+        "resource_readable_id": RESOURCE,
+        "platform_code": "mitxonline",
+        "run_title": "Calculus 1A",
+        "course_numbers": ["18.01"],
+    }
+    tables["integrations__learn__content_file_runs"] = pl.DataFrame([payload_row])
+    before = content_file_versions("mitxonline", registered=[RUN])
+    tables["integrations__learn__content_file_runs"] = pl.DataFrame(
+        [{**payload_row, "run_title": "Calculus 1B"}]
+    )
+
+    after = content_file_versions("mitxonline", registered=[RUN])
+
+    assert after["text_version"].equals(before["text_version"])
+    assert not after["payload_version"].equals(before["payload_version"])
+
+
 def test_topic_point_id_is_the_topic_uuid(tables):
     tables[TOPICS_RELATION] = pl.DataFrame(
         [
@@ -598,6 +772,97 @@ def test_topic_point_id_is_the_topic_uuid(tables):
     assert build().success
     assert CALLS == []
     assert tables[TOPIC_VECTORS_KEY.path[-1]].equals(vectors)
+
+
+def course_metadata_tables(tables) -> None:
+    tables[COURSE_METADATA_RELATION] = pl.DataFrame(
+        [
+            {
+                "platform_code": "mitxonline",
+                "readable_id": "course-v1:MITxT+18.01x",
+                "resource_type": "course",
+                "title": "Calculus",
+                "description": "<p>Limits and <b>derivatives</b>.</p>",
+                "description_rule": "strip_tags",
+                "full_description": None,
+                "has_catalog_page": False,
+                "page_about": None,
+                "page_what_you_learn": None,
+                "page_prerequisites": None,
+                "page_faqs": None,
+                "learn_path": "/courses/course-v1:MITxT+18.01x",
+                "url": None,
+                "professional": False,
+                "certification": False,
+                "certification_type": "none",
+                "availability": "anytime",
+                "delivery": ["online"],
+                "location": "",
+                "departments": ["Mathematics (School of Science)"],
+                "topics": ["Mathematics", "Calculus"],
+                "duration": None,
+                "platform_name": "MITx Online",
+                "offered_by_code": "mitx",
+                "offered_by_name": "MITx",
+                "offered_by_display_facet": True,
+                "offered_by_channel_type": "unit",
+                "offered_by_channel_name": "mitx",
+                "offered_by_channel_is_published": True,
+            }
+        ]
+    )
+    tables[COURSE_METADATA_RUNS_RELATION] = pl.DataFrame(
+        schema={
+            "platform_code": pl.String,
+            "readable_id": pl.String,
+            "resource_type": pl.String,
+            "run_id": pl.String,
+        }
+    )
+    tables[COURSE_METADATA_CHILDREN_RELATION] = pl.DataFrame(
+        schema={
+            "platform_code": pl.String,
+            "readable_id": pl.String,
+            "child_readable_id": pl.String,
+            "child_resource_type": pl.String,
+            "relation_type": pl.String,
+            "position": pl.Int64,
+        }
+    )
+
+
+def test_course_metadata_chunks_have_learns_point_ids(tables, monkeypatch):
+    monkeypatch.setenv("LEARN_APP_BASE_URL", "https://learn.mit.edu")
+    course_metadata_tables(tables)
+
+    def build():
+        return materialize(
+            [course_metadata_embedding_chunks, course_metadata_embedding_vectors],
+            resources={
+                "io_manager": Warehouse(tables),
+                "embeddings": fake_embeddings(),
+                "learn_vectors": LearnVectorsResource(),
+            },
+        )
+
+    assert build().success
+    chunk = tables[COURSE_METADATA_CHUNKS_KEY.path[-1]].row(0, named=True)
+    assert chunk["doc_key"] == "mitxonline.course-v1:MITxT+18.01x.course_metadata"
+    assert chunk["point_id"] == str(
+        uuid.uuid5(
+            uuid.NAMESPACE_DNS,
+            "mitxonline.course-v1:MITxT+18.01x.course_information.0",
+        )
+    )
+    assert chunk["chunk_text"].startswith("# Information about this course:\n\n")
+    assert "Limits and derivatives." in chunk["chunk_text"]
+    vectors = tables[COURSE_METADATA_VECTORS_KEY.path[-1]]
+    assert vectors["strategy_id"].to_list() == ["learn_v1_course_metadata"]
+    assert [[chunk["chunk_text"]]] == CALLS
+
+    CALLS.clear()
+    assert build().success
+    assert CALLS == []
 
 
 # ----------------------------------------------------------------------- vectors
@@ -1041,9 +1306,47 @@ def test_sensor_registers_runs_then_observes_them(tables):
     second: Any = learn_content_file_text_sensor(
         build_sensor_context(instance=dagster_instance, cursor=first.cursor)
     )
-    (observation,) = second.asset_events
-    assert observation.asset_key == CONTENT_FILE_TEXT_KEY
-    assert observation.partition == PARTITION
+    text, payload = second.asset_events
+    assert text.asset_key == CONTENT_FILE_TEXT_KEY
+    assert payload.asset_key == CONTENT_FILE_PAYLOAD_KEY
+    assert text.partition == payload.partition == PARTITION
+
+
+def test_the_sensor_reports_a_payload_only_change(tables):
+    """A renamed file moves the payload version the projection follows, not the
+    text version the chunks follow.
+    """
+    load_sources(tables, **{"block-v1:a": "Text."})
+    load_empty_xpro_and_ocw(tables)
+    dagster_instance = instance()
+    first: Any = learn_content_file_text_sensor(
+        build_sensor_context(instance=dagster_instance)
+    )
+    unchanged: Any = learn_content_file_text_sensor(
+        build_sensor_context(instance=dagster_instance, cursor=first.cursor)
+    )
+    rename_files(tables, "Renamed")
+
+    second: Any = learn_content_file_text_sensor(
+        build_sensor_context(instance=dagster_instance, cursor=first.cursor)
+    )
+
+    def versions(result: Any) -> dict[AssetKey, str]:
+        return {
+            event.asset_key: event.tags[DATA_VERSION_TAG]
+            for event in result.asset_events
+        }
+
+    assert unchanged.asset_events == []
+    assert second.cursor != first.cursor
+    assert (
+        versions(second)[CONTENT_FILE_TEXT_KEY]
+        == (versions(first)[CONTENT_FILE_TEXT_KEY])
+    )
+    assert (
+        versions(second)[CONTENT_FILE_PAYLOAD_KEY]
+        != (versions(first)[CONTENT_FILE_PAYLOAD_KEY])
+    )
 
 
 def test_sensor_skips_a_source_whose_models_are_not_built(tables):
@@ -1076,7 +1379,7 @@ def test_sensor_skips_a_source_with_only_some_models_built(tables):
 
     # Only OCW is observed: the registered MITx Online run gets no observation,
     # so its last version stands and it isn't emptied.
-    (observation,) = result.asset_events
+    (observation,) = text_events(result)
     assert observation.partition == MultiPartitionKey(
         {"etl_source": "ocw", "run": ocw_run}
     )
@@ -1155,7 +1458,7 @@ def test_a_run_that_loses_its_last_file_is_emptied(tables):
     )
 
     # other-run is in the runs model too, but was never registered.
-    (observation,) = result.asset_events
+    (observation,) = text_events(result)
     assert observation.partition == PARTITION
     assert observation.tags[DATA_VERSION_TAG] == EMPTY_TEXT_VERSION
     assert content_file_text_versions("mitxonline", RUN, registered=[RUN])[
@@ -1217,7 +1520,7 @@ def test_a_run_is_not_emptied_before_the_waiting_runs_are_rebuilt(tables):
     result = learn_content_file_text_sensor(
         build_sensor_context(instance=dagster_instance)
     )
-    (observation,) = result.asset_events
+    (observation,) = text_events(result)
     assert observation.tags[DATA_VERSION_TAG] == EMPTY_TEXT_VERSION
 
 
@@ -2358,6 +2661,7 @@ def test_strategy_table_has_a_row_per_strategy(tables):
     assert result.success
     assert sorted(tables["embedding_strategies"]["strategy_id"]) == [
         "learn_v1_content_files",
+        "learn_v1_course_metadata",
         "learn_v1_topics",
     ]
 

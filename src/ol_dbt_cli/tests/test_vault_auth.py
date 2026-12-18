@@ -51,7 +51,7 @@ def vault(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[Any]]:
     monkeypatch.setattr(_vault_auth, "_db_leases", [])
     monkeypatch.setattr(_vault_auth, "_aws_tokens", {})
     monkeypatch.setattr(_vault_auth.atexit, "register", lambda func: calls["atexit"].append(func))
-    monkeypatch.setattr(_vault_auth, "_exit_on_sigterm", lambda: calls["atexit"].append("sigterm"))
+    monkeypatch.setattr(_vault_auth, "exit_on_sigterm", lambda: calls["atexit"].append("sigterm"))
     return calls
 
 
@@ -109,7 +109,7 @@ def test_sigterm_exits_through_the_atexit_revoke(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(_vault_auth.signal, "getsignal", lambda _: _vault_auth.signal.SIG_DFL)
     monkeypatch.setattr(_vault_auth.signal, "signal", lambda signum, handler: installed.update({signum: handler}))
 
-    _vault_auth._exit_on_sigterm()
+    _vault_auth.exit_on_sigterm()
 
     with pytest.raises(SystemExit) as exit_info:
         installed[_vault_auth.signal.SIGTERM](_vault_auth.signal.SIGTERM, None)
@@ -117,7 +117,7 @@ def test_sigterm_exits_through_the_atexit_revoke(monkeypatch: pytest.MonkeyPatch
 
     installed.clear()
     monkeypatch.setattr(_vault_auth.signal, "getsignal", lambda _: print)
-    _vault_auth._exit_on_sigterm()
+    _vault_auth.exit_on_sigterm()
     assert installed == {}
 
 

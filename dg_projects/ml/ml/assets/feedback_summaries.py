@@ -234,9 +234,10 @@ def feedback_summaries(
         # Every chunk before the stop is already upserted into the table, with
         # the failures recorded_failures returns, so a run whose only new
         # conversations failed that way fails once and the next run does not
-        # submit them again. Rows that were all rejected (400/413/422) with no
-        # other outcome are request_rejections and are not recorded, so a lone
-        # rejected conversation fails every run until another succeeds with it.
+        # submit them again. When every row was rejected (400/413/422), or a run of
+        # rejections opened the circuit, the probe conversation decides: if the
+        # model accepts it, the rejections are the rows' own and are recorded; if
+        # it rejects it too, the request is at fault and they retry next run.
         recorded = len(recorded_failures(exc.report))
         msg = (
             f"feedback_summaries stopped with model {config.model!r}: {exc}. "

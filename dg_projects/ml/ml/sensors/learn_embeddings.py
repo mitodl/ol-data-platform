@@ -1,4 +1,8 @@
-"""Register content-file run partitions and report each run's text version."""
+"""Register content-file run partitions and report each run's versions.
+
+Each run is observed twice: its text version, which the chunks follow, and its
+payload version, which only the Qdrant projection follows.
+"""
 
 import polars as pl
 from dagster import (
@@ -13,9 +17,10 @@ from dagster import (
 # Not exported from the top-level dagster namespace; see openedx/sensors/openedx.py.
 from dagster._core.definitions.data_version import DATA_VERSION_TAG
 from ml.assets.learn_embeddings import (
+    CONTENT_FILE_PAYLOAD_KEY,
     CONTENT_FILE_RUNS,
     CONTENT_FILE_TEXT_KEY,
-    content_file_text_versions,
+    content_file_versions,
     unbuilt_models,
 )
 from ml.lib.learn_embeddings import CONTENT_FILE_SOURCES
@@ -32,11 +37,13 @@ from ol_orchestrate.lib.embeddings.documents import md5_hex
         "content files and a known resource, and reports a digest of "
         "each run's files as learn_embeddings/learn_content_file_text's data version. "
         "learn_embeddings_automation_sensor then chunks and embeds the runs "
-        "whose version moved."
+        "whose version moved. A digest of each run's payload-only fields goes to "
+        "learn_embeddings/learn_content_file_payload, which only the Qdrant "
+        "projection follows."
     ),
 )
 def learn_content_file_text_sensor(context: SensorEvaluationContext):
-    """Report every run's text version, once per change.
+    """Report every run's text and payload versions, once per change.
 
     The cursor is a digest of every run's version, so a tick where none changed
     and no run is new reports nothing. Observations go out only for
@@ -70,7 +77,7 @@ def learn_content_file_text_sensor(context: SensorEvaluationContext):
     if not built:
         return SensorResult()
     versions = pl.concat(
-        [content_file_text_versions(source, registered=registered) for source in built]
+        [content_file_versions(source, registered=registered) for source in built]
     )
     digest = md5_hex("\n".join("|".join(row) for row in versions.iter_rows()))
     # A run id is one dimension of a multi-partition key, whose separator is |.
@@ -92,18 +99,22 @@ def learn_content_file_text_sensor(context: SensorEvaluationContext):
         )
     observations = [
         AssetObservation(
-            asset_key=CONTENT_FILE_TEXT_KEY,
+            asset_key=asset_key,
             partition=MultiPartitionKey(
                 {"etl_source": row["etl_source"], "run": row["run_readable_id"]}
             ),
-            tags={DATA_VERSION_TAG: row["text_version"]},
+            tags={DATA_VERSION_TAG: row[version]},
         )
         for row in valid.iter_rows(named=True)
         if row["run_readable_id"] in registered
+        for asset_key, version in (
+            (CONTENT_FILE_TEXT_KEY, "text_version"),
+            (CONTENT_FILE_PAYLOAD_KEY, "payload_version"),
+        )
     ]
     context.log.info(
         "Observed %d course runs, registered %d new ones",
-        len(observations),
+        len(observations) // 2,
         len(new_runs),
     )
     return SensorResult(

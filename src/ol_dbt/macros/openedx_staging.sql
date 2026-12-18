@@ -47,24 +47,33 @@ select * from cleaned
       MITx Residential keeps history from before the extended table in
       courseware_studentmodulehistory. Both tables belong to the same unit, so
       deduplication orders on raw_table's metadata column.
+
+  The studentmodulehistory_reprocess_* vars rebuild the model from raw in id
+  ranges (studentmodulehistory_reprocess_range).
 #}
 {% macro stg_openedx_courseware_studentmodulehistoryextended(raw_table, backfill_raw_table=none) %}
+{%- set reprocess_range = studentmodulehistory_reprocess_range() -%}
 with source as (
     select * from
     {{
       source('ol_warehouse_raw_data', raw_table)
     }}
 
-    {% if is_incremental() %}
+    {% if reprocess_range is not none %}
+        where {{ reprocess_range }}
+    {% elif is_incremental() %}
         where created >= (select max(this.studentmodule_created_on) from {{ this }} as this)
     {% endif %}
 
-    {% if backfill_raw_table and not is_incremental() %}
+    {% if backfill_raw_table and (reprocess_range is not none or not is_incremental()) %}
         union all
         select * from
         {{
           source('ol_warehouse_raw_data', backfill_raw_table)
         }}
+        {% if reprocess_range is not none %}
+            where {{ reprocess_range }}
+        {% endif %}
     {% endif %}
 )
 
@@ -83,6 +92,73 @@ with source as (
 )
 
 select * from cleaned
+{% endmacro %}
+
+
+{% macro studentmodulehistory_reprocess_range() %}
+    {#-
+        The raw rows a studentmodulehistoryextended build reads when the
+        studentmodulehistory_reprocess_from_id / _before_id vars are set, as a
+        predicate on the raw `id`, or none when neither is set.
+
+        `id` is the model's unique_key and the column it deduplicates on, so an id
+        range holds every copy of the keys it reads, from both raw tables, and
+        builds over disjoint ranges are independent: each one's delete+insert
+        touches only its own keys, so a failed range after the first can be built
+        again on its own. A range reads the backfill table too (MITx Residential's
+        courseware_studentmodulehistory), which an incremental build otherwise
+        skips. The first range is a --full-refresh with an upper bound only, so
+        rerunning it drops the later ones:
+
+            --full-refresh --vars '{studentmodulehistory_reprocess_before_id: 100000000}'
+            --vars '{studentmodulehistory_reprocess_from_id: 100000000, studentmodulehistory_reprocess_before_id: 200000000}'
+            ...
+            --vars '{studentmodulehistory_reprocess_from_id: 900000000}'
+
+        then a build with no vars, which returns to the model's watermark on
+        `created`. The loader appends these tables on an `id` cursor
+        (ingestion/inventory/units/*__mysql.yml), so the last range (lower bound
+        only) reads every row loaded up to then, and each sync's files cover a
+        narrow id range that the bounds can skip.
+    -#}
+    {%- set after = var('studentmodulehistory_reprocess_from_id', none) -%}
+    {%- set before = var('studentmodulehistory_reprocess_before_id', none) -%}
+    {%- if after is none and before is none -%}
+        {%- do return(none) -%}
+    {%- endif -%}
+    {%- for name, value in [
+        ('studentmodulehistory_reprocess_from_id', after), ('studentmodulehistory_reprocess_before_id', before)
+    ] -%}
+        {%- if value is not none and not modules.re.fullmatch('[0-9]+', value | string) -%}
+            {{ exceptions.raise_compiler_error(name ~ " must be a non-negative integer id, got: " ~ value) }}
+        {%- endif -%}
+    {%- endfor -%}
+    {%- if after is not none and before is not none and (after | int) >= (before | int) -%}
+        {{ exceptions.raise_compiler_error(
+            "studentmodulehistory_reprocess_from_id (" ~ after ~ ") must be below "
+            ~ "studentmodulehistory_reprocess_before_id (" ~ before ~ ")."
+        ) }}
+    {%- endif -%}
+    {%- if execute and after is not none and not is_incremental() -%}
+        {{ exceptions.raise_compiler_error(
+            "studentmodulehistory_reprocess_from_id requires an existing table. "
+            ~ "Build the first range with studentmodulehistory_reprocess_before_id alone."
+        ) }}
+    {%- endif -%}
+    {%- if execute and after is none and is_incremental() -%}
+        {{ exceptions.raise_compiler_error(
+            "studentmodulehistory_reprocess_before_id on an existing table needs "
+            ~ "studentmodulehistory_reprocess_from_id. Use it alone only with --full-refresh, for the first range."
+        ) }}
+    {%- endif -%}
+    {%- set conditions = [] -%}
+    {%- if after is not none -%}
+        {%- do conditions.append('id >= ' ~ (after | int)) -%}
+    {%- endif -%}
+    {%- if before is not none -%}
+        {%- do conditions.append('id < ' ~ (before | int)) -%}
+    {%- endif -%}
+    {%- do return(conditions | join(' and ')) -%}
 {% endmacro %}
 
 

@@ -2,8 +2,9 @@
 
 import json
 import sys
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Required, TypedDict, cast
 
 import requests
 import yaml
@@ -31,7 +32,26 @@ RLS_BYPASSING_ACCESS = GLOBAL_ACCESS_PERMISSIONS | {
 RLS_BYPASSING_PERMISSIONS = RLS_BYPASSING_ACCESS | {"can_execute_sql_query"}
 
 
-def load_governance_roles(governance_json_path: Path) -> list[dict[str, object]]:
+class GovernanceRole(TypedDict, total=False):
+    """A role definition from ol_governance_roles.json."""
+
+    name: Required[str]
+    permissions: list[dict[str, dict[str, str]]]
+    allowed_schemas: list[str]
+    allowed_datasets: list[str]
+    allowed_databases: list[str]
+    require_rls: bool
+    rls_exempt_datasets: list[str]
+
+
+class SupersetRole(TypedDict):
+    """A role from the Superset API."""
+
+    id: int
+    name: str
+
+
+def load_governance_roles(governance_json_path: Path) -> list[GovernanceRole]:
     """
     Load role definitions from the ol_governance_roles.json file.
 
@@ -95,7 +115,7 @@ def check_role_shape(role: object) -> None:
         raise ValueError(msg)
 
 
-def check_require_rls_definition(role: dict[str, object]) -> None:
+def check_require_rls_definition(role: Mapping[str, object]) -> None:
     """
     Refuse a ``require_rls`` role any grant that reaches rows around RLS.
 
@@ -305,7 +325,7 @@ def get_superset_datasets(
     return datasets
 
 
-def get_all_roles(session: requests.Session, base_url: str) -> list[dict[str, object]]:
+def get_all_roles(session: requests.Session, base_url: str) -> list[SupersetRole]:
     """
     Fetch all roles from Superset, returning list of {id, name}.
 
@@ -316,7 +336,7 @@ def get_all_roles(session: requests.Session, base_url: str) -> list[dict[str, ob
     Returns:
         List of role dicts with 'id' and 'name'
     """
-    roles: list[dict[str, object]] = []
+    roles: list[SupersetRole] = []
     page = 0
     page_size = 100
 
@@ -488,9 +508,9 @@ def get_permission_views(
     return permissions
 
 
-def compute_schema_to_datasets(
-    api_datasets: list[dict[str, object]],
-) -> dict[str, list[dict[str, object]]]:
+def compute_schema_to_datasets[D: Mapping[str, object]](
+    api_datasets: Sequence[D],
+) -> dict[str, list[D]]:
     """
     Group API datasets by schema name.
 
@@ -500,7 +520,7 @@ def compute_schema_to_datasets(
     Returns:
         Dict mapping schema name -> list of dataset dicts
     """
-    schema_map: dict[str, list[dict[str, object]]] = {}
+    schema_map: dict[str, list[D]] = {}
     for ds in api_datasets:
         schema = str(ds.get("schema") or "")
         schema_map.setdefault(schema, []).append(ds)
@@ -569,7 +589,7 @@ def parse_allowed_databases(allowed_databases: list[str]) -> set[str]:
     return set(allowed_databases)
 
 
-def database_access_view_menu(database: dict[str, object]) -> str:
+def database_access_view_menu(database: Mapping[str, object]) -> str:
     """
     Return the view menu name Superset gives a database's ``database_access``.
 
@@ -585,7 +605,7 @@ def database_access_view_menu(database: dict[str, object]) -> str:
 
 
 def unmatched_allowed_databases(
-    allowed_databases: list[str], api_databases: list[dict[str, object]]
+    allowed_databases: list[str], api_databases: Sequence[Mapping[str, object]]
 ) -> list[str]:
     """
     Return the ``allowed_databases`` entries that name no database.
@@ -602,8 +622,8 @@ def unmatched_allowed_databases(
 
 
 def access_permission_changes(
-    gov_role: dict[str, object],
-    api_databases: list[dict[str, object]],
+    gov_role: Mapping[str, object],
+    api_databases: Sequence[Mapping[str, object]],
     held: set[PermissionView],
 ) -> tuple[set[PermissionView], set[PermissionView]]:
     """
@@ -656,7 +676,7 @@ def access_permission_changes(
 
 def unmatched_allowed_datasets(
     allowed_datasets: list[str],
-    datasets: list[dict[str, object]],
+    datasets: Sequence[Mapping[str, object]],
 ) -> list[str]:
     """
     Return the ``allowed_datasets`` entries that match none of ``datasets``.
@@ -676,11 +696,11 @@ def unmatched_allowed_datasets(
     )
 
 
-def allowed_role_datasets(
+def allowed_role_datasets[D: Mapping[str, object]](
     allowed_schemas: list[str],
-    datasets: list[dict[str, object]],
+    datasets: Sequence[D],
     allowed_datasets: list[str],
-) -> list[dict[str, object]]:
+) -> list[D]:
     """
     Return the datasets a role may read: its whole schemas and its single tables.
 
@@ -703,7 +723,7 @@ def allowed_role_datasets(
     ]
 
 
-def role_dataset_access_is_managed(role: dict[str, object]) -> bool:
+def role_dataset_access_is_managed(role: Mapping[str, object]) -> bool:
     """
     Say whether ``roles sync`` reconciles a role's dataset permissions.
 
@@ -727,8 +747,8 @@ def role_dataset_access_is_managed(role: dict[str, object]) -> bool:
 
 
 def uncovered_dataset_schemas(
-    governance_roles: list[dict[str, object]],
-    datasets: list[dict[str, object]],
+    governance_roles: Sequence[Mapping[str, object]],
+    datasets: Sequence[Mapping[str, object]],
 ) -> dict[str, int]:
     """
     Count, per schema, the datasets no governance role may read.
@@ -763,7 +783,7 @@ def uncovered_dataset_schemas(
 
 def compute_desired_dataset_ids(
     allowed_schemas: list[str],
-    api_datasets: list[dict[str, object]],
+    api_datasets: Sequence[Mapping[str, object]],
     allowed_datasets: list[str],
 ) -> set[int]:
     """

@@ -630,9 +630,18 @@ def _check_history(unit: Unit, report: ValidationReport) -> None:
                 "Nothing reads these settings for a table without a snapshot.",
             )
             continue
+        if "max_delete_fraction" in settings and settings.get("absence", history_absence(unit)) == "aged_out":
+            report.add(
+                CHECK,
+                Severity.ERROR,
+                unit.key,
+                f"{raw_table} sets history.max_delete_fraction but its absence is aged_out",
+                "An aged_out snapshot records no deletes, so no guard reads the limit.",
+            )
         key_columns = {path[0].lower() for path in keys if path}
         excluded = {column.lower() for column in settings.get("exclude_columns", [])}
         ignored = {column.lower() for column in settings.get("ignore_columns", [])}
+        arrays = {column.lower() for column in settings.get("varchar_array_columns", [])}
         if clash := sorted((excluded | ignored) & key_columns):
             report.add(CHECK, Severity.ERROR, unit.key, f"{raw_table} excludes or ignores its key column(s) {clash}")
         if overlap := sorted(excluded & ignored):
@@ -642,6 +651,14 @@ def _check_history(unit: Unit, report: ValidationReport) -> None:
                 unit.key,
                 f"{raw_table} both excludes and ignores {overlap}",
                 "An excluded column is not stored, so there is nothing to ignore.",
+            )
+        if unusable := sorted(arrays & (excluded | key_columns)):
+            report.add(
+                CHECK,
+                Severity.ERROR,
+                unit.key,
+                f"{raw_table} names {unusable} in varchar_array_columns, but they are excluded or key columns",
+                "An excluded column is not stored, and a snapshot cannot key on an array.",
             )
 
 

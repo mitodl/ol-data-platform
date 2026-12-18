@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import email.message
 import io
 import json
 import re
@@ -992,7 +993,7 @@ def test_a_failed_patch_after_a_put_is_repaired_by_the_next_sync(server: FakeOpe
             raise OpenMetadataError(f"{method} {path} -> 503: unavailable", 503)
         return request(method, path, *args, **kwargs)
 
-    server.request = failing_patch  # type: ignore[method-assign]
+    server.request = failing_patch
     assert _sync(metrics_dir, names=("certified_learners",)) is True
     del server.request
     metric = server.metrics["certified_learners"]
@@ -1353,9 +1354,6 @@ class _Response(io.BytesIO):
     def __enter__(self) -> _Response:
         return self
 
-    def __exit__(self, *args: object) -> None:
-        self.close()
-
 
 def test_client_sends_json_patch_maps_404_to_none_and_reads_an_empty_body(monkeypatch: pytest.MonkeyPatch) -> None:
     sent: list[Any] = []
@@ -1363,9 +1361,9 @@ def test_client_sends_json_patch_maps_404_to_none_and_reads_an_empty_body(monkey
     def fake_open(req: Any, timeout: int) -> _Response:
         sent.append(req)
         if req.full_url.endswith("/missing"):
-            raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, io.BytesIO(b"{}"))  # type: ignore[arg-type]
+            raise urllib.error.HTTPError(req.full_url, 404, "Not Found", email.message.Message(), io.BytesIO(b"{}"))
         if req.full_url.endswith("/broken"):
-            raise urllib.error.HTTPError(req.full_url, 500, "Error", {}, io.BytesIO(b"boom"))  # type: ignore[arg-type]
+            raise urllib.error.HTTPError(req.full_url, 500, "Error", email.message.Message(), io.BytesIO(b"boom"))
         if req.full_url.endswith("/lineage"):
             return _Response(b"")
         return _Response(b'{"ok": true}')

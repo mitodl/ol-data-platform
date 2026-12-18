@@ -7,16 +7,23 @@ models:
     tags: [qa_scheduled]
     meta:
       qa_branches:
+      - mitlearn/app_postgres
+      - mitpe/api
+      - mitpe/web
       - mitxonline/app_postgres
       - ocw/app_postgres
       - ocw/s3
+      - oll/api
+      - oll/google_sheets
+      - see/api
+      - see/web
       - xpro/app_postgres
   description: >
     One markdown page per MIT Learn course or program, built from the platform's
-    copy of what the resource's public page renders, to replace the pages Learn
+    copy of what the resource's public page shows, to replace the pages Learn
     scrapes (marketing_page_for_resources: a run-less ContentFile with file_type
     marketing_page, extension .md and the URL as key, embedded split on its
-    headings). Unions one model per source; OCW, MITx Online and xPRO so far.
+    headings). Unions one model per source.
   tests:
   - dbt_expectations.expect_compound_columns_to_be_unique:
       arguments:
@@ -100,6 +107,49 @@ models:
     them: subhead, overview, what you will learn, who should enroll, how you will
     learn, learner testimonials, faculty, a program's courses, and the duration,
     time commitment, format and CEUs.
+  columns: *marketing_page_columns
+
+- name: integrations__learn__mitpe_marketing_pages
+  config:
+    tags: [qa_scheduled]
+    meta:
+      qa_branches:
+      - mitpe/api
+      - mitpe/web
+  description: >
+    One markdown page per MIT Professional Education course and program, from the
+    sections of its page on professional.mit.edu (body, tabs and testimonials, in
+    the course's language) and the duration, location and instructors in the courses
+    feed. The feed's description stands in for a page that could not be loaded.
+  columns: *marketing_page_columns
+
+- name: integrations__learn__see_marketing_pages
+  config:
+    tags: [qa_scheduled]
+    meta:
+      qa_branches:
+      - mitlearn/app_postgres
+      - see/api
+      - see/web
+  description: >
+    One markdown page per Sloan Executive Education course, from the overview,
+    schedule, audience and faculty tabs of its page on executive.mit.edu. The
+    API's description stands in for a page on a partner's site or one that could
+    not be loaded.
+  columns: *marketing_page_columns
+
+- name: integrations__learn__oll_marketing_pages
+  config:
+    tags: [qa_scheduled]
+    meta:
+      qa_branches:
+      - oll/api
+      - oll/google_sheets
+  description: >
+    One markdown page per published Open Learning Library course, from the overview
+    in OLL's Open edX courses API and the OLL sheet's level,
+    duration, effort and instructors. The sheet's description stands in for an empty
+    overview.
   columns: *marketing_page_columns
 
 unit_tests:
@@ -608,3 +658,218 @@ unit_tests:
 
         ## Format
         - CEUs: 10
+
+- name: test_integrations__learn__mitpe_marketing_pages_renders_courses_and_programs
+  description: >
+    The page is the body, then each tab under its own heading, then the
+    testimonials under one heading; the brochure tab, in any language, and the
+    charts are left out; a page is found by the feed's relative URL; a resource with
+    no page has the feed's description. Headings, list items and non-breaking spaces
+    with no text leave nothing behind.
+  model: integrations__learn__mitpe_marketing_pages
+  given:
+  - input: ref('integrations__learn__mitpe_courses')
+    format: sql
+    rows: |
+      select
+          'c1' as readable_id
+          , 'Nuclear Plant Safety' as title
+          , '{{ var("mitpe_url") }}/course-catalog/nuclear-plant-safety' as url
+          , '<p>Not shown.</p>' as description
+          , '5 Days' as duration
+          , 'On Campus &amp; Live Online' as location
+          , ['Ana Diaz', 'Bo Li'] as instructors
+          , 'course' as resource_type
+  - input: ref('integrations__learn__mitpe_programs')
+    format: sql
+    rows: |
+      select
+          'p1' as readable_id
+          , 'Design Program' as title
+          , '{{ var("mitpe_url") }}/course-catalog/design' as url
+          , '<p>Design &amp; build.</p>' as description
+          , '' as duration
+          , '' as location
+          , cast([] as varchar[]) as instructors
+          , 'program' as resource_type
+  - input: ref('stg__mitpe__web__course_pages')
+    rows:
+    - course_url: /course-catalog/nuclear-plant-safety
+      coursepage_sections: >-
+        [{"name": "body", "heading": null, "html": "<p>Learn safety.</p><p>\u00a0</p>"},
+        {"name": "tab", "heading": "Resumen", "html": "<h3>\n  Topics</h3><h4></h4><ul><li>Risk<h4></h4></li><li>\u00a0</li><li><h4></h4>Codes</li></ul>"},
+        {"name": "tab", "heading": "", "html": "<h3><!-- a -> b --></h3><style>p {}</style><p>Untitled<!--
+        c -->tab.</p><script>a = '</scr' + 'ipt><!--'</script ><p>After it.</p><!--
+        d -->"},
+        {"name": "tab", "heading": "FOLLETO", "html": "<p>Descargue</p>"},
+        {"name": "tab", "heading": "Scholarships", "html": "<h4>&nbsp;</h4><div><p></p></div>"},
+        {"name": "testimonial-slider", "heading": null, "html": "<div>\n<h3>Testimonials</h3>\n<div>Great.</div><div>An
+        engineer</div></div>"},
+        {"name": "chart-grid", "heading": null, "html": "<p>50|50</p>"}]
+  expect:
+    rows:
+    - etl_source: mitpe
+      platform_code: mitpe
+      resource_type: course
+      readable_id: c1
+      content: |-
+        # Nuclear Plant Safety
+        Learn safety.
+
+        ## Resumen
+        ### Topics
+
+        - Risk
+        - Codes
+        Untitled tab.
+        After it.
+
+        ## What learners are saying
+        Great.
+        An engineer
+
+        ## Format
+        - Duration: 5 Days
+        - Location: On Campus & Live Online
+
+        ## Instructors
+        - Ana Diaz
+        - Bo Li
+    - etl_source: mitpe
+      platform_code: mitpe
+      resource_type: program
+      readable_id: p1
+      content: |-
+        # Design Program
+        Design & build.
+
+- name: test_integrations__learn__see_marketing_pages_renders_the_course_page
+  description: >
+    The page has the course's own tabs, without the overview's banner, the
+    schedule's dates and tuition, and the shared tabs; a course with no
+    page row has the API's description.
+  model: integrations__learn__see_marketing_pages
+  given:
+  - input: ref('integrations__learn__see_courses')
+    rows:
+    - readable_id: a01
+      title: Agentic AI
+      url: https://executive.mit.edu/course/agentic-ai/a01.html
+      description: Not shown.
+      resource_type: course
+    - readable_id: a02
+      title: Making AI Work
+      url: https://www.getsmarter.com/products/making-ai-work
+      description: Machine intelligence for business.
+      resource_type: course
+  - input: ref('stg__see__web__course_pages')
+    rows:
+    - course_id: a01
+      coursepage_sections: >-
+        [{"name": "overview", "heading": "Course Overview", "html": "<p>Build agents.</p><h2
+        class=\"mb-3\">\n Why choose MIT Sloan?\n</h2><p>Join us.</p>"},
+        {"name": "schedule", "heading": "Learning Path", "html": "<h4>Day 1</h4><p>Agents</p><h3>Course
+        Dates &amp; Enrollment</h3><p>$5,300</p>"},
+        {"name": "who-should-attend", "heading": "Who Should Attend", "html": "<p>Leaders</p>"},
+        {"name": "faculty-and-team", "heading": "Faculty & Team", "html": "<h3>\n<h4>Ana
+        Diaz</h4>\n</h3><p>Lecturer</p>"},
+        {"name": "how-to-enroll", "heading": "How to Enroll", "html": "<p>Pay</p>"},
+        {"name": "reviews", "heading": "Reviews", "html": ""}]
+  expect:
+    rows:
+    - etl_source: see
+      platform_code: see
+      readable_id: a01
+      content: |-
+        # Agentic AI
+
+        ## Course Overview
+        Build agents.
+
+        ## Learning Path
+        ### Day 1
+        Agents
+
+        ## Who Should Attend
+        Leaders
+
+        ## Faculty & Team
+        ### Ana Diaz
+
+        Lecturer
+    - etl_source: see
+      platform_code: see
+      readable_id: a02
+      content: |-
+        # Making AI Work
+        Machine intelligence for business.
+
+- name: test_integrations__learn__oll_marketing_pages_renders_the_about_page
+  description: >
+    The overview is found by the course key in the URL, which the sheet's run id can
+    lack the term of, and loses its "Access on edX" banner; a course with an empty
+    overview has the sheet's description; an unpublished course gets no page.
+  model: integrations__learn__oll_marketing_pages
+  given:
+  - input: ref('integrations__learn__oll_courses')
+    format: sql
+    rows: |
+      select
+          'MITx+21A.819.1x' as readable_id
+          , 'MITx+21A.819.1x' as run_id
+          , 'Qualitative Research' as title
+          , 'https://openlearninglibrary.mit.edu/courses/course-v1:MITx+21A.819.1x+2T2019/about' as url
+          , 'Not shown.' as description
+          , true as published
+          , 'high_school' as level
+          , '4 weeks' as duration
+          , '3 hours/week' as time_commitment
+          , ['Ana Diaz'] as instructors
+          , 'course' as resource_type
+      union all
+      select
+          'MITx+15.071x', 'MITx+15.071x+1T2019', 'The Analytics Edge'
+          , 'https://openlearninglibrary.mit.edu/courses/course-v1:MITx+15.071x+1T2019/about'
+          , 'Use data.', true, null, null, null, null, 'course'
+      union all
+      select
+          'MITx+OLD', 'MITx+OLD+1T2019', 'Retired'
+          , 'https://openlearninglibrary.mit.edu/courses/course-v1:MITx+OLD+1T2019/about'
+          , 'Gone.', false, null, null, null, null, 'course'
+  - input: ref('stg__oll__api__courses')
+    rows:
+    - courserun_key: course-v1:MITx+21A.819.1x+2T2019
+      course_overview_html: "<!--googleoff: index--><section class=\"access-on-edx\"\
+        >\n<a href=\"https://www.edx.org\">Access on edX</a>\n<p>Archived on edX.</p>\n\
+        </section><section class=\"about\">\n  <h2>About This Course</h2>\n  <p>Study\
+        \ &amp; interview.</p>\n</section>"
+    - courserun_key: course-v1:MITx+15.071x+1T2019
+      course_overview_html: ''
+  expect:
+    rows:
+    - etl_source: oll
+      platform_code: oll
+      readable_id: MITx+21A.819.1x
+      content: |-
+        # Qualitative Research
+
+        ## About
+        ### About This Course
+
+        Study & interview.
+
+        ## Format
+        - Level: high school
+        - Duration: 4 weeks
+        - Effort: 3 hours/week
+
+        ## Instructors
+        - Ana Diaz
+    - etl_source: oll
+      platform_code: oll
+      readable_id: MITx+15.071x
+      content: |-
+        # The Analytics Edge
+
+        ## About
+        Use data.

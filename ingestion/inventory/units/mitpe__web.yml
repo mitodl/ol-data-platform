@@ -1,0 +1,30 @@
+---
+# Hand-written: this unit has no Airbyte connection, so bin/airbyte-inventory.py
+# cannot produce it. See docs/specs/INGESTION_INVENTORY_SPEC.md §3.
+schema_version: 1
+deployment: mitpe
+layer: web
+scope: scoped
+strategies:
+  qa: ingest
+  local: fixture
+loader: dlt
+table_prefix: raw__mitpe__web__
+# Each load fetches the page of every course in the feed, so a page missing from a
+# load is gone, has moved to another site, has none of the sections the source
+# knows, or its course has left the feed.
+history:
+  absence: deleted
+dlt:
+  source_module: ol_dlt.sources.mitpe
+  write_disposition: replace
+tables:
+- name: raw__mitpe__web__course_pages
+  raw_table: raw__mitpe__web__course_pages
+  sync_mode: full_refresh_overwrite
+  primary_key:
+  - - url
+  modeled: true
+  history:
+    ignore_columns:
+    - retrieved_at

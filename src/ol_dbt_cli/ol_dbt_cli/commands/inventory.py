@@ -692,7 +692,8 @@ def reconcile(
             warehouse = (
                 _read_table_list(warehouse_tables_path)
                 if warehouse_tables_path
-                else _warehouse_tables_from_duckdb(duckdb_path, glue_database)  # type: ignore[arg-type]
+                # The enclosing `if` means duckdb_path is set when the table list isn't.
+                else _warehouse_tables_from_duckdb(cast(Path, duckdb_path), glue_database)
             )
         except (OSError, ValueError) as error:
             err_console.print(f"[bold red]{escape(str(error))}")
@@ -958,7 +959,7 @@ def cursors(
         if missing:
             err_console.print(f"[bold red]No unit matched: {', '.join(missing)}")
             sys.exit(1)
-        units = cast("list[Unit]", selected)
+        units = selected
 
     prefixes = sorted({str(u.data["table_prefix"]) for u in units if u.data.get("table_prefix")})
     columns = columns_by_table(glue_database, prefixes=prefixes, region=region)

@@ -34,6 +34,12 @@ dispatch:
 
 vars:
   schema_suffix: dev
+  # dagster_source_schema (deliberately not set here, so it defaults to
+  # target.schema): the warehouse schema prefix of the tables Dagster assets write
+  # and dbt reads back (the courseware_intermediate, feedback_intermediate and
+  # reporting sources). The production parallel build passes
+  # ol_warehouse_production, because Dagster writes those tables only into the
+  # canonical schemas, never into ol_warehouse_production_starrocks_<layer>.
   # Where starrocks__create_schema places a schema dbt has to create in a
   # Glue-backed Iceberg catalog: <root>/<schema name>, keyed by catalog.
   iceberg_schema_location_roots:
@@ -145,6 +151,13 @@ vars:
     # courseware_local_tables_enabled). Set true once the asset exists.
     courseware_tagging_in_warehouse: false
     courseware_answer_check_in_warehouse: false
+    # Whether ml.assets.courseware_release has written a release to this warehouse.
+    # It creates the courseware_release* tables on its first release, and the
+    # models reading them select typed empty rows until then (macro
+    # courseware_ml_source), but a source test fails on the missing table. Those
+    # tests are enabled only when this is true. Set true once production has a
+    # release.
+    courseware_release_in_warehouse: false
 
 # Configuring models
 # Full documentation: https://docs.getdbt.com/docs/configuring-models

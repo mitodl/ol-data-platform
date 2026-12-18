@@ -85,17 +85,12 @@
         Both bounds are literals on the raw column, not on substr(), so Iceberg
         can skip every raw file whose `time` range lies outside them.
     -#}
-    {%- set after = var('tracking_log_reprocess_from', none) -%}
-    {%- set before = var('tracking_log_reprocess_before', none) -%}
+    {%- set after = reprocess_date_var('tracking_log_reprocess_from') -%}
+    {%- set before = reprocess_date_var('tracking_log_reprocess_before') -%}
     {%- if after is none and before is none -%}
         {%- do return(none) -%}
     {%- endif -%}
-    {%- for name, value in [('tracking_log_reprocess_from', after), ('tracking_log_reprocess_before', before)] -%}
-        {%- if value is not none and not modules.re.fullmatch('[0-9]{4}-[0-9]{2}-[0-9]{2}', value | string) -%}
-            {{ exceptions.raise_compiler_error(name ~ " must be a YYYY-MM-DD date, got: " ~ value) }}
-        {%- endif -%}
-    {%- endfor -%}
-    {%- if after is not none and before is not none and (after | string) >= (before | string) -%}
+    {%- if after is not none and before is not none and after >= before -%}
         {{ exceptions.raise_compiler_error(
             "tracking_log_reprocess_from (" ~ after ~ ") must be before tracking_log_reprocess_before ("
             ~ before ~ ")."
@@ -133,4 +128,81 @@
         {%- do conditions.append(dlt_load_id_window(none, load_column)) -%}
     {%- endif -%}
     {%- do return(conditions | join(' and ')) -%}
+{% endmacro %}
+
+
+{% macro tracking_log_reprocess_delete_predicates() %}
+    {#-
+        The incremental_predicates of a tracking-log user_activity model: during a
+        reprocess range after the first, bounds on the stored useractivity_timestamp
+        that let the delete+insert DELETE skip the files of every earlier range but
+        the one before it. (That range's insert wrote its rows in no time order, so
+        nearly each of its files holds a row from its last day, inside the widened
+        lower bound.) Without them the DELETE scans the whole target on every
+        range, and the target grows with each range.
+
+        useractivity_timestamp is in the unique_key, so a stored row the DELETE
+        matches has the same text as a batch row, and a batch row's date is the
+        raw `time` date in the range, or a day off where the engine renders the
+        time in UTC. The bounds are a day wider on each side, so they can only
+        skip files with no matching row, never change what is deleted.
+
+        Empty outside a reprocess range, and for the first range, which is a
+        --full-refresh with no DELETE.
+    -#}
+    {%- set after = reprocess_date_var('tracking_log_reprocess_from') -%}
+    {%- set before = reprocess_date_var('tracking_log_reprocess_before') -%}
+    {%- if after is none -%}
+        {%- do return([]) -%}
+    {%- endif -%}
+    {%- set column = adapter.dispatch('delete_insert_target_column')('useractivity_timestamp') -%}
+    {%- set one_day = modules.datetime.timedelta(days=1) -%}
+    {%- set predicates = [
+        column ~ " >= '" ~ (modules.datetime.date.fromisoformat(after) - one_day).isoformat() ~ "'"
+    ] -%}
+    {%- if before is not none -%}
+        {%- do predicates.append(
+            column ~ " < '" ~ (modules.datetime.date.fromisoformat(before) + one_day).isoformat() ~ "'"
+        ) -%}
+    {%- endif -%}
+    {%- do return(predicates) -%}
+{% endmacro %}
+
+
+{#-
+    A target column as an incremental_predicate of a delete+insert build names
+    it. dbt-trino applies the predicates outside its EXISTS, where the target is
+    the only relation in scope. starrocks_delete_insert applies them inside it,
+    and dbt-duckdb in a DELETE ... USING. Both have the batch in scope too, under
+    the same column names, so the target's name or alias has to qualify it there.
+-#}
+{% macro default__delete_insert_target_column(column) %}
+    {%- do return(column) -%}
+{% endmacro %}
+
+
+{% macro duckdb__delete_insert_target_column(column) %}
+    {%- do return('DBT_INCREMENTAL_TARGET.' ~ column) -%}
+{% endmacro %}
+
+
+{% macro starrocks__delete_insert_target_column(column) %}
+    {%- do return(this.identifier ~ '.' ~ column) -%}
+{% endmacro %}
+
+
+{% macro reprocess_date_var(name) %}
+    {#-
+        A range-rebuild var that holds a date: its value as 'YYYY-MM-DD' text, or
+        none when unset. --vars parses an unquoted date as a date, so the value is
+        read as text either way.
+    -#}
+    {%- set value = var(name, none) -%}
+    {%- if value is none -%}
+        {%- do return(none) -%}
+    {%- endif -%}
+    {%- if not modules.re.fullmatch('[0-9]{4}-[0-9]{2}-[0-9]{2}', value | string) -%}
+        {{ exceptions.raise_compiler_error(name ~ " must be a YYYY-MM-DD date, got: " ~ value) }}
+    {%- endif -%}
+    {%- do return(value | string) -%}
 {% endmacro %}
