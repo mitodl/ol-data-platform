@@ -46,6 +46,24 @@ with enrollments as (
         and order_lines.courserun_id is not null
 )
 
+-- The program order a course enrollment came with. The import lets that order upgrade the
+-- enrollment, as MITx Online does for a program purchase.
+, xpro_program_orders as (
+    select
+        enrollment_orders.enrollment_key
+        , max(orders.order_id) as order_id
+    from {{ ref('tfact_enrollment_order') }} as enrollment_orders
+    inner join {{ ref('tfact_order') }} as orders
+        on enrollment_orders.order_fk = orders.order_key
+    inner join {{ ref('int__mitxpro__ecommerce_line') }} as order_lines
+        on orders.line_id = cast(order_lines.line_id as varchar)
+    where
+        orders.platform = 'mitxpro'
+        and orders.order_state = 'fulfilled'
+        and order_lines.program_id is not null
+    group by enrollment_orders.enrollment_key
+)
+
 , grades as (
     select
         platform
@@ -189,6 +207,7 @@ with enrollments as (
         , xpro_orders.order_tax_rate
         , xpro_orders.order_tax_country_code
         , xpro_orders.order_tax_rate_name
+        , xpro_program_orders.order_id as program_order_id
         , case
             when
                 mitxonline_enrollment.user_fk is null
@@ -271,6 +290,8 @@ with enrollments as (
             and xpro_certificate.user_fk is not null
     left join xpro_orders
         on xpro_enrollment.enrollment_key = xpro_orders.enrollment_key
+    left join xpro_program_orders
+        on xpro_enrollment.enrollment_key = xpro_program_orders.enrollment_key
     left join {{ ref('int__mitxonline__course_runs') }} as mitxonline_run_courses
         on mitxonline_runs.source_id = mitxonline_run_courses.courserun_id
     left join mitxonline_certificate_revisions
@@ -313,6 +334,7 @@ with enrollments as (
         , order_tax_rate
         , order_tax_country_code
         , order_tax_rate_name
+        , program_order_id as source_program_order_id
     from xpro_compared
     where migration_status is not null
 )
@@ -345,4 +367,5 @@ select
     , order_tax_rate
     , order_tax_country_code
     , order_tax_rate_name
+    , source_program_order_id
 from xpro_course_enrollments

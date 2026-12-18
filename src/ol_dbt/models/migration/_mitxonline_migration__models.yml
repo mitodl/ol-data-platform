@@ -228,6 +228,9 @@ models:
       if the order had no tax.
   - name: order_tax_rate_name
     description: str, name of the tax, for example GST. Null if the order had no tax.
+  - name: source_program_order_id
+    description: int, ID of the xPRO program order this enrollment came with. The
+      program order's migration upgrades the enrollment. Null if no program order.
   tests:
   - dbt_expectations.expect_compound_columns_to_be_unique:
       config:
