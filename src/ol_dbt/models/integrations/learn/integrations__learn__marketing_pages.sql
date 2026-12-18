@@ -4,11 +4,9 @@
   scraping each resource's public page (marketing_page_for_resources in
   learning_resources/tasks.py, stored as a run-less ContentFile with file_type
   marketing_page, extension .md and the URL as key, and embedded split on its
-  headings). Here each source's page is built from the platform's copy of the
-  data the page renders, one model per source.
-
-  Sources not here yet: MIT PE and MIT Sloan Executive Education (fetched as
-  HTML) and OLL (its Open edX courses API).
+  headings), one model per source. OCW, MITx Online, xPRO and OLL pages are built
+  from the platform's copy of the data the page renders. MIT PE and Sloan Executive
+  Education have no such data, so theirs are built from the sections of the page.
 
   (etl_source, readable_id) is the resource as Learn keys it. checksum is the
   MD5 of content, as Learn's ContentFile.save stores it.
@@ -19,3 +17,9 @@ union all
 select * from {{ ref('integrations__learn__mitxonline_marketing_pages') }}
 union all
 select * from {{ ref('integrations__learn__xpro_marketing_pages') }}
+union all
+select * from {{ ref('integrations__learn__mitpe_marketing_pages') }}
+union all
+select * from {{ ref('integrations__learn__see_marketing_pages') }}
+union all
+select * from {{ ref('integrations__learn__oll_marketing_pages') }}
