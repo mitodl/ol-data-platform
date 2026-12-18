@@ -145,7 +145,16 @@ with certificates as (
     from mitxonline__program_certs
 )
 
+, ranked_records as (
+    select 
+        *
+        , RANK() OVER (
+            PARTITION BY user_email, program_title 
+            ORDER BY micromasters_program_id, last_modified DESC
+        ) AS rnk
+    from all_records
+)
+
 select *
-from all_records
-QUALIFY RANK() OVER (PARTITION BY user_email, program_title 
-    ORDER BY micromasters_program_id, last_modified DESC) = 1
+from ranked_records
+where rnk = 1
