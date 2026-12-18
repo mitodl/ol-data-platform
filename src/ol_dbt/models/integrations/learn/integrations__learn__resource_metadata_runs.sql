@@ -316,7 +316,8 @@ with resources as (
         , location
         , coalesce(duration, '') as duration
         , availability
-        , {{ array_of(['cast(price as decimal(12, 2))']) }} as prices
+        -- Sloan's price is not always given; Learn's loader would fail on the offering
+        , case when price is not null then {{ array_of(['cast(price as decimal(12, 2))']) }} end as prices
         , currency
         , delivery
         , instructors
