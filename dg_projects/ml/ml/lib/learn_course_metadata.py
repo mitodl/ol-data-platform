@@ -120,7 +120,6 @@ class Resource:
     :param duration: an ISO 8601 duration, read for videos and podcast episodes
     :param runs: the published, non-variant runs, in Learn's published_runs order
         (start date, enrollment start, then run id)
-    :param prices: the resource's own prices, used when it has no runs
     """
 
     resource_type: str
@@ -140,8 +139,6 @@ class Resource:
     topics: tuple[str, ...] = ()
     duration: str | None = None
     runs: tuple[Run, ...] = ()
-    prices: tuple[Decimal, ...] = ()
-    currency: str = "USD"
     children: tuple[ChildSummary, ...] = ()
     course_count: int = 0
     program_count: int = 0
@@ -214,10 +211,12 @@ def best_run(runs: Sequence[Run], now: datetime) -> Run | None:
 def _pricing(resource: Resource, now: datetime) -> _Pricing:
     """Learn's load_run_dependent_values, for the values the document shows."""
     run = best_run(resource.runs, now)
+    # Learn's loaders set prices only on runs and copy the best run's onto the
+    # resource, so a resource with no runs has none
     if run is None:
         return _Pricing(
-            prices=resource.prices,
-            currency=resource.currency,
+            prices=(),
+            currency="USD",
             availability=resource.availability,
             location=resource.location,
         )
