@@ -132,8 +132,8 @@ select
 from mitxonline__program_certificates
 left join mitxonline__users
     on mitxonline__program_certificates.user_id = mitxonline__users.user_id
-where (mitxonline__program_certificates.program_title || '|' 
+where (mitxonline__program_certificates.program_title || '|'
     || mitxonline__program_certificates.user_email) not in
-        (select (certificates.program_title || '|' || certificates.user_email) 
-            as program_title_user_email  
+        (select (certificates.program_title || '|' || certificates.user_email)
+            as program_title_user_email
         from certificates)
