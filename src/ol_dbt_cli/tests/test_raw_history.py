@@ -185,7 +185,7 @@ class TestCommittedFiles:
         assert tuple(re.findall(r"'([^']*)'", patterns.group(1))) == SECRET_PATTERNS
 
     def test_real_scope(self) -> None:
-        """350 tables: 339 on 2026-11-10, plus mitxonline courses_paidcourserun.
+        """358 tables: 339 on 2026-11-10, plus mitxonline courses_paidcourserun.
 
         Less mitx's five unmodeled assessment_ai* tables, plus zendesk macros once
         it synced incremental_deduped_history, plus ocw external_resources_externalresourcestate
@@ -194,24 +194,29 @@ class TestCommittedFiles:
         salesforce Opportunity and OpportunityLineItem when the unit was retired, plus xpro's
         five product page section tables once they were modeled, plus zendesk groups and
         ticket_fields once dlt replaced what Airbyte appended, plus superset's slices,
-        dashboards, tables, dbs and ab_user once they were modeled.
+        dashboards, tables, dbs and ab_user once they were modeled, plus mitlearn's
+        offeror, platform, channel and channel unit tables once they were modeled, plus
+        keycloak user_entity once it was modeled, plus mitpe's and see's course pages and
+        oll's API courses.
         """
         selected = history_tables(load_units(REAL_INVENTORY))
         raw_tables = {table.raw_table for rows in selected.values() for table in rows}
-        assert len(raw_tables) == 350  # noqa: PLR2004
+        assert len(raw_tables) == 358  # noqa: PLR2004
         assert not raw_tables & LEARNER_ACTIVITY_TABLES
 
-    def test_live_snapshots_are_mitxonline_xpro_podcasts_and_zendesk(self) -> None:
+    def test_live_snapshots_are_the_cut_over_app_databases_podcasts_and_zendesk(self) -> None:
         """Renaming a pilot snapshot would orphan its production table."""
         selected = history_tables(load_units(REAL_INVENTORY))
         live = {table.snapshot_name for rows in selected.values() for table in rows if table.live}
         pilots = {f"snapshot_raw__xpro__app__postgres__{name}" for name in PILOT_TABLES}
         xpro = {table.snapshot_name for table in selected["xpro/app_postgres"]}
         mitxonline = {table.snapshot_name for table in selected["mitxonline/app_postgres"]}
+        micromasters = {table.snapshot_name for table in selected["micromasters/app_postgres"]}
+        mitlearn = {table.snapshot_name for table in selected["mitlearn/app_postgres"]}
         podcasts = {table.snapshot_name for table in selected["podcast/rss"]}
         zendesk = {table.snapshot_name for table in selected["zendesk/api"]}
         assert pilots <= xpro
-        assert live == xpro | mitxonline | podcasts | zendesk
+        assert live == xpro | mitxonline | micromasters | mitlearn | podcasts | zendesk
 
 
 class TestScope:
@@ -359,10 +364,17 @@ class TestRender:
     def test_snapshot_call_spells_every_setting(self) -> None:
         data = copy.deepcopy(DB_UNIT)
         data["history"] = {"live": True}
-        data["tables"][1]["history"] = {"exclude_columns": ["notes"], "ignore_columns": ["modified"]}
+        data["tables"][1]["history"] = {
+            "exclude_columns": ["notes"],
+            "ignore_columns": ["modified"],
+            "varchar_array_columns": ["goals"],
+        }
         sql = _render([_unit(data)])[SNAPSHOT_DIR / "mitxonline__mysql.sql"]
         assert "{% snapshot snapshot_raw__mitxonline__openedx__mysql__course_overviews %}" in sql
-        assert "    exclude_columns=['notes'],\n    ignore_columns=['modified'],\n    live=true\n" in sql
+        assert (
+            "    exclude_columns=['notes'],\n    ignore_columns=['modified'],\n"
+            "    varchar_array_columns=['goals'],\n    live=true\n"
+        ) in sql
         assert "absence=" not in sql
 
     def test_docs_name_the_columns_that_are_not_versioned(self) -> None:
@@ -410,18 +422,19 @@ class TestRender:
         columns = {snapshot["name"]: snapshot["columns"] for snapshot in docs["snapshots"]}[f"snapshot_{raw_table}"]
         assert [column["name"] for column in columns][:3] == ["Email", "Program Title", "Award Date"]
 
-    def test_docs_list_an_ignored_column_the_source_yaml_lacks(self) -> None:
-        """The macro fails a run that does not store an ignored column, so it is always there to read."""
+    def test_docs_list_a_named_column_the_source_yaml_lacks_once(self) -> None:
+        """The macro fails a run that does not store a named column, so it is always there to read."""
         data = copy.deepcopy(DB_UNIT)
         data["tables"][1]["history"] = {
             "ignore_columns": ["modified", "synced_on", "notes", "sync_token"],
+            "varchar_array_columns": ["modified", "synced_on", "goals"],
             "exclude_columns": ["notes"],
         }
         raw_table = "raw__mitxonline__openedx__mysql__course_overviews"
         rendered = _render([_unit(data)], {raw_table: ["id", "modified"]})
         docs = yaml.safe_load(rendered[SNAPSHOT_DIR / "_mitxonline__mysql__snapshots.yml"])
         columns = {snapshot["name"]: snapshot["columns"] for snapshot in docs["snapshots"]}[f"snapshot_{raw_table}"]
-        assert [column["name"] for column in columns][:4] == ["id", "modified", "synced_on", "dbt_scd_id"]
+        assert [column["name"] for column in columns][:5] == ["id", "modified", "synced_on", "goals", "dbt_scd_id"]
 
     def test_a_history_table_no_dbt_source_declares_stops_the_render(self) -> None:
         with pytest.raises(RenderError, match="no dbt source declares"):
@@ -558,6 +571,13 @@ class TestValidation:
         data["tables"][1]["history"] = {"ignore_columns": ["ID"]}
         errors = _errors(_validate(inventory, ("mitxonline__mysql", data)))
         assert any("key column(s) ['id']" in message for message in errors)
+
+    @pytest.mark.parametrize("column", ["ID", "Notes"])
+    def test_array_columns_cannot_be_excluded_or_keys(self, inventory: Path, column: str) -> None:
+        data = copy.deepcopy(DB_UNIT)
+        data["tables"][1]["history"] = {"exclude_columns": ["notes"], "varchar_array_columns": ["goals", column]}
+        errors = _errors(_validate(inventory, ("mitxonline__mysql", data)))
+        assert any(f"names ['{column.lower()}'] in varchar_array_columns" in message for message in errors)
 
     def test_marker_names_unknown_table(self, inventory: Path) -> None:
         data = copy.deepcopy(DB_UNIT)

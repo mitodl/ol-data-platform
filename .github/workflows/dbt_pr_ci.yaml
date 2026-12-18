@@ -77,6 +77,11 @@ jobs:
     - name: dbt unit tests
       run: uv run ol-dbt unit-test
 
+    # dbt unit tests don't cover snapshots, so these run `dbt snapshot` in a project
+    # of one raw history snapshot, on a scratch DuckDB file.
+    - name: Raw history snapshot tests
+      run: uv run pytest src/ol_dbt/snapshot_tests
+
     # Global gates. Dimensional layering (#2072 DoD) is baselined and fails on
     # NEW marts/reporting → staging/intermediate references, and on a baseline
     # entry whose reference is gone (regenerate with --update-baseline). The QA branch

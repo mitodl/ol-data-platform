@@ -19,6 +19,14 @@ snapshots:
         unit: micromasters/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-16T15:45Z
+          kind: airbyte_archive
+          note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-16T15:45Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: primary key of the micromasters/app_postgres auth_user record.
@@ -66,17 +74,22 @@ snapshots:
     table cms_programpage): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__micromasters__app__postgres__cms_programpage__keyset) has been read;
-    until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: micromasters/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__micromasters__app__postgres__cms_programpage__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-16T15:45Z
+          kind: airbyte_archive
+          note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-16T15:45Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: page_ptr_id
     description: >-
@@ -125,6 +138,14 @@ snapshots:
         unit: micromasters/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-16T15:45Z
+          kind: airbyte_archive
+          note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-16T15:45Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -173,17 +194,22 @@ snapshots:
     table courses_courserun): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__micromasters__app__postgres__courses_courserun__keyset) has been
-    read; until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: micromasters/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__micromasters__app__postgres__courses_courserun__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-16T15:45Z
+          kind: airbyte_archive
+          note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-16T15:45Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -243,17 +269,22 @@ snapshots:
     table courses_electivecourse): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__micromasters__app__postgres__courses_electivecourse__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: micromasters/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__micromasters__app__postgres__courses_electivecourse__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-16T15:45Z
+          kind: airbyte_archive
+          note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-16T15:45Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -283,17 +314,22 @@ snapshots:
     table courses_electivesset): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__micromasters__app__postgres__courses_electivesset__keyset) has been
-    read; until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: micromasters/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__micromasters__app__postgres__courses_electivesset__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-16T15:45Z
+          kind: airbyte_archive
+          note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-16T15:45Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -327,17 +363,22 @@ snapshots:
     table courses_program): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__micromasters__app__postgres__courses_program__keyset) has been read;
-    until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: micromasters/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__micromasters__app__postgres__courses_program__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-16T15:45Z
+          kind: airbyte_archive
+          note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-16T15:45Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -402,6 +443,14 @@ snapshots:
         unit: micromasters/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-16T15:45Z
+          kind: airbyte_archive
+          note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-16T15:45Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -434,17 +483,22 @@ snapshots:
     table django_content_type): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__micromasters__app__postgres__django_content_type__keyset) has been
-    read; until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: micromasters/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__micromasters__app__postgres__django_content_type__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-16T15:45Z
+          kind: airbyte_archive
+          note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-16T15:45Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -474,17 +528,22 @@ snapshots:
     table ecommerce_coupon): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__micromasters__app__postgres__ecommerce_coupon__keyset) has been read;
-    until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: micromasters/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__micromasters__app__postgres__ecommerce_coupon__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-16T15:45Z
+          kind: airbyte_archive
+          note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-16T15:45Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -544,17 +603,22 @@ snapshots:
     table ecommerce_couponinvoice): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__micromasters__app__postgres__ecommerce_couponinvoice__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: micromasters/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__micromasters__app__postgres__ecommerce_couponinvoice__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-16T15:45Z
+          kind: airbyte_archive
+          note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-16T15:45Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -583,18 +647,23 @@ snapshots:
     History of raw__micromasters__app__postgres__ecommerce_line (micromasters/app_postgres,
     table ecommerce_line): one row per version of each record, with every source column
     except the loader's, secret-pattern columns and any the inventory excludes. Resolution
-    is one snapshot run, and history starts at the first run. A record deleted at
-    the source gets a final row with dbt_is_deleted 'True' once the unit's keyset
-    (raw__micromasters__app__postgres__ecommerce_line__keyset) has been read; until
-    then, and while it is stale, deletes wait.
+    is one snapshot run, and history starts at the first run. A record that leaves
+    the source gets a final row with dbt_is_deleted 'True', since every load reads
+    the whole table.
   config:
     meta:
       raw_history:
         unit: micromasters/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__micromasters__app__postgres__ecommerce_line__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-16T15:45Z
+          kind: airbyte_archive
+          note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-16T15:45Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -634,17 +703,22 @@ snapshots:
     table ecommerce_order): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__micromasters__app__postgres__ecommerce_order__keyset) has been read;
-    until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: micromasters/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__micromasters__app__postgres__ecommerce_order__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-16T15:45Z
+          kind: airbyte_archive
+          note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-16T15:45Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -684,17 +758,22 @@ snapshots:
     table ecommerce_receipt): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__micromasters__app__postgres__ecommerce_receipt__keyset) has been
-    read; until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: micromasters/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__micromasters__app__postgres__ecommerce_receipt__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-16T15:45Z
+          kind: airbyte_archive
+          note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-16T15:45Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -728,17 +807,22 @@ snapshots:
     table ecommerce_redeemedcoupon): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__micromasters__app__postgres__ecommerce_redeemedcoupon__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: micromasters/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__micromasters__app__postgres__ecommerce_redeemedcoupon__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-16T15:45Z
+          kind: airbyte_archive
+          note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-16T15:45Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -773,17 +857,22 @@ snapshots:
     table ecommerce_usercoupon): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__micromasters__app__postgres__ecommerce_usercoupon__keyset) has been
-    read; until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: micromasters/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__micromasters__app__postgres__ecommerce_usercoupon__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-16T15:45Z
+          kind: airbyte_archive
+          note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-16T15:45Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -818,18 +907,23 @@ snapshots:
     History of raw__micromasters__app__postgres__exams_examrun (micromasters/app_postgres,
     table exams_examrun): one row per version of each record, with every source column
     except the loader's, secret-pattern columns and any the inventory excludes. Resolution
-    is one snapshot run, and history starts at the first run. A record deleted at
-    the source gets a final row with dbt_is_deleted 'True' once the unit's keyset
-    (raw__micromasters__app__postgres__exams_examrun__keyset) has been read; until
-    then, and while it is stale, deletes wait.
+    is one snapshot run, and history starts at the first run. A record that leaves
+    the source gets a final row with dbt_is_deleted 'True', since every load reads
+    the whole table.
   config:
     meta:
       raw_history:
         unit: micromasters/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__micromasters__app__postgres__exams_examrun__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-16T15:45Z
+          kind: airbyte_archive
+          note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-16T15:45Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -895,17 +989,22 @@ snapshots:
     table grades_combinedfinalgrade): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__micromasters__app__postgres__grades_combinedfinalgrade__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: micromasters/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__micromasters__app__postgres__grades_combinedfinalgrade__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-16T15:45Z
+          kind: airbyte_archive
+          note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-16T15:45Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -946,17 +1045,22 @@ snapshots:
     table grades_finalgrade): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__micromasters__app__postgres__grades_finalgrade__keyset) has been
-    read; until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: micromasters/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__micromasters__app__postgres__grades_finalgrade__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-16T15:45Z
+          kind: airbyte_archive
+          note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-16T15:45Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1001,17 +1105,22 @@ snapshots:
     (micromasters/app_postgres, table grades_micromasterscoursecertificate): one row
     per version of each record, with every source column except the loader's, secret-pattern
     columns and any the inventory excludes. Resolution is one snapshot run, and history
-    starts at the first run. A record deleted at the source gets a final row with
-    dbt_is_deleted 'True' once the unit's keyset (raw__micromasters__app__postgres__grades_micromasterscoursecertificate__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    starts at the first run. A record that leaves the source gets a final row with
+    dbt_is_deleted 'True', since every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: micromasters/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__micromasters__app__postgres__grades_micromasterscoursecertificate__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-16T15:45Z
+          kind: airbyte_archive
+          note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-16T15:45Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1058,6 +1167,14 @@ snapshots:
         unit: micromasters/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-16T15:45Z
+          kind: airbyte_archive
+          note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-16T15:45Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1096,17 +1213,22 @@ snapshots:
     table grades_proctoredexamgrade): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__micromasters__app__postgres__grades_proctoredexamgrade__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: micromasters/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__micromasters__app__postgres__grades_proctoredexamgrade__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-16T15:45Z
+          kind: airbyte_archive
+          note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-16T15:45Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1158,17 +1280,22 @@ snapshots:
     table profiles_education): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__micromasters__app__postgres__profiles_education__keyset) has been
-    read; until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: micromasters/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__micromasters__app__postgres__profiles_education__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-16T15:45Z
+          kind: airbyte_archive
+          note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-16T15:45Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1215,17 +1342,22 @@ snapshots:
     table profiles_employment): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__micromasters__app__postgres__profiles_employment__keyset) has been
-    read; until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: micromasters/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__micromasters__app__postgres__profiles_employment__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-16T15:45Z
+          kind: airbyte_archive
+          note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-16T15:45Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1277,6 +1409,14 @@ snapshots:
         unit: micromasters/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-16T15:45Z
+          kind: airbyte_archive
+          note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-16T15:45Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1405,6 +1545,14 @@ snapshots:
         unit: micromasters/app_postgres
         absence: deleted
         delete_capture: full_read
+        markers:
+        - at: 2026-12-16T15:45Z
+          kind: airbyte_archive
+          note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-16T15:45Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: primary key of the micromasters/app_postgres roles_role record.
@@ -1435,17 +1583,22 @@ snapshots:
     table social_auth_usersocialauth): one row per version of each record, with every
     source column except the loader's, secret-pattern columns and any the inventory
     excludes. Resolution is one snapshot run, and history starts at the first run.
-    A record deleted at the source gets a final row with dbt_is_deleted 'True' once
-    the unit's keyset (raw__micromasters__app__postgres__social_auth_usersocialauth__keyset)
-    has been read; until then, and while it is stale, deletes wait.
+    A record that leaves the source gets a final row with dbt_is_deleted 'True', since
+    every load reads the whole table.
   config:
     meta:
       raw_history:
         unit: micromasters/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__micromasters__app__postgres__social_auth_usersocialauth__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-16T15:45Z
+          kind: airbyte_archive
+          note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-16T15:45Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1478,17 +1631,22 @@ snapshots:
     table wagtailcore_page): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__micromasters__app__postgres__wagtailcore_page__keyset) has been read;
-    until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: micromasters/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__micromasters__app__postgres__wagtailcore_page__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-16T15:45Z
+          kind: airbyte_archive
+          note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-16T15:45Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-
@@ -1542,17 +1700,22 @@ snapshots:
     table wagtailimages_image): one row per version of each record, with every source
     column except the loader's, secret-pattern columns and any the inventory excludes.
     Resolution is one snapshot run, and history starts at the first run. A record
-    deleted at the source gets a final row with dbt_is_deleted 'True' once the unit's
-    keyset (raw__micromasters__app__postgres__wagtailimages_image__keyset) has been
-    read; until then, and while it is stale, deletes wait.
+    that leaves the source gets a final row with dbt_is_deleted 'True', since every
+    load reads the whole table.
   config:
     meta:
       raw_history:
         unit: micromasters/app_postgres
         absence: deleted
-        delete_capture: keyset
-        keyset_table: raw__micromasters__app__postgres__wagtailimages_image__keyset
-        keyset_lakes: []
+        delete_capture: full_read
+        markers:
+        - at: 2026-12-16T15:45Z
+          kind: airbyte_archive
+          note: 40 Airbyte raw tables copied to airbyte_archive__* before the dlt
+            cutover.
+        - at: 2026-12-16T15:45Z
+          kind: loader_cutover
+          note: Production loads move from the Airbyte connection to the dlt source.
   columns:
   - name: id
     description: >-

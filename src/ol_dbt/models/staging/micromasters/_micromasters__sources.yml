@@ -15,8 +15,6 @@ sources:
           openmetadata:
             tags:
             - PII.Sensitive
-    - name: password
-      description: str, hashed password
     - name: username
       description: str, unique string to identify user
       config:
@@ -888,8 +886,6 @@ sources:
           openmetadata:
             tags:
             - PII.Sensitive
-    - name: extra_data
-      description: str, extra data for this user social auth in JSON string
   - name: raw__micromasters__app__postgres__wagtailcore_page
     description: ''
     columns:

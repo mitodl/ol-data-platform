@@ -87,3 +87,19 @@ final as (
 select * from final
 
 {% endmacro %}
+
+{#
+    dbt_utils.equal_rowcount for StarRocks.
+
+    StarRocks' abs() of a BIGINT returns LARGEINT, which the MySQL protocol
+    sends as a string, so the test's failure count arrives as '0' and dbt
+    rejects it ("'0' is not of type 'integer'") before comparing anything.
+    This keeps the dbt_utils query and casts the failure count to bigint. The
+    config call comes after the dbt_utils macro's own, so it is the one that
+    sticks.
+#}
+{% macro starrocks__test_equal_rowcount(model, compare_model, group_by_columns) %}
+{%- set sql = dbt_utils.default__test_equal_rowcount(model, compare_model, group_by_columns) -%}
+{{ config(fail_calc = 'cast(sum(coalesce(diff_count, 0)) as bigint)') }}
+{{ return(sql) }}
+{% endmacro %}

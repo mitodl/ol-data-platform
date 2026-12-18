@@ -28,6 +28,7 @@ class FakeResponse:
         self._json = json_data
         self.content = content
         self.status_code = status_code
+        self.next = None  # not a redirect
 
     def json(self) -> Any:
         return self._json

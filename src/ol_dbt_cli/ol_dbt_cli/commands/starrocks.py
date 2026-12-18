@@ -60,6 +60,7 @@ from __future__ import annotations
 
 import atexit
 import base64
+import contextlib
 import json
 import os
 import re
@@ -69,7 +70,8 @@ import sys
 import threading
 import time
 from collections import deque
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
 
@@ -78,7 +80,7 @@ import yaml
 from cyclopts import Parameter
 from rich.console import Console
 
-from ol_dbt_cli.commands._vault_auth import fetch_vault_db_credentials
+from ol_dbt_cli.commands._vault_auth import exit_on_sigterm, fetch_vault_db_credentials
 from ol_dbt_cli.commands.fixtures import LOCAL_CATALOG, LOCAL_RAW_SCHEMA, connect_local_lake
 from ol_dbt_cli.commands.run import IndirectSelection, _find_dbt_dir
 from ol_dbt_cli.commands.run import run as _dbt_run
@@ -108,6 +110,9 @@ _LOCAL_DBT_TARGET = "starrocks_local"
 # views) into default_catalog on the same cluster. Dagster's `dev` builds on it.
 _LOCAL_DBT_TARGETS = frozenset({_LOCAL_DBT_TARGET, "starrocks_local_b2b"})
 _PORT_FORWARD_TIMEOUT = 15
+# Pause before replacing a port-forward whose FE pod went away, so a cluster with
+# no ready FE isn't asked again in a tight loop.
+_PORT_FORWARD_RETRY_SECONDS = 5
 
 # Mirrors ENVS in bin/starrocks-auth; keep in sync when adding environments.
 #
@@ -521,8 +526,7 @@ def _local_port(requested: int | None) -> int:
     (the local lake) doesn't stop a build against a remote cluster.
 
     Checking first is only for a clear error and for moving on to the next
-    candidate. What makes the port ours is kubectl binding it, which
-    _start_port_forward waits for.
+    candidate. What makes the port ours is _start_port_forward binding it.
     """
     if requested is None and _LOCAL_PORT_ENV_VAR in os.environ:
         requested = int(os.environ[_LOCAL_PORT_ENV_VAR])
@@ -547,35 +551,54 @@ def _local_port(requested: int | None) -> int:
     return port
 
 
-def _watch_port_forward(proc: subprocess.Popen[bytes], port: int) -> tuple[threading.Event, deque[str]]:
-    """Drain kubectl's output for the tunnel's lifetime, flagging when it has bound ``port``.
+_FORWARDING = re.compile(r"Forwarding from 127\.0\.0\.1:(\d+) -> ")
 
-    "Forwarding from 127.0.0.1:<port>" is the only proof that this kubectl holds
-    the port. Something answering on it is not: two runs that pick the same port
-    both see it free, the loser's kubectl fails to bind, and a connect test would
-    pass against the winner's tunnel, which may lead to another cluster. kubectl
-    also prints a line per connection, so the pipe is read until it closes, or a
-    long build would fill it and stall the tunnel.
+
+@dataclass
+class _PortForward:
+    """A kubectl port-forward from a port the OS picked, and kubectl's recent output.
+
+    "Forwarding from 127.0.0.1:<port>" is where kubectl says which port it got.
+    It also prints a line per connection, so its output is read until the pipe
+    closes, or a long build would fill the pipe and stall the tunnel.
     """
-    bound = threading.Event()
-    recent: deque[str] = deque(maxlen=20)
-    expected = f"Forwarding from 127.0.0.1:{port} "
 
-    def drain() -> None:
-        assert proc.stdout is not None  # noqa: S101
-        for raw in proc.stdout:
+    proc: subprocess.Popen[bytes]
+    bound: threading.Event = field(default_factory=threading.Event)
+    output: deque[str] = field(default_factory=lambda: deque(maxlen=20))
+    port: int = 0
+    _reader: threading.Thread = field(init=False)
+
+    def __post_init__(self) -> None:
+        self._reader = threading.Thread(target=self._drain, daemon=True)
+        self._reader.start()
+
+    def _drain(self) -> None:
+        assert self.proc.stdout is not None  # noqa: S101
+        for raw in self.proc.stdout:
             line = raw.decode(errors="replace").rstrip()
-            recent.append(line)
-            if line.startswith(expected):
-                bound.set()
+            self.output.append(line)
+            if match := _FORWARDING.match(line):
+                self.port = int(match[1])
+                self.bound.set()
 
-    threading.Thread(target=drain, daemon=True).start()
-    return bound, recent
+    @property
+    def up(self) -> bool:
+        return self.bound.is_set() and self.proc.poll() is None
+
+    def wait(self) -> deque[str]:
+        """Wait for kubectl to exit and for its last lines to be read, and return its output.
+
+        kubectl can exit before the reader has taken what it printed last, which
+        is where its error is.
+        """
+        self.proc.wait()
+        self._reader.join()
+        return self.output
 
 
-def _start_port_forward(env_cfg: dict[str, Any], local_port: int | None = None) -> int:
-    """Forward a local port to the FE's MySQL port and return the local port."""
-    port = _local_port(local_port)
+def _spawn_port_forward(env_cfg: dict[str, Any]) -> _PortForward:
+    """Start kubectl forwarding a port the OS picks to the FE's MySQL port."""
     proc = subprocess.Popen(
         [
             "kubectl",
@@ -587,27 +610,136 @@ def _start_port_forward(env_cfg: dict[str, Any], local_port: int | None = None) 
             "--address",
             "127.0.0.1",
             f"svc/{env_cfg['fe_service']}",
-            f"{port}:{_STARROCKS_PORT}",
+            f":{_STARROCKS_PORT}",
         ],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
     )
-    bound, output = _watch_port_forward(proc, port)
+    return _PortForward(proc)
+
+
+def _await_port_forward(forward: _PortForward) -> Literal["bound", "exited", "timeout"]:
+    """Wait for kubectl to bind its port, terminating it if it takes too long."""
     deadline = time.monotonic() + _PORT_FORWARD_TIMEOUT
-    while not bound.wait(0.2):
-        if proc.poll() is not None:
-            err_console.print(f"[red]kubectl port-forward exited early:[/] {' '.join(output)}")
-            sys.exit(1)
+    while not forward.bound.wait(0.2):
+        if forward.proc.poll() is not None:
+            return "exited"
         if time.monotonic() > deadline:
-            proc.terminate()
-            err_console.print(
-                f"[red]Port-forward to {env_cfg['fe_service']}:{_STARROCKS_PORT} "
-                f"did not become ready within {_PORT_FORWARD_TIMEOUT}s[/]"
-            )
-            sys.exit(1)
+            forward.proc.terminate()
+            return "timeout"
+    return "bound"
+
+
+def _pipe(source: socket.socket, sink: socket.socket) -> None:
+    """Copy ``source`` to ``sink`` until either end closes, then shut both."""
+    with contextlib.suppress(OSError):
+        while data := source.recv(65536):
+            sink.sendall(data)
+    for end in (source, sink):
+        with contextlib.suppress(OSError):
+            end.shutdown(socket.SHUT_RDWR)
+    source.close()
+
+
+def _serve(listener: socket.socket, upstream: Callable[[], _PortForward]) -> None:
+    """Hand each connection dbt makes to the current kubectl, closing it while there is none."""
+    while True:
+        try:
+            client, _ = listener.accept()
+        except OSError:
+            # stop() shut the listener.
+            return
+        forward = upstream()
+        if not forward.up:
+            client.close()
+            continue
+        try:
+            server = socket.create_connection(("127.0.0.1", forward.port))
+        except OSError:
+            client.close()
+            continue
+        threading.Thread(target=_pipe, args=(client, server), daemon=True).start()
+        threading.Thread(target=_pipe, args=(server, client), daemon=True).start()
+
+
+def _keep_port_forward(env_cfg: dict[str, Any], listener: socket.socket, forward: _PortForward) -> Callable[[], None]:
+    """Serve dbt's port through kubectl, replacing kubectl each time it exits, until the returned stop is called.
+
+    kubectl resolves svc/<fe> to one FE pod and exits when that pod goes (a node
+    drain, a rolling restart). dbt opens a connection per node, so without a
+    replacement every node after that fails. Queries already running on the FE
+    that went still fail: their session lived there.
+
+    dbt's port stays bound here for the whole run, and each kubectl forwards
+    from a port of its own. Were kubectl to hold dbt's port, another run could
+    take it while no kubectl did, and dbt's next connections would reach that
+    run's tunnel, possibly to another cluster. Between kubectls, dbt's
+    connections are closed as soon as they are accepted.
+    """
+    lock = threading.Lock()
+    stopping = threading.Event()
+    current = forward
+    port = listener.getsockname()[1]
+    fe = f"{env_cfg['fe_service']}:{_STARROCKS_PORT}"
+
+    def supervise() -> None:
+        nonlocal current
+        while True:
+            output = current.wait()
+            if stopping.is_set():
+                return
+            last = output[-1] if output else "no output"
+            err_console.print(f"[yellow]Port-forward to {fe} exited[/] ({last}); starting another.")
+            if stopping.wait(_PORT_FORWARD_RETRY_SECONDS):
+                return
+            with lock:
+                if stopping.is_set():
+                    return
+                current = _spawn_port_forward(env_cfg)
+            outcome = _await_port_forward(current)
+            if outcome == "bound":
+                err_console.print(f"[dim]Port-forward active again: localhost:{port} -> {fe}[/]")
+            elif outcome == "timeout":
+                err_console.print(f"[yellow]Port-forward to {fe} did not bind within {_PORT_FORWARD_TIMEOUT}s.[/]")
+
+    def stop() -> None:
+        stopping.set()
+        with contextlib.suppress(OSError):
+            listener.shutdown(socket.SHUT_RDWR)
+        listener.close()
+        with lock:
+            current.proc.terminate()
+
+    threading.Thread(target=_serve, args=(listener, lambda: current), daemon=True).start()
+    threading.Thread(target=supervise, daemon=True).start()
+    return stop
+
+
+def _start_port_forward(env_cfg: dict[str, Any], local_port: int | None = None) -> int:
+    """Serve a local port tunnelled to the FE's MySQL port through kubectl, for the whole run, and return it."""
+    port = _local_port(local_port)
+    try:
+        listener = socket.create_server(("127.0.0.1", port))
+    except OSError as error:
+        err_console.print(
+            f"[red]Could not listen on localhost:{port}[/] ({error}); another run may have just taken it."
+        )
+        sys.exit(1)
+    forward = _spawn_port_forward(env_cfg)
+    outcome = _await_port_forward(forward)
+    if outcome == "exited":
+        err_console.print(f"[red]kubectl port-forward exited early:[/] {' '.join(forward.wait())}")
+        sys.exit(1)
+    if outcome == "timeout":
+        err_console.print(
+            f"[red]Port-forward to {env_cfg['fe_service']}:{_STARROCKS_PORT} "
+            f"did not become ready within {_PORT_FORWARD_TIMEOUT}s[/]"
+        )
+        sys.exit(1)
 
     err_console.print(f"[dim]Port-forward active: localhost:{port} -> {env_cfg['fe_service']}:{_STARROCKS_PORT}[/]")
-    atexit.register(proc.terminate)
+    atexit.register(_keep_port_forward(env_cfg, listener, forward))
+    exit_on_sigterm()
     return port
 
 
@@ -1496,3 +1628,201 @@ def orphan_grants(
         list_orphan_grants(cursor, governed, tables_from=catalog)
     finally:
         connection.close()
+
+
+# How StarRocks 4.1 reports a DESCRIBE of a table, or a database, the catalog lacks
+# ("table : <t> not exists.", "Database[<db>] does not exist.").
+_MISSING_RELATION = re.compile(r"table : \S+ not exists|Database\[\S+\] does not exist", re.IGNORECASE)
+
+
+@starrocks_app.command(name="parallel-diff")
+def parallel_diff(  # noqa: PLR0913
+    *,
+    output_dir: Annotated[
+        Path,
+        Parameter(name="--output-dir", help="Where each model's JSON result and report.md go."),
+    ] = Path("parallel-diff"),
+    layer: Annotated[
+        tuple[str, ...],
+        Parameter(name="--layer", help="Only models in these layers (repeatable). Default: every layer."),
+    ] = (),
+    select: Annotated[
+        tuple[str, ...],
+        Parameter(name="--select", help="Only these models, by table name (repeatable)."),
+    ] = (),
+    manifest_path: Annotated[
+        Path | None,
+        Parameter(
+            name="--manifest",
+            help="manifest.json to read models and keys from (default: src/ol_dbt/target). Any target's "
+            "parse works: models tagged starrocks, which only a StarRocks build has, are left out.",
+        ),
+    ] = None,
+    copy_prefix: Annotated[
+        str,
+        Parameter(
+            name="--copy-prefix",
+            help="Schema prefix of the copy to compare with canonical, e.g. a developer copy's "
+            "ol_warehouse_production_<name>[_<label>] (default: the parallel run's).",
+        ),
+    ] = "ol_warehouse_production_starrocks",
+    force: Annotated[
+        bool,
+        Parameter(
+            name="--force",
+            help="Compare models that already have a result in --output-dir again. "
+            "Without it, only models whose last comparison errored are compared again.",
+        ),
+    ] = False,
+    port_forward: Annotated[
+        bool,
+        Parameter(
+            name="--port-forward",
+            help="Tunnel the FE's MySQL port with kubectl port-forward (false in the cluster).",
+        ),
+    ] = True,
+    query_timeout_seconds: Annotated[
+        int,
+        Parameter(name="--query-timeout", help="StarRocks query_timeout for each comparison, in seconds."),
+    ] = 3600,
+    local_port: Annotated[
+        int | None,
+        Parameter(
+            name="--local-port",
+            help="Local end of the port-forward (see `ol-dbt starrocks --help`).",
+            show_default=False,
+        ),
+    ] = None,
+) -> None:
+    """Compare the parallel run's StarRocks-built tables with the Trino-built ones.
+
+    For each table and incremental model in the manifest, reads
+    ``ol_warehouse_production_<layer>.<model>`` (Trino) and
+    ``ol_warehouse_production_starrocks_<layer>.<model>`` (the parallel build)
+    on production StarRocks and records column and type differences, row
+    counts and a fingerprint of each side, and, where the fingerprints differ
+    and the model has a key, the rows per column whose values differ. See
+    ``ol_dbt_cli.lib.parallel_diff`` for how values are compared.
+
+    Each result is written to ``<output-dir>/<layer>/<model>.json`` as soon as
+    it is done, and a rerun skips the models that have one for the same
+    ``--copy-prefix``, unless it errored, so a lost connection costs only the
+    model in flight. ``report.md`` is rewritten from every result for that
+    prefix at the end, also when the run stops early. Logs in with a Vault admin credential, so the
+    comparisons run in the batch resource group.
+
+    ::
+
+        ol-dbt starrocks parallel-diff --layer dimensional --layer mart
+    """
+    import mysql.connector  # noqa: PLC0415
+
+    from ol_dbt_cli.lib.parallel_diff import compare_model, model_specs, render_report  # noqa: PLC0415
+
+    dbt_dir = _find_dbt_dir(None)
+    manifest_file = manifest_path or dbt_dir / "target" / "manifest.json"
+    if not manifest_file.exists():
+        console.print(f"[red]No manifest at {manifest_file}.[/] Run `dbt parse` in {dbt_dir} first.")
+        sys.exit(1)
+    if not _GLUE_DATABASE_NAME.fullmatch(copy_prefix) or not copy_prefix.startswith("ol_warehouse_production_"):
+        console.print(f"[red]--copy-prefix {copy_prefix!r} is not an ol_warehouse_production_* schema prefix.[/]")
+        sys.exit(1)
+    specs = model_specs(json.loads(manifest_file.read_text()), layer or None, copy_prefix)
+    if select:
+        if unknown := sorted(set(select) - {s.table for s in specs}):
+            console.print(f"[red]No table or incremental model named {', '.join(unknown)}[/] in {manifest_file}.")
+            sys.exit(1)
+        specs = [s for s in specs if s.table in select]
+    env_cfg = _ENVS["production"]
+    catalog = next(lake.catalog for lake in _LAKE_TARGETS.values() if lake.env == "production")
+
+    def credentials() -> tuple[str, str]:
+        return fetch_vault_db_credentials(env_cfg["vault_addr"], env_cfg["vault_mount"], "production", "admin", "admin")
+
+    login = list(credentials())
+    host = "127.0.0.1" if port_forward else env_cfg["host"]
+    port = _start_port_forward(env_cfg, local_port) if port_forward else _STARROCKS_PORT
+    console.print(f"[bold]ol-dbt starrocks parallel-diff[/] — {len(specs)} models as [cyan]{login[0]}[/]")
+
+    def connect() -> Any:  # noqa: ANN401
+        try:
+            connection = mysql.connector.connect(
+                host=host, port=port, autocommit=True, user=login[0], password=login[1]
+            )
+        except mysql.connector.Error:
+            # The admin lease lasts a day, which a full run can outlast.
+            login[:] = credentials()
+            connection = mysql.connector.connect(
+                host=host, port=port, autocommit=True, user=login[0], password=login[1]
+            )
+        cursor = connection.cursor()
+        cursor.execute("set time_zone = 'UTC'")
+        cursor.execute(f"set query_timeout = {int(query_timeout_seconds)}")
+        return connection
+
+    session = {"connection": connect()}
+
+    def query(sql: str) -> list[dict[str, Any]]:
+        cursor = session["connection"].cursor(dictionary=True)
+        try:
+            cursor.execute(sql)
+        except mysql.connector.Error as exc:
+            if sql.startswith("describe") and _MISSING_RELATION.search(str(exc)):
+                raise LookupError(str(exc)) from exc
+            raise
+        return cast("list[dict[str, Any]]", cursor.fetchall())
+
+    def read_result(path: Path) -> dict[str, Any] | None:
+        try:
+            return cast("dict[str, Any]", json.loads(path.read_text()))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            err_console.print(f"[yellow]Ignoring {path}: not a result file.[/]")
+            return None
+
+    def compared_already(result_file: Path) -> bool:
+        if force or not result_file.exists():
+            return False
+        previous = read_result(result_file)
+        if previous is None:
+            return False
+        return previous["status"] != "error" and previous.get("copy_prefix") == copy_prefix
+
+    try:
+        for index, spec in enumerate(specs, start=1):
+            result_file = output_dir / spec.layer / f"{spec.table}.json"
+            if compared_already(result_file):
+                continue
+            started = time.monotonic()
+            try:
+                result = compare_model(spec, query, catalog)
+            except mysql.connector.Error as exc:
+                result: dict[str, Any] = {
+                    "unique_id": spec.unique_id,
+                    "layer": spec.layer,
+                    "table": spec.table,
+                    "copy_prefix": copy_prefix,
+                    "status": "error",
+                    "error": str(exc),
+                }
+                if not session["connection"].is_connected():
+                    session["connection"] = connect()
+            result["seconds"] = round(time.monotonic() - started, 1)
+            result_file.parent.mkdir(parents=True, exist_ok=True)
+            # Written whole, then moved into place, so an interrupted run never
+            # leaves a truncated result for the next run or the report to read.
+            partial = result_file.with_suffix(".json.partial")
+            partial.write_text(json.dumps(result, indent=2) + "\n")
+            partial.replace(result_file)
+            console.print(
+                f"[{index}/{len(specs)}] {spec.layer}.{spec.table}: {result['status']} ({result['seconds']}s)"
+            )
+    finally:
+        session["connection"].close()
+        results = [
+            r
+            for r in (read_result(p) for p in sorted(output_dir.glob("*/*.json")))
+            if r and r.get("copy_prefix") == copy_prefix
+        ]
+        output_dir.mkdir(parents=True, exist_ok=True)
+        (output_dir / "report.md").write_text(render_report(results))
+        console.print(f"Report: {output_dir / 'report.md'} ({len(results)} models)")

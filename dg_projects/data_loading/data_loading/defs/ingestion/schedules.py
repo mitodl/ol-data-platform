@@ -1,7 +1,6 @@
 """Schedules for data_loading ingest pipelines."""
 
 import json
-from collections.abc import Callable
 
 import dagster as dg
 from ol_dlt.sources import (
@@ -11,6 +10,7 @@ from ol_dlt.sources import (
     ocw_content,
 )
 from ol_orchestrate.lib.constants import DAGSTER_ENV
+from ol_orchestrate.lib.runs import IN_FLIGHT_RUN_STATUSES, no_run_in_flight
 
 from data_loading.defs.ingestion.assets import (
     OCW_CONTENT_RUN_TAGS,
@@ -19,6 +19,7 @@ from data_loading.defs.ingestion.assets import (
     google_ads_assets,
     hubspot_assets,
     mailgun_assets,
+    micromasters_app_assets,
     mitxonline_app_assets,
     qa_first_app_database_assets,
     search_console_assets,
@@ -27,7 +28,6 @@ from data_loading.defs.ingestion.assets import (
     xpro_app_assets,
     zendesk_assets,
 )
-from data_loading.defs.ingestion.sensor import IN_FLIGHT_RUN_STATUSES
 
 oll_ingest_schedule = dg.ScheduleDefinition(
     name="oll_ingest_daily_schedule",
@@ -101,7 +101,19 @@ google_ads_ingest_schedule = dg.ScheduleDefinition(
     # Fails a hung run instead of the instance's 2-day limit. A backfill saves
     # its cursors per batch, so the next run resumes where this one stopped. A
     # normal run took 3 h 51 min on 2026-11-19, most of it the keyword_daily merge.
-    tags={"dagster/max_runtime": str(6 * 60 * 60)},
+    #
+    # On-demand nodes only: a run resumed after a spot reclaim starts the lookback
+    # merge over. On 2026-12-17 two reclaims used up the 6 hours.
+    tags={
+        "dagster/max_runtime": str(6 * 60 * 60),
+        "dagster-k8s/config": json.dumps(
+            {
+                "pod_spec_config": {
+                    "node_selector": {"karpenter.sh/capacity-type": "on-demand"}
+                }
+            }
+        ),
+    },
 )
 
 # The GA4 and Search Console exports in mitol01's BigQuery. GA4 writes the
@@ -148,8 +160,7 @@ search_console_ingest_schedule = dg.ScheduleDefinition(
 )
 
 # Sloan Executive Education, ahead of the lakehouse's non_airbyte_staging_daily
-# at 06:00. RUNNING by default in production. The API has no QA instance, so a
-# QA tick would call the partner's production endpoint.
+# at 06:00. The API has no QA instance, so QA reads the production one too.
 see_ingest_schedule = dg.ScheduleDefinition(
     name="see_ingest_daily_schedule",
     target=dg.AssetSelection.keys(
@@ -160,7 +171,7 @@ see_ingest_schedule = dg.ScheduleDefinition(
     execution_timezone="Etc/UTC",
     default_status=(
         dg.DefaultScheduleStatus.RUNNING
-        if DAGSTER_ENV == "production"
+        if DAGSTER_ENV in {"qa", "production"}
         else dg.DefaultScheduleStatus.STOPPED
     ),
 )
@@ -183,6 +194,27 @@ news_events_ingest_schedule = dg.ScheduleDefinition(
     default_status=(
         dg.DefaultScheduleStatus.RUNNING
         if DAGSTER_ENV == "production"
+        else dg.DefaultScheduleStatus.STOPPED
+    ),
+)
+
+# The catalog page text MIT Learn scrapes for its marketing pages, from MIT PE's and
+# Sloan's sites and OLL's courses API, ahead of the lakehouse's
+# non_airbyte_staging_daily at 06:00. One request per course (about 300 in all), so
+# it is apart from the feeds' own schedules: a page that fails to load does not hold
+# back the catalog.
+catalog_pages_ingest_schedule = dg.ScheduleDefinition(
+    name="catalog_pages_ingest_daily_schedule",
+    target=dg.AssetSelection.keys(
+        ["ol_warehouse_raw_data", "raw__mitpe__web__course_pages"],
+        ["ol_warehouse_raw_data", "raw__oll__api__courses"],
+        ["ol_warehouse_raw_data", "raw__see__web__course_pages"],
+    ),
+    cron_schedule="35 4 * * *",
+    execution_timezone="Etc/UTC",
+    default_status=(
+        dg.DefaultScheduleStatus.RUNNING
+        if DAGSTER_ENV in {"qa", "production"}
         else dg.DefaultScheduleStatus.STOPPED
     ),
 )
@@ -233,6 +265,27 @@ xpro_app_ingest_schedule = (
     if xpro_app_assets
     else None
 )
+# Defined only where the assets are (see MICROMASTERS_APP_DLT_ENVIRONMENTS).
+# Daily, the cadence of the Airbyte connection this replaced, before
+# non_airbyte_staging_daily builds the unit's staging at 06:00. RUNNING by
+# default in QA, where it loaded as a QA-first unit before the cutover. It
+# deploys stopped in production, and the cutover starts it after the first
+# hand-run load is compared with the Airbyte archive.
+micromasters_app_ingest_schedule = (
+    dg.ScheduleDefinition(
+        name="micromasters_app_ingest_schedule",
+        target=dg.AssetSelection.assets(micromasters_app_assets),
+        cron_schedule="25 5 * * *",
+        execution_timezone="Etc/UTC",
+        default_status=(
+            dg.DefaultScheduleStatus.RUNNING
+            if DAGSTER_ENV == "qa"
+            else dg.DefaultScheduleStatus.STOPPED
+        ),
+    )
+    if micromasters_app_assets
+    else None
+)
 # Defined only where the assets are (see MAILGUN_DLT_ENVIRONMENTS). Daily (every
 # 24 hours), the cadence of the deleted Airbyte connection that loaded the unit
 # before the dlt cutover.
@@ -253,12 +306,32 @@ mailgun_ingest_schedule = (
 # No default_status: each deploys stopped, and is started once its portal's
 # first hand-run load has succeeded.
 HUBSPOT_CRONS = {"mitxonline": "10 6 * * *", "xpro": "40 6 * * *"}
+# A daily load is a day's changes, but a load whose dlt state is lost reads the
+# whole portal again. xPRO's first load (687,489 contacts) was killed at a 16Gi
+# limit before the source dropped unset properties, and passed at 48Gi. With
+# one load worker, dlt's Iceberg writer holds one table's load at a time. A run
+# launched from the UI gets the 8Gi default, so launch a full reload with these
+# tags.
+HUBSPOT_RUN_TAGS = {
+    "dagster-k8s/config": json.dumps(
+        {
+            "container_config": {
+                "resources": {
+                    "requests": {"memory": "2Gi"},
+                    "limits": {"memory": "16Gi"},
+                },
+                "env": [{"name": "LOAD__WORKERS", "value": "1"}],
+            }
+        }
+    ),
+}
 hubspot_ingest_schedules = [
     dg.ScheduleDefinition(
         name=f"hubspot_{deployment}_ingest_schedule",
         target=dg.AssetSelection.assets(assets),
         cron_schedule=HUBSPOT_CRONS[deployment],
         execution_timezone="Etc/UTC",
+        tags=HUBSPOT_RUN_TAGS,
     )
     for deployment, assets in hubspot_assets.items()
 ]
@@ -283,7 +356,6 @@ QA_FIRST_APP_DATABASE_CRONS = {
     "mitlearn_app": "10 5 * * *",  # mitlearn/app_postgres, 24h
     "learn_ai_app": "30 */6 * * *",  # learn_ai/app_postgres, 6h
     "ocw_studio_app": "50 */6 * * *",  # ocw/app_postgres, 6h
-    "micromasters_app": "25 5 * * *",  # micromasters/app_postgres, 24h
     "ovs_app": "10 */6 * * *",  # ovs/app_postgres, 6h
     "mitx_edxapp": "15 */12 * * *",  # mitx/mysql, 12h
     "xpro_edxapp": "35 */12 * * *",  # xpro/mysql, 12h (history: 24h)
@@ -315,28 +387,6 @@ qa_first_app_database_schedules = [
 # high-water mark alone; a window that lands after a later one is not stepped
 # over.
 POSTHOG_SCHEDULE_NAME = "posthog_events_ingest_hourly_schedule"
-
-
-def no_run_in_flight(
-    schedule_name: str,
-) -> Callable[[dg.ScheduleEvaluationContext], bool]:
-    """Return a ``should_execute`` that skips a tick while the last run loads.
-
-    For appending loads whose backlog can outlast the schedule's interval. Two
-    runs starting from the same saved cursor would both load the same files
-    and append them twice.
-    """
-
-    def should_execute(context: dg.ScheduleEvaluationContext) -> bool:
-        return not context.instance.get_run_records(
-            dg.RunsFilter(
-                tags={"dagster/schedule_name": schedule_name},
-                statuses=list(IN_FLIGHT_RUN_STATUSES),
-            ),
-            limit=1,
-        )
-
-    return should_execute
 
 
 # A backlog (the first run, or catching up after the schedule was off) can
@@ -641,10 +691,16 @@ defs = dg.Definitions(
         search_console_ingest_schedule,
         see_ingest_schedule,
         news_events_ingest_schedule,
+        catalog_pages_ingest_schedule,
         keycloak_ingest_schedule,
         *([superset_app_ingest_schedule] if superset_app_ingest_schedule else []),
         *([mitxonline_app_ingest_schedule] if mitxonline_app_ingest_schedule else []),
         *([xpro_app_ingest_schedule] if xpro_app_ingest_schedule else []),
+        *(
+            [micromasters_app_ingest_schedule]
+            if micromasters_app_ingest_schedule
+            else []
+        ),
         *([mailgun_ingest_schedule] if mailgun_ingest_schedule else []),
         *hubspot_ingest_schedules,
         *([zendesk_ingest_schedule] if zendesk_ingest_schedule else []),

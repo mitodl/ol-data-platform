@@ -50,10 +50,8 @@ except Exception as e:  # noqa: BLE001 (resilient loading)
     vault = unauthenticated_vault(VAULT_ADDRESS)
     vault_authenticated = False
 
-# cast rather than `# type: ignore`: mypy resolves this assignment differently
-# depending on how many files are in the check set, so a blanket ignore reads as
-# "unused" when the hook runs on changed files only and as "required" when it
-# runs over the whole repo. The cast is correct under both.
+# os.environ yields a plain str. Unlike DAGSTER_ENV, the default, this override
+# is not checked against the Literal.
 dagster_env: Literal["dev", "ci", "qa", "production"] = cast(
     'Literal["dev", "ci", "qa", "production"]',
     os.environ.get("DAGSTER_ENVIRONMENT", DAGSTER_ENV),
@@ -61,13 +59,16 @@ dagster_env: Literal["dev", "ci", "qa", "production"] = cast(
 
 # Tika text extraction. Only the host varies by environment; see
 # ol_orchestrate/resources/tika.py and ol-infrastructure applications/tika/.
-# Only production has its own deployment -- everything else points at QA, which
-# is deliberate: a dev run extracting text is harmless, and standing up a third
-# Tika for it would not change the result.
+# These are the platform's own Tika release, not MIT Learn's. Only production has
+# its own deployment -- everything else points at QA, which is deliberate: a dev
+# run extracting text is harmless, and standing up a third Tika for it would not
+# change the result.
 TIKA_ENVIRONMENTS = {
-    "production": "https://tika-production.ol.mit.edu",
+    "production": "https://tika-platform-production.ol.mit.edu",
 }
-TIKA_BASE_URL = TIKA_ENVIRONMENTS.get(DAGSTER_ENV, "https://tika-qa.ol.mit.edu")
+TIKA_BASE_URL = TIKA_ENVIRONMENTS.get(
+    DAGSTER_ENV, "https://tika-platform-qa.ol.mit.edu"
+)
 
 # Read at definition time, matching how this code location already loads other
 # static secrets. An unauthenticated Vault yields an empty token rather than
@@ -134,7 +135,7 @@ def s3_uploads_bucket(
 
 def earliest_log_date(
     dagster_env: Literal["dev", "ci", "qa", "production"],
-    deployment_name: Literal["mitx", "mitxonline", "xpro"],
+    deployment_name: Literal["mitx", "mitxonline", "xpro", "edxorg"],
 ) -> datetime:
     if dagster_env in ("dev", "ci"):
         dagster_env = "qa"
@@ -249,7 +250,7 @@ shared_resources = {
 normalize_jobs = [
     normalize_tracking_logs.to_job(
         config=daily_partitioned_config(
-            start_date=earliest_log_date(dagster_env, deployment)  # type: ignore  # noqa: PGH003
+            start_date=earliest_log_date(dagster_env, deployment)
         )(partial(daily_tracking_log_config, deployment, "valid")),
         name=f"normalize_{deployment}_{dagster_env}_tracking_logs",
     )
@@ -259,7 +260,7 @@ normalize_jobs = [
 jsonify_jobs = [
     jsonify_tracking_logs.to_job(
         config=daily_partitioned_config(
-            start_date=earliest_log_date(dagster_env, deployment)  # type: ignore  # noqa: PGH003
+            start_date=earliest_log_date(dagster_env, deployment)
         )(partial(daily_tracking_log_config, deployment, "logs")),
         name=f"jsonify_{deployment}_{dagster_env}_tracking_logs",
     )

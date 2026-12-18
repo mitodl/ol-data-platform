@@ -13,19 +13,19 @@ import logging
 import os
 import re
 from collections.abc import Iterable, Sequence
-from typing import Any
+from typing import Any, Protocol
 
 import polars as pl
 from anthropic import Anthropic, AnthropicBedrock
 from ml.lib.courseware.extract import Effort
 from ml.lib.llm_client_adapters import (
+    LLMClientSource,
     build_llm_client,
     call_anthropic,
     call_openai,
     message_text,
     raise_if_claude_model_on_openai,
 )
-from ml.resources.llm import LLMClientFactory
 from ml.resources.opik_auth import attach_span_metadata, render_prompt, traced
 from openai import OpenAI
 
@@ -140,6 +140,19 @@ def _parse_category_response(text: str) -> dict[str, str]:
     }
 
 
+class CategoryLabelClient(Protocol):
+    model_version: str
+
+    def propose(
+        self,
+        dominant_tags: list[str],
+        samples: list[str],
+        *,
+        trace_metadata: dict[str, Any],
+        taken_labels: Sequence[str] = (),
+    ) -> dict[str, str]: ...
+
+
 class AnthropicCategoryLabelClient:
     """Adapts an Anthropic-compatible client (incl. AnthropicBedrock) to
     CategoryLabelClient.
@@ -225,7 +238,7 @@ class OpenAICategoryLabelClient:
 
 
 def build_category_label_client(
-    llm: LLMClientFactory,
+    llm: LLMClientSource,
     model_version: str | None = None,
     bedrock_model_version: str | None = None,
 ) -> AnthropicCategoryLabelClient | OpenAICategoryLabelClient:
@@ -293,7 +306,7 @@ def build_cluster_prompt_inputs(
 
 def propose_categories(
     cluster_prompt_inputs: dict[str, dict[str, Any]],
-    client: AnthropicCategoryLabelClient | OpenAICategoryLabelClient,
+    client: CategoryLabelClient,
     cluster_run_id: str,
     existing_labels: Iterable[str] = (),
 ) -> pl.DataFrame:

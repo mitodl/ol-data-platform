@@ -31,7 +31,9 @@ _BLOCK: dict[str, Any] = {
 def test_row_keeps_xml_attributes_as_one_json_column() -> None:
     row = course_xml_blocks._row(json.dumps(_BLOCK))  # noqa: SLF001
 
-    assert json.loads(row["xml_attributes"] or "") == _BLOCK["xml_attributes"]
+    xml_attributes = row["xml_attributes"]
+    assert isinstance(xml_attributes, str)
+    assert json.loads(xml_attributes) == _BLOCK["xml_attributes"]
     assert row["weight"] == "1.0"
     assert row["duration"] is None
     assert list(row) == list(course_xml_blocks.OPENEDX.fields)
@@ -153,7 +155,9 @@ def test_document_text_row_keeps_static_references_as_json() -> None:
         ),
         course_xml_blocks.OPENEDX_DOCUMENT_TEXT,
     )
-    assert json.loads(row["static_references"]) == [
+    static_references = row["static_references"]
+    assert isinstance(static_references, str)
+    assert json.loads(static_references) == [
         "static/slides.pdf",
         "static/notes.pdf",
     ]
@@ -263,7 +267,9 @@ def test_unit_row_keeps_its_order_and_files() -> None:
         course_xml_blocks.OPENEDX_COURSE_UNITS,
     )
     assert row["unit_order"] == 0
-    assert json.loads(row["content_files"]) == [
+    content_files = row["content_files"]
+    assert isinstance(content_files, str)
+    assert json.loads(content_files) == [
         ["block-v1:MITxT+7.05x+2T2026+type@html+block@h1", "core"]
     ]
     assert list(row) == list(course_xml_blocks.COURSE_UNIT_FIELDS)

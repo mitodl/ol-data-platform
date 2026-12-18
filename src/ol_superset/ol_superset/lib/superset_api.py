@@ -4,9 +4,10 @@ import json
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 import requests
+import requests.auth
 import yaml
 from preset_cli.auth.oauth_interactive import InteractiveOAuthAuth
 from yarl import URL
@@ -1160,10 +1161,22 @@ def list_rls_filters(session: requests.Session, base_url: str) -> dict[str, int]
     return {item["name"]: item["id"] for item in get_rls_filters(session, base_url)}
 
 
+class RlsPolicy(TypedDict):
+    """An RLS filter definition from the policy file."""
+
+    name: str
+    filter_type: str
+    clause: str
+    roles: list[str]
+    tables: list[str]
+    description: NotRequired[str]
+    group_key: NotRequired[str]
+
+
 def apply_rls_filter(
     session: requests.Session,
     base_url: str,
-    policy: dict[str, object],
+    policy: RlsPolicy,
     role_map: dict[str, int],
     dataset_map: dict[str, list[int]],
     existing: dict[str, int],
@@ -1181,8 +1194,8 @@ def apply_rls_filter(
     the filter so RLS is enforced across every engine.
     """
     name = str(policy["name"])
-    roles: list[str] = list(policy["roles"])  # type: ignore[call-overload]
-    tables: list[str] = list(policy["tables"])  # type: ignore[call-overload]
+    roles = list(policy["roles"])
+    tables = list(policy["tables"])
 
     missing_roles = [r for r in roles if r not in role_map]
     if missing_roles:

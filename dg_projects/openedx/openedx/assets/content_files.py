@@ -32,7 +32,7 @@ import logging
 import mimetypes
 import re
 import tarfile
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Generator, Iterable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from functools import partial
@@ -129,7 +129,7 @@ def is_transcript(relative_path: str) -> bool:
 @contextmanager
 def open_bundle_members(
     bundle_location: UPath, temp_files: list[Path]
-) -> Iterator[Iterator[tuple[str, Callable[[], bytes]]]]:
+) -> Generator[Iterator[tuple[str, Callable[[], bytes]]], None, None]:
     """Download the static-asset tarball and walk it without loading it all.
 
     Yields an iterator of ``(relative_path, read_bytes)``. ``read_bytes`` is a

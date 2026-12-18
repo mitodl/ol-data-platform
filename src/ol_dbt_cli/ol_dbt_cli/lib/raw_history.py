@@ -104,6 +104,7 @@ class HistoryTable:
     live: bool
     exclude_columns: tuple[str, ...] = ()
     ignore_columns: tuple[str, ...] = ()
+    varchar_array_columns: tuple[str, ...] = ()
     delete_filter: DeleteFilter | None = None
     full_read: bool = False
     markers: tuple[dict[str, Any], ...] = field(default=())
@@ -184,6 +185,7 @@ def history_tables(units: list[Unit]) -> dict[str, list[HistoryTable]]:
                     live=bool(settings.get("live", unit_history.get("live", False))),
                     exclude_columns=tuple(settings.get("exclude_columns", [])),
                     ignore_columns=tuple(settings.get("ignore_columns", [])),
+                    varchar_array_columns=tuple(settings.get("varchar_array_columns", [])),
                     delete_filter=delete_filter,
                     full_read=str(table["sync_mode"]).startswith("full_refresh"),
                     markers=markers,
@@ -233,6 +235,8 @@ def _render_snapshot_sql(unit_key: str, tables: list[HistoryTable]) -> str:
             arguments.append(f"exclude_columns={_jinja(table.exclude_columns)}")
         if table.ignore_columns:
             arguments.append(f"ignore_columns={_jinja(table.ignore_columns)}")
+        if table.varchar_array_columns:
+            arguments.append(f"varchar_array_columns={_jinja(table.varchar_array_columns)}")
         arguments.append(f"live={_jinja(table.live)}")
         lines += [
             "",
@@ -296,9 +300,9 @@ def _snapshot_columns(table: HistoryTable, source: YamlSourceTable) -> list[dict
 
     The macro reads the raw table's columns when it runs, so the source columns
     come from the raw table's dbt source YAML. A model reading the snapshot is
-    checked against these by ol-dbt validate. An ignored column the source YAML
-    lacks is listed too, since the macro fails a run that does not store one;
-    one the macro's rules drop is not, since no run of it succeeds.
+    checked against these by ol-dbt validate. An ignored or array column the
+    source YAML lacks is listed too, since the macro fails a run that does not
+    store one; one the macro's rules drop is not, since no run of it succeeds.
     """
     keys = {key.lower() for key in table.keys}
     columns = [
@@ -309,12 +313,16 @@ def _snapshot_columns(table: HistoryTable, source: YamlSourceTable) -> list[dict
         for column in source.columns.values()
         if column.name.lower() not in keys and _is_stored(column.name, table)
     ]
-    documented = {column["name"].lower() for column in columns}
-    columns += [
-        {"name": name, "description": "stored but not versioned (history.ignore_columns)."}
-        for name in table.ignore_columns
-        if name.lower() not in documented and _is_stored(name, table)
-    ]
+    for names, description in (
+        (table.ignore_columns, "stored but not versioned (history.ignore_columns)."),
+        (table.varchar_array_columns, "stored as an array of varchar (history.varchar_array_columns)."),
+    ):
+        documented = {column["name"].lower() for column in columns}
+        columns += [
+            {"name": name, "description": description}
+            for name in names
+            if name.lower() not in documented and _is_stored(name, table)
+        ]
     columns += [
         {"name": "dbt_scd_id", "description": "key of this version (hash of the primary key and dbt_updated_at)."},
         {"name": "dbt_updated_at", "description": "time of the snapshot run that recorded this version."},

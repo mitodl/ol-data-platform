@@ -16,7 +16,7 @@ import yaml
 try:
     from yaml import CSafeLoader as _SafeLoader
 except ImportError:
-    from yaml import SafeLoader as _SafeLoader  # type: ignore[assignment]
+    from yaml import SafeLoader as _SafeLoader
 
 
 def load_yaml(text: str) -> Any:

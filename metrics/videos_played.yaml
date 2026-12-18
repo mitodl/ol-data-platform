@@ -19,8 +19,9 @@ metric:
     publishes the daily count per learner email as videos_played, and under its
     deprecated name videos_watched. The other models that count video plays
     (video_play_events, video_played_count, videos_user_watched,
-    distinct_video_titles_played, video_play_days) are different measures.
-    video_watched_count is a deprecated name for video_play_days.
+    distinct_video_titles_played, distinct_videos_played, video_play_days) are
+    different measures. video_watched_count is a deprecated name for
+    video_play_days.
   metricType: COUNT
   unitOfMeasurement: COUNT
   granularity: DAY

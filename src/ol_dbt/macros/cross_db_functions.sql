@@ -374,8 +374,15 @@
 {%- endmacro %}
 
 {% macro starrocks__element_at_array(array_expr, index) -%}
-    {# StarRocks: array subscript with 1-based indexing #}
+    {# StarRocks: array subscript with 1-based indexing. A negative subscript is NULL
+       on StarRocks, not counted from the end as Trino's element_at does, so a negative
+       index is counted back from array_length. Only a literal integer index gets this:
+       a negative index passed as SQL (a string or a column) still renders arr[-n]. #}
+    {%- if index is number and index < 0 -%}
+    {{ array_expr }}[array_length({{ array_expr }}) - {{ -index - 1 }}]
+    {%- else -%}
     {{ array_expr }}[{{ index }}]
+    {%- endif -%}
 {%- endmacro %}
 
 
@@ -980,6 +987,26 @@
 
 {% macro starrocks__array_of(elements) -%}
     [{{ elements | join(', ') }}]
+{%- endmacro %}
+
+
+{#
+    array_concat: the elements of the first array, then those of the second.
+#}
+{% macro array_concat(first, second) -%}
+    {{ adapter.dispatch('array_concat', 'open_learning')(first, second) }}
+{%- endmacro %}
+
+{% macro default__array_concat(first, second) -%}
+    concat({{ first }}, {{ second }})
+{%- endmacro %}
+
+{% macro duckdb__array_concat(first, second) -%}
+    list_concat({{ first }}, {{ second }})
+{%- endmacro %}
+
+{% macro starrocks__array_concat(first, second) -%}
+    array_concat({{ first }}, {{ second }})
 {%- endmacro %}
 
 
@@ -1854,6 +1881,42 @@
 {%- endmacro %}
 
 {#
+    json_parse_varchar_array: a JSON string holding an array, as an array of varchar.
+    '["a", "b"]' -> ['a', 'b']. Raises on malformed JSON and on JSON that isn't an array.
+    A JSON null gives NULL.
+#}
+{% macro json_parse_varchar_array(json_col) -%}
+    {{ adapter.dispatch('json_parse_varchar_array', 'open_learning')(json_col) }}
+{%- endmacro %}
+
+{% macro default__json_parse_varchar_array(json_col) -%}
+    cast(json_parse({{ json_col }}) as array(varchar))
+{%- endmacro %}
+
+{% macro duckdb__json_parse_varchar_array(json_col) -%}
+    cast(cast({{ json_col }} as json) as varchar[])
+{%- endmacro %}
+
+{% macro starrocks__json_parse_varchar_array(json_col) -%}
+    {# parse_json doesn't raise: it reads text that isn't JSON, and a bare null, as a JSON
+       string. So the failure is asserted, and null is matched on the text. The lambda
+       binds the input so it is rendered once, as in starrocks_strict_convert_tz. #}
+    array_map(
+        json_text -> if(
+            assert_true(
+                json_text is null
+                or coalesce(left(json_string(parse_json(json_text)), 1) = '[', false)
+                or trim(json_text) = 'null'
+                , 'text is not a JSON array'
+            )
+            , {{ starrocks__json_extract_varchar_array('json_text', "'$'") }}
+            , null
+        )
+        , [{{ json_col }}]
+    )[1]
+{%- endmacro %}
+
+{#
     json_parse_nested_varchar_array: a JSON string holding an array of arrays, as an
     array of varchar arrays to unnest. '[["a", "b"], ["c"]]' -> [['a', 'b'], ['c']].
     Raises on malformed JSON (not on StarRocks, which has no raising parse).
@@ -1890,6 +1953,18 @@
         , cast(ceil(length({{ string_expr }}) / 4.0) * 4 as integer)
         , '='
     ))))
+{%- endmacro %}
+
+{% macro starrocks__base64url_decode_or_null(string_expr) -%}
+    {# StarRocks has no from_base64url, and its from_base64 takes only the standard
+       alphabet, padded. It returns NULL for most input that does not decode, but '' for
+       a length of 1 mod 4 (a truncated value, which no encoder produces), so that case
+       is NULL here, as Trino's try() makes it. #}
+    case when length({{ string_expr }}) % 4 != 1 then from_base64(rpad(
+        translate({{ string_expr }}, '-_', '+/')
+        , cast(ceil(length({{ string_expr }}) / 4.0) * 4 as int)
+        , '='
+    )) end
 {%- endmacro %}
 
 
@@ -2102,4 +2177,25 @@
             {%- elif distinct %}array_distinct({{ kept }})
             {%- else %}{{ kept }}{% endif %}
     end
+{%- endmacro %}
+
+
+{#
+    byte_length: the length of a string in UTF-8 bytes. Trino's and DuckDB's length()
+    count characters; StarRocks' counts bytes.
+#}
+{% macro byte_length(string_expr) -%}
+    {{ adapter.dispatch('byte_length', 'open_learning')(string_expr) }}
+{%- endmacro %}
+
+{% macro default__byte_length(string_expr) -%}
+    length(to_utf8({{ string_expr }}))
+{%- endmacro %}
+
+{% macro duckdb__byte_length(string_expr) -%}
+    strlen({{ string_expr }})
+{%- endmacro %}
+
+{% macro starrocks__byte_length(string_expr) -%}
+    length({{ string_expr }})
 {%- endmacro %}

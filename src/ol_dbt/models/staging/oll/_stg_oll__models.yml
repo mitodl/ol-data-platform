@@ -50,3 +50,31 @@ models:
   - name: course_weekly_hours
     description: str, student effort in hours a week as the sheet has it (may be fractional
       or empty)
+- name: stg__oll__api__courses
+  description: Open Learning Library course runs from its public Open edX courses
+    API, one row per run OLL lists.
+  columns:
+  - name: courserun_key
+    description: str, Open edX course key, e.g. course-v1:MITx+0.501x+2T2019, as it
+      appears in the course's URL
+    tests: [not_null, unique]
+  - name: course_title
+    description: str, course title
+    tests: [not_null]
+  - name: course_number
+    description: str, course number in the course key, e.g. 0.501x
+  - name: course_org
+    description: str, organization in the course key, e.g. MITx
+  - name: course_short_description
+    description: str, plain-text description, may be null
+  - name: course_overview_html
+    description: str, HTML of the course's about page, empty for a course with none.
+      It is as the API sent it, so sanitize it before rendering.
+  - name: course_effort
+    description: str, free-text weekly effort, may be null
+  - name: courserun_started_on
+    description: str, ISO 8601 start of the run
+  - name: courserun_ended_on
+    description: str, ISO 8601 end of the run, may be null
+  - name: retrieved_at
+    description: str, ISO 8601 time of the extraction

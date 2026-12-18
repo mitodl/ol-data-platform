@@ -700,7 +700,7 @@ class TestRawMetadataColumn:
         # A dlt unit carrying no override takes the new default, which is what
         # makes the edxorg entry above removable rather than permanent.
         mapping = raw_metadata_columns(load_units(REAL_INVENTORY))
-        assert mapping["raw__keycloak__app__postgres__client"] == "_dlt_load_id"
+        assert mapping["raw__google_ads__api__ad_group_snapshots"] == "_dlt_load_id"
 
     def test_dlt_first_unit_takes_the_dlt_column_where_its_strategy_ingests(self) -> None:
         # Production is still Airbyte, but the unit's dlt source loads QA, so a
@@ -798,13 +798,14 @@ class TestKeysetTables:
     def test_the_real_inventory_selects_bucket_1(self) -> None:
         """The 124 tables the 826b18 decision doc measured, plus courses_paidcourserun.
 
-        Less mitxonline/app_postgres's 29 and xpro/app_postgres's, which retired with their
-        dlt cutovers.
+        Less mitxonline/app_postgres's 29, xpro/app_postgres's and
+        micromasters/app_postgres's, which retired with their dlt cutovers. Plus
+        mitlearn/app_postgres's offeror, platform, channel and channel unit tables once
+        they were modeled.
         """
         selected = keyset_tables(load_units(REAL_INVENTORY))
         assert sorted(selected) == [
             "learn_ai/app_postgres",
-            "micromasters/app_postgres",
             "mitlearn/app_postgres",
             "mitx/mysql",
             "mitxonline/mysql",
@@ -812,7 +813,7 @@ class TestKeysetTables:
             "ovs/app_postgres",
             "xpro/mysql",
         ]
-        assert sum(len(rows) for rows in selected.values()) == 58  # noqa: PLR2004
+        assert sum(len(rows) for rows in selected.values()) == 39  # noqa: PLR2004
 
     def test_learner_activity_tables_get_no_keyset(self) -> None:
         units = load_units(REAL_INVENTORY)

@@ -14,6 +14,7 @@ from ol_superset.lib.role_management import (
     access_permission_changes,
     allowed_role_datasets,
     compute_desired_dataset_ids,
+    compute_schema_to_datasets,
     find_governance_roles_json,
     get_all_roles,
     get_local_datasets,
@@ -94,10 +95,7 @@ def roles_list(
     print()
 
     # Group local datasets by schema for quick lookup
-    schema_to_datasets: dict[str, list[dict[str, object]]] = {}
-    for ds in local_datasets:
-        schema = ds.get("schema") or ""
-        schema_to_datasets.setdefault(schema, []).append(ds)
+    schema_to_datasets = compute_schema_to_datasets(local_datasets)
 
     all_schemas = sorted(schema_to_datasets.keys())
     print(f"Known schemas ({len(all_schemas)}):")
@@ -210,7 +208,7 @@ def roles_check(
 
     # Schemas holding a local dataset that no role may read, whole or singly
     dataset_schemas: set[str] = {
-        ds["schema"] for ds in local_datasets if ds.get("schema")
+        str(ds["schema"]) for ds in local_datasets if ds.get("schema")
     }
     uncovered = uncovered_dataset_schemas(governance_roles, local_datasets)
     extra = covered_schemas - dataset_schemas
@@ -442,7 +440,7 @@ def roles_sync(
     for perm in access_perms:
         if perm.get("permission_name") != "datasource_access":
             continue
-        vm = perm.get("view_menu_name") or ""
+        vm = str(perm.get("view_menu_name") or "")
         # Extract the trailing "(id:NNN)" suffix
         if vm.endswith(")") and "(" in vm:
             try:
@@ -450,7 +448,7 @@ def roles_sync(
                 if suffix.startswith("id:"):
                     suffix = suffix[3:]
                 ds_id = int(suffix)
-                dataset_id_to_perm_id[ds_id] = perm["id"]
+                dataset_id_to_perm_id[ds_id] = cast(int, perm["id"])
             except ValueError:
                 pass
     perm_id_to_ds_id = {v: k for k, v in dataset_id_to_perm_id.items()}
@@ -489,7 +487,9 @@ def roles_sync(
         )
 
         current_perms = get_role_dataset_permissions(session, base_url, role_id)
-        current_perm_ids: set[int] = {p["id"] for p in current_perms if p.get("id")}
+        current_perm_ids: set[int] = {
+            cast(int, p["id"]) for p in current_perms if p.get("id")
+        }
 
         to_add_ds_ids: set[int] = set()
         to_revoke_ds_ids: set[int] = set()
@@ -504,9 +504,7 @@ def roles_sync(
                     f"{unmatched}"
                 )
             if role_name in require_rls_roles:
-                exempt = parse_allowed_datasets(
-                    cast(list[str], gov_role.get("rls_exempt_datasets", []))
-                )
+                exempt = parse_allowed_datasets(gov_role.get("rls_exempt_datasets", []))
                 permitted = rls_filtered_dataset_ids(
                     role_name, live_rls_filters, require_rls_roles
                 ) | {
@@ -566,7 +564,7 @@ def roles_sync(
         if "allowed_databases" in gov_role:
             print(f"    Allowed databases: {gov_role['allowed_databases']}")
             unmatched_dbs = unmatched_allowed_databases(
-                cast(list[str], gov_role["allowed_databases"]), api_databases
+                gov_role["allowed_databases"], api_databases
             )
             if unmatched_dbs:
                 unresolved.append(
@@ -601,14 +599,14 @@ def roles_sync(
         if dry_run:
             if to_add_ds_ids:
                 names = [
-                    ds.get("table_name")
+                    str(ds.get("table_name"))
                     for ds in api_datasets
                     if ds.get("id") in to_add_ds_ids
                 ]
                 print(f"    Would ADD access to: {sorted(names)}")
             if to_revoke_ds_ids:
                 names = [
-                    ds.get("table_name")
+                    str(ds.get("table_name"))
                     for ds in api_datasets
                     if ds.get("id") in to_revoke_ds_ids
                 ]

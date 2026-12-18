@@ -1053,7 +1053,8 @@ once that unit has a dlt source. This section merges the two. Of the 29 units th
 A unit moves in two steps, and they are separate changes:
 
 1. The dlt source is built and runs in `dev`, `ci` and `qa`. `mitxonline/app_postgres` and
-   `xpro/app_postgres` passed through it and have moved on to step 2. `mitlearn/app_postgres`,
+   `xpro/app_postgres` passed through it and have moved on to step 2, and so has
+   `micromasters/app_postgres` from `ci` and `qa`. `mitlearn/app_postgres`,
    `learn_ai/app_postgres`, `ocw/app_postgres` and the three `mysql` units run in `ci` and
    `qa` only (`QA_FIRST_APP_DATABASES`), because their local strategy is `fixture`. While
    Airbyte still loads production, the unit's `dlt:` block makes its QA staging dedup on
@@ -1095,7 +1096,7 @@ Local app is the directory under `ol-infrastructure/local-dev/apps/` that runs t
 |---|---|---|---|---|---|
 | 1 | `mitxonline/app_postgres` | `mitxonline` | 220 | 3 | Production on dlt (cutover recipe, §10.5) |
 | 2 | `xpro/app_postgres` | none | 183 | 3 | Production on dlt (cutover recipe, §10.5) |
-| 3 | `micromasters/app_postgres` | to be added | 175 | 1 | No local app today |
+| 3 | `micromasters/app_postgres` | to be added | 175 | 1 | Production on dlt (cutover recipe, §10.5); no local app today |
 | 4 | `mitlearn/app_postgres` | `mit-learn` | 63 | 3 | The 3 Learn views depend on it for build order only (`int__learn__offeror_topic_lookup`) and read none of its rows |
 | 5 | `ocw/app_postgres` | `ocw-studio` | 47 | 0 | |
 | 6 | `learn_ai/app_postgres` | `learn-ai` | 19 | 0 | `ai_chatbots_djangocheckpoint` needs a load strategy first (PR #2879, open) |
@@ -1290,7 +1291,9 @@ Before the cutover, in any order:
   writes a table of its own (step 4 removes the Airbyte table's catalog entry), so a column
   the dlt source does not load is missing from raw, not null. A renamed or retyped column is
   listed in the cutover change, since each one writes one new version of every row (§10.4
-  step 4).
+  step 4). An `array(varchar)` column that dlt lands as `varchar` goes in the table's
+  `history.varchar_array_columns` before the cutover, or the first snapshot run after it fails
+  (§11.3).
 - A unit Airbyte synced more often than daily (unit 1 every 6 hours) sets
   `dlt.staging: after_load`. Once a unit is not `loader: airbyte`, no `sync_and_stage_*` job
   covers its staging, and `dbt_automation_sensor` leaves staging out, so by default only
@@ -1395,7 +1398,11 @@ The cutover:
      such a unit the Glue entries are removed by hand, after saving each one's location and
      metadata location to a backup file as the command does.
 5. Merge the cutover change: `production` added to the unit's `<NAME>_DLT_ENVIRONMENTS` in
-   data_loading. The unit file gets `loader: dlt`, loses its `airbyte:` block (§3.3 rule 7) and
+   data_loading. A unit in `QA_FIRST_APP_DATABASES` has no such set yet, so it leaves that
+   table and `QA_FIRST_APP_DATABASE_CRONS` for a set of its own (`ci`, `qa`, `production`)
+   and a schedule that keeps the name `<name>_ingest_schedule`, its cron and its
+   running-in-QA default, so QA's stored schedule state carries over (MicroMasters was the
+   first). The unit file gets `loader: dlt`, loses its `airbyte:` block (§3.3 rule 7) and
    gains a `loader_cutover` marker. The dbt source drops the columns the dlt source does not
    load (for unit 1, `users_user.password`). A unit with keysets retires them in the same
    change, in every environment: its keyset assets in data_loading and their automation
@@ -1512,13 +1519,14 @@ On the unit:
   version. Markers are copied into each snapshot's `meta.raw_history.markers`.
 
 On a table, under `history`: `live` (overrides the unit; the eight xPRO pilot tables used
-it until the unit went live), `absence` (overrides the unit), `exclude_columns` (not stored) and `ignore_columns` (stored,
-not compared, so a change to them alone writes no version). MITx Online's
+it until the unit went live), `absence` (overrides the unit), `exclude_columns` (not stored), `ignore_columns` (stored,
+not compared, so a change to them alone writes no version) and `varchar_array_columns` (stored
+as an array of varchar whichever way the loader lands them, §11.3). MITx Online's
 `flexiblepricing_currencyexchangerate` sets `absence: aged_out`: the application replaces
 every rate daily under new ids, so as `deleted` each replacement leaves every current key
 missing, which the delete guard always refuses. Its superseded rates keep an open version, so
-read the current rates from staging, not from the snapshot's open rows. Settings on a table out of scope, and a key column excluded or
-ignored, fail `validate`.
+read the current rates from staging, not from the snapshot's open rows. Settings on a table out of scope, a key column excluded or
+ignored, and an array column that is a key or excluded fail `validate`.
 
 ### 11.3 What the macro does
 
@@ -1533,6 +1541,11 @@ ignored, fail `validate`.
 - compares every stored column (`check_cols: all`), or every one but `ignore_columns` through
   the `raw_history_check` strategy, which reads the column list at run time so a column the
   source adds later is compared;
+- parses the JSON text of the table's `varchar_array_columns`. Airbyte lands a Postgres `text[]`
+  as `array(varchar)` and dlt as the array's JSON text, and Trino refuses to compare the two
+  (`TYPE_MISMATCH`), so a snapshot first built on the Airbyte table would fail on its first run
+  after the cutover. A column that is already an array is stored as it is, and text that isn't a
+  JSON array fails the run;
 - maps `absence` to `hard_deletes: new_record` or `ignore`, and runs the delete guard
   (`raw_history_delete_guard`) only for `deleted`;
 - narrows its input with `raw_delete_filter` so that a deleted record leaves it.

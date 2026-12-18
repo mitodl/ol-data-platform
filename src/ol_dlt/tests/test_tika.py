@@ -6,9 +6,16 @@ from typing import Any
 
 import pytest
 import requests
+from requests.adapters import HTTPAdapter
 
 from ol_dlt import tika
 from tests.conftest import FakeResponse
+
+
+def _response(status_code: int) -> requests.Response:
+    response = requests.Response()
+    response.status_code = status_code
+    return response
 
 
 def _client(monkeypatch: pytest.MonkeyPatch, parts: list[dict[str, Any]]) -> Any:
@@ -114,7 +121,7 @@ def test_a_hung_pdf_is_tried_once_more_without_ocr() -> None:
     "failure",
     [
         requests.ReadTimeout("slow OCR"),
-        requests.HTTPError(response=FakeResponse(status_code=504)),
+        requests.HTTPError(response=_response(504)),
     ],
 )
 def test_a_pdf_that_times_out_with_ocr_is_read_without_it(
@@ -143,7 +150,7 @@ def test_a_pdf_that_times_out_with_ocr_is_read_without_it(
 @pytest.mark.parametrize(
     "failure",
     [
-        requests.HTTPError(response=FakeResponse(status_code=500)),
+        requests.HTTPError(response=_response(500)),
         requests.ConnectTimeout("no route"),
     ],
 )
@@ -169,6 +176,7 @@ def test_connections_send_tcp_keepalives() -> None:
     adapter = tika.TikaClient("https://tika.example", "token")._session.get_adapter(  # noqa: SLF001
         "https://tika.example"
     )
+    assert isinstance(adapter, HTTPAdapter)
     options = adapter.poolmanager.connection_pool_kw["socket_options"]
 
     assert (socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1) in options

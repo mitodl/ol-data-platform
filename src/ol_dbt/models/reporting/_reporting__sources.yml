@@ -5,7 +5,7 @@ sources:
 - name: reporting
   loader: dagster
   database: '{{ target.database | default(none) }}'
-  schema: '{{ target.schema }}_reporting'
+  schema: '{{ var("dagster_source_schema", target.schema) }}_reporting'
   tables:
   - name: student_risk_probability
     description: >-

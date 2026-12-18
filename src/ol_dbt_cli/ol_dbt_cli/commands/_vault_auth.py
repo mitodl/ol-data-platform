@@ -73,7 +73,7 @@ def _oidc_callback(expected_state: str) -> str:
     result: dict[str, str] = {}
 
     class _Handler(http.server.BaseHTTPRequestHandler):
-        def log_message(self, *_: Any) -> None:  # noqa: ANN002
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002, ARG002
             pass
 
         def do_GET(self) -> None:
@@ -169,10 +169,10 @@ def _report_unrevoked(lease_id: str, error: Exception) -> None:
     )
 
 
-def _exit_on_sigterm() -> None:
-    """Make SIGTERM unwind the stack, so the atexit revoke runs.
+def exit_on_sigterm() -> None:
+    """Make SIGTERM unwind the stack, so atexit handlers (the lease revoke, the port-forward's stop) run.
 
-    Python's default SIGTERM action exits without running atexit handlers. A
+    Python's default SIGTERM action exits without running them. A
     handler someone already installed (e.g. ``ol-dbt ci``'s) is left alone.
     """
     if threading.current_thread() is not threading.main_thread():
@@ -262,7 +262,7 @@ def fetch_vault_db_credentials(
         raise RuntimeError(msg)
     if not _db_leases:
         atexit.register(revoke_db_leases)
-        _exit_on_sigterm()
+        exit_on_sigterm()
     developer = oidc_role == _VAULT_OIDC_ROLE and not os.environ.get(AWS_AUTH_ROLE_ENV_VAR)
     _db_leases.append(_DbLease(vault_addr, token, response["lease_id"], developer))
     data: dict[str, str] = response["data"]

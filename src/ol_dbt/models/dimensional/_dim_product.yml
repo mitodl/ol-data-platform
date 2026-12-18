@@ -125,3 +125,74 @@ unit_tests:
     - source_product_id: 3190
       product_price: 100.0
       is_current: false
+- name: test_dim_product_merge_expires_product_whose_course_run_link_changed
+  description: >
+    A product loaded before its course run existed in dim_course_run keeps a null
+    courserun_fk until the merge sees the link as a change. With the run now in
+    dim_course_run, the null-linked current row must expire and a current row
+    carrying the courserun_fk must replace it.
+  model: dim_product
+  overrides:
+    macros:
+      is_incremental: true
+  given:
+  - input: ref('int__mitxonline__ecommerce_product')
+    rows:
+    - product_id: 3748
+      product_type: "course run"
+      courserun_id: 5348
+      product_price: 100.0
+      product_is_active: true
+  - input: ref('int__mitxpro__ecommerce_product')
+    rows: []
+  - input: ref('dim_course_run')
+    rows:
+    - {courserun_pk: "run_5348", source_id: 5348, platform: "mitxonline", is_current: true}
+  - input: ref('dim_program')
+    rows: []
+  - input: ref('dim_platform')
+    rows: []
+  - input: this
+    rows:
+    - {source_product_id: 3748, platform: "mitxonline", product_price: 100.0, courserun_fk: null,
+      effective_date: "2026-09-01 12:00:00", is_current: true}
+  expect:
+    rows:
+    - {source_product_id: 3748, platform: "mitxonline", courserun_fk: "run_5348",
+      is_current: true}
+    - {source_product_id: 3748, platform: "mitxonline", courserun_fk: null, is_current: false}
+- name: test_dim_product_merge_expires_product_whose_program_link_changed
+  description: >
+    A product loaded before its program existed in dim_program keeps a null
+    program_fk until the merge sees the link as a change. With the program now in
+    dim_program, the null-linked current row must expire and a current row carrying
+    the program_fk must replace it.
+  model: dim_product
+  overrides:
+    macros:
+      is_incremental: true
+  given:
+  - input: ref('int__mitxonline__ecommerce_product')
+    rows:
+    - product_id: 4100
+      product_type: "program"
+      program_id: 77
+      product_price: 500.0
+      product_is_active: true
+  - input: ref('int__mitxpro__ecommerce_product')
+    rows: []
+  - input: ref('dim_course_run')
+    rows: []
+  - input: ref('dim_program')
+    rows:
+    - {program_pk: "prog_77", source_id: "77", platform_code: "mitxonline"}
+  - input: ref('dim_platform')
+    rows: []
+  - input: this
+    rows:
+    - {source_product_id: 4100, platform: "mitxonline", product_price: 500.0, program_fk: null,
+      effective_date: "2026-09-01 12:00:00", is_current: true}
+  expect:
+    rows:
+    - {source_product_id: 4100, platform: "mitxonline", program_fk: "prog_77", is_current: true}
+    - {source_product_id: 4100, platform: "mitxonline", program_fk: null, is_current: false}

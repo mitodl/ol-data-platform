@@ -1536,6 +1536,61 @@ unit_tests:
     - {studentmodule_id: 91, coursestructure_block_id: a, studentmodule_load_id: '1791305000.000000'}
     - {studentmodule_id: 2, coursestructure_block_id: b, studentmodule_load_id: '1791305000.000000'}
     - {studentmodule_id: 3, coursestructure_block_id: c, studentmodule_load_id: '1791305000.000000'}
+- name: test_stg__edxorg__s3__courseware_studentmodule_incremental_reads_a_late_load_in_the_lookback
+  description: >
+    The raw table committed a load after the last build started whose id is
+    below the stored one (a load that started earlier and committed later), so
+    the build keeps the 3-hour lookback and reads it. A load more than 3 hours
+    older is not read.
+  model: stg__edxorg__s3__courseware_studentmodule
+  overrides:
+    macros:
+      is_incremental: true
+      stored_dlt_load_id: "1791300000.000000"
+      stored_column_exists: true
+      raw_unchanged_since_last_build: false
+  given:
+  - input: source('ol_warehouse_raw_data', 'raw__edxorg__s3__tables__courseware_studentmodule')
+    rows:
+    - {id: '1', student_id: '10', course_id: MITx/6.002x/1T2026, module_id: a, module_type: problem,
+      state: '{}', created: '2026-01-01 00:00:00', modified: '2026-09-30 00:00:00',
+      _file_modified_at: '2026-09-30 00:00:00', _dlt_load_id: '1791299000.000000'}
+    - {id: '2', student_id: '10', course_id: MITx/6.002x/1T2026, module_id: b, module_type: problem,
+      state: '{}', created: '2026-01-01 00:00:00', modified: '2026-09-30 00:00:00',
+      _file_modified_at: '2026-09-30 00:00:00', _dlt_load_id: '1791200000.000000'}
+  - input: this
+    rows: []
+  expect:
+    rows:
+    - {studentmodule_id: 1, coursestructure_block_id: a, studentmodule_load_id: '1791299000.000000'}
+- name: test_stg__edxorg__s3__courseware_studentmodule_incremental_reads_nothing_when_raw_is_unchanged
+  description: >
+    The raw table has committed nothing since the last build started and that
+    build finished, so the build reads only loads after the stored one: none.
+    The lookback would have read the stored load and the one before it again.
+  model: stg__edxorg__s3__courseware_studentmodule
+  overrides:
+    macros:
+      is_incremental: true
+      stored_dlt_load_id: "1791300000.000000"
+      stored_column_exists: true
+      raw_unchanged_since_last_build: true
+  given:
+  - input: source('ol_warehouse_raw_data', 'raw__edxorg__s3__tables__courseware_studentmodule')
+    rows:
+    - {id: '1', student_id: '10', course_id: MITx/6.002x/1T2026, module_id: a, module_type: problem,
+      state: '{}', created: '2026-01-01 00:00:00', modified: '2026-09-30 00:00:00',
+      _file_modified_at: '2026-09-30 00:00:00', _dlt_load_id: '1791300000.000000'}
+    - {id: '2', student_id: '10', course_id: MITx/6.002x/1T2026, module_id: b, module_type: problem,
+      state: '{}', created: '2026-01-01 00:00:00', modified: '2026-09-30 00:00:00',
+      _file_modified_at: '2026-09-30 00:00:00', _dlt_load_id: '1791299000.000000'}
+  - input: this
+    rows:
+    - {studentmodule_id: 1, courserun_readable_id: MITx/6.002x/1T2026, user_id: 10,
+      coursestructure_block_id: a, studentmodule_source_file_modified_at: '2026-09-30
+        00:00:00', studentmodule_build_version: '2026-09-30T06:00:00.000000Z'}
+  expect:
+    rows: []
 - name: test_stg__edxorg__s3__program_learner_report_incremental_merges_with_stored_rows
   description: >
     k's batch row is from an older report than its stored row, so the stored
@@ -1648,3 +1703,55 @@ unit_tests:
     rows:
     - {studentmodule_id: 91, coursestructure_block_id: a, studentmodule_load_id: '1791305000.000000'}
     - {studentmodule_id: 3, coursestructure_block_id: c, studentmodule_load_id: '1791305000.000000'}
+- name: test_stg__edxorg__s3__tracking_logs__user_activity_builds_a_reprocess_range
+  description: >
+    An incremental build with both tracking_log_reprocess vars reads only the
+    events whose raw date falls in the range, in place of the event-time
+    watermark, so it never reads the stored table. The range compares the raw
+    text, so an event logged with an offset belongs to its local date.
+  model: stg__edxorg__s3__tracking_logs__user_activity
+  overrides:
+    macros:
+      is_incremental: true
+    vars:
+      tracking_log_reprocess_from: '2016-01-01'
+      tracking_log_reprocess_before: '2017-01-01'
+  given:
+  - input: this
+    rows:
+    - {user_username: stored, useractivity_timestamp: '2030-01-01T00:00:00.000000000Z'}
+  - input: source('ol_warehouse_raw_data','raw__edxorg__s3__tracking_logs')
+    # SQL, because the source declares no Airbyte metadata columns, which the dedup orders by.
+    format: sql
+    rows: |
+      select 'before' as username, '{"user_id": 1}' as context, '{}' as event, 'server' as event_source,
+        'problem_check' as event_type, '2015-12-31 23:59:59.999999+00:00' as time, cast(null as varchar) as name,
+        cast(null as varchar) as page, cast(null as varchar) as session, cast(null as varchar) as ip,
+        cast(null as varchar) as host, cast(null as varchar) as agent, cast(null as varchar) as accept_language,
+        cast(null as varchar) as referer, timestamp '2023-01-01 00:00:00' as _airbyte_extracted_at,
+        timestamp '2023-01-01 00:00:00' as _ab_source_file_last_modified
+      union all
+      select 'first' as username, '{"user_id": 2}' as context, '{}' as event, 'server' as event_source,
+        'problem_check' as event_type, '2016-01-01 00:00:00.000000+00:00' as time, cast(null as varchar) as name,
+        cast(null as varchar) as page, cast(null as varchar) as session, cast(null as varchar) as ip,
+        cast(null as varchar) as host, cast(null as varchar) as agent, cast(null as varchar) as accept_language,
+        cast(null as varchar) as referer, timestamp '2023-01-01 00:00:00' as _airbyte_extracted_at,
+        timestamp '2023-01-01 00:00:00' as _ab_source_file_last_modified
+      union all
+      select 'last' as username, '{"user_id": 3}' as context, '{}' as event, 'server' as event_source,
+        'problem_check' as event_type, '2016-12-31 22:00:00.000000-05:00' as time, cast(null as varchar) as name,
+        cast(null as varchar) as page, cast(null as varchar) as session, cast(null as varchar) as ip,
+        cast(null as varchar) as host, cast(null as varchar) as agent, cast(null as varchar) as accept_language,
+        cast(null as varchar) as referer, timestamp '2023-01-01 00:00:00' as _airbyte_extracted_at,
+        timestamp '2023-01-01 00:00:00' as _ab_source_file_last_modified
+      union all
+      select 'after' as username, '{"user_id": 4}' as context, '{}' as event, 'server' as event_source,
+        'problem_check' as event_type, '2017-01-01 00:00:00.000000+00:00' as time, cast(null as varchar) as name,
+        cast(null as varchar) as page, cast(null as varchar) as session, cast(null as varchar) as ip,
+        cast(null as varchar) as host, cast(null as varchar) as agent, cast(null as varchar) as accept_language,
+        cast(null as varchar) as referer, timestamp '2023-01-01 00:00:00' as _airbyte_extracted_at,
+        timestamp '2023-01-01 00:00:00' as _ab_source_file_last_modified
+  expect:
+    rows:
+    - {user_username: first}
+    - {user_username: last}

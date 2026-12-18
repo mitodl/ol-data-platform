@@ -3,376 +3,12 @@ cache_timeout: null
 catalog: ol_data_lake_production
 columns:
 - advanced_data_type: null
-  column_name: order_total_price_paid_plus_tax
-  datetime_format: null
-  description: null
-  expression: null
-  extra: null
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: DECIMAL(38, 2)
-  verbose_name: null
-- advanced_data_type: null
-  column_name: order_total_price_paid
-  datetime_format: null
-  description: null
-  expression: null
-  extra: null
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: DECIMAL(38, 2)
-  verbose_name: null
-- advanced_data_type: null
-  column_name: receipt_payment_amount
-  datetime_format: null
-  description: null
-  expression: null
-  extra: null
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: DECIMAL(38, 2)
-  verbose_name: null
-- advanced_data_type: null
-  column_name: order_tax_rate
-  datetime_format: null
-  description: null
-  expression: null
-  extra: null
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: DECIMAL(38, 2)
-  verbose_name: null
-- advanced_data_type: null
-  column_name: order_tax_amount
-  datetime_format: null
-  description: null
-  expression: null
-  extra: null
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: DECIMAL(38, 2)
-  verbose_name: null
-- advanced_data_type: null
-  column_name: unit_price
-  datetime_format: null
-  description: null
-  expression: null
-  extra: null
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: DECIMAL(38, 2)
-  verbose_name: null
-- advanced_data_type: null
-  column_name: b2border_contract_number
-  datetime_format: null
-  description: null
-  expression: null
-  extra: null
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: VARCHAR
-  verbose_name: null
-- advanced_data_type: null
-  column_name: b2bcoupon_id
-  datetime_format: null
-  description: null
-  expression: null
-  extra: null
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: BIGINT
-  verbose_name: null
-- advanced_data_type: null
-  column_name: receipt_bill_to_address_state
-  datetime_format: null
-  description: null
-  expression: null
-  extra: null
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: VARCHAR
-  verbose_name: null
-- advanced_data_type: null
-  column_name: receipt_bill_to_address_country
-  datetime_format: null
-  description: null
-  expression: null
-  extra: null
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: VARCHAR
-  verbose_name: null
-- advanced_data_type: null
-  column_name: receipt_payment_transaction_uuid
-  datetime_format: null
-  description: null
-  expression: null
-  extra: null
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: VARCHAR
-  verbose_name: null
-- advanced_data_type: null
-  column_name: receipt_payment_transaction_type
-  datetime_format: null
-  description: null
-  expression: null
-  extra: null
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: VARCHAR
-  verbose_name: null
-- advanced_data_type: null
-  column_name: order_tax_rate_name
-  datetime_format: null
-  description: null
-  expression: null
-  extra: null
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: VARCHAR
-  verbose_name: null
-- advanced_data_type: null
-  column_name: receipt_payment_card_number
-  datetime_format: null
-  description: null
-  expression: null
-  extra: null
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: VARCHAR
-  verbose_name: null
-- advanced_data_type: null
-  column_name: receipt_payment_card_type
-  datetime_format: null
-  description: null
-  expression: null
-  extra: null
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: VARCHAR
-  verbose_name: null
-- advanced_data_type: null
-  column_name: receipt_payer_ip_address
-  datetime_format: null
-  description: null
-  expression: null
-  extra: null
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: VARCHAR
-  verbose_name: null
-- advanced_data_type: null
-  column_name: combined_orders_hash_id
-  datetime_format: null
-  description: null
-  expression: null
-  extra: null
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: VARCHAR
-  verbose_name: null
-- advanced_data_type: null
-  column_name: order_tax_country_code
-  datetime_format: null
-  description: null
-  expression: null
-  extra: null
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: VARCHAR
-  verbose_name: null
-- advanced_data_type: null
-  column_name: couponpaymentversion_payment_transaction
-  datetime_format: null
-  description: null
-  expression: null
-  extra: null
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: VARCHAR
-  verbose_name: null
-- advanced_data_type: null
-  column_name: product_readable_id
-  datetime_format: null
-  description: null
-  expression: null
-  extra: null
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: VARCHAR
-  verbose_name: null
-- advanced_data_type: null
-  column_name: courserun_readable_id
-  datetime_format: null
-  description: null
-  expression: null
-  extra: null
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: VARCHAR
-  verbose_name: null
-- advanced_data_type: null
-  column_name: receipt_authorization_code
-  datetime_format: null
-  description: null
-  expression: null
-  extra: null
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: VARCHAR
-  verbose_name: null
-- advanced_data_type: null
-  column_name: receipt_transaction_id
-  datetime_format: null
-  description: null
-  expression: null
-  extra: null
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: VARCHAR
-  verbose_name: null
-- advanced_data_type: null
-  column_name: receipt_payer_email
-  datetime_format: null
-  description: null
-  expression: null
-  extra: null
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: VARCHAR
-  verbose_name: null
-- advanced_data_type: null
-  column_name: receipt_payment_timestamp
-  datetime_format: null
-  description: null
-  expression: null
-  extra: null
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: VARCHAR
-  verbose_name: null
-- advanced_data_type: null
-  column_name: receipt_payer_name
-  datetime_format: null
-  description: null
-  expression: null
-  extra: null
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: VARCHAR
-  verbose_name: null
-- advanced_data_type: null
-  column_name: receipt_payment_currency
-  datetime_format: null
-  description: null
-  expression: null
-  extra: null
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: VARCHAR
-  verbose_name: null
-- advanced_data_type: null
-  column_name: order_created_on
-  datetime_format: null
-  description: null
-  expression: null
-  extra: null
-  filterable: true
-  groupby: true
-  is_active: true
-  is_dttm: false
-  python_date_format: null
-  type: VARCHAR
-  verbose_name: null
-- advanced_data_type: null
   column_name: order_created_date
   datetime_format: null
   description: null
   expression: 'substring(order_created_on, 6, 2) || ''/'' || substring(order_created_on,
     9, 2) || ''/'' || substring(order_created_on, 1, 4) '
-  extra: null
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -385,7 +21,7 @@ columns:
   datetime_format: null
   description: null
   expression: substring(order_created_on, 1, 4)
-  extra: null
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -398,7 +34,7 @@ columns:
   datetime_format: null
   description: null
   expression: substring(order_created_on, 6, 2)
-  extra: null
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -407,11 +43,388 @@ columns:
   type: null
   verbose_name: null
 - advanced_data_type: null
+  column_name: order_total_price_paid_plus_tax
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: DECIMAL(38, 2)
+  verbose_name: null
+- advanced_data_type: null
+  column_name: order_total_price_paid
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: DECIMAL(38, 2)
+  verbose_name: null
+- advanced_data_type: null
+  column_name: receipt_payment_amount
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: DECIMAL(38, 2)
+  verbose_name: null
+- advanced_data_type: null
+  column_name: order_tax_rate
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: DECIMAL(38, 2)
+  verbose_name: null
+- advanced_data_type: null
+  column_name: order_tax_amount
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: DECIMAL(38, 2)
+  verbose_name: null
+- advanced_data_type: null
+  column_name: unit_price
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: DECIMAL(38, 2)
+  verbose_name: null
+- advanced_data_type: null
+  column_name: b2border_contract_number
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: VARCHAR
+  verbose_name: null
+- advanced_data_type: null
+  column_name: b2bcoupon_id
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: BIGINT
+  verbose_name: null
+- advanced_data_type: null
+  column_name: receipt_bill_to_address_state
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: VARCHAR
+  verbose_name: null
+- advanced_data_type: null
+  column_name: receipt_bill_to_address_country
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: VARCHAR
+  verbose_name: null
+- advanced_data_type: null
+  column_name: receipt_payment_transaction_uuid
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: VARCHAR
+  verbose_name: null
+- advanced_data_type: null
+  column_name: receipt_payment_transaction_type
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: VARCHAR
+  verbose_name: null
+- advanced_data_type: null
+  column_name: order_tax_rate_name
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: VARCHAR
+  verbose_name: null
+- advanced_data_type: null
+  column_name: receipt_payment_card_number
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: VARCHAR
+  verbose_name: null
+- advanced_data_type: null
+  column_name: receipt_payment_card_type
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: VARCHAR
+  verbose_name: null
+- advanced_data_type: null
+  column_name: receipt_payer_ip_address
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: VARCHAR
+  verbose_name: null
+- advanced_data_type: null
+  column_name: combined_orders_hash_id
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: VARCHAR
+  verbose_name: null
+- advanced_data_type: null
+  column_name: order_tax_country_code
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: VARCHAR
+  verbose_name: null
+- advanced_data_type: null
+  column_name: couponpaymentversion_payment_transaction
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: VARCHAR
+  verbose_name: null
+- advanced_data_type: null
+  column_name: product_readable_id
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: VARCHAR
+  verbose_name: null
+- advanced_data_type: null
+  column_name: courserun_readable_id
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: VARCHAR
+  verbose_name: null
+- advanced_data_type: null
+  column_name: receipt_authorization_code
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: VARCHAR
+  verbose_name: null
+- advanced_data_type: null
+  column_name: receipt_transaction_id
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: VARCHAR
+  verbose_name: null
+- advanced_data_type: null
+  column_name: receipt_payer_email
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: VARCHAR
+  verbose_name: null
+- advanced_data_type: null
+  column_name: receipt_payment_timestamp
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: VARCHAR
+  verbose_name: null
+- advanced_data_type: null
+  column_name: receipt_payer_name
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: VARCHAR
+  verbose_name: null
+- advanced_data_type: null
+  column_name: receipt_payment_currency
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: VARCHAR
+  verbose_name: null
+- advanced_data_type: null
+  column_name: order_created_on
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: VARCHAR
+  verbose_name: null
+- advanced_data_type: null
   column_name: receipt_payment_method
   datetime_format: null
   description: null
-  expression: null
-  extra: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: VARCHAR
+  verbose_name: null
+- advanced_data_type: null
+  column_name: order_payment_processor
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -423,8 +436,8 @@ columns:
   column_name: user_hashed_id
   datetime_format: null
   description: null
-  expression: null
-  extra: null
+  expression: ''
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -436,8 +449,8 @@ columns:
   column_name: order_reference_number
   datetime_format: null
   description: null
-  expression: null
-  extra: null
+  expression: ''
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -449,8 +462,8 @@ columns:
   column_name: req_reference_number
   datetime_format: null
   description: null
-  expression: null
-  extra: null
+  expression: ''
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -462,8 +475,8 @@ columns:
   column_name: coupon_redeemed_on
   datetime_format: null
   description: null
-  expression: null
-  extra: null
+  expression: ''
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -475,8 +488,8 @@ columns:
   column_name: product_name
   datetime_format: null
   description: null
-  expression: null
-  extra: null
+  expression: ''
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -488,8 +501,8 @@ columns:
   column_name: coupon_name
   datetime_format: null
   description: null
-  expression: null
-  extra: null
+  expression: ''
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -501,8 +514,8 @@ columns:
   column_name: redeemed_email
   datetime_format: null
   description: null
-  expression: null
-  extra: null
+  expression: ''
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -514,8 +527,8 @@ columns:
   column_name: order_state
   datetime_format: null
   description: null
-  expression: null
-  extra: null
+  expression: ''
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -527,8 +540,8 @@ columns:
   column_name: user_email
   datetime_format: null
   description: null
-  expression: null
-  extra: null
+  expression: ''
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -540,8 +553,8 @@ columns:
   column_name: coupon_code
   datetime_format: null
   description: null
-  expression: null
-  extra: null
+  expression: ''
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -553,8 +566,8 @@ columns:
   column_name: product_type
   datetime_format: null
   description: null
-  expression: null
-  extra: null
+  expression: ''
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -566,8 +579,8 @@ columns:
   column_name: coupon_type
   datetime_format: null
   description: null
-  expression: null
-  extra: null
+  expression: ''
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -579,8 +592,8 @@ columns:
   column_name: order_type
   datetime_format: null
   description: null
-  expression: null
-  extra: null
+  expression: ''
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -592,8 +605,8 @@ columns:
   column_name: platform
   datetime_format: null
   description: null
-  expression: null
-  extra: null
+  expression: ''
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -605,8 +618,8 @@ columns:
   column_name: discount
   datetime_format: null
   description: null
-  expression: null
-  extra: null
+  expression: ''
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -615,11 +628,24 @@ columns:
   type: VARCHAR
   verbose_name: null
 - advanced_data_type: null
+  column_name: used_courses_in_program
+  datetime_format: null
+  description: null
+  expression: ''
+  extra: {}
+  filterable: true
+  groupby: true
+  is_active: true
+  is_dttm: false
+  python_date_format: null
+  type: BIGINT
+  verbose_name: null
+- advanced_data_type: null
   column_name: product_id
   datetime_format: null
   description: null
-  expression: null
-  extra: null
+  expression: ''
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -631,8 +657,8 @@ columns:
   column_name: courserun_id
   datetime_format: null
   description: null
-  expression: null
-  extra: null
+  expression: ''
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -644,8 +670,8 @@ columns:
   column_name: coupon_id
   datetime_format: null
   description: null
-  expression: null
-  extra: null
+  expression: ''
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -657,8 +683,8 @@ columns:
   column_name: order_id
   datetime_format: null
   description: null
-  expression: null
-  extra: null
+  expression: ''
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -670,8 +696,8 @@ columns:
   column_name: line_id
   datetime_format: null
   description: null
-  expression: null
-  extra: null
+  expression: ''
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -683,8 +709,8 @@ columns:
   column_name: user_id
   datetime_format: null
   description: null
-  expression: null
-  extra: null
+  expression: ''
+  extra: {}
   filterable: true
   groupby: true
   is_active: true
@@ -706,7 +732,8 @@ metrics:
   d3format: null
   description: null
   expression: COUNT(*)
-  extra: null
+  extra:
+    warning_markdown: ''
   metric_name: count
   metric_type: count
   verbose_name: COUNT(*)
@@ -715,7 +742,7 @@ normalize_columns: false
 offset: 0
 params: null
 schema: ol_warehouse_production_reporting
-sql: null
+sql: ''
 table_name: orders_with_product_report
 template_params: null
 uuid: d00acae6-be70-4e6f-a399-1b3027a33563

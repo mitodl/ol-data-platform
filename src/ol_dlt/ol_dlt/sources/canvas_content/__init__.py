@@ -417,7 +417,7 @@ def file_url(
 
 
 def _read_member(
-    client: tika.TikaClient,
+    client: tika.TextExtractor,
     archive: zipfile.ZipFile,
     info: zipfile.ZipInfo,
     md5s: dict[str, str],
@@ -530,7 +530,7 @@ def member_row(  # noqa: PLR0913
 def read_course(  # noqa: PLR0913
     *,
     pool: ThreadPoolExecutor,
-    client: tika.TikaClient,
+    client: tika.TextExtractor,
     archive: zipfile.ZipFile,
     course_id: str,
     archive_key: str,

@@ -355,6 +355,7 @@ models:
       qa_branches:
       - emeritus/bigquery
       - irx/bigquery
+      - keycloak/app_postgres
       - micromasters/app_postgres
       - mitlearn/app_postgres
       - mitx/mysql
@@ -576,8 +577,31 @@ models:
           - open-learning.identifiability.direct-identifier
   - name: email
     data_type: varchar
-    description: string, user email on the corresponding platform including xpro,
-      bootcamps, edX.org, MITx Online, and Residential MITx.
+    description: string, lowercased user email. The email on the user's Keycloak account
+      when user_global_id matches an enabled one, otherwise the email from the platform
+      accounts (MIT Learn, MITx Online, edX.org, MicroMasters, MITx Pro, Bootcamps,
+      Residential MITx, Emeritus, Global Alumni) that rows are grouped on. The Keycloak
+      email is not used for a user deactivated on MITx Online or MIT Learn (a retired
+      learner, whose Keycloak account keeps the real email). A row keeps its platform
+      email where another row is grouped under its Keycloak email, so the column stays
+      unique.
+    tests:
+    - not_null
+    - unique:
+        config:
+          error_if: ">0"
+    config:
+      meta:
+        openmetadata:
+          glossary:
+          - open-learning.identifiability.direct-identifier
+          - open-learning.ferpa-classification.directory-information
+  - name: platform_email
+    data_type: varchar
+    description: string, lowercased email from the platform accounts that rows are
+      grouped on, picked by platform precedence (the value email held before it came
+      from Keycloak). Join on this, not email, to match the emails the platforms and
+      the combined marts hold.
     tests:
     - not_null
     - unique:
@@ -969,11 +993,16 @@ models:
       be recorded in the residential dataset.
   - name: ending_position
     description: float, the seconds into the video where the user was after seeking
-      the video.
+      the video. Null (the text 'null' on Trino) for the few seek_video events the
+      tracking log recorded with a null new_time (e.g. onSlideSeek).
     tests:
     - dbt_expectations.expect_column_values_to_not_be_null:
         arguments:
           row_condition: "event_type = 'seek_video'"
+        config:
+          # Trino stores a JSON null as the text 'null', which passes; StarRocks
+          # stores NULL.
+          severity: warn
   - name: event_timestamp_iso8601
     description: string, the canonicalized ISO 8601 timestamp string from the source
       tracking log, in the platform's local timezone. Used as the basis for time_fk
@@ -1265,11 +1294,17 @@ models:
     - not_null
   - name: commentable_id
     description: string, identifier for the specific discussion component or top-level,
-      course-wide discussion. Populated for all discussion events except for edx.forum.searched
+      course-wide discussion. Null for edx.forum.searched events, and for the edx.forum.response.mark
+      and unmark events the tracking log recorded with a null commentable_id (the
+      text 'null' on Trino).
     tests:
     - dbt_expectations.expect_column_values_to_not_be_null:
         arguments:
           row_condition: "event_type != 'edx.forum.searched'"
+        config:
+          # Trino stores a JSON null as the text 'null', which passes; StarRocks
+          # stores NULL.
+          severity: warn
   - name: post_id
     description: string, a unique identifier for this discussion event. Populated
       for all discussion events except for edx.forum.searched
@@ -1821,6 +1856,7 @@ models:
       - edxorg/api
       - emeritus/bigquery
       - irx/bigquery
+      - keycloak/app_postgres
       - learn_ai/app_postgres
       - micromasters/app_postgres
       - mitlearn/app_postgres
@@ -1986,6 +2022,7 @@ models:
       - edxorg/program_reports
       - emeritus/bigquery
       - irx/bigquery
+      - keycloak/app_postgres
       - learn_ai/app_postgres
       - micromasters/app_postgres
       - mitlearn/app_postgres
@@ -2432,6 +2469,8 @@ unit_tests:
     rows: []
   - input: ref('stg__mitxresidential__openedx__auth_userprofile')
     rows: []
+  - input: ref('stg__keycloak__app__postgres__user_entity')
+    rows: []
   expect:
     rows:
     - user_pk: 14ad7bc9bcef70fc636e037934751877  # pragma: allowlist secret
@@ -2515,6 +2554,8 @@ unit_tests:
   - input: ref('stg__mitxresidential__openedx__auth_user')
     rows: []
   - input: ref('stg__mitxresidential__openedx__auth_userprofile')
+    rows: []
+  - input: ref('stg__keycloak__app__postgres__user_entity')
     rows: []
   expect:
     rows:
@@ -2624,6 +2665,8 @@ unit_tests:
     rows:
     - user_id: 9
       user_address_city: Cambridge
+  - input: ref('stg__keycloak__app__postgres__user_entity')
+    rows: []
   expect:
     rows:
     - email: alan@example.com
@@ -2646,6 +2689,114 @@ unit_tests:
       user_street_address: 1 Tied Street
       user_address_city:
       user_address_postal_code:
+- name: test_dim_user_email_comes_from_the_keycloak_account
+  description: >
+    A user whose global id is a Keycloak account gets that account's email,
+    lowercased. Grouping still runs on the platform emails, so a Keycloak email
+    that another row is grouped under is not used, and the row keeps its
+    platform email rather than share one. A user with no Keycloak account, a
+    disabled account, or deactivated on the platform (a retired learner, whose
+    Keycloak account stays enabled with the real email) keeps the platform email.
+    platform_email is always the platform email.
+  model: dim_user
+  given:
+  - input: ref('stg__mitlearn__app__postgres__users_user')
+    rows:
+    - user_id: 201
+      user_global_id: gid-changed
+      user_email: old@example.com
+      user_is_active: true
+      user_joined_on: '2024-01-01T00:00:00'
+      user_created_on: '2024-01-01T00:00:00'
+    - user_id: 202
+      user_global_id: gid-taken
+      user_email: kept@example.com
+      user_is_active: true
+      user_joined_on: '2024-01-01T00:00:00'
+      user_created_on: '2024-01-01T00:00:00'
+    - user_id: 203
+      user_global_id: gid-no-account
+      user_email: plain@example.com
+      user_is_active: true
+      user_joined_on: '2024-01-01T00:00:00'
+      user_created_on: '2024-01-01T00:00:00'
+    - user_id: 204
+      user_global_id: gid-disabled
+      user_email: disabled@example.com
+      user_is_active: true
+      user_joined_on: '2024-01-01T00:00:00'
+      user_created_on: '2024-01-01T00:00:00'
+    - user_id: 205
+      user_global_id: gid-retired
+      user_email: retired@retired.invalid
+      user_is_active: false
+      user_joined_on: '2024-01-01T00:00:00'
+      user_created_on: '2024-01-01T00:00:00'
+  - input: ref('stg__mitxpro__app__postgres__users_user')
+    rows:
+    - user_id: 42
+      user_username: taken
+      user_email: taken@example.com
+      user_is_active: true
+      user_joined_on: '2023-01-01T00:00:00'
+  - input: ref('stg__keycloak__app__postgres__user_entity')
+    rows:
+    - user_id: gid-changed
+      user_email: New@Example.com
+      user_is_enabled: true
+    - user_id: gid-taken
+      user_email: taken@example.com
+      user_is_enabled: true
+    - user_id: gid-disabled
+      user_email: other@example.com
+      user_is_enabled: false
+    - user_id: gid-retired
+      user_email: real@example.com
+      user_is_enabled: true
+  - input: ref('int__bootcamps__users')
+    rows: []
+  - input: ref('int__mitx__users')
+    rows: []
+  - input: ref('int__mitxonline__flexiblepricing_flexiblepriceapplication')
+    rows: []
+  - input: ref('stg__emeritus__api__bigquery__user_enrollments')
+    rows: []
+  - input: ref('stg__global_alumni__api__bigquery__user_enrollments')
+    rows: []
+  - input: ref('stg__mitlearn__app__postgres__learning_resources_learningresourcetopic')
+    rows: []
+  - input: ref('stg__mitlearn__app__postgres__profiles_profile')
+    rows: []
+  - input: ref('stg__mitlearn__app__postgres__profiles_profile_topic_interests')
+    rows: []
+  - input: ref('stg__mitxonline__app__postgres__openedx_openedxuser')
+    rows: []
+  - input: ref('stg__mitxonline__openedx__mysql__auth_user')
+    rows: []
+  - input: ref('stg__mitxpro__app__postgres__users_legaladdress')
+    rows: []
+  - input: ref('stg__mitxpro__app__postgres__users_profile')
+    rows: []
+  - input: ref('stg__mitxpro__openedx__mysql__auth_user')
+    rows: []
+  - input: ref('stg__mitxresidential__openedx__auth_user')
+    rows: []
+  - input: ref('stg__mitxresidential__openedx__auth_userprofile')
+    rows: []
+  expect:
+    rows:
+    - {email: new@example.com, platform_email: old@example.com, mitlearn_user_id: 201,
+      mitxpro_application_user_id: null}
+    - {email: kept@example.com, platform_email: kept@example.com, mitlearn_user_id: 202,
+      mitxpro_application_user_id: null}
+    - {email: plain@example.com, platform_email: plain@example.com, mitlearn_user_id: 203,
+      mitxpro_application_user_id: null}
+    - {email: disabled@example.com, platform_email: disabled@example.com, mitlearn_user_id: 204,
+      mitxpro_application_user_id: null}
+    - {email: retired@retired.invalid, platform_email: retired@retired.invalid, mitlearn_user_id: 205,
+      mitxpro_application_user_id: null}
+    - {email: taken@example.com, platform_email: taken@example.com, mitlearn_user_id: null,
+      mitxpro_application_user_id: 42}
 - name: test_afact_learner_courserun_progress_status_and_needs_attention
   description: >
     Pins completion_status and needs_attention_since, one learner per case.
@@ -3455,6 +3606,187 @@ unit_tests:
     - event_id: "stored-check-id"
       user_fk: "NEW_USER_PK"
       event_type: "problem_check"
+- name: test_tfact_problem_events_reprocess_range_first_build
+  description: >
+    The first range of a rebuild, a full refresh with problem_events_reprocess_before,
+    keeps only the events before the bound, from the tracking logs and from
+    studentmodule. The bound compares instants: an event written with a -05:00
+    offset on the bound's eve is after it, though its text is not.
+  model: tfact_problem_events
+  overrides:
+    macros:
+      is_incremental: false
+    vars:
+      problem_events_reprocess_before: '2024-02-01'
+  given:
+  - input: ref('stg__mitxonline__openedx__tracking_logs__user_activity')
+    rows:
+    - user_username: "learner"
+      openedx_user_id: 1
+      courserun_readable_id: "course-v1:MITx+1.01x+1T2024"
+      useractivity_event_type: "problem_check"
+      useractivity_event_source: "server"
+      useractivity_event_object: '{"problem_id": "p1", "attempts": 1}'
+      useractivity_timestamp: "2024-01-31T23:59:59.000000Z"
+      useractivity_load_id: "1700000500.000000"
+    - user_username: "learner"
+      openedx_user_id: 2
+      courserun_readable_id: "course-v1:MITx+1.01x+1T2024"
+      useractivity_event_type: "problem_check"
+      useractivity_event_source: "server"
+      useractivity_event_object: '{"problem_id": "p1", "attempts": 1}'
+      useractivity_timestamp: "2024-01-31T20:00:00.000000-05:00"
+      useractivity_load_id: "1700000500.000000"
+    - user_username: "learner"
+      openedx_user_id: 3
+      courserun_readable_id: "course-v1:MITx+1.01x+1T2024"
+      useractivity_event_type: "problem_check"
+      useractivity_event_source: "server"
+      useractivity_event_object: '{"problem_id": "p1", "attempts": 1}'
+      useractivity_timestamp: "2024-02-01T00:00:00.000000Z"
+      useractivity_load_id: "1700000500.000000"
+  - input: ref('stg__mitxpro__openedx__tracking_logs__user_activity')
+    rows: []
+  - input: ref('stg__mitxresidential__openedx__tracking_logs__user_activity')
+    rows: []
+  - input: ref('stg__edxorg__s3__tracking_logs__user_activity')
+    rows: []
+  # One save, at current_timestamp (see the first test for why not a literal),
+  # which is after the bound.
+  - input: ref('tfact_studentmodule_problems')
+    format: sql
+    rows: |
+      select
+          cast(null as varchar) as user_fk
+          , 'mitxonline' as platform
+          , 4 as openedx_user_id
+          , 'learner' as user_username
+          , 'course-v1:MITx+1.01x+1T2024' as courserun_readable_id
+          , 1 as studentmodule_id
+          , 1 as studentmodulehistoryextended_id
+          , 'p1' as problem_block_id
+          , '1' as attempt
+          , cast(null as varchar) as seed
+          , cast(null as varchar) as correct_map
+          , cast(null as varchar) as answers
+          , cast(null as varchar) as grade
+          , cast(null as varchar) as max_grade
+          , cast(null as varchar) as success
+          , current_timestamp as event_timestamp
+          , cast(null as varchar) as event_timestamp_iso8601
+          , cast(null as integer) as time_fk
+          , cast(null as integer) as date_fk
+  - input: ref('dim_user')
+    rows: []
+  - input: ref('dim_platform')
+    rows:
+    - platform_pk: "PLATFORM_MITXONLINE"
+      platform_readable_id: "mitxonline"
+  expect:
+    rows:
+    - openedx_user_id: 1
+      event_source: "tracking_log"
+- name: test_tfact_problem_events_reprocess_range_later_build
+  description: >
+    A later range, an incremental build with problem_events_reprocess_before, reads
+    a dlt source's events up to the bound by event time, not by load id: the row
+    from a load below the stored load floor is read, and the row after the bound
+    is not, though its load is newer. The stored table is empty for the platform,
+    so its watermark is null.
+  model: tfact_problem_events
+  overrides:
+    macros:
+      is_incremental: true
+    vars:
+      problem_events_reprocess_before: '2024-02-01'
+      tfact_problem_events_unit_test_load_floor:
+        mitxonline: "1700000000.000000"
+  given:
+  - input: ref('stg__mitxonline__openedx__tracking_logs__user_activity')
+    rows:
+    - user_username: "learner"
+      openedx_user_id: 1
+      courserun_readable_id: "course-v1:MITx+1.01x+1T2024"
+      useractivity_event_type: "problem_check"
+      useractivity_event_source: "server"
+      useractivity_event_object: '{"problem_id": "p1", "attempts": 1}'
+      useractivity_timestamp: "2024-01-15T10:00:00.000000Z"
+      useractivity_load_id: "1600000000.000000"
+    - user_username: "learner"
+      openedx_user_id: 2
+      courserun_readable_id: "course-v1:MITx+1.01x+1T2024"
+      useractivity_event_type: "problem_check"
+      useractivity_event_source: "server"
+      useractivity_event_object: '{"problem_id": "p1", "attempts": 1}'
+      useractivity_timestamp: "2024-02-15T10:00:00.000000Z"
+      useractivity_load_id: "1700000500.000000"
+  - input: ref('stg__mitxpro__openedx__tracking_logs__user_activity')
+    rows: []
+  - input: ref('stg__mitxresidential__openedx__tracking_logs__user_activity')
+    rows: []
+  - input: ref('stg__edxorg__s3__tracking_logs__user_activity')
+    rows: []
+  - input: ref('tfact_studentmodule_problems')
+    format: sql
+    rows: |
+      select
+          cast(null as varchar) as user_fk
+          , cast(null as varchar) as platform
+          , cast(null as integer) as openedx_user_id
+          , cast(null as varchar) as user_username
+          , cast(null as varchar) as courserun_readable_id
+          , cast(null as integer) as studentmodule_id
+          , cast(null as integer) as studentmodulehistoryextended_id
+          , cast(null as varchar) as problem_block_id
+          , cast(null as varchar) as attempt
+          , cast(null as varchar) as seed
+          , cast(null as varchar) as correct_map
+          , cast(null as varchar) as answers
+          , cast(null as varchar) as grade
+          , cast(null as varchar) as max_grade
+          , cast(null as varchar) as success
+          , current_timestamp as event_timestamp
+          , cast(null as varchar) as event_timestamp_iso8601
+          , cast(null as integer) as time_fk
+          , cast(null as integer) as date_fk
+      where false
+  - input: ref('dim_user')
+    rows: []
+  - input: ref('dim_platform')
+    rows:
+    - platform_pk: "PLATFORM_MITXONLINE"
+      platform_readable_id: "mitxonline"
+  - input: this
+    format: sql
+    rows: |
+      select
+          cast(null as varchar) as event_id
+          , cast(null as varchar) as platform_fk
+          , cast(null as varchar) as user_fk
+          , cast(null as varchar) as platform
+          , cast(null as integer) as openedx_user_id
+          , cast(null as varchar) as user_username
+          , cast(null as varchar) as courserun_readable_id
+          , cast(null as varchar) as event_type
+          , cast(null as varchar) as problem_block_fk
+          , cast(null as varchar) as answers
+          , cast(null as varchar) as attempt
+          , cast(null as varchar) as success
+          , cast(null as varchar) as grade
+          , cast(null as varchar) as max_grade
+          , current_timestamp as event_timestamp
+          , cast(null as varchar) as event_timestamp_iso8601
+          , cast(null as integer) as time_fk
+          , cast(null as integer) as date_fk
+          , cast(null as varchar) as event_json
+          , cast(null as varchar) as problem_attempt_key
+          , cast(null as varchar) as source_load_id
+          , cast(null as varchar) as event_source
+      where false
+  expect:
+    rows:
+    - openedx_user_id: 1
+      source_load_id: "1600000000.000000"
 - name: test_tfact_problem_events_late_tracking_log_row_replaces_stored_attempt
   description: >
     A tracking-log row that lands after its attempt's later studentmodule row was

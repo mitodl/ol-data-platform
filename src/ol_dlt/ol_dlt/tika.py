@@ -12,7 +12,8 @@ The qa and production profiles read the token from Vault at
 ``secret-operations/tika/access-token``, the path the tika stack in
 ol-infrastructure writes in every environment. Any other profile reads
 ``TIKA_ACCESS_TOKEN`` from the environment and talks to QA's Tika unless
-``TIKA_BASE_URL`` says otherwise.
+``TIKA_BASE_URL`` says otherwise. Both hosts are the platform's own Tika release,
+not MIT Learn's, so the platform's OCR load and parser restarts stay off Learn.
 """
 
 import logging
@@ -20,7 +21,7 @@ import os
 import socket
 import sys
 import threading
-from typing import Any
+from typing import Any, Protocol
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -34,8 +35,8 @@ logger = logging.getLogger(__name__)
 TIKA_VAULT_MOUNT = "secret-operations"
 TIKA_VAULT_PATH = "tika/access-token"
 
-_BASE_URLS = {"production": "https://tika-production.ol.mit.edu"}
-_DEFAULT_BASE_URL = "https://tika-qa.ol.mit.edu"
+_BASE_URLS = {"production": "https://tika-platform-production.ol.mit.edu"}
+_DEFAULT_BASE_URL = "https://tika-platform-qa.ol.mit.edu"
 
 # Seconds a parse may take. OCR runs at roughly 6.7 s per scanned page, so this
 # allows about 130. It sits under Tika's task timeout (960 s) and the APISIX read
@@ -88,6 +89,16 @@ class _KeepaliveAdapter(HTTPAdapter):
 def _is_pdf(body: bytes) -> bool:
     # The PDF header may follow up to 1 KB of leading junk.
     return b"%PDF-" in body[:1024]
+
+
+class TextExtractor(Protocol):
+    """The part of TikaClient the content sources call, so tests can pass a fake."""
+
+    # body is positional-only: every caller passes it that way, and some test
+    # fakes name it _body.
+    def extract_text(
+        self, body: bytes, /, timeout: float = ..., content_type: str | None = None
+    ) -> str | None: ...
 
 
 class TikaClient:

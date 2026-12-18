@@ -12,15 +12,14 @@ comes from ``<NAME>_DB_HOST`` in the data_loading deployment.
 from ol_dlt.database import DatabaseSourceSpec
 from ol_dlt.sources.edxapp import EDXAPP_SPECS
 from ol_dlt.sources.learn_ai_app import LEARN_AI_APP_SPEC
-from ol_dlt.sources.micromasters_app import MICROMASTERS_APP_SPEC
 from ol_dlt.sources.mitlearn_app import MITLEARN_APP_SPEC
 from ol_dlt.sources.ocw_studio_app import OCW_STUDIO_APP_SPEC
 from ol_dlt.sources.ovs_app import OVS_APP_SPEC
 
-# mitxonline/app_postgres and xpro/app_postgres left with their dlt cutovers: a
-# replace load carries deletes, so tables.json renders no keyset tables for them.
+# mitxonline/app_postgres, xpro/app_postgres and micromasters/app_postgres left
+# with their dlt cutovers: a replace load carries deletes, so tables.json renders
+# no keyset tables for them.
 KEYSET_SPECS: dict[str, DatabaseSourceSpec] = {
-    "micromasters/app_postgres": MICROMASTERS_APP_SPEC,
     "mitlearn/app_postgres": MITLEARN_APP_SPEC,
     "ovs/app_postgres": OVS_APP_SPEC,
     "ocw/app_postgres": OCW_STUDIO_APP_SPEC,

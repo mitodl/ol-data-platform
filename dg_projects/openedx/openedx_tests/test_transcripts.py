@@ -574,6 +574,7 @@ def test_vtt_handles_crlf_and_a_byte_order_mark():
 
 def test_vtt_dispatches_through_transcript_text():
     text = transcript_text("static/captions.vtt", REALISTIC_VTT.encode())
+    assert text is not None
     assert text.startswith("But the problem is")
 
 

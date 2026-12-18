@@ -9,6 +9,10 @@ with xpro_enrolled_users as (
     select source_user_id
     from {{ ref('mitxonline_migration_program_certificates') }}
     where source = 'xpro'
+    union
+    select source_user_id
+    from {{ ref('mitxonline_migration_program_enrollments') }}
+    where source = 'xpro'
 )
 
 , xpro_users as (

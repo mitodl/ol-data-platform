@@ -58,8 +58,8 @@ ruff format .
 # 2. Auto-fix linting issues (5-10 sec)
 ruff check --fix .
 
-# 3. Type check (10-15 sec)
-mypy packages/ dg_projects/ --config-file=pyproject.toml
+# 3. Type check (5-10 sec)
+uv run prek run ty --all-files
 
 # 4. Run prek (IMPORTANT: sqlfluff can take 60+ seconds)
 uv run prek run --all-files
@@ -101,7 +101,7 @@ uv run prek run --all-files
 2. yamlfmt, yamllint
 3. detect-secrets (scans for leaked credentials)
 4. ruff-format, ruff (Python linting)
-5. mypy (type checking)
+5. ty (type checking)
 6. sqlfluff-fix, sqlfluff-lint (SQL - SLOWEST, 60+ seconds)
 
 **Skip slow hooks during iteration**:
@@ -123,8 +123,8 @@ SKIP=sqlfluff-lint uv run prek run --all-files
 **Error: "prek sqlfluff timeout"**
 → Solution: sqlfluff-lint is slow (60+ sec). Run on specific files or skip: `SKIP=sqlfluff-lint uv run prek run`
 
-**Error: "mypy import errors"**
-→ Solution: Ensure `uv sync` completed; check `[tool.mypy]` has `ignore_missing_imports = true`
+**Error: ty doesn't see a third-party package's types**
+→ Expected: the `ty` hook checks against its own environment (pydantic and a few stub packages), not `.venv`, so CI and every checkout get the same result. `[tool.ty.rules]` ignores `import-not-found`, and those imports are typed as Unknown. Run ty through prek, not from `.venv`.
 
 **Error: "Docker build fails"**
 → Solution: Verify .env configured; Docker daemon running; `docker compose up --build` (2-5 min first time)
@@ -185,7 +185,7 @@ uv run bin/uv-operations.py exec pip list
 - `bin/`: Utility scripts (dbt-create-staging-models.py, uv-operations.py)
 
 **Configuration Files** (IMPORTANT):
-- Root `pyproject.toml`: Workspace configuration, uv settings, tool config (ruff, mypy, sqlfluff)
+- Root `pyproject.toml`: Workspace configuration, uv settings, tool config (ruff, ty, sqlfluff)
 - `.pre-commit-config.yaml`: All hooks, run by prek (must pass for CI)
 - `docker-compose.yaml`: Local dev environment (7 code location services + webserver + daemon)
 - `.env.example`: Template for required environment variables
@@ -272,7 +272,7 @@ analysis, and validation. It is installed as part of `uv sync`.
 | `ol-dbt unit-test` | Run dbt unit tests on DuckDB with no warehouse credentials (also runs in dbt PR CI) |
 | `ol-dbt local setup` | Set up local DuckDB + Iceberg development environment |
 | `ol-dbt local register` | Register AWS Glue Iceberg tables as DuckDB views |
-| `ol-dbt starrocks build` | Run dbt against StarRocks (`--env dev` is the local-dev cluster; `qa`/`production`/`ci` fetch Vault credentials). Your own copy of a lake is `--target starrocks_dev_qa` / `starrocks_dev_production`, built as you and named after your Keycloak username (your MIT username for a plain `@mit.edu` address, otherwise the whole address with other characters as `_` and the start of your Keycloak user id appended) (add `--vars '{schema_label: <label>}'` for a second copy); run it under `bin/starrocks-auth --env <env> --output exec --`. `ol-dbt starrocks cleanup --env <env> [--label <label>]` lists that copy, and drops it with `--execute`; add `--vault-admin` (Vault admin OIDC role) to also revoke the grants naming it, which outlive the drop. `ol-dbt starrocks orphan-grants --env <env>` lists every lake grant whose table or database is absent (a retired model's, e.g.; it only reports) |
+| `ol-dbt starrocks build` | Run dbt against StarRocks (`--env dev` is the local-dev cluster; `qa`/`production`/`ci` fetch Vault credentials). Your own copy of a lake is `--target starrocks_dev_qa` / `starrocks_dev_production`, built as you and named after your Keycloak username (your MIT username for a plain `@mit.edu` address, otherwise the whole address with other characters as `_` and the start of your Keycloak user id appended) (add `--vars '{schema_label: <label>}'` for a second copy); run it under `bin/starrocks-auth --env <env> --output exec --`. `ol-dbt starrocks cleanup --env <env> [--label <label>]` lists that copy, and drops it with `--execute`; add `--vault-admin` (Vault admin OIDC role) to also revoke the grants naming it, which outlive the drop. `ol-dbt starrocks orphan-grants --env <env>` lists every lake grant whose table or database is absent (a retired model's, e.g.; it only reports). `ol-dbt starrocks parallel-diff` compares each production model's Trino-built table with the parallel run's StarRocks-built one (or any copy, `--copy-prefix`) on StarRocks, resumably, and writes a per-layer report |
 | `ol-dbt ci plan` / `build` / `teardown` | The credentialed PR build Concourse runs: the changed models, everything downstream and every parent, built from the CI raw fixtures into `ol_data_lake_ci.ol_warehouse_ci_pr_<n>_*` and dropped afterwards. Nodes that read a source with no fixture are reported, not built. `plan` needs no credentials; from a laptop pass `--port-forward` to `build` (see `docs/specs/DBT_WAREHOUSE_CI_QA_SPEC.md`, "Phase 2 — Slim data CI") |
 | `ol-dbt fixtures load` | Create the local lake's raw tables from `ingestion/inventory/fixtures/` and each unit's factory package (see `docs/LOCAL_LAKE.md`) |
 | `ol-dbt fixtures generate` | Write the rows `fixtures load` would insert as JSON lines, with no StarRocks connection |
@@ -392,6 +392,9 @@ incremental until `--full-refresh` is used.
   and its projection into the platform's collections on Learn's cluster.
   Required in qa and production, where the code location fails to load without
   it; dev has neither the checks, the projection nor the variable
+- `LEARN_APP_BASE_URL`: Learn's frontend URL (e.g. `https://learn.mit.edu`), Learn's
+  own `APP_BASE_URL`, which the content-file projection builds an offeror's
+  channel URL from. Read when the projection runs, so a run fails without it
 
 ## Trust These Instructions
 

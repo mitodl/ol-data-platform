@@ -256,6 +256,9 @@ services:
     build:
       context: .
       dockerfile: dg_projects/ml/Dockerfile
+      # Fetches the private ads-optimizer repo with your SSH agent's GitHub key.
+      ssh:
+      - default
     entrypoint: ["dagster", "code-server", "start", "-h", "0.0.0.0", "-p", "4008",
       "--module-name", "ml.definitions"]
     ports:

@@ -11,10 +11,26 @@ from typing import Any
 
 import polars as pl
 import pytest
-from dagster import AssetCheckSeverity, materialize
+from dagster import (
+    AssetCheckSeverity,
+    AssetKey,
+    AssetMaterialization,
+    AssetObservation,
+    AssetSelection,
+    Definitions,
+    evaluate_automation_conditions,
+    materialize,
+)
+from dagster._core.definitions.data_version import DATA_VERSION_TAG
 from ml.assets import learn_qdrant_projection as projection
 from ml.assets.learn_embeddings import (
     CONTENT_FILE_CHUNKS_KEY,
+    CONTENT_FILE_PAYLOAD_KEY,
+    CONTENT_FILE_TEXT_KEY,
+    CONTENT_FILE_VECTORS_KEY,
+    content_file_embedding_chunks,
+    content_file_embedding_vectors,
+    learn_content_file_text,
     topic_embedding_chunks,
     topic_embedding_vectors,
 )
@@ -26,7 +42,14 @@ from ml.assets.learn_qdrant_projection import (
     projected_strategies,
     topic_qdrant_projection,
 )
-from ml.lib.learn_embeddings import TOPICS_RELATION, strategies
+from ml.lib.learn_embeddings import (
+    CONTENT_FILE_SOURCES,
+    TOPICS_RELATION,
+    PayloadInputs,
+    content_file_documents,
+    content_file_payload,
+    strategies,
+)
 from ml.lib.learn_projection import plan_projection
 from ml.resources.learn_vectors import LearnVectorsResource
 from ml_tests import test_learn_embeddings as embedding_tests
@@ -110,6 +133,36 @@ def platform_qdrant() -> FakePlatformQdrant:
     )
 
 
+LEARN_BASE_URL = "https://learn.example.com"
+
+
+@pytest.fixture(autouse=True)
+def learn_base_url(monkeypatch) -> None:
+    monkeypatch.setenv("LEARN_APP_BASE_URL", LEARN_BASE_URL)
+
+
+def content_file_runs() -> pl.DataFrame:
+    return pl.DataFrame(
+        [
+            {
+                "etl_source": "mitxonline",
+                "run_readable_id": RUN,
+                "resource_readable_id": RESOURCE,
+                "run_title": "Calculus 1A",
+                "course_numbers": ["18.01x", "18.01.1x"],
+                "platform_code": "mitxonline",
+                "platform_name": "MITx Online",
+                "offered_by_code": "mitx",
+                "offered_by_name": "MITx",
+                "offered_by_display_facet": True,
+                "offered_by_channel_type": "unit",
+                "offered_by_channel_name": "mitx",
+                "offered_by_channel_is_published": True,
+            }
+        ]
+    )
+
+
 def add_payload_columns(tables: dict[str, pl.DataFrame]) -> None:
     files = tables["integrations__learn__content_files"]
     tables["integrations__learn__content_files"] = files.with_columns(
@@ -119,6 +172,7 @@ def add_payload_columns(tables: dict[str, pl.DataFrame]) -> None:
         pl.concat_str(pl.lit("https://example.com/"), pl.col("key")).alias("url"),
         pl.lit("page").alias("content_type"),
     )
+    tables["integrations__learn__content_file_runs"] = content_file_runs()
 
 
 def load(tables: dict[str, pl.DataFrame], **contents: str | None) -> None:
@@ -157,6 +211,80 @@ def recorded(tables: dict[str, pl.DataFrame]) -> set[str]:
     return set(tables[CONTENT_FILE_PROJECTION_KEY.path[-1]]["point_id"].to_list())
 
 
+def test_the_content_file_projection_follows_the_payload_version():
+    """A payload-only change re-projects a run; the chunks don't depend on it."""
+    projection_deps = content_file_qdrant_projection.asset_deps[
+        CONTENT_FILE_PROJECTION_KEY
+    ]
+    chunk_deps = content_file_embedding_chunks.asset_deps[CONTENT_FILE_CHUNKS_KEY]
+
+    assert CONTENT_FILE_PAYLOAD_KEY in projection_deps
+    assert CONTENT_FILE_PAYLOAD_KEY not in chunk_deps
+
+
+def test_a_payload_only_change_requests_the_projection_and_not_the_chunks():
+    """The automation conditions as deployed: a moved payload version asks for the
+    projection of that run alone, and an unchanged re-observation asks for nothing.
+    """
+    dagster_instance = instance()
+    defs = Definitions(
+        assets=[
+            learn_content_file_text,
+            content_file_embedding_chunks,
+            content_file_embedding_vectors,
+            content_file_qdrant_projection,
+        ],
+        resources={
+            "learn_embeddings_io_manager": Warehouse({}),
+            "embeddings": fake_embeddings(),
+            "learn_vectors": LearnVectorsResource(),
+            "platform_qdrant": platform_qdrant(),
+        },
+    )
+    targets = (CONTENT_FILE_CHUNKS_KEY, CONTENT_FILE_PROJECTION_KEY)
+
+    def observe(text_version: str, payload_version: str) -> None:
+        for key, version in (
+            (CONTENT_FILE_TEXT_KEY, text_version),
+            (CONTENT_FILE_PAYLOAD_KEY, payload_version),
+        ):
+            dagster_instance.report_runless_asset_event(
+                AssetObservation(
+                    key, partition=PARTITION, tags={DATA_VERSION_TAG: version}
+                )
+            )
+
+    def tick(cursor: Any) -> tuple[dict[AssetKey, set[str]], Any]:
+        result = evaluate_automation_conditions(
+            defs=defs,
+            instance=dagster_instance,
+            asset_selection=AssetSelection.assets(*targets),
+            cursor=cursor,
+        )
+        requested = {key: set(result.get_requested_partitions(key)) for key in targets}
+        return requested, result.cursor
+
+    observe("text-1", "payload-1")
+    for key in (*targets, CONTENT_FILE_VECTORS_KEY):
+        dagster_instance.report_runless_asset_event(
+            AssetMaterialization(key, partition=PARTITION)
+        )
+    # The first ticks request what has never run under these code versions.
+    _, cursor = tick(None)
+    _, cursor = tick(cursor)
+
+    observe("text-1", "payload-1")
+    unchanged, cursor = tick(cursor)
+    observe("text-1", "payload-2")
+    renamed, _ = tick(cursor)
+
+    assert unchanged == {key: set() for key in targets}
+    assert renamed == {
+        CONTENT_FILE_CHUNKS_KEY: set(),
+        CONTENT_FILE_PROJECTION_KEY: {PARTITION},
+    }
+
+
 def test_a_run_is_projected_with_learns_point_ids_and_payload(tables, platform):
     load(tables, **{"block-v1:a": "First file.", "block-v1:b": "Second file."})
     assert build_content_files(tables).success
@@ -181,7 +309,18 @@ def test_a_run_is_projected_with_learns_point_ids_and_payload(tables, platform):
         "url": "https://example.com/block-v1:a",
         "content_type": "page",
         "checksum": md5_hex("First file."),
-        "platform": {"code": "mitxonline"},
+        "platform": {"code": "mitxonline", "name": "MITx Online"},
+        "offered_by": {
+            "code": "mitx",
+            "name": "MITx",
+            "channel_url": f"{LEARN_BASE_URL}/c/unit/mitx",
+            "display_facet": True,
+        },
+        "course_number": ["18.01x", "18.01.1x"],
+        "run_title": "Calculus 1A",
+        "content_feature_type": [],
+        "summary": "",
+        "flashcards": [],
         "resource_point_id": str(
             uuid.uuid5(uuid.NAMESPACE_DNS, f"mitxonline.{RESOURCE}")
         ),
@@ -238,6 +377,33 @@ def test_a_failed_file_keeps_its_points_and_checksum(tables, platform):
     assert points[point_a].payload == before
     assert before["checksum"] == md5_hex("First file.")
     assert set(points) == recorded(tables)
+
+
+def test_a_file_projected_before_it_is_rechunked_keeps_its_chunks_checksum(
+    tables, platform
+):
+    """A title and text edited together move the payload version, so the run is
+    projected before its vectors are rebuilt: the new title goes out, beside the
+    old text and the checksum of that text.
+    """
+    dagster_instance = instance()
+    load(tables, **{"block-v1:a": "First file."})
+    assert build_content_files(tables, dagster_instance).success
+    assert project_content_files(tables, dagster_instance).success
+
+    load(tables, **{"block-v1:a": "Edited file."})
+    files = tables["integrations__learn__content_files"]
+    tables["integrations__learn__content_files"] = files.with_columns(
+        pl.lit("Renamed").alias("title")
+    )
+    result = project_content_files(tables, dagster_instance)
+
+    assert result.success
+    point_a = learn_point_id("mitxonline", RESOURCE, RUN, "block-v1:a", "0")
+    payload = all_points(platform, CONTENT_FILES)[point_a].payload
+    assert payload["title"] == "Renamed"
+    assert payload["chunk_content"] == "First file."
+    assert payload["checksum"] == md5_hex("First file.")
 
 
 def test_a_point_a_failed_run_left_unrecorded_is_deleted(tables, platform):
@@ -480,3 +646,146 @@ def test_projected_at_is_a_utc_timestamp(tables):
     projected_at = tables[CONTENT_FILE_PROJECTION_KEY.path[-1]]["projected_at"]
     assert projected_at.dtype == pl.Datetime("us", "UTC")
     assert projected_at.min() >= started
+
+
+def payload_row(**overrides: Any) -> dict[str, Any]:
+    return {
+        "edx_module_id": None,
+        "title": "Lecture 1",
+        "description": None,
+        "url": "https://example.com/1",
+        "content_type": "file",
+        "checksum": "abc",
+        "platform_code": "ocw",
+        **content_file_runs().row(0, named=True),
+        "content_tags": None,
+        **overrides,
+    }
+
+
+def test_a_resource_with_no_offeror_gets_learns_empty_offeror():
+    payload = content_file_payload(
+        payload_row(offered_by_code=None, course_numbers=None), LEARN_BASE_URL
+    )
+
+    assert payload["offered_by"] == {"code": "", "name": "", "display_facet": False}
+    assert payload["course_number"] == []
+
+
+def test_an_unpublished_channel_has_no_url():
+    payload = content_file_payload(
+        payload_row(offered_by_channel_is_published=False), LEARN_BASE_URL
+    )
+
+    assert payload["offered_by"]["channel_url"] is None
+
+
+def test_a_cleaned_sources_file_description_is_cleaned_as_learns_loader_does():
+    # Learn's warehouse loader stores clean_data(description) for an OCW file:
+    # character references decoded, tags off the allowlist dropped.
+    published = '<p>A student&rsquo;s <a href="/x">talk</a></p>'
+    file_row = payload_row(description=published)
+    page_row = payload_row(description=published, content_type="page")
+
+    def description(row: dict[str, Any], *, clean: bool) -> str | None:
+        return content_file_payload(row, LEARN_BASE_URL, clean_description=clean)[
+            "description"
+        ]
+
+    assert (
+        description(file_row, clean=True)
+        == "<p>A student\N{RIGHT SINGLE QUOTATION MARK}s talk</p>"
+    )
+    assert description(payload_row(), clean=True) == ""
+    assert description(page_row, clean=True) == published
+    assert description(file_row, clean=False) == published
+
+
+def test_only_ocw_cleans_descriptions():
+    assert {
+        source
+        for source, spec in CONTENT_FILE_SOURCES.items()
+        if spec.cleans_description
+    } == {"ocw"}
+
+
+def test_an_ocw_documents_payload_carries_the_cleaned_description():
+    published = "<p>A student&rsquo;s talk</p>"
+    files = pl.DataFrame(
+        [
+            {
+                **payload_row(description=published),
+                "run_readable_id": RUN,
+                "key": "lecture-1",
+                "content": "text",
+                "file_type": "application/pdf",
+                "file_extension": ".pdf",
+                "extraction_status": "extracted",
+            }
+        ]
+    )
+    runs = pl.DataFrame(
+        [{"run_id": RUN, "readable_id": RESOURCE, "platform_code": "ocw"}]
+    )
+    payload_runs = content_file_runs().with_columns(platform_code=pl.lit("ocw"))
+
+    documents, unmatched = content_file_documents(
+        "ocw",
+        files.select(
+            *CONTENT_FILE_SOURCES["ocw"].file_columns,
+            *CONTENT_FILE_SOURCES["ocw"].payload_columns,
+        ),
+        runs,
+        payload=PayloadInputs(runs=payload_runs, learn_base_url=LEARN_BASE_URL),
+    )
+
+    assert unmatched == 0
+    assert [document.metadata["description"] for document in documents] == [
+        "<p>A student\N{RIGHT SINGLE QUOTATION MARK}s talk</p>"
+    ]
+
+
+def test_content_tags_are_sorted_unique_names():
+    tagged = payload_row(content_tags='["Lecture Notes", "Exams", "Lecture Notes"]')
+
+    assert content_file_payload(tagged, LEARN_BASE_URL, "content_tags")[
+        "content_feature_type"
+    ] == ["Exams", "Lecture Notes"]
+    assert (
+        content_file_payload(payload_row(), LEARN_BASE_URL, "content_tags")[
+            "content_feature_type"
+        ]
+        == []
+    )
+
+
+def test_a_run_missing_from_the_runs_payload_model_fails(tables, platform):
+    load(tables, **{"block-v1:a": "First file."})
+    assert build_content_files(tables).success
+    tables["integrations__learn__content_file_runs"] = content_file_runs().clear()
+
+    result = project_content_files(tables)
+
+    assert not result.success
+    assert platform.count(CONTENT_FILES).count == 0
+
+
+@pytest.mark.parametrize(
+    "stale",
+    [
+        {"resource_readable_id": "course-v1:MITxT+other"},
+        {"platform_code": "xpro", "platform_name": "MIT xPRO"},
+    ],
+)
+def test_a_payload_row_for_another_resource_or_platform_fails(tables, platform, stale):
+    """A payload row not yet rebuilt for the run's resource or platform is not used."""
+    load(tables, **{"block-v1:a": "First file."})
+    assert build_content_files(tables).success
+    tables["integrations__learn__content_file_runs"] = content_file_runs().with_columns(
+        **{column: pl.lit(value) for column, value in stale.items()}
+    )
+
+    result = project_content_files(tables)
+
+    assert not result.success
+    assert platform.count(CONTENT_FILES).count == 0

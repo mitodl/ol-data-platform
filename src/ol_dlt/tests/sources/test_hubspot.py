@@ -6,7 +6,7 @@ import sys
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -58,6 +58,9 @@ class FakeHubSpot:
             {"id": "901"},
         ]
         self.more_deal_contacts = [{"id": "2", "type": "deal_to_contact"}]
+        # Properties every record leaves unset, which HubSpot returns as null.
+        # Values every record has for a property, e.g. None for one never set.
+        self.property_values: dict[str, Any] = {}
         self.property_definitions: list[dict[str, Any]] = [
             {"name": "email", "dataSensitivity": "non_sensitive"},
             {"name": "lastmodifieddate"},
@@ -173,7 +176,8 @@ class FakeHubSpot:
                 {
                     "id": record_id,
                     "properties": {
-                        name: f"{record_id}-{name}" for name in body["properties"]
+                        name: self.property_values.get(name, f"{record_id}-{name}")
+                        for name in body["properties"]
                     },
                     "createdAt": "2026-01-01T00:00:00Z",
                     "updatedAt": "2026-01-02T00:00:00Z",
@@ -241,6 +245,15 @@ def test_a_wide_schema_keeps_each_search_within_hubspot_s_size_limit(
     contacts = _rows(hubspot.hubspot_source(DEPLOYMENT), "contacts")
     assert [c["id"] for c in contacts] == [str(n) for n in range(1, 8)]
     assert len(contacts[0]["properties"]) == 500  # noqa: PLR2004
+
+
+def test_a_record_leaves_out_the_properties_it_has_no_value_for(
+    fake_hubspot: FakeHubSpot,
+) -> None:
+    # A cleared property comes back as an empty string, and stays.
+    fake_hubspot.property_values = {"email": None, "lastmodifieddate": ""}
+    contacts = _rows(hubspot.hubspot_source(DEPLOYMENT), "contacts")
+    assert contacts[0]["properties"] == {"lastmodifieddate": ""}
 
 
 def _client() -> Any:  # noqa: ANN401
@@ -402,10 +415,10 @@ def test_the_next_load_starts_where_the_last_one_ended(
     later = datetime.now(tz=UTC) + timedelta(hours=1)
     real_datetime = hubspot.datetime
 
-    class _Later(real_datetime):  # type: ignore[misc,valid-type]
+    class _Later(real_datetime):
         @classmethod
-        def now(cls, tz: Any = None) -> datetime:  # noqa: ANN401
-            return later
+        def now(cls, tz: Any = None) -> Self:  # noqa: ANN401
+            return cls.fromtimestamp(later.timestamp(), tz=UTC)
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(hubspot, "datetime", _Later)

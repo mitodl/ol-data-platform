@@ -41,6 +41,21 @@ The command's dependencies are the `cli` extra, which images/marimo-jupyterlab
 installs in the JupyterLab server's environment. Notebooks that name `ol-notebook` in their header don't
 get them, so the `ol-notebook` script in a notebook's environment doesn't run.
 
+## OpenMetadata in marimo's AI assistant
+
+`ol-notebook openmetadata-mcp` is a stdio MCP server that marimo starts itself,
+from the `[mcp.mcpServers.openmetadata]` entry that ol-infrastructure's
+applications/jupyterhub_data seeds into each user's marimo config. It passes
+requests on to OpenMetadata's MCP endpoint (`OPENMETADATA_MCP_URL`) with the
+user's current ID token from the hub, so they run with the user's own
+OpenMetadata permissions.
+
+It offers only the tools OpenMetadata marks read-only, because marimo runs the
+tool the model picks without asking first. It also refuses to send a token with
+no `roles` claim, which OpenMetadata reads as a user with no roles and some of
+its endpoints save to the user. The claim comes from a mapper on the hub's Keycloak client
+(substructure/keycloak in ol-infrastructure).
+
 ## Querying StarRocks as the viewer
 
 ```python

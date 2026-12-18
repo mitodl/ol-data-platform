@@ -26,7 +26,7 @@ def fake_marimo(monkeypatch: pytest.MonkeyPatch) -> types.SimpleNamespace:
     """Stand in for marimo, whose app_meta() only has a request inside a kernel."""
     meta = types.SimpleNamespace(request=None)
     module = types.ModuleType("marimo")
-    module.app_meta = lambda: meta  # type: ignore[attr-defined]
+    monkeypatch.setattr(module, "app_meta", lambda: meta, raising=False)
     monkeypatch.setitem(sys.modules, "marimo", module)
     return meta
 

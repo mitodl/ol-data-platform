@@ -13,7 +13,7 @@ class _Redirect(BaseHTTPRequestHandler):
         self.send_header("Location", "http://169.254.169.254/latest/meta-data/")
         self.end_headers()
 
-    def log_message(self, *_: object) -> None:
+    def log_message(self, format: str, *args: object) -> None:  # noqa: A002
         pass
 
 

@@ -1,6 +1,7 @@
 """Unit + materialization tests for the podcast RSS source."""
 
 import base64
+import re
 from pathlib import Path
 from urllib.parse import urlparse
 from xml.etree import ElementTree as ET
@@ -135,6 +136,33 @@ def test_parse_episode_record_keeps_the_podcast_transcript_prefix() -> None:
     transcript = reparsed.find("{https://podcastindex.org/namespace/1.0}transcript")
     assert transcript is not None
     assert transcript.get("url") == "https://example.com/ept.vtt"
+
+
+_CONTENT_DC_RSS_XML = b"""<?xml version="1.0"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"
+  xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <item>
+      <guid>ep-c</guid>
+      <enclosure url="https://example.com/epc.mp3" type="audio/mpeg"/>
+      <content:encoded><![CDATA[<p>Show notes</p>]]></content:encoded>
+      <dc:creator>MIT Open Learning</dc:creator>
+    </item>
+  </channel>
+</rss>
+"""
+
+
+def test_parse_episode_record_keeps_the_content_and_dc_prefixes() -> None:
+    """Without registered prefixes ElementTree writes ns0:encoded and ns1:creator."""
+    root = ET.fromstring(_CONTENT_DC_RSS_XML)  # noqa: S314
+    item = root.find("channel/item")
+    assert item is not None
+    record = podcast_rss._parse_episode_record(item, "rss", None)
+    assert record is not None
+    assert "<content:encoded>" in record["rss"]
+    assert "<dc:creator>MIT Open Learning</dc:creator>" in record["rss"]
+    assert not re.search(r"ns\d+:", record["rss"])
 
 
 def _fake_get(url: str, **_kwargs: object) -> FakeResponse:
