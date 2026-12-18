@@ -133,9 +133,9 @@ from mitxonline__program_certificates
 left join mitxonline__users
     on mitxonline__program_certificates.user_id = mitxonline__users.user_id
 left join certificates
-    on 
+    on
         trim(mitxonline__program_certificates.program_title) = trim(certificates.program_title)
         and mitxonline__program_certificates.user_email = certificates.user_email
-where 
+where
     certificates.user_email is null
     and trim(certificates.program_title) is null
