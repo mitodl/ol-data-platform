@@ -109,9 +109,11 @@ jobs:
     # Each suite syncs from its own directory: standalone projects (src/ol_dlt,
     # src/ol_superset, dg_projects/*) resolve their own env; workspace members
     # resolve the shared root environment.
+    # dg_projects/ml's google-ads extra is the private ads-optimizer repo. This repo is
+    # public, so CI never fetches it, and the tests that need it skip.
     - name: Install dependencies
       working-directory: ${{ matrix.suite.directory }}
-      run: uv sync --all-extras
+      run: uv sync --all-extras --no-install-package ads-optimizer
 
     # pytest-cov is injected via --with so coverage works uniformly even for
     # suites that don't declare it as a dev dependency.

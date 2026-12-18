@@ -1,23 +1,32 @@
 {#
-    html_spans_removed: `html` with each span from a match of the regex `start` to the
-    first match of the regex `end` after it replaced by a space. An `end` that closes no
-    span is put back as `end_text`.
+    html_spans_removed: `html` with each of `spans` replaced by a space. A span is
+    [start, end, end_text]: it runs from a match of the regex `start` to the first match
+    of the regex `end` after it. All are removed in one pass from left to right, so a
+    comment's start inside a script starts nothing. An `end` that closes no span is put
+    back as `end_text`.
 
     Use this and not "start.*?end": over a table's rows StarRocks' regexp_replace ignores
-    lazy repeats, and takes everything up to the last `end`. Each `end` is first turned
-    into one private-use character, which a negated class can stop at.
+    lazy repeats, and takes everything up to the last `end`. Each kind of `end` is first
+    turned into its own private-use character, which a negated class can stop at.
 #}
-{% macro html_spans_removed(html, start, end, end_text) -%}
-    {%- set text = regexp_replace_all(html, "'(?i)" ~ end ~ "'", "'\ue000'") -%}
-    {%- set text = regexp_replace_all(
-        text, "'(?i)" ~ start ~ "[^\\x{e000}]*\\x{e000}'", "' '"
-    ) -%}
-    replace({{ text }}, '{{ "\ue000" }}', '{{ end_text }}')
+{% macro html_spans_removed(html, spans) -%}
+    {%- set marks = ["\ue000", "\ue001"] -%}
+    {%- set ns = namespace(text=html, patterns=[]) -%}
+    {%- for start, end, end_text in spans -%}
+        {%- set mark = marks[loop.index0] -%}
+        {%- set ns.text = regexp_replace_all(ns.text, "'(?i)" ~ end ~ "'", "'" ~ mark ~ "'") -%}
+        {%- set ns.patterns = ns.patterns + [start ~ "[^" ~ mark ~ "]*" ~ mark] -%}
+    {%- endfor -%}
+    {%- set ns.text = regexp_replace_all(ns.text, "'(?i)" ~ ns.patterns | join("|") ~ "'", "' '") -%}
+    {%- for start, end, end_text in spans -%}
+        {%- set ns.text = "replace(" ~ ns.text ~ ", '" ~ marks[loop.index0] ~ "', '" ~ end_text ~ "')" -%}
+    {%- endfor -%}
+    {{ ns.text }}
 {%- endmacro %}
 
 
 {#
-    html_span_set_removed: html_spans_removed for several kinds of span in one pass, so a
+    html_span_set_removed: html_spans_removed for any number of kinds of span, so a
     span inside another goes with the outer one, whichever kind it is. `spans` is a list
     of [start, end] regexes, where no text matches the `end` of two kinds. An `end` that
     closes no span stays. U+E000 in the input becomes a space.
@@ -61,17 +70,17 @@
 #}
 {% macro html_to_markdown_lines(html) -%}
     {#- The entities, and the characters a scraped page has in their place. First, so
-        an element holding only one counts as empty below. U+E000 is the mark
-        html_spans_removed uses. -#}
+        an element holding only one counts as empty below. U+E000 and U+E001
+        are the marks html_spans_removed uses. -#}
     {%- set text = regexp_replace_all(
         html
-        , "'&(nbsp|emsp|ensp|thinsp|#160);|[\\x{a0}\\x{2002}\\x{2003}\\x{2009}\\x{202f}\\x{e000}\\x{feff}]'"
+        , "'&(nbsp|emsp|ensp|thinsp|#160);|[\\x{a0}\\x{2002}\\x{2003}\\x{2009}\\x{202f}\\x{e000}\\x{e001}\\x{feff}]'"
         , "' '"
     ) -%}
-    {%- set text = html_spans_removed(text, "<!--", "-->", "-->") -%}
-    {%- set text = html_spans_removed(
-        text, "<(script|style)\\b[^>]*>", "</(script|style)\\s*>", "</script>"
-    ) -%}
+    {%- set text = html_spans_removed(text, [
+        ["<!--", "-->", "-->"],
+        ["<(script|style)\\b[^>]*>", "</(script|style)\\s*>", "</script>"],
+    ]) -%}
     {#- Through tags with no text, up to the element's own end. Repeats are capped: a
         long run of unclosed tags takes Trino quadratic time. -#}
     {%- set empty_item = "<li\\b[^>]*>\\s*(<([^/>]|/([^lL>]|l[^iI>]))[^>]*>\\s*){0,20}</li>" -%}

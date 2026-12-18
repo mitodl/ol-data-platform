@@ -269,6 +269,34 @@ seeds:
           to: ref('learn_topics')
           field: topic_uuid
 
+- name: learn_departments
+  description: >
+    MIT Learn's departments and the school each belongs to, as MIT Learn shows a
+    resource's departments ("<department> (<school>)"). Copied from mit-learn's
+    data_fixtures/fixtures/departments.json and schools.json, which match its
+    learning_resources.constants.DEPARTMENTS. MIT Learn's loaders keep a department
+    only when its id (OCW) or name (MITx Online) is one of these.
+  config:
+    column_types:
+      department_id: varchar
+      department_name: varchar
+      school_name: varchar
+  columns:
+  - name: department_id
+    description: string, the MIT department number MIT Learn keys a department by,
+      e.g. 6 or 21A
+    tests:
+    - not_null
+    - unique
+  - name: department_name
+    description: string, the department's name
+    tests:
+    - not_null
+    - unique
+  - name: school_name
+    description: string, the name of the department's school, null for a department
+      in none (an empty field loads as null)
+
 - name: learn_topic_offeror_mappings
   description: >
     Per-offeror crosswalk from an offeror's own topic names to learn_topics. One

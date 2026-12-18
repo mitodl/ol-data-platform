@@ -25,11 +25,20 @@ dependencies = [
     # anthropic for local runs on an API key, bedrock in deployed environments,
     # openai for OpenAI, Azure, and an OpenAI-compatible gateway, google for
     # Gemini embeddings on the Gemini API or Vertex AI.
-    "ol-llm[anthropic,bedrock,google,openai]==0.0.22",
+    "ol-llm[anthropic,bedrock,google,openai]==0.0.25",
     "azure-identity>=1.25.3",
     "networkit>=11.2",
     "ahocorasick-rs>=1.0.3",
+    # Learn's course-metadata document: its duration and full-description renderers
+    "html2text>=2025.0.0,<2026",
+    "isodate>=0.7.2,<0.8",
 ]
+
+[project.optional-dependencies]
+# A private repo. The ml image build installs it over an SSH mount, and loading the ml
+# location outside Docker needs `uv sync --extra google-ads`. pytest CI and the ol-llm
+# evaluation and prompt-promotion workflows sync without it.
+google-ads = ["ads-optimizer"]
 
 [project.entry-points]
 "dagster.components" = { ml = "ml.lib"}
@@ -75,6 +84,8 @@ ml = [
 
 [tool.uv.sources]
 ol-orchestrate-lib = { path = "../../packages/ol-orchestrate-lib", editable = true }
+# Private repo: the ml image build fetches it over an SSH mount (see the Dockerfile).
+ads-optimizer = { git = "https://github.com/mitodl/ads-optimizer", tag = "v0.1" }
 
 # Override dagster-iceberg's <0.11 upper bound until upstream loosens it.
 # See https://github.com/dagster-io/community-integrations/pull/289

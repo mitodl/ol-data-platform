@@ -38,20 +38,31 @@ LEARN_ALLOWED_HTML_TAGS = frozenset(
     }
 )
 LEARN_ALLOWED_HTML_ATTRIBUTES: dict[str, set[str]] = {}
+# ALLOWED_HTML_TAGS_WITH_LINKS and ALLOWED_HTML_ATTRIBUTES_WITH_LINKS, which Learn
+# cleans podcast and webhook descriptions with
+LEARN_ALLOWED_HTML_TAGS_WITH_LINKS = LEARN_ALLOWED_HTML_TAGS | {"a"}
+LEARN_ALLOWED_HTML_ATTRIBUTES_WITH_LINKS: dict[str, set[str]] = {"a": {"href", "title"}}
 
 
-def learn_clean_data(value: str | None) -> str:
+def learn_clean_data(value: str | None, *, links: bool = False) -> str:
     """Clean HTML as Learn's ``clean_data`` does, including its ``""`` for no value.
 
     nh3 drops tags outside the allowlist and every attribute, and decodes
     character references such as ``&rsquo;``.
 
     :param value: HTML, or ``None``
+    :param links: keep links, as Learn does with its ``*_WITH_LINKS`` allowlists
     :returns: the cleaned HTML, ``""`` when ``value`` is ``None`` or empty
     :rtype: str
     """
     if not value:
         return ""
+    if links:
+        return nh3.clean(
+            value,
+            tags=set(LEARN_ALLOWED_HTML_TAGS_WITH_LINKS),
+            attributes=LEARN_ALLOWED_HTML_ATTRIBUTES_WITH_LINKS,
+        )
     return nh3.clean(
         value,
         tags=set(LEARN_ALLOWED_HTML_TAGS),

@@ -57,7 +57,10 @@ with source as (
 
         end as program_certificate_awarded_at
     from {{ source('ol_warehouse_raw_data','raw__edxorg__s3__program_learner_report') }}
-    where {{ dlt_load_id_window(stored_load_id) }}
+    where {{ dlt_load_id_window(
+        stored_load_id,
+        raw_relation=source('ol_warehouse_raw_data', 'raw__edxorg__s3__program_learner_report')
+    ) }}
 )
 
 {{ deduplicate_raw_table(

@@ -33,10 +33,13 @@ from ml.assets.feedback_redacted import feedback_redacted
 from ml.assets.feedback_sentiment import feedback_sentiment
 from ml.assets.feedback_sentiment_eval import feedback_sentiment_eval
 from ml.assets.feedback_summaries import feedback_summaries
+from ml.assets.google_ads_optimizer_inputs import google_ads_optimizer_inputs
 from ml.assets.learn_embedding_checks import learn_parity_definitions
 from ml.assets.learn_embeddings import (
     content_file_embedding_chunks,
     content_file_embedding_vectors,
+    course_metadata_embedding_chunks,
+    course_metadata_embedding_vectors,
     embedding_strategies,
     learn_content_file_text,
     topic_embedding_chunks,
@@ -186,11 +189,21 @@ learn_embeddings_automation_sensor = AutomationConditionSensorDefinition(
         content_file_embedding_vectors,
         topic_embedding_chunks,
         topic_embedding_vectors,
+        course_metadata_embedding_chunks,
+        course_metadata_embedding_vectors,
         embedding_strategies,
     ),
     run_tags={LEARN_EMBEDDINGS_TAG: "true"},
     default_status=DefaultSensorStatus.STOPPED,
 )
+# Stopped by default: QA has no google_ads tables. Turn it on in production after
+# deploy.
+google_ads_optimizer_inputs_automation_sensor = AutomationConditionSensorDefinition(
+    name="google_ads_optimizer_inputs_automation_sensor",
+    target=AssetSelection.checks(google_ads_optimizer_inputs),
+    default_status=DefaultSensorStatus.STOPPED,
+)
+
 
 iceberg_catalog = IcebergCatalogConfig(
     properties={
@@ -327,12 +340,14 @@ defs = Definitions(
             content_file_embedding_vectors,
             topic_embedding_chunks,
             topic_embedding_vectors,
+            course_metadata_embedding_chunks,
+            course_metadata_embedding_vectors,
             embedding_strategies,
             *learn_parity_assets,
             *learn_projection_assets,
         ]
     ),
-    asset_checks=learn_parity_checks,
+    asset_checks=[*learn_parity_checks, google_ads_optimizer_inputs],
     jobs=[
         data_export_job,
         feedback_redacted_job,
@@ -351,5 +366,6 @@ defs = Definitions(
         learn_content_file_text_sensor,
         learn_embeddings_automation_sensor,
         *learn_projection_sensors,
+        google_ads_optimizer_inputs_automation_sensor,
     ],
 )

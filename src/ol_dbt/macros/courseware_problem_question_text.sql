@@ -24,7 +24,7 @@
     {%- for element in answer_elements -%}
         {%- set paired.spans = paired.spans + [["<" ~ element ~ "\\b[^>]*>", "</" ~ element ~ "\\s*>"]] -%}
     {%- endfor -%}
-    {%- set text = html_spans_removed("replace(" ~ raw_xml ~ ", '\ue000', ' ')", "<!--", "-->", "-->") -%}
+    {%- set text = html_spans_removed("replace(" ~ raw_xml ~ ", '\ue000', ' ')", [["<!--", "-->", "-->"]]) -%}
     {%- set text = regexp_replace_all(text, "'(?i)<(" ~ answer_elements | join('|') ~ ")\\b[^>]*/>'", "' '") -%}
     {%- set text = html_span_set_removed(text, paired.spans) -%}
     {%- set text = regexp_replace_all(text, "'<[^>]*>'", "' '") -%}

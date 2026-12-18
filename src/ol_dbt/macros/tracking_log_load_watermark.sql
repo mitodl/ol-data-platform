@@ -171,10 +171,10 @@
 
 {#-
     A target column as an incremental_predicate of a delete+insert build names
-    it. dbt-trino and starrocks_delete_insert apply the predicates outside their
-    EXISTS, where the target is the only relation in scope. dbt-duckdb's
-    DELETE ... USING has the batch in scope too, under the same column names, so
-    the target's alias has to qualify it there.
+    it. dbt-trino applies the predicates outside its EXISTS, where the target is
+    the only relation in scope. starrocks_delete_insert applies them inside it,
+    and dbt-duckdb in a DELETE ... USING. Both have the batch in scope too, under
+    the same column names, so the target's name or alias has to qualify it there.
 -#}
 {% macro default__delete_insert_target_column(column) %}
     {%- do return(column) -%}
@@ -183,6 +183,11 @@
 
 {% macro duckdb__delete_insert_target_column(column) %}
     {%- do return('DBT_INCREMENTAL_TARGET.' ~ column) -%}
+{% endmacro %}
+
+
+{% macro starrocks__delete_insert_target_column(column) %}
+    {%- do return(this.identifier ~ '.' ~ column) -%}
 {% endmacro %}
 
 

@@ -616,6 +616,11 @@ tables:
   primary_key:
   - - id
   modeled: true
+  history:
+    # xPRO deletes a basket, its items and its selections 15 days after its last update
+    # (ecommerce.tasks.delete_expired_baskets), so one night can be over 10% of the table,
+    # and a run the guard fails leaves more to delete for the next.
+    max_delete_fraction: 0.75
 - name: ecommerce_basketitem
   raw_table: raw__xpro__app__postgres__ecommerce_basketitem
   sync_mode: full_refresh_overwrite
@@ -623,6 +628,9 @@ tables:
   primary_key:
   - - id
   modeled: true
+  history:
+    # Deleted with its basket, as above.
+    max_delete_fraction: 0.75
 - name: ecommerce_bulkcouponassignment
   raw_table: raw__xpro__app__postgres__ecommerce_bulkcouponassignment
   sync_mode: full_refresh_overwrite
@@ -679,6 +687,9 @@ tables:
   primary_key:
   - - id
   modeled: true
+  history:
+    # Deleted with its basket, as above.
+    max_delete_fraction: 0.75
 - name: ecommerce_couponversion
   raw_table: raw__xpro__app__postgres__ecommerce_couponversion
   sync_mode: full_refresh_overwrite
@@ -693,6 +704,9 @@ tables:
   primary_key:
   - - id
   modeled: true
+  history:
+    # Deleted with its basket, as above.
+    max_delete_fraction: 0.75
 - name: ecommerce_dataconsentagreement
   raw_table: raw__xpro__app__postgres__ecommerce_dataconsentagreement
   sync_mode: full_refresh_overwrite

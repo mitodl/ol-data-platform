@@ -21,17 +21,15 @@
     {%- set text = regexp_replace_all(marked.text, "'" ~ solution ~ "[^\\x{e000}]*\\x{e000}'", "' '") -%}
     {%- set text = regexp_replace_all(text, "'(?s)" ~ solution ~ ".*$'", "' '") -%}
     {%- set text = "replace(" ~ text ~ ", '\ue000', '')" -%}
-    {%- set text = html_spans_removed(text, "<span[^>]*correctness-icon[^>]*>", "</span>", "</span>") -%}
+    {%- set text = html_spans_removed(text, [["<span[^>]*correctness-icon[^>]*>", "</span>", "</span>"]]) -%}
     {#- A reveal label is a few inline tags around its words; matching only those keeps the
         cut inside one block. The label's own closing div is the mark too. -#}
     {%- set label_text = "[^<\\x{e000}]*(</?(p|em|strong|b|i|span)\\b[^>]*>[^<\\x{e000}]*)*" -%}
-    {{ html_spans_removed(
-        text
-        , "<div class=\"reveal[0-9]+\">" ~ label_text ~ "(answer|solution|hint|sample respons|spoiler)"
+    {%- set reveal = (
+        "<div class=\"reveal[0-9]+\">" ~ label_text ~ "(answer|solution|hint|sample respons|spoiler)"
         ~ label_text ~ "\\x{e000}\\s*<div class=\"toggle[0-9]+\">"
-        , "</div>"
-        , "</div>"
-    ) }}
+    ) -%}
+    {{ html_spans_removed(text, [[reveal, "</div>", "</div>"]]) }}
 {%- endmacro %}
 
 

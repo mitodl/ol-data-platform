@@ -1520,13 +1520,19 @@ On the unit:
 
 On a table, under `history`: `live` (overrides the unit; the eight xPRO pilot tables used
 it until the unit went live), `absence` (overrides the unit), `exclude_columns` (not stored), `ignore_columns` (stored,
-not compared, so a change to them alone writes no version) and `varchar_array_columns` (stored
-as an array of varchar whichever way the loader lands them, §11.3). MITx Online's
+not compared, so a change to them alone writes no version), `varchar_array_columns` (stored
+as an array of varchar whichever way the loader lands them, §11.3) and `max_delete_fraction` (the
+share of current records one run may mark deleted, for both guards in §11.3, instead of the
+default 0.1). xPRO's four basket tables set it: the application deletes a basket 15 days after its
+last update, so a busy day leaves in one night, and a run the guard fails leaves more for the next
+to delete. A gap long enough for 75% of a table to expire still needs the overrides in
+§11.3. MITx Online's
 `flexiblepricing_currencyexchangerate` sets `absence: aged_out`: the application replaces
 every rate daily under new ids, so as `deleted` each replacement leaves every current key
 missing, which the delete guard always refuses. Its superseded rates keep an open version, so
 read the current rates from staging, not from the snapshot's open rows. Settings on a table out of scope, a key column excluded or
-ignored, and an array column that is a key or excluded fail `validate`.
+ignored, an array column that is a key or excluded, and a `max_delete_fraction` on an `aged_out`
+table fail `validate`.
 
 ### 11.3 What the macro does
 
@@ -1555,7 +1561,7 @@ half is a Dagster check, `history_load_not_short`, on each raw table an `absence
 snapshot reads (dg_projects/lakehouse/lakehouse/assets/history_load_guard.py). It runs the
 `raw_history_load_guard` macro, which counts the snapshot's open, undeleted records whose key
 the load (the newest load, for a `latest_load` table) lacks, and fails on the delete guard's
-rule and vars (`raw_history_guard_trips`). The snapshot's automation condition waits
+rule, vars and the table's `max_delete_fraction` (`raw_history_guard_trips`). The snapshot's automation condition waits
 for that check to pass against the latest load (`raw_load_check_passed`), so a short load
 holds the snapshot and the next load that passes releases it. A deliberate mass delete passes
 with the check's `allow_short` run config and the snapshot's `raw_history_allow_deletes` var,
@@ -1616,7 +1622,7 @@ running delays deletes but not changes.
 | File | Contents |
 |---|---|
 | `src/ol_dbt/snapshots/raw_history/<deployment>__<layer>.sql` | One snapshot per table, named `snapshot_<raw_table>` (the pilot's names, which production tables carry) |
-| `src/ol_dbt/snapshots/raw_history/_<deployment>__<layer>__snapshots.yml` | Docs, and `meta.raw_history` (unit, absence, delete capture, markers, and for a keyset table its `keyset_table` and `keyset_lakes`) |
+| `src/ol_dbt/snapshots/raw_history/_<deployment>__<layer>__snapshots.yml` | Docs, and `meta.raw_history` (unit, absence, delete capture, markers, `max_delete_fraction` where the table sets one, and for a keyset table its `keyset_table` and `keyset_lakes`) |
 | `src/ol_dbt/models/staging/_raw_keysets__sources.yml` | The keyset tables as dbt sources |
 | `src/ol_dbt/macros/_raw_delete_filters.sql` | `raw_delete_filter_map()` |
 

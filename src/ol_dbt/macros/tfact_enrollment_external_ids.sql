@@ -46,7 +46,9 @@
     is not normal: the most names one sync has replaced is 4, and the first run here deletes
     0.27% of Emeritus. A staging cut to the latest sync is short by about 6% of Emeritus and
     5% of Global Alumni (measured 2026-11-02). The skipped rows fail the singular test.
-    Counted in a separate query so the DELETE doesn't read the table it deletes from.
+    The DELETE selects the keys in a subquery because StarRocks 4.1.9 ignores a subquery
+    beside a plain condition (see starrocks_snapshot_drop_closed_open_rows_sql): with the
+    platform test outside, it can delete every row of the checked platforms.
 #}
 {% macro delete_tfact_enrollment_gone_from_source(min_staged_percent=99) -%}
     {%- set row_counts_query -%}
@@ -80,8 +82,12 @@
         {%- endfor -%}
         {%- if checked_platforms %}
             delete from {{ this }}
-            where platform in ('{{ checked_platforms | join("', '") }}')
-                and {{ tfact_enrollment_gone_from_source() }}
+            where enrollment_key in (
+                select enrollment_key
+                from {{ this }}
+                where platform in ('{{ checked_platforms | join("', '") }}')
+                    and {{ tfact_enrollment_gone_from_source() }}
+            )
         {%- endif -%}
     {%- endif -%}
 {%- endmacro %}

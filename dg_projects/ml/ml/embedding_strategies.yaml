@@ -64,3 +64,26 @@ strategies:
     mit-learn 2f612aaff): each LearningResourceTopic name embedded whole with
     text-embedding-3-large, point id the topic's topic_uuid, BM25 by Qdrant
     cloud inference.
+- strategy_id: learn_v1_course_metadata
+  doc_kind: course_metadata
+  # 512 * 4 characters: Learn's CONTENT_FILE_EMBEDDING_CHUNK_SIZE in
+  # production, which render_chunks() multiplies by 4
+  chunker:
+    kind: json_markdown
+    max_chunk_chars: 2048
+  model:
+    model: azure:text-embedding-3-large
+    vector_space: text-embedding-3-large@3072
+  role: serving
+  qdrant:
+    collection: platform_content_files
+    dense_vector_name: text-embedding-3-large
+    sparse_model: qdrant/bm25
+    sparse_vector_name: bm25
+  notes: >-
+    MIT Learn's course-metadata documents (vector_search/utils.py
+    _embed_course_metadata_as_contentfile at mit-learn 05a78dd6a): each
+    resource's LearningResourceMetadataDisplaySerializer document split by
+    RecursiveJsonSplitter(max_chunk_size=2048, convert_lists=False), each
+    chunk the document heading and json_to_markdown of its fields, stored in
+    the content files collection with file_type course_metadata.

@@ -2528,6 +2528,44 @@ msgpack = [
 ]
 
 [[package]]
+name = "mcp"
+version = "2.3.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "anyio" },
+    { name = "httpx2" },
+    { name = "jsonschema" },
+    { name = "mcp-types" },
+    { name = "opentelemetry-api" },
+    { name = "pydantic" },
+    { name = "pyjwt", extra = ["crypto"] },
+    { name = "python-multipart" },
+    { name = "pywin32", marker = "sys_platform == 'win32'" },
+    { name = "sse-starlette" },
+    { name = "starlette" },
+    { name = "typing-extensions" },
+    { name = "typing-inspection" },
+    { name = "uvicorn", marker = "sys_platform != 'emscripten'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/9d/8d/e0d339616f4810e9051d4aba6887afab289ab1f81875fe908b606cdfd0e3/mcp-2.3.0.tar.gz", hash = "sha256:8b147a50441cf059dc88c684e0aeed3687f0aa0f39c6cde7b90330effd2b34d8", size = 4171955, upload-time = "2026-10-02T22:06:56.091Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/20/d7/4a2878f128df729db3ca04e71bfce26405cc2e0c9ebe19c592feeb4c61b9/mcp-2.3.0-py3-none-any.whl", hash = "sha256:dd0c44c089d16453e8ae31a3877a0054d7a2314caaa81f5e0541b9b1734b2377", size = 368664, upload-time = "2026-10-02T22:06:52.119Z" },
+]
+
+[[package]]
+name = "mcp-types"
+version = "2.3.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/9e/2d/7c251e34207f6c51000312fc8839111ac45cfe02023f90b44e7f1051dd8e/mcp_types-2.3.0.tar.gz", hash = "sha256:d1e46549edb35ee19a94940fcee6d1addd7e589ab7ea92dda83f5d84781fc362", size = 65898, upload-time = "2026-10-02T22:06:57.863Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ce/48/32583066b155bb5d4507e7887dc88ee23118cc4de8e2a12870c49719e2a8/mcp_types-2.3.0-py3-none-any.whl", hash = "sha256:968efdbdaedfab06adae40d378a34395f1090c5921d4be3c9cde283aaf76d91d", size = 69108, upload-time = "2026-10-02T22:06:54.099Z" },
+]
+
+[[package]]
 name = "mdurl"
 version = "0.1.2"
 source = { registry = "https://pypi.org/simple" }
@@ -3080,7 +3118,7 @@ dev = [
 
 [[package]]
 name = "ol-llm"
-version = "0.0.22"
+version = "0.0.25"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -3094,9 +3132,9 @@ dependencies = [
     { name = "pyyaml" },
     { name = "requests" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/00/d5/1ef430979651c15d755fcdebef33dede7bae9e4d5c6a42f138afb2c5e8e4/ol_llm-0.0.22.tar.gz", hash = "sha256:5effa6fcdc68e5c5a0c53b553f48735be8ea2c7c4a8362c45367daa4cfc3eb6f", size = 462057, upload-time = "2026-12-04T20:02:24.281Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/56/bd/06ef942b5fafeb7587126e410f8377fb01f7b35146847e81159d98dd113c/ol_llm-0.0.25.tar.gz", hash = "sha256:488b1725cf886f765ea79aae25a431711f3d53171f8178c46176e37769ca988b", size = 472782, upload-time = "2026-12-14T20:39:18.591Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/fc/9d/7d3b3e1641a48efb6ee0e0d8fcf0068bf39239ced39ee16a3584bda20f0a/ol_llm-0.0.22-py3-none-any.whl", hash = "sha256:1fbc7d5cd6cf279f8a9bbb30d7ff06bc73d7cb32926e33db95ea875132a55a75", size = 259075, upload-time = "2026-12-04T20:02:22.714Z" },
+    { url = "https://files.pythonhosted.org/packages/09/7b/f34c74502ec1c8631f7cb6faf834bec0fff1ed8440e73dff9077a455a1cc/ol_llm-0.0.25-py3-none-any.whl", hash = "sha256:e4ad54c5bf1f13215cc8c27fa25a94911e63097203273ade2fa2814fc36b5961", size = 264433, upload-time = "2026-12-14T20:39:17.282Z" },
 ]
 
 [package.optional-dependencies]
@@ -3112,7 +3150,7 @@ openai = [
 
 [[package]]
 name = "ol-notebook"
-version = "0.4.0"
+version = "0.5.0"
 source = { editable = "packages/ol-notebook" }
 dependencies = [
     { name = "mysql-connector-python" },
@@ -3123,12 +3161,16 @@ dependencies = [
 [package.optional-dependencies]
 cli = [
     { name = "cyclopts" },
+    { name = "httpx2" },
+    { name = "mcp" },
     { name = "rich" },
 ]
 
 [package.dev-dependencies]
 dev = [
     { name = "cyclopts" },
+    { name = "httpx2" },
+    { name = "mcp" },
     { name = "pytest" },
     { name = "rich" },
 ]
@@ -3136,6 +3178,8 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "cyclopts", marker = "extra == 'cli'", specifier = ">=5.5" },
+    { name = "httpx2", marker = "extra == 'cli'", specifier = ">=2.5,<3" },
+    { name = "mcp", marker = "extra == 'cli'", specifier = ">=2,<3" },
     { name = "mysql-connector-python", specifier = ">=9.1" },
     { name = "rich", marker = "extra == 'cli'", specifier = ">=14" },
     { name = "sqlalchemy", specifier = ">=2.0.40" },
@@ -3146,6 +3190,8 @@ provides-extras = ["cli"]
 [package.metadata.requires-dev]
 dev = [
     { name = "cyclopts", specifier = ">=5.5" },
+    { name = "httpx2", specifier = ">=2.5,<3" },
+    { name = "mcp", specifier = ">=2,<3" },
     { name = "pytest", specifier = ">=8" },
     { name = "rich", specifier = ">=14" },
 ]
@@ -3206,7 +3252,7 @@ requires-dist = [
     { name = "hvac", specifier = "~=2.4.0" },
     { name = "langchain-text-splitters", marker = "extra == 'embeddings'", specifier = "==1.2.0" },
     { name = "nh3", specifier = ">=0.2.0" },
-    { name = "ol-llm", extras = ["bedrock", "google", "openai"], marker = "extra == 'embeddings'", specifier = "==0.0.22" },
+    { name = "ol-llm", extras = ["bedrock", "google", "openai"], marker = "extra == 'embeddings'", specifier = "==0.0.25" },
     { name = "pandas", specifier = "~=3.1.0" },
     { name = "polars", specifier = ">=1.35.1" },
     { name = "psycopg2-binary", specifier = "~=2.9.10" },
@@ -4159,6 +4205,15 @@ wheels = [
 ]
 
 [[package]]
+name = "python-multipart"
+version = "0.0.36"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/a1/e5/e7515a770824d83f30ac7cc805b22dc9b9967d3e79b24c37c4beb1184f68/python_multipart-0.0.36.tar.gz", hash = "sha256:3468d7e9f2d72ccd7d649b99318df3253de0b4c67f2a6db83fd5f40a01d63dcd", size = 54681, upload-time = "2026-12-17T11:27:31.511Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e3/a2/d2348b0d28c7aa56c453e2d0d2594f2e6e2628c255ea15b5ff36e4ba712f/python_multipart-0.0.36-py3-none-any.whl", hash = "sha256:e6d7a974551954caacf5ac128d33f7908a36c75e703eeb532a2a65184ed17e80", size = 33000, upload-time = "2026-12-17T11:27:30.246Z" },
+]
+
+[[package]]
 name = "python-slugify"
 version = "9.2.1"
 source = { registry = "https://pypi.org/simple" }
@@ -4824,6 +4879,19 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/7e/e0/361c764ea58cc1a75f7b4b424a74b08449db8bfa5e9199c7275999fdd1b9/sqlparse-0.6.1.tar.gz", hash = "sha256:ca722573f848ff2d30e40ea30f53a104b7dea7635ea9285891263eb2c58fb6e7", size = 182236, upload-time = "2026-11-01T18:06:45.951Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/df/ff/2fee788e82e75be8f210c65c5d103bf44c880e3769c884652a4cd911b8ba/sqlparse-0.6.1-py3-none-any.whl", hash = "sha256:3be5a72d04c873d690d7c6dedd33d6fae2ef82759881ceec02fc2efd0cba564f", size = 51200, upload-time = "2026-11-01T18:06:47.434Z" },
+]
+
+[[package]]
+name = "sse-starlette"
+version = "4.0.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "anyio" },
+    { name = "starlette" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/e5/74/65d52700401033bd2a0f230f92d909c66e08057a8adbe910acf5ad77bce0/sse_starlette-4.0.1.tar.gz", hash = "sha256:9c17694696fc98f91a5bf2b358c9e2d6c9269e44ad452f4f8feb5c124dcc9e38", size = 58971, upload-time = "2026-12-15T19:35:03.417Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/35/a0/be6debe162562af0b4cfbe5eaf75b153bd506d10bb7027ee5f559718b5aa/sse_starlette-4.0.1-py3-none-any.whl", hash = "sha256:6541e721b83e15231fff916d9880249e60a857076ef4366e0006b379584074c5", size = 23372, upload-time = "2026-12-15T19:35:02.269Z" },
 ]
 
 [[package]]

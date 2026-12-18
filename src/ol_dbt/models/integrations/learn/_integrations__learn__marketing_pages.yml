@@ -699,7 +699,8 @@ unit_tests:
         [{"name": "body", "heading": null, "html": "<p>Learn safety.</p><p>\u00a0</p>"},
         {"name": "tab", "heading": "Resumen", "html": "<h3>\n  Topics</h3><h4></h4><ul><li>Risk<h4></h4></li><li>\u00a0</li><li><h4></h4>Codes</li></ul>"},
         {"name": "tab", "heading": "", "html": "<h3><!-- a -> b --></h3><style>p {}</style><p>Untitled<!--
-        c -->tab.</p><script>a = '</scr' + 'ipt>'</script >"},
+        c -->tab.</p><script>a = '</scr' + 'ipt><!--'</script ><p>After it.</p><!--
+        d -->"},
         {"name": "tab", "heading": "FOLLETO", "html": "<p>Descargue</p>"},
         {"name": "tab", "heading": "Scholarships", "html": "<h4>&nbsp;</h4><div><p></p></div>"},
         {"name": "testimonial-slider", "heading": null, "html": "<div>\n<h3>Testimonials</h3>\n<div>Great.</div><div>An
@@ -721,6 +722,7 @@ unit_tests:
         - Risk
         - Codes
         Untitled tab.
+        After it.
 
         ## What learners are saying
         Great.

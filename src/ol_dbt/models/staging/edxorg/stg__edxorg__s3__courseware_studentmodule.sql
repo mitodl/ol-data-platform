@@ -29,7 +29,10 @@
 
 with source as (
     select * from {{ source('ol_warehouse_raw_data', 'raw__edxorg__s3__tables__courseware_studentmodule') }}
-    where {{ dlt_load_id_window(stored_load_id) }}
+    where {{ dlt_load_id_window(
+        stored_load_id,
+        raw_relation=source('ol_warehouse_raw_data', 'raw__edxorg__s3__tables__courseware_studentmodule')
+    ) }}
 )
 
 {{ deduplicate_raw_table(raw_table='raw__edxorg__s3__tables__courseware_studentmodule', partition_columns = 'course_id, student_id, module_id') }}
