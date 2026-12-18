@@ -149,8 +149,8 @@ with certificates as (
     select 
         *
         , ROW_NUMBER() OVER (
-            PARTITION BY user_email, program_title 
-            ORDER BY micromasters_program_id, last_modified DESC
+            PARTITION BY user_email, program_title
+            ORDER BY micromasters_program_id nulls last, last_modified DESC
         ) AS rnk
     from all_records
 )
