@@ -507,3 +507,30 @@ def test_a_snapshot_is_taken_once_per_day(
     assert len(run(TODAY)) == 1
     assert run(TODAY) == []
     assert len(run(TODAY + timedelta(days=1))) == 1
+
+
+def test_keyword_windows_pull_each_window_over_all_networks_and_by_network() -> None:
+    client = FakeClient()
+    source = google_ads.google_ads_source(client_factory=lambda: client, today=TODAY)
+    rows = [
+        r
+        for r in source.resources["raw__google_ads__api__keyword_windows"]
+        if isinstance(r, dict) and "window_network" in r
+    ]
+
+    windows = [
+        (
+            _match(r"BETWEEN '([\d-]+)' AND '([\d-]+)'", q).groups(),
+            "ad_network_type" in q,
+        )
+        for _, q in client.queries
+        if "FROM keyword_view" in q and "segments.date," not in q
+    ]
+    assert windows == [
+        (("2026-08-11", "2026-11-08"), False),
+        (("2026-08-11", "2026-11-08"), True),
+        (("2026-10-12", "2026-11-08"), False),
+        (("2026-10-12", "2026-11-08"), True),
+    ]
+    assert {r["window_network"] for r in rows} == {"ALL", "SEARCH"}
+    assert all(r["window_end"] == "2026-11-08" for r in rows)

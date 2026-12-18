@@ -96,3 +96,63 @@ def test_a_course_missing_a_file_fails_the_load(tmp_path: Path) -> None:
 
     with pytest.raises(Exception, match=r"No change-history-api\.jsonl in .*mm_dedp"):
         _rows(root, history.API_TABLE)
+
+
+WINDOW_HEADER = ",".join(history.WINDOW_COLUMNS) + "\n"
+
+
+def _windows(root: Path) -> Path:
+    folder = root / "keyword_windows"
+    (folder / "sys_think" / "rolling").mkdir(parents=True)
+    (folder / "mm_pom").mkdir()
+    (folder / "sys_think" / "keywords_2026-08-11_2026-11-08.csv").write_text(
+        WINDOW_HEADER
+        + "Course - Search - USA,systems thinking,Broad,3,4.5,40,80.0,0.5\n"
+        + "Course - Search - USA,systems design,Exact,1,2.0,10,,\n"
+    )
+    (
+        folder / "sys_think" / "rolling" / "keywords_2026-10-12_2026-11-08.csv"
+    ).write_text(
+        WINDOW_HEADER
+        + "Course - Search - USA,systems thinking,Broad,1,1.5,12,24.0,0.5\n"
+    )
+    (folder / "mm_pom" / "keywords_2025-05-22_2025-08-19.csv").write_text(WINDOW_HEADER)
+    return folder
+
+
+def _window_rows(folder: Path, table: str) -> list[dict[str, Any]]:
+    source = history.google_ads_history_source(
+        window_files=lambda: history.landing_zone_windows(
+            fsspec.filesystem("file"), str(folder)
+        )
+    )
+    return list(source.with_resources(table).resources[table])
+
+
+def test_keyword_windows_load_rows_and_every_file(tmp_path: Path) -> None:
+    folder = _windows(tmp_path)
+
+    rows = _window_rows(folder, history.WINDOWS_TABLE)
+    files = _window_rows(folder, history.WINDOW_FILES_TABLE)
+
+    assert sorted(
+        (r["course"], r["rolling"], r["window_start"], r["row_number"], r["eligible"])
+        for r in rows
+    ) == [
+        ("sys_think", False, "2026-08-11", 1, "80.0"),
+        ("sys_think", False, "2026-08-11", 2, ""),
+        ("sys_think", True, "2026-10-12", 1, "24.0"),
+    ]
+    assert sorted((f["course"], f["rolling"], f["row_count"]) for f in files) == [
+        ("mm_pom", False, 0),
+        ("sys_think", False, 2),
+        ("sys_think", True, 1),
+    ]
+
+
+def test_a_changed_window_header_fails_the_load(tmp_path: Path) -> None:
+    folder = _windows(tmp_path)
+    (folder / "mm_pom" / "keywords_2025-05-22_2025-08-19.csv").write_text("a,b\n")
+
+    with pytest.raises(Exception, match="has the header"):
+        _window_rows(folder, history.WINDOWS_TABLE)

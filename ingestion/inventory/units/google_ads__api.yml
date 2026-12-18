@@ -177,6 +177,22 @@ tables:
     reason: A click does not change. The API keeps 90 days, so older clicks exist
       only here. click_view__gclid can be joined to a HubSpot contact, so it is personal
       data.
+- name: raw__google_ads__api__keyword_windows
+  raw_table: raw__google_ads__api__keyword_windows
+  sync_mode: incremental_deduped_history
+  cursor_field:
+  - window_end
+  primary_key:
+  - - customer_id
+  - - window_start
+  - - window_end
+  - - window_network
+  - - ad_group__id
+  - - ad_group_criterion__criterion_id
+  modeled: false
+  history:
+    in_scope: false
+    reason: Each day's windows are appended, so raw is already a history of windows.
 - name: raw__google_ads__api__conversion_action_snapshots
   raw_table: raw__google_ads__api__conversion_action_snapshots
   sync_mode: incremental_deduped_history

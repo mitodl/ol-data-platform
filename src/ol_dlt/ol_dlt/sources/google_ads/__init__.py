@@ -11,6 +11,7 @@ Data flow, per client account:
     customer_client     -> raw__google_ads__api__customer_clients    (replace)
     keyword_view        -> raw__google_ads__api__keyword_daily       (merge*)
     keyword_view        -> raw__google_ads__api__keyword_conversions_daily (merge*)
+    keyword_view        -> raw__google_ads__api__keyword_windows     (append)
     campaign            -> raw__google_ads__api__campaign_daily      (merge*)
     landing_page_view   -> raw__google_ads__api__landing_page_daily  (merge*)
     change_event        -> raw__google_ads__api__change_events       (merge)
@@ -24,6 +25,13 @@ Data flow, per client account:
     ad_group            -> raw__google_ads__api__ad_group_snapshots  (append)
     ad_group_ad         -> raw__google_ads__api__ad_snapshots        (append)
     (every report and snapshot fetch) -> raw__google_ads__api__fetch_log (merge)
+
+keyword_windows holds each keyword's totals over the 90 and 28 days to
+yesterday, pulled once a day, as ad_opt_v2's pull_keyword_windows. Google
+computes a window's impression share over the whole window, and the daily
+shares in keyword_daily don't add up to it. Each window is pulled twice:
+over all networks (window_network ``ALL``), and split by network, since the
+MicroMasters courses keep Google Search only.
 
 click_view allows one day per query and keeps 90 days, so it pulls day by day
 from 89 days back and history older than that is gone if a run is missed for
@@ -154,6 +162,18 @@ KEYWORD_DAILY_FIELDS = (
     "metrics.cost_micros",
     "metrics.search_impression_share",
 )
+# ad_opt_v2's search-volume caps read the 90 days before a plan, and the
+# rolling caps the 28 (cap_window).
+KEYWORD_WINDOW_DAYS = (90, 28)
+KEYWORD_WINDOW_FIELDS = (
+    *_CAMPAIGN_FIELDS,
+    *_KEYWORD_FIELDS,
+    "metrics.impressions",
+    "metrics.clicks",
+    "metrics.cost_micros",
+    "metrics.search_impression_share",
+)
+KEYWORD_WINDOW_ALL_NETWORKS = "ALL"
 KEYWORD_CONVERSION_FIELDS = (
     "segments.date",
     "segments.ad_network_type",
@@ -907,6 +927,74 @@ def google_ads_source(
 
         return snapshot
 
+    windows_table = "raw__google_ads__api__keyword_windows"
+
+    @dlt.transformer(
+        data_from=accounts,
+        **_table(
+            windows_table,
+            (
+                "customer_id",
+                "window_start",
+                "window_end",
+                "window_network",
+                "ad_group__id",
+                "ad_group_criterion__criterion_id",
+            ),
+            append=True,
+        ),
+    )
+    def keyword_windows(listing: dict[str, Any]) -> Iterator[dict[str, Any]]:
+        run_date, retrieved_at = _run_date(), _now()
+        end = run_date - timedelta(days=1)
+        # Saved with the load, so a rerun on the same day skips accounts it took.
+        taken: dict[str, str] = dlt.current.resource_state().setdefault(
+            "window_end", {}
+        )
+        by_network = ("segments.ad_network_type", *KEYWORD_WINDOW_FIELDS)
+        for customer_id in listing["client_ids"]:
+            if taken.get(customer_id) == end.isoformat():
+                continue
+            for days in KEYWORD_WINDOW_DAYS:
+                start = end - timedelta(days=days - 1)
+                where = (
+                    f"segments.date BETWEEN '{start}' AND '{end}' "
+                    "AND campaign.advertising_channel_type = 'SEARCH' "
+                    "AND metrics.impressions > 0"
+                )
+                rows = 0
+                for fields in (KEYWORD_WINDOW_FIELDS, by_network):
+                    query = build_query("keyword_view", fields, where)
+                    for record in _search(customer_id, query, fields):
+                        rows += 1
+                        yield {
+                            "customer_id": customer_id,
+                            "window_start": start.isoformat(),
+                            "window_end": end.isoformat(),
+                            "window_network": record.get(
+                                "segments__ad_network_type",
+                                KEYWORD_WINDOW_ALL_NETWORKS,
+                            ),
+                            **record,
+                            "retrieved_at": retrieved_at,
+                        }
+                yield _fetch_log(
+                    windows_table,
+                    customer_id,
+                    start.isoformat(),
+                    end.isoformat(),
+                    retrieved_at,
+                )
+                logger.info(
+                    "%s: account %s, %s to %s, %d rows",
+                    windows_table,
+                    customer_id,
+                    start,
+                    end,
+                    rows,
+                )
+            taken[customer_id] = end.isoformat()
+
     daily_reports = (
         keyword_daily,
         keyword_conversions_daily,
@@ -921,6 +1009,7 @@ def google_ads_source(
     yield from daily_reports
     yield change_events
     yield click_view
+    yield keyword_windows
     for name in _SNAPSHOTS:
         yield _snapshot(name)
 

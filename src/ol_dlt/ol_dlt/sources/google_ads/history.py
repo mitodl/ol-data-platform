@@ -1,4 +1,4 @@
-"""Google Ads change history from ad_opt_v2's files, loaded once.
+"""Google Ads change history and keyword windows from ad_opt_v2's files, loaded once.
 
 The API's ``change_event`` keeps 30 days, so the history before
 ``raw__google_ads__api__change_events`` began (2026-10-14) exists only in two
@@ -17,6 +17,20 @@ from the API between that download and 2026-10-20, already in the report's
 terms (a header line and detail lines per change). A later intermediate model
 is to combine both with the API table, as ad_opt_v2's parse_change_history does.
 
+ad_opt_v2's keyword windows (``<course>/data/keyword-windows/``), each
+keyword's totals and impression share over one window, which the search-volume
+caps read for every past window, are copied the same way:
+
+    thirdparty/google_ads/keyword_windows/<course>/keywords_<start>_<end>.csv
+    thirdparty/google_ads/keyword_windows/<course>/rolling/keywords_<start>_<end>.csv
+        -> raw__google_ads__s3__keyword_windows (rows)
+        -> raw__google_ads__s3__keyword_window_files (one per file)
+
+ad_opt_v2 saves a window with no Search as a file with only a header, which
+means "pulled, nothing served", unlike a window never pulled, so every file
+gets a row in the files table even when it has no keyword rows. The API's
+raw__google_ads__api__keyword_windows carries the windows on from here.
+
 Rows load as the files hold them. Each table is replaced on every load, so a
 rerun reloads the files rather than adding rows.
 """
@@ -25,6 +39,7 @@ import csv
 import io
 import json
 import logging
+import re
 from collections.abc import Callable, Generator, Iterator
 from typing import Any
 
@@ -47,12 +62,35 @@ API_TABLE = "raw__google_ads__s3__change_history_api"
 
 REPORT_COLUMNS = ("Date & time", "User", "Campaign", "Ad group", "Changes")
 
+WINDOWS_ZONE = (
+    "ol-data-lake-landing-zone-production/thirdparty/google_ads/keyword_windows"
+)
+WINDOWS_TABLE = "raw__google_ads__s3__keyword_windows"
+WINDOW_FILES_TABLE = "raw__google_ads__s3__keyword_window_files"
+WINDOW_COLUMNS = (
+    "campaign",
+    "keyword",
+    "match_type",
+    "clicks",
+    "cost",
+    "impressions",
+    "eligible",
+    "impression_share",
+)
+WINDOW_FILE_NAME = re.compile(r"keywords_(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})\.csv")
+
 # (course, source URL, content) of every file with the given name.
 Files = Callable[[str], Iterator[tuple[str, str, bytes]]]
+# (course, rolling, source URL, content) of every keyword window file.
+WindowFiles = Callable[[], Iterator[tuple[str, bool, str, bytes]]]
 
 
 class ChangeHistoryReportHeaderError(Exception):
     """A change history report's header is not ``REPORT_COLUMNS``."""
+
+
+class KeywordWindowFileError(Exception):
+    """A keyword window file's name or header is not ad_opt_v2's."""
 
 
 def read_report(content: bytes, url: str) -> Iterator[dict[str, Any]]:
@@ -123,17 +161,58 @@ def landing_zone_files(
         yield course.rstrip("/").split("/")[-1], f"s3://{path}", fs.cat_file(path)
 
 
+def read_window(content: bytes, url: str) -> tuple[str, str, list[dict[str, Any]]]:
+    """Return a keyword window file's first day, last day and rows."""
+    name = WINDOW_FILE_NAME.fullmatch(url.rsplit("/", 1)[-1])
+    if name is None:
+        msg = f"{url} is not named keywords_<start>_<end>.csv"
+        raise KeywordWindowFileError(msg)
+    rows = csv.DictReader(io.StringIO(content.decode("utf-8")))
+    if tuple(rows.fieldnames or ()) != WINDOW_COLUMNS:
+        msg = f"{url} has the header {rows.fieldnames}, not {list(WINDOW_COLUMNS)}"
+        raise KeywordWindowFileError(msg)
+    return name.group(1), name.group(2), list(rows)
+
+
+def landing_zone_windows(
+    fs: Any = None,  # noqa: ANN401
+    root: str = WINDOWS_ZONE,
+) -> Iterator[tuple[str, bool, str, bytes]]:
+    """Yield every course's keyword window files under ``root``.
+
+    Raises:
+        FileNotFoundError: There are no window files. Each load replaces the
+            tables, so an empty listing would otherwise drop every window.
+    """
+    fs = fs or s3.filesystem()
+    paths = sorted(
+        [
+            *fs.glob(f"{root}/*/keywords_*.csv"),
+            *fs.glob(f"{root}/*/rolling/keywords_*.csv"),
+        ]
+    )
+    if not paths:
+        msg = f"No keyword window files under {root}"
+        raise FileNotFoundError(msg)
+    for path in paths:
+        parts = path[len(root.rstrip("/")) + 1 :].split("/")
+        yield parts[0], parts[1] == "rolling", f"s3://{path}", fs.cat_file(path)
+
+
 @dlt.source(name="google_ads_history")
 def google_ads_history_source(
     files: Files = landing_zone_files,
     table_format: config.TableFormat | None = None,
+    window_files: WindowFiles = landing_zone_windows,
 ) -> Generator[Any]:
-    """Load ad_opt_v2's change history files.
+    """Load ad_opt_v2's change history and keyword window files.
 
     Args:
         files: Returns ``(course, source URL, content)`` for each file with
             the given name; the landing zone by default.
         table_format: ``native`` or ``iceberg``; defaults to the active profile's.
+        window_files: Returns ``(course, rolling, source URL, content)`` for
+            each keyword window file; the landing zone by default.
     """
     resolved_format = table_format or config.active_table_format()
 
@@ -162,6 +241,67 @@ def google_ads_history_source(
 
     yield _table(REPORT_TABLE, REPORT_FILE, read_report, "row_number", "date_time")
     yield _table(API_TABLE, API_FILE, read_api_changes, "line_number", "timestamp")
+
+    # Read once and shared, so both tables come from the same listing.
+    @dlt.resource(name="google_ads_keyword_window_files", selected=False)
+    def windows() -> Iterator[dict[str, Any]]:
+        for course, rolling, url, content in window_files():
+            start, end, rows = read_window(content, url)
+            logger.info("%s: %d rows", url, len(rows))
+            yield {
+                "course": course,
+                "rolling": rolling,
+                "window_start": start,
+                "window_end": end,
+                "rows": rows,
+                "_source_file": url,
+            }
+
+    window_key = ["course", "rolling", "window_start", "window_end"]
+    text = {"data_type": "text"}
+
+    @dlt.transformer(
+        data_from=windows,
+        name=WINDOW_FILES_TABLE,
+        write_disposition="replace",
+        primary_key=window_key,
+        table_format=resolved_format,
+        columns={"window_start": text, "window_end": text, "_source_file": text},
+        schema_contract=config.JSON_API_SCHEMA_CONTRACT,
+    )
+    def window_file_rows(window: dict[str, Any]) -> Iterator[dict[str, Any]]:
+        yield {
+            **{key: window[key] for key in (*window_key, "_source_file")},
+            "row_count": len(window["rows"]),
+        }
+
+    @dlt.transformer(
+        data_from=windows,
+        name=WINDOWS_TABLE,
+        write_disposition="replace",
+        primary_key=[*window_key, "row_number"],
+        table_format=resolved_format,
+        # As the files hold them; staging casts.
+        columns={
+            **{column: text for column in WINDOW_COLUMNS},
+            "window_start": text,
+            "window_end": text,
+            "_source_file": text,
+        },
+        schema_contract=config.JSON_API_SCHEMA_CONTRACT,
+    )
+    def window_rows(window: dict[str, Any]) -> Iterator[dict[str, Any]]:
+        for row_number, row in enumerate(window["rows"], start=1):
+            yield {
+                **{key: window[key] for key in window_key},
+                "row_number": row_number,
+                **row,
+                "_source_file": window["_source_file"],
+            }
+
+    yield windows
+    yield window_file_rows
+    yield window_rows
 
 
 google_ads_history_pipeline = config.pipeline_for(
