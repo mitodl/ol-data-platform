@@ -24,6 +24,9 @@ with enrollments as (
         , orders.discount_amount
         , orders.order_total_price_paid
         , orders.order_tax_amount
+        , orders.order_tax_rate
+        , tax_rates.country_code as order_tax_country_code
+        , tax_rates.tax_rate_name as order_tax_rate_name
         , program_runs.programrun_readable_id
         , program_runs.programrun_start_on
         , program_runs.programrun_end_on
@@ -32,6 +35,8 @@ with enrollments as (
         on enrollment_orders.order_fk = orders.order_key
     left join {{ ref('dim_date') }} as order_dates
         on orders.order_date_key = order_dates.date_key
+    left join {{ ref('dim_tax_rate') }} as tax_rates
+        on orders.tax_rate_fk = tax_rates.tax_rate_pk
     inner join {{ ref('int__mitxpro__ecommerce_line') }} as order_lines
         on orders.line_id = cast(order_lines.line_id as varchar)
     inner join {{ ref('dim_program') }} as order_programs
@@ -55,6 +60,9 @@ with enrollments as (
         , xpro_orders.discount_amount
         , xpro_orders.order_total_price_paid
         , xpro_orders.order_tax_amount
+        , xpro_orders.order_tax_rate
+        , xpro_orders.order_tax_country_code
+        , xpro_orders.order_tax_rate_name
         , xpro_orders.programrun_readable_id
         , xpro_orders.programrun_start_on
         , xpro_orders.programrun_end_on
@@ -107,6 +115,9 @@ with enrollments as (
         , xpro_enrollments.discount_amount
         , xpro_enrollments.order_total_price_paid
         , xpro_enrollments.order_tax_amount
+        , xpro_enrollments.order_tax_rate
+        , xpro_enrollments.order_tax_country_code
+        , xpro_enrollments.order_tax_rate_name
         , case
             when mitxonline_enrollments.user_fk is null then 'new'
             -- The certificate import creates audit enrollments, with no order
@@ -163,6 +174,9 @@ with enrollments as (
         , discount_amount as order_discount_amount
         , order_total_price_paid
         , order_tax_amount
+        , order_tax_rate
+        , order_tax_country_code
+        , order_tax_rate_name
     from xpro_compared
     where migration_status is not null
 )
@@ -189,4 +203,7 @@ select
     , order_discount_amount
     , order_total_price_paid
     , order_tax_amount
+    , order_tax_rate
+    , order_tax_country_code
+    , order_tax_rate_name
 from xpro_program_enrollments

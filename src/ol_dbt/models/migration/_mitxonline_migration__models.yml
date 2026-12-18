@@ -200,6 +200,34 @@ models:
       with the same signatories as the page revision of the run's newest certificate
       in the source, which the task pins a new certificate to. Null if no revision
       has those signatories.
+  - name: source_order_id
+    description: int, ID of the fulfilled order in the source for this course run
+      enrollment. Null if it has none, for example when the enrollment came with a
+      program purchase.
+  - name: order_date
+    description: date, when the order was created in the source
+  - name: order_list_price
+    description: numeric, price in USD of the course run when it was ordered, before
+      any discount
+  - name: order_discount_amount
+    description: numeric, discount in USD, the list price minus the amount paid. 0
+      if the order had no discount.
+  - name: order_total_price_paid
+    description: numeric, amount in USD paid after the discount, without tax
+    tests:
+    - not_null:
+        config:
+          where: "source_order_id is not null"
+  - name: order_tax_amount
+    description: numeric, tax in USD paid on top of order_total_price_paid
+  - name: order_tax_rate
+    description: numeric, tax rate in percent, for example 18. Null if the order had
+      no tax.
+  - name: order_tax_country_code
+    description: str, ISO 3166-1 alpha-2 code of the country the tax is for. Null
+      if the order had no tax.
+  - name: order_tax_rate_name
+    description: str, name of the tax, for example GST. Null if the order had no tax.
   tests:
   - dbt_expectations.expect_compound_columns_to_be_unique:
       config:
@@ -368,6 +396,14 @@ models:
           where: "source_order_id is not null"
   - name: order_tax_amount
     description: numeric, tax in USD paid on top of order_total_price_paid
+  - name: order_tax_rate
+    description: numeric, tax rate in percent, for example 18. Null if the order had
+      no tax.
+  - name: order_tax_country_code
+    description: str, ISO 3166-1 alpha-2 code of the country the tax is for. Null
+      if the order had no tax.
+  - name: order_tax_rate_name
+    description: str, name of the tax, for example GST. Null if the order had no tax.
   tests:
   - dbt_expectations.expect_compound_columns_to_be_unique:
       config:
@@ -510,6 +546,8 @@ unit_tests:
     rows:
     - {program_pk: p-xpro, source_id: '7', platform_code: mitxpro, program_readable_id: program-v1:xPRO+LASERx}
     - {program_pk: p-mxo, source_id: '80', platform_code: mitxonline, program_readable_id: program-v1:PRO+LASERx}
+  - input: ref('dim_tax_rate')
+    rows: []
   - input: ref('int__mitxonline__ecommerce_product')
     rows:
     - {product_id: 4774, program_id: 80, product_is_active: true}
