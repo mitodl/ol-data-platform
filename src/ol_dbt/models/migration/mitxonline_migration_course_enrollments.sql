@@ -2,7 +2,9 @@
 -- regrades, reissued certificates); each CTE keeps one per platform
 with enrollments as (
     select
-        platform
+        enrollment_key
+        , order_id
+        , platform
         , user_fk
         , courserun_fk
         , enrollment_is_active
@@ -14,6 +16,53 @@ with enrollments as (
         ) as row_num
     from {{ ref('tfact_enrollment') }}
     where platform in ('mitxpro', 'mitxonline') and enrollment_type = 'course'
+)
+
+-- An enrollment from a program purchase carries the program's order, so only a course run
+-- line counts. A deferred enrollment keeps the order of the run it was bought for. The join
+-- below keeps only the enrollment's own order, not tfact_enrollment_order's product match.
+, xpro_orders as (
+    select
+        enrollment_orders.enrollment_key
+        , orders.order_id
+        , order_dates.date as order_date
+        , orders.line_price
+        , orders.discount_amount
+        , orders.order_total_price_paid
+        , orders.order_tax_amount
+        , orders.order_tax_rate
+        , xpro_order_headers.order_tax_country_code
+        , xpro_order_headers.order_tax_rate_name
+    from {{ ref('tfact_enrollment_order') }} as enrollment_orders
+    inner join {{ ref('tfact_order') }} as orders
+        on enrollment_orders.order_fk = orders.order_key
+    inner join {{ ref('int__mitxpro__ecommerce_line') }} as order_lines
+        on orders.line_id = cast(order_lines.line_id as varchar)
+    left join {{ ref('dim_date') }} as order_dates
+        on orders.order_date_key = order_dates.date_key
+    left join {{ ref('stg__mitxpro__app__postgres__ecommerce_order') }} as xpro_order_headers
+        on orders.order_id = xpro_order_headers.order_id
+    where
+        orders.platform = 'mitxpro'
+        and orders.order_state = 'fulfilled'
+        and order_lines.courserun_id is not null
+)
+
+-- The program order a course enrollment came with. The import lets that order upgrade the
+-- enrollment, as MITx Online does for a program purchase.
+, xpro_program_orders as (
+    select
+        enrollment_orders.enrollment_key
+        , orders.order_id
+    from {{ ref('tfact_enrollment_order') }} as enrollment_orders
+    inner join {{ ref('tfact_order') }} as orders
+        on enrollment_orders.order_fk = orders.order_key
+    inner join {{ ref('int__mitxpro__ecommerce_line') }} as order_lines
+        on orders.line_id = cast(order_lines.line_id as varchar)
+    where
+        orders.platform = 'mitxpro'
+        and orders.order_state = 'fulfilled'
+        and order_lines.program_id is not null
 )
 
 , grades as (
@@ -150,6 +199,16 @@ with enrollments as (
         , xpro_certificate.certificate_is_revoked
         , xpro_certificate.certificate_issued_on
         , mitxonline_certificate_revisions.certificate_page_revision_id
+        , xpro_orders.order_id
+        , xpro_orders.order_date
+        , xpro_orders.line_price
+        , xpro_orders.discount_amount
+        , xpro_orders.order_total_price_paid
+        , xpro_orders.order_tax_amount
+        , xpro_orders.order_tax_rate
+        , xpro_orders.order_tax_country_code
+        , xpro_orders.order_tax_rate_name
+        , xpro_program_orders.order_id as program_order_id
         , case
             when
                 mitxonline_enrollment.user_fk is null
@@ -230,6 +289,14 @@ with enrollments as (
         on
             xpro_runs.source_id = xpro_revision_signatories.courserun_id
             and xpro_certificate.user_fk is not null
+    left join xpro_orders
+        on
+            xpro_enrollment.enrollment_key = xpro_orders.enrollment_key
+            and xpro_enrollment.order_id = xpro_orders.order_id
+    left join xpro_program_orders
+        on
+            xpro_enrollment.enrollment_key = xpro_program_orders.enrollment_key
+            and xpro_enrollment.order_id = xpro_program_orders.order_id
     left join {{ ref('int__mitxonline__course_runs') }} as mitxonline_run_courses
         on mitxonline_runs.source_id = mitxonline_run_courses.courserun_id
     left join mitxonline_certificate_revisions
@@ -263,6 +330,16 @@ with enrollments as (
         , certificate_is_revoked as courseruncertificate_is_revoked
         , certificate_issued_on as courseruncertificate_created_on
         , certificate_page_revision_id
+        , order_id as source_order_id
+        , order_date
+        , line_price as order_list_price
+        , discount_amount as order_discount_amount
+        , order_total_price_paid
+        , order_tax_amount
+        , order_tax_rate
+        , order_tax_country_code
+        , order_tax_rate_name
+        , program_order_id as source_program_order_id
     from xpro_compared
     where migration_status is not null
 )
@@ -286,4 +363,14 @@ select
     , courseruncertificate_is_revoked
     , courseruncertificate_created_on
     , certificate_page_revision_id
+    , source_order_id
+    , order_date
+    , order_list_price
+    , order_discount_amount
+    , order_total_price_paid
+    , order_tax_amount
+    , order_tax_rate
+    , order_tax_country_code
+    , order_tax_rate_name
+    , source_program_order_id
 from xpro_course_enrollments
