@@ -60,8 +60,7 @@ INTERRUPTION_ERRORS = frozenset(
 
 # The Failure metadata keys that reach Sentry: the ones http_failure writes.
 # An allowlist rather than every key, because metadata is free text and some of
-# it carries credentials -- the legacy Open edX forum export puts the mongodump
-# command line, --password included, into its Failure metadata.
+# it can carry credentials (e.g. a command line or a subprocess's stderr).
 HTTP_FAILURE_CONTEXT_KEYS = frozenset(
     {"response_body", "status_code", "method", "url", "retryable"}
 )

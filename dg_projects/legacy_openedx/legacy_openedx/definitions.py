@@ -109,17 +109,6 @@ def open_edx_export_irx_job_config(
         "mitxonline": f"mitx-etl-mitxonline-{dagster_env}",
     }
 
-    mongo_creds = vault.client.secrets.kv.v1.read_secret(
-        mount_point=f"secret-{deployment}", path="mongodb-forum"
-    )["data"]
-    mongo_config = {
-        "edx_mongodb_username": mongo_creds["username"],
-        "edx_mongodb_password": mongo_creds["password"],
-        "edx_mongodb_auth_db": "admin",
-        "edx_mongodb_forum_database_name": "forum",
-        "edx_mongodb_uri": mongo_creds["uri"],
-    }
-
     healthcheck_id = vault.client.secrets.kv.v1.read_secret(
         mount_point="secret-data",
         path=f"pipelines/edx/{pipeline_path}/healthchecks-io-check-id",
@@ -147,9 +136,6 @@ def open_edx_export_irx_job_config(
             },
             "edx_upload_daily_extracts": {
                 "config": {"edx_etl_results_bucket": etl_bucket_map[deployment]}
-            },
-            "export_edx_forum_database": {
-                "config": mongo_config,
             },
         },
         "resources": {
