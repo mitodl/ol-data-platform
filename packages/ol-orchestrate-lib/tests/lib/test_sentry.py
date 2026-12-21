@@ -247,9 +247,8 @@ def test_other_failure_metadata_stays_out_of_sentry(
 ) -> None:
     """Metadata is free text, and some of it carries credentials.
 
-    The legacy Open edX forum export puts its mongodump command line,
-    ``--password`` included, into Failure metadata. Only the keys http_failure
-    writes may leave the cluster.
+    A failed subprocess can put its command line, ``--password`` included, into
+    Failure metadata. Only the keys http_failure writes may leave the cluster.
     """
 
     @asset

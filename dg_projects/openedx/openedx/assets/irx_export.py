@@ -1,9 +1,9 @@
 """The nightly IRx drop, cut from the irx__ models instead of queried live.
 
 legacy_openedx queries each deployment's edxapp MySQL every night and uploads
-six CSVs for MIT Institutional Research, plus a mongodump of the forum database.
-This writes the same six CSVs, with the same headers and value formatting, from
-tables the warehouse already maintains. The forum is delivered as a flat
+six CSVs for MIT Institutional Research. This writes the same six CSVs, with
+the same headers and value formatting, from tables the warehouse already
+maintains. The forum is delivered as a flat
 Parquet export of the irx__ model instead of a reconstructed Mongo dump: Mongo
 has not backed the forum since the forum-v2 cutover, so there is no dump shape
 left to match, and IRx adapts their tooling to the columns we actually have.
