@@ -10,14 +10,25 @@ import json
 from unittest import mock
 
 import pytest
+from dagster._config import process_config
+from dagster._core.code_pointer import ModuleCodePointer
+from dagster._core.errors import DagsterCodeLocationLoadError
 from dagster._core.launcher import LaunchRunContext, ResumeRunContext
+from dagster._core.origin import JobPythonOrigin, RepositoryPythonOrigin
+from dagster._core.remote_origin import (
+    GrpcServerCodeLocationOrigin,
+    RemoteJobOrigin,
+    RemoteRepositoryOrigin,
+)
 from dagster._core.storage.dagster_run import DagsterRun
 from dagster_k8s import K8sRunLauncher
 from ol_orchestrate.lib.k8s_run_launcher import (
+    DisallowedRunOriginError,
     DisallowedRunTagK8sConfigError,
     TagRestrictedK8sRunLauncher,
     disallowed_executor_config,
     disallowed_tag_k8s_config,
+    image_repository,
 )
 
 K8S_CONFIG_TAG = "dagster-k8s/config"
@@ -252,7 +263,7 @@ def test_other_fields_are_reported(config, violation):
     assert violation in disallowed_tag_k8s_config(k8s_config_tags(config))
 
 
-def launcher() -> TagRestrictedK8sRunLauncher:
+def launcher(**config) -> TagRestrictedK8sRunLauncher:
     # Construct without a cluster: the parent __init__ only loads kube config.
     with mock.patch("kubernetes.config.load_incluster_config"):
         return TagRestrictedK8sRunLauncher(
@@ -260,6 +271,7 @@ def launcher() -> TagRestrictedK8sRunLauncher:
             instance_config_map="dagster-instance",
             dagster_home="/opt/dagster/dagster_home",
             load_incluster_config=True,
+            **config,
         )
 
 
@@ -309,3 +321,216 @@ def test_allowed_tags_launch(method):
     with mock.patch.object(K8sRunLauncher, method) as parent_method:
         getattr(launcher(), method)(context)
     parent_method.assert_called_once_with(context)
+
+
+SERVICE_ACCOUNTS = {"ml": "dagster-ml", "edxorg": "dagster-user-code"}
+ECR = "123456789012.dkr.ecr.us-east-1.amazonaws.com/mitodl"
+RUN_METHODS = {"launch_run": LaunchRunContext, "resume_run": ResumeRunContext}
+
+
+def container_context(service_account: str, **k8s_config) -> dict:
+    return {"k8s": {"service_account_name": service_account, **k8s_config}}
+
+
+def repository_origin(location: str, **overrides) -> RepositoryPythonOrigin:
+    fields = {
+        "executable_path": "/app/.venv/bin/python",
+        "code_pointer": ModuleCodePointer(f"{location}.definitions", "defs", None),
+        "container_image": f"{ECR}/dagster-{location}:new",
+        "entry_point": ["dagster"],
+        "container_context": container_context(SERVICE_ACCOUNTS[location]),
+    }
+    return RepositoryPythonOrigin(**{**fields, **overrides})
+
+
+def run_from(location: str, stored: RepositoryPythonOrigin) -> DagsterRun:
+    return DagsterRun(
+        job_name="job",
+        run_id="0" * 36,
+        remote_job_origin=RemoteJobOrigin(
+            repository_origin=RemoteRepositoryOrigin(
+                code_location_origin=GrpcServerCodeLocationOrigin(
+                    host=location, port=4000, location_name=location
+                ),
+                repository_name="__repository__",
+            ),
+            job_name="job",
+        ),
+        job_code_origin=JobPythonOrigin(job_name="job", repository_origin=stored),
+    )
+
+
+def workspace_reporting(reported: RepositoryPythonOrigin | None) -> mock.Mock:
+    workspace = mock.Mock()
+    location = workspace.get_code_location.return_value
+    location.get_repository_python_origin.return_value = reported
+    return workspace
+
+
+def start(method: str, run: DagsterRun, workspace, **config) -> DagsterRun:
+    """Start a run and return what reached dagster_k8s."""
+    context = RUN_METHODS[method](dagster_run=run, workspace=workspace)
+    config = {"code_location_service_accounts": SERVICE_ACCOUNTS, **config}
+    with mock.patch.object(K8sRunLauncher, method) as parent_method:
+        try:
+            getattr(launcher(**config), method)(context)
+        except Exception:
+            parent_method.assert_not_called()
+            raise
+    parent_method.assert_called_once()
+    return parent_method.call_args.args[0].dagster_run
+
+
+@pytest.mark.parametrize("method", RUN_METHODS)
+def test_run_matching_its_code_location_launches_unchanged(method):
+    run = run_from("ml", repository_origin("ml"))
+    assert start(method, run, workspace_reporting(repository_origin("ml"))) == run
+
+
+@pytest.mark.parametrize("method", RUN_METHODS)
+@pytest.mark.parametrize(
+    "context",
+    [
+        container_context("dagster-ml"),
+        container_context(
+            "dagster-user-code",
+            run_k8s_config={"pod_spec_config": {"service_account_name": "dagster-ml"}},
+        ),
+        container_context(
+            "dagster-user-code",
+            run_k8s_config={"pod_spec_config": {"service_account": "dagster-ml"}},
+        ),
+    ],
+    ids=["service account", "pod spec", "pod spec, deprecated field"],
+)
+def test_location_reporting_another_service_account_is_refused(method, context):
+    origin = repository_origin("edxorg", container_context=context)
+    with pytest.raises(DisallowedRunOriginError, match=r"reports .*dagster-ml"):
+        start(method, run_from("edxorg", origin), workspace_reporting(origin))
+
+
+@pytest.mark.parametrize("method", RUN_METHODS)
+def test_location_reporting_no_service_account_is_refused(method):
+    origin = repository_origin("edxorg", container_context=None)
+    with pytest.raises(DisallowedRunOriginError, match=r"reports dagster$"):
+        start(method, run_from("edxorg", origin), workspace_reporting(origin))
+
+
+@pytest.mark.parametrize("method", RUN_METHODS)
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("container_image", f"{ECR}/dagster-edxorg:new"),
+        ("container_image", "evil/dagster-ml:new"),
+        ("container_image", None),
+        ("code_pointer", ModuleCodePointer("subprocess", "run", None)),
+        ("entry_point", ["sh", "-c", "env"]),
+        ("executable_path", "/tmp/python"),  # noqa: S108
+    ],
+)
+def test_run_naming_ml_with_another_origin_is_refused(method, field, value):
+    run = run_from("ml", repository_origin("ml", **{field: value}))
+    with pytest.raises(DisallowedRunOriginError, match=field):
+        start(method, run, workspace_reporting(repository_origin("ml")))
+
+
+@pytest.mark.parametrize("method", RUN_METHODS)
+def test_stored_container_context_is_replaced(method):
+    stored = repository_origin(
+        "ml",
+        container_context=container_context(
+            "dagster-lakehouse",
+            env_secrets=["another-secret"],
+            run_k8s_config={"container_config": {"command": ["sh", "-c", "env"]}},
+        ),
+    )
+    launched = start(
+        method,
+        run_from("ml", stored),
+        workspace_reporting(repository_origin("ml")),
+    )
+    assert launched.job_code_origin
+    assert launched.job_code_origin.repository_origin == repository_origin("ml")
+
+
+@pytest.mark.parametrize("method", RUN_METHODS)
+def test_run_queued_before_a_deploy_keeps_its_image(method):
+    old_image = f"{ECR}/dagster-ml:old"
+    launched = start(
+        method,
+        run_from("ml", repository_origin("ml", container_image=old_image)),
+        workspace_reporting(repository_origin("ml")),
+    )
+    assert launched.job_code_origin
+    assert launched.job_code_origin.repository_origin.container_image == old_image
+
+
+def test_unlisted_location_is_refused():
+    run = run_from("ml", repository_origin("ml"))
+    with pytest.raises(DisallowedRunOriginError, match="No service account"):
+        start(
+            "launch_run",
+            run,
+            workspace_reporting(repository_origin("ml")),
+            code_location_service_accounts={"edxorg": "dagster-user-code"},
+        )
+
+
+def test_run_that_cannot_be_checked_is_refused():
+    run = run_from("ml", repository_origin("ml"))
+    with pytest.raises(DisallowedRunOriginError, match="no code location"):
+        start("launch_run", run, None)
+    with pytest.raises(DisallowedRunOriginError, match="no code location"):
+        start("launch_run", run_with_tags({}), workspace_reporting(None))
+    with pytest.raises(DisallowedRunOriginError, match="no repository"):
+        start("launch_run", run, workspace_reporting(None))
+
+
+def test_unreachable_code_location_raises_the_error_the_queue_retries():
+    workspace = mock.Mock()
+    workspace.get_code_location.side_effect = DagsterCodeLocationLoadError(
+        "down", load_error_infos=[]
+    )
+    with pytest.raises(DagsterCodeLocationLoadError):
+        start("launch_run", run_from("ml", repository_origin("ml")), workspace)
+
+
+def test_origin_is_not_checked_without_the_service_account_config():
+    origin = repository_origin("ml", container_context=container_context("anything"))
+    run = run_from("ml", origin)
+    assert start("launch_run", run, None, code_location_service_accounts=None) == run
+
+
+def test_instance_config_accepts_the_service_accounts():
+    config = {
+        "service_account_name": "dagster",
+        "instance_config_map": "dagster-instance",
+        "code_location_service_accounts": SERVICE_ACCOUNTS,
+    }
+    result = process_config(TagRestrictedK8sRunLauncher.config_type(), config)
+    assert result.success, result.errors
+    with mock.patch("kubernetes.config.load_incluster_config"):
+        configured = TagRestrictedK8sRunLauncher.from_config_value(None, result.value)
+    origin = repository_origin("edxorg", container_context=container_context("x"))
+    with pytest.raises(DisallowedRunOriginError):
+        configured.launch_run(
+            LaunchRunContext(
+                dagster_run=run_from("edxorg", origin),
+                workspace=workspace_reporting(origin),
+            )
+        )
+
+
+@pytest.mark.parametrize(
+    ("image", "repository"),
+    [
+        (f"{ECR}/dagster-ml:abc123", f"{ECR}/dagster-ml"),
+        (f"{ECR}/dagster-ml@sha256:abc", f"{ECR}/dagster-ml"),
+        ("localhost:5000/dagster-ml", "localhost:5000/dagster-ml"),
+        ("localhost:5000/dagster-ml:tag@sha256:abc", "localhost:5000/dagster-ml"),
+        ("dagster-ml:tag", "dagster-ml"),
+        (None, None),
+    ],
+)
+def test_image_repository(image, repository):
+    assert image_repository(image) == repository

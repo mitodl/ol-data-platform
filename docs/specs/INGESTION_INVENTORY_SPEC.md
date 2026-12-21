@@ -1338,7 +1338,7 @@ The cutover:
    is still in its graph. The location is a standalone `dagster api grpc` server, which builds
    its definitions once when its pod starts, so a reload from the UI or GraphQL does not
    re-read the list (Zendesk's reload on 2026-12-11 left the group in place). Restart the
-   pods (`kubectl rollout restart deploy/dagster-user-code-dagster-user-deployments-lakehouse`
+   pods (`kubectl rollout restart deploy/dagster-lakehouse-dagster-user-deployments-lakehouse`
    in the `dagster` namespace), or stop the connection's `daily_sync_and_stage_*` schedule and
    let step 5's deploy restart them. The connection's assets carry the same keys as the dlt assets in data_loading,
    and Dagster only warns about a key materialized in two code locations ("Only one
