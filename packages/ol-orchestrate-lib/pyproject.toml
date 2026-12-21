@@ -13,6 +13,8 @@ dependencies = [
     "boto3 ~=1.43.0",
     "dagster ~= 1.11",
     "dagster-aws ~=0.29.0",
+    # TagRestrictedK8sRunLauncher, which the instance's run_launcher points at.
+    "dagster-k8s ~=0.29.0",
     "dagster-postgres ~=0.29.0",
     "fsspec (>=2026.0.0,<2027.0.0)",
     "gcsfs (>=2026.0.0,<2027.0.0)",
