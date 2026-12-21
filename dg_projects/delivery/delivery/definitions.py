@@ -48,6 +48,7 @@ from ol_orchestrate.lib.utils import (
 from ol_orchestrate.resources.api_client_factory import ApiClientFactory
 from ol_orchestrate.resources.github import GithubApiClientFactory
 from ol_orchestrate.sensors.failure_notification import FAILURE_NOTIFICATION_SENSORS
+from ol_orchestrate.sensors.run_launch_tripwire import RUN_LAUNCH_TRIPWIRE_SENSORS
 
 from delivery.assets.b2b_organization import export_b2b_organization_data
 from delivery.assets.canvas import canvas_course_exports, course_content_metadata
@@ -290,6 +291,7 @@ defs = Definitions(
             b2b_organization_list_sensor,
             canvas_course_export_webhook_sensor,
             *FAILURE_NOTIFICATION_SENSORS,
+            *RUN_LAUNCH_TRIPWIRE_SENSORS,
         ]
     ),
     jobs=[

@@ -94,12 +94,16 @@ def test_nothing_registers_outside_production():
     default_status=RUNNING is unconditional, so before the registration gate a
     fresh QA or local instance seeded all five moved instigators RUNNING --
     including the delete-webhook sensor below. Absent beats stopped: a UI toggle
-    can undo a status, it cannot conjure an unregistered instigator.
+    can undo a status, it cannot conjure an unregistered instigator. The run
+    launch tripwire is the one exception: it only reads run storage and reports.
     """
     for environment in ("dev", "ci", "qa"):
-        assert (
-            instigators_for_environment(ALL_CANDIDATES, environment=environment) == []
-        )
+        assert {
+            instigator.name
+            for instigator in instigators_for_environment(
+                ALL_CANDIDATES, environment=environment
+            )
+        } == ({"run_launch_tripwire"} if environment == "qa" else set())
 
 
 def test_destructive_sensor_is_production_only():
@@ -359,3 +363,17 @@ def test_webhook_deps_are_keys_lakehouse_emits():
                     key,
                     parent,
                 )
+
+
+@pytest.mark.parametrize("environment", VALID_DAGSTER_ENVS)
+def test_run_launch_tripwire_registers_running_in_qa_and_production(environment):
+    """QA as well, so a test run there can prove the alert reaches on-call."""
+    with _repository_for(environment) as repo:
+        sensors = {sensor.name: sensor for sensor in repo.sensor_defs}
+        if environment in {"qa", "production"}:
+            assert (
+                sensors["run_launch_tripwire"].default_status
+                == DefaultSensorStatus.RUNNING
+            )
+        else:
+            assert "run_launch_tripwire" not in sensors
