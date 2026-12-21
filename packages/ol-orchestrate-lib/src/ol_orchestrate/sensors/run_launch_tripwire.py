@@ -69,6 +69,12 @@ START_TIMEOUT_REPORTED_KEY = "ol/tripwire/start_timeout_burst_reported_at"
 
 RUNS_PER_TICK = 500
 
+K8S_CONFIG_TAG = "dagster-k8s/config"
+# Tags and the fields named in a finding come from the caller, so their length
+# in a Sentry event is capped.
+MAX_DETAIL_LENGTH = 500
+MAX_TAG_VALUE_LENGTH = 1000
+
 
 @dataclass(frozen=True)
 class Finding:
@@ -88,11 +94,18 @@ def run_findings(tags: Mapping[str, str], run_config: Mapping) -> list[Finding]:
     :rtype: list[Finding]
     """
     findings = []
-    pod_fields = disallowed_tag_k8s_config(tags) + disallowed_executor_config(
-        run_config
-    )
+    try:
+        pod_fields = disallowed_tag_k8s_config(tags)
+    except Exception as error:  # noqa: BLE001
+        # The tag is the caller's JSON. One that doesn't parse or validate must
+        # be reported, not raised: a raise would stop the tick before the cursor
+        # moves, on the same run every tick, and nothing after it would report.
+        pod_fields = [f"unparseable {K8S_CONFIG_TAG} ({type(error).__name__})"]
+    pod_fields += disallowed_executor_config(run_config)
     if pod_fields:
-        findings.append(Finding(POD_OVERRIDE, "fatal", ", ".join(pod_fields)))
+        findings.append(
+            Finding(POD_OVERRIDE, "fatal", ", ".join(pod_fields)[:MAX_DETAIL_LENGTH])
+        )
     if not PROVENANCE_TAGS & set(tags):
         findings.append(
             Finding(NO_PROVENANCE, "warning", "no schedule, sensor or user tag")
@@ -112,8 +125,20 @@ def report(finding: Finding, run: DagsterRun | None = None) -> None:
         if run is not None:
             scope.set_tag("dagster_run_id", run.run_id)
             scope.set_tag("dagster_job", run.job_name)
-            scope.set_context("dagster_run", {"tags": dict(run.tags)})
+            scope.set_context(
+                "dagster_run",
+                {
+                    "tags": {
+                        key[:MAX_TAG_VALUE_LENGTH]: value[:MAX_TAG_VALUE_LENGTH]
+                        for key, value in run.tags.items()
+                    }
+                },
+            )
         scope.fingerprint = [SENTRY_TRIPWIRE_TAG, finding.kind, DAGSTER_ENV]
+        if finding.kind == POD_OVERRIDE and run is not None:
+            # One issue per attempt, so each one is a new issue and pages, where
+            # a shared issue already open or resolved might not.
+            scope.fingerprint.append(run.run_id)
         about = f" {run.job_name} ({run.run_id})" if run is not None else ""
         sentry_sdk.capture_message(
             f"Dagster {DAGSTER_ENV} {finding.kind}:{about} {finding.detail}",
@@ -168,6 +193,13 @@ def run_launch_tripwire(context: SensorEvaluationContext) -> SkipReason:
     records = instance.get_run_records(
         limit=RUNS_PER_TICK, ascending=True, cursor=context.cursor or None
     )
+    if not records and context.cursor and not instance.has_run(context.cursor):
+        # Storage finds runs after the cursor run by its row id, so once that
+        # run is deleted (by retention, when no run has come in since) nothing
+        # ever matches again. Start over from the newest run.
+        latest = instance.get_run_records(limit=1)
+        context.update_cursor(latest[0].dagster_run.run_id if latest else "")
+        context.log.warning("Cursor run %s is gone; restarted", context.cursor)
     reported = 0
     for record in records:
         run = record.dagster_run

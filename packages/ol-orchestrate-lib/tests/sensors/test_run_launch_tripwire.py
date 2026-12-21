@@ -133,3 +133,39 @@ def test_the_sensor_reports_only_runs_created_after_its_first_tick(monkeypatch):
         context = build_sensor_context(instance=instance, cursor=context.cursor)
         run_launch_tripwire.run_launch_tripwire(context)
         assert reported == []
+
+
+@pytest.mark.parametrize(
+    "value", ["{not json", "[1]", '{"container_config": {"bogus": 1}}']
+)
+def test_an_unparseable_k8s_config_tag_is_fatal_not_raised(value):
+    """A raise would stop every later tick on the same run."""
+    findings = run_findings(SCHEDULED | {K8S_CONFIG_TAG: value}, {})
+    assert [(f.kind, f.level) for f in findings] == [(POD_OVERRIDE, "fatal")]
+    assert "unparseable" in findings[0].detail
+
+
+def test_the_sensor_restarts_when_its_cursor_run_is_deleted(monkeypatch):
+    reported = []
+    monkeypatch.setattr(
+        run_launch_tripwire,
+        "report",
+        lambda finding, run=None: reported.append((finding.kind, run)),
+    )
+    with instance_for_test() as instance:
+        cursor_run = create_run_for_test(instance, job_name="cursor", tags=SCHEDULED)
+        context = build_sensor_context(instance=instance)
+        run_launch_tripwire.run_launch_tripwire(context)
+        instance.delete_run(cursor_run.run_id)
+        newer = create_run_for_test(instance, job_name="newer", tags=SCHEDULED)
+
+        context = build_sensor_context(instance=instance, cursor=context.cursor)
+        run_launch_tripwire.run_launch_tripwire(context)
+        assert context.cursor == newer.run_id
+
+        create_run_for_test(instance, job_name="override", tags={})
+        context = build_sensor_context(instance=instance, cursor=context.cursor)
+        run_launch_tripwire.run_launch_tripwire(context)
+        assert [(kind, run.job_name) for kind, run in reported] == [
+            (NO_PROVENANCE, "override")
+        ]
