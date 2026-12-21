@@ -136,6 +136,10 @@ INSTIGATOR_ENVIRONMENTS: Mapping[str, frozenset[str]] = {
     # Production only like its siblings. It replaced the freshness checks
     # asset_check_failure_sensor announced, which also posted in production only.
     "freshness_failure_sensor": frozenset({"production"}),
+    # Reports runs that try to change their pod. It only reads run storage and
+    # writes to Sentry, tagged with the environment, so QA runs it too and a
+    # test run there can prove the alert path.
+    "run_launch_tripwire": frozenset({"qa", "production"}),
 }
 
 _UNDECLARED_ENVIRONMENTS = {
