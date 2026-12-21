@@ -63,9 +63,8 @@ with certificates as (
 
 , mm_program_certificates as (
     select
-        {{ generate_hash_id('certificates.user_email
-            || certificates.program_title')
-        }} as record_hash
+        {{ generate_hash_id('concat([certificates.user_email
+            , certificates.program_title])') }} as record_hash
         , trim(certificates.program_title) as program_title
         , certificates.user_full_name
         -- MIT Learn matches certificates to users with a case-sensitive user_email = request.user.email,
@@ -104,9 +103,8 @@ with certificates as (
 
 , mitxonline__program_certs as (
     select
-        {{ generate_hash_id('mitxonline__program_certificates.user_email
-            || mitxonline__program_certificates.program_title')
-        }} as record_hash
+        {{ generate_hash_id('concat([mitxonline__program_certificates.user_email
+            , mitxonline__program_certificates.program_title])') }} as record_hash
         , trim(mitxonline__program_certificates.program_title) as program_title
         , mitxonline__program_certificates.user_full_name
         , lower(coalesce(mitxonline__program_certificates.user_email, '')) as user_email
@@ -136,21 +134,21 @@ with certificates as (
 )
 
 , all_records as (
-    select *
+    select * 
     from mm_program_certificates
 
     union
 
-    select *
+    select * 
     from mitxonline__program_certs
 )
 
 , ranked_records as (
-    select
+    select 
         *
         , ROW_NUMBER() OVER (
             PARTITION BY user_email, program_title
-            ORDER BY micromasters_program_id ASC nulls last, last_modified DESC
+            ORDER BY micromasters_program_id nulls last, last_modified DESC
         ) AS rnk
     from all_records
 )
