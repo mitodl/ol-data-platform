@@ -181,31 +181,38 @@ class AirbyteApplicationAuth(httpx.Auth):
 
     Airbyte's tokens last 15 minutes, which a dump with --stream-properties can
     outlast, so a 401 fetches a new token and retries the request once.
+
+    The token exchange is its own POST rather than a request yielded from the
+    flow. A yielded request gets neither the client's timeout nor a redirect
+    policy of its own, and the client follows redirects, which would resend the
+    client secret to wherever a 307 or 308 pointed.
     """
 
-    # httpx streams responses the flow sees unless asked, and the token comes
-    # from the body.
-    requires_response_body = True
-
-    def __init__(self, token_url: str, client_id: str, client_secret: str) -> None:
+    def __init__(
+        self, token_url: str, client_id: str, client_secret: str, timeout: float
+    ) -> None:
         self._token_url = token_url
         self._credential = {"client_id": client_id, "client_secret": client_secret}
+        self._timeout = timeout
         self._token: str | None = None
 
-    def _token_request(self) -> httpx.Request:
-        return httpx.Request("POST", self._token_url, json=self._credential)
+    def _refresh_token(self) -> None:
+        response = httpx.post(
+            self._token_url,
+            json=self._credential,
+            timeout=self._timeout,
+            follow_redirects=False,
+        )
+        response.raise_for_status()
+        self._token = response.json()["access_token"]
 
     def auth_flow(self, request: httpx.Request):
         if self._token is None:
-            response = yield self._token_request()
-            response.raise_for_status()
-            self._token = response.json()["access_token"]
+            self._refresh_token()
         request.headers["Authorization"] = f"Bearer {self._token}"
         response = yield request
         if response.status_code == httpx.codes.UNAUTHORIZED:
-            response = yield self._token_request()
-            response.raise_for_status()
-            self._token = response.json()["access_token"]
+            self._refresh_token()
             request.headers["Authorization"] = f"Bearer {self._token}"
             yield request
 
@@ -352,7 +359,9 @@ def dump(  # noqa: PLR0913
 
     with httpx.Client(
         base_url=base_url,
-        auth=AirbyteApplicationAuth(f"{base_url}/applications/token", *credential),
+        auth=AirbyteApplicationAuth(
+            f"{base_url}/applications/token", *credential, timeout=timeout
+        ),
         timeout=timeout,
         headers={"Accept": "application/json"},
         follow_redirects=True,

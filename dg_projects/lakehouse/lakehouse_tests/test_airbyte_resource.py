@@ -29,8 +29,8 @@ from requests.exceptions import HTTPError
 # as the library default rather than coincidentally matching.
 WORKSPACE_SETTINGS = {
     "api_server": "https://airbyte.example.invalid",
-    "username": "dagster",
-    "password": "not-a-real-password",  # pragma: allowlist secret
+    "client_id": "client-1",
+    "client_secret": "not-a-real-secret",  # pragma: allowlist secret
     "workspace_id": "workspace-1",
     "request_max_retries": 7,
     "request_retry_delay": 1.5,
@@ -59,7 +59,8 @@ def client():
         # And the rest, so a future edit to the argument list cannot quietly
         # drop one of these either.
         ("workspace_id", "workspace-1"),
-        ("username", "dagster"),
+        ("client_id", "client-1"),
+        ("client_secret", "not-a-real-secret"),
         ("request_max_retries", 7),
         ("request_retry_delay", 1.5),
         ("request_timeout", 60),
