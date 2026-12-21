@@ -206,17 +206,23 @@ except Exception as e:  # noqa: BLE001 (resilient loading)
     vault_authenticated = False
     dagster_url = "http://localhost:3000"
 
+# Airbyte's community edition has one API application, the instance admin. The
+# airbyte stack in ol-infrastructure writes its client credential here.
+airbyte_client_credential = (
+    vault.client.secrets.kv.v2.read_secret_version(
+        path="dagster-api-client",
+        mount_point="secret-airbyte",
+        raise_on_deleted_version=True,
+    )["data"]["data"]
+    if vault_authenticated
+    else {"client_id": "mock_client_id", "client_secret": "mock_client_secret"}
+)
+
 airbyte_workspace = (
     AirbyteOSSWorkspace(
         api_server=airbyte_host,
-        username="dagster",
-        password=(
-            vault.client.secrets.kv.v1.read_secret(
-                path="dagster-http-auth-password", mount_point="secret-data"
-            )["data"]["dagster_unhashed_password"]
-            if vault_authenticated
-            else "mock_password"
-        ),
+        client_id=airbyte_client_credential["client_id"],
+        client_secret=airbyte_client_credential["client_secret"],
         request_timeout=60,  # Allow up to a minute for Airbyte requests
         # The delay doubles per retry (5, 10, 20, 40), so a request that is
         # refused straight away waits up to 75 seconds for the API to come
