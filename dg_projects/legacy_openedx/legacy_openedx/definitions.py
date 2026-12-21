@@ -18,7 +18,7 @@ from ol_orchestrate.lib.constants import DAGSTER_ENV, VAULT_ADDRESS
 from ol_orchestrate.lib.sentry import capture_exception_to_sentry, init_sentry
 from ol_orchestrate.lib.utils import authenticate_vault, unauthenticated_vault
 from ol_orchestrate.resources.gcp_gcs import GCSConnection
-from ol_orchestrate.resources.openedx import OpenEdxApiClient
+from ol_orchestrate.resources.openedx import OpenEdxApiClientFactory
 from ol_orchestrate.resources.outputs import DailyResultsDir
 
 from legacy_openedx.jobs.open_edx import edx_course_pipeline
@@ -114,19 +114,6 @@ def open_edx_export_irx_job_config(
         path=f"pipelines/edx/{pipeline_path}/healthchecks-io-check-id",
     )["data"]["value"]
 
-    edx_creds = vault.client.secrets.kv.v1.read_secret(
-        mount_point="secret-data",
-        path=f"pipelines/edx/{pipeline_path}/edx-oauth-client",
-    )["data"]
-    edx_resource_config = {
-        "client_id": edx_creds["id"],
-        "client_secret": edx_creds["secret"],
-        "base_url": edx_creds["url"],
-        "studio_url": edx_creds["studio_url"],
-        "token_type": "JWT",
-        "token_url": f"{edx_creds['url']}/oauth2/access_token",
-    }
-
     return {
         "ops": {
             "collect_edx_course_exports": {
@@ -139,7 +126,6 @@ def open_edx_export_irx_job_config(
             },
         },
         "resources": {
-            "openedx": {"config": edx_resource_config},
             "healthchecks": {"config": {"check_id": healthcheck_id}},
             "results_dir": {
                 "config": {"date_format": "%Y%m%d", "dir_prefix": deployment}
@@ -179,8 +165,22 @@ _base_production_resources = {
     "s3": S3Resource(),
     "results_dir": DailyResultsDir.configure_at_launch(),
     "healthchecks": HealthchecksIO.configure_at_launch(),
-    "openedx": OpenEdxApiClient.configure_at_launch(),
 }
+
+
+def _openedx_resource(
+    deployment: Literal["mitx", "mitxonline", "xpro"],
+) -> OpenEdxApiClientFactory:
+    """Read the deployment's OAuth client from Vault when a run first uses it.
+
+    Building the client from run config would store the client secret with every
+    run, where the webserver's GraphQL API serves it back.
+    """
+    return OpenEdxApiClientFactory(
+        deployment="residential" if deployment == "mitx" else deployment,
+        vault=vault,
+    )
+
 
 # Create jobs for each deployment.
 # Each job gets its own VaultMySQLClientFactory instance with vault wired in
@@ -217,6 +217,7 @@ residential_edx_job = edx_course_pipeline.to_job(
     name="residential_edx_course_pipeline",
     resource_defs={
         "sqldb": _mysql_resource("mitx", DAGSTER_ENV),
+        "openedx": _openedx_resource("mitx"),
         **_base_production_resources,
     },
     hooks={capture_exception_to_sentry},
@@ -227,6 +228,7 @@ xpro_edx_job = edx_course_pipeline.to_job(
     name="xpro_edx_course_pipeline",
     resource_defs={
         "sqldb": _mysql_resource("xpro", DAGSTER_ENV),
+        "openedx": _openedx_resource("xpro"),
         **_base_production_resources,
     },
     hooks={capture_exception_to_sentry},
@@ -237,6 +239,7 @@ mitxonline_edx_job = edx_course_pipeline.to_job(
     name="mitxonline_edx_course_pipeline",
     resource_defs={
         "sqldb": _mysql_resource("mitxonline", DAGSTER_ENV),
+        "openedx": _openedx_resource("mitxonline"),
         **_base_production_resources,
     },
     hooks={capture_exception_to_sentry},

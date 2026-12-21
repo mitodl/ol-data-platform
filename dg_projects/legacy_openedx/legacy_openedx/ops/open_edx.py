@@ -80,7 +80,7 @@ def list_courses(
     :yield: List of edX course IDs
     """
     course_ids = []
-    course_id_generator = context.resources.openedx.get_edx_course_ids(
+    course_id_generator = context.resources.openedx.client.get_edx_course_ids(
         page_size=config.edx_course_api_page_size,
     )
     for result_set in course_id_generator:
@@ -140,8 +140,10 @@ def fetch_edx_course_structure_from_api(
     ):
         for course_id in course_ids:
             context.log.info("Retrieving course structure for %s", course_id)
-            course_structure = context.resources.openedx.get_course_structure_document(
-                course_id
+            course_structure = (
+                context.resources.openedx.client.get_course_structure_document(
+                    course_id
+                )
             )
             table_row = {
                 "content_hash": hashlib.sha256(
@@ -519,7 +521,7 @@ def export_single_edx_course(  # noqa: C901, PLR0911
     :returns: course_id on success, None on any failure or timeout
     """
     try:
-        result = context.resources.openedx.export_courses(course_ids=[course_id])
+        result = context.resources.openedx.client.export_courses(course_ids=[course_id])
     except Exception:
         context.log.exception(
             "Failed to submit export request for course %s", course_id
@@ -557,7 +559,7 @@ def export_single_edx_course(  # noqa: C901, PLR0911
             return None
         time.sleep(timedelta(seconds=60).seconds)
         try:
-            status = context.resources.openedx.check_course_export_status(
+            status = context.resources.openedx.client.check_course_export_status(
                 course_id, task_id
             )
         except httpx.HTTPStatusError as e:
