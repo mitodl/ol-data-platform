@@ -16,6 +16,7 @@ code locations allows them for tags too. This checks the tags on their own,
 against the few fields our jobs set through tags.
 """
 
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -36,10 +37,15 @@ ALLOWED_TAG_K8S_CONFIG_FIELDS: Mapping[str, frozenset[str]] = {
 }
 ALLOWED_TAG_NODE_SELECTOR_KEYS = frozenset({"karpenter.sh/capacity-type"})
 
-# Env vars a run tag may set, each as a literal value. An env var on a Python
-# process can be enough to run code (e.g. PYTHONPATH, or PYTHONWARNINGS naming a
-# module that reads BROWSER), so this is a list of names, not a pattern.
-ALLOWED_TAG_ENV_VARS = frozenset({"LOAD__WORKERS"})
+# Env vars a run tag may set, each with the pattern its literal value must fully
+# match. An env var on a Python process can be enough to run code (e.g.
+# PYTHONPATH, or PYTHONWARNINGS naming a module that reads BROWSER), so names are
+# listed, not matched. Values are constrained too: Kubernetes expands $(VAR) in
+# a value, which would copy another env var (a credential) into this one, and a
+# parse error on it can print the value into the run's logs.
+ALLOWED_TAG_ENV_VARS: Mapping[str, re.Pattern[str]] = {
+    "LOAD__WORKERS": re.compile(r"[1-9][0-9]{0,2}"),
+}
 
 # The launch-time run config reaches step pods the same way tags reach the run
 # pod: k8s_job_executor takes step_k8s_config, per_step_k8s_config, job_image,
@@ -93,6 +99,7 @@ def disallowed_tag_k8s_config(tags: Mapping[str, str]) -> list[str]:
         # value_from could read any Secret or ConfigMap in the namespace.
         or {key for key, value in env_var.items() if value is not None}
         != {"name", "value"}
+        or not ALLOWED_TAG_ENV_VARS[env_var["name"]].fullmatch(str(env_var["value"]))
     )
     node_selector: Mapping[str, str] = config.pod_spec_config.get("node_selector") or {}
     violations.extend(
@@ -110,23 +117,31 @@ def disallowed_executor_config(run_config: Mapping[str, Any]) -> list[str]:
     :returns: One entry per disallowed field, empty when there are none.
     :rtype: list[str]
     """
-    execution = run_config.get("execution") or {}
-    # execution: {config: {...}}, or the older execution: {<executor>: {config: {...}}}
-    executor_configs = (
-        [execution["config"]]
-        if "config" in execution
-        else [
-            executor.get("config") or {}
-            for executor in execution.values()
-            if isinstance(executor, Mapping)
+    # The executor's config sits at execution.config, but an executor whose own
+    # schema is a selector nests another {<name>: {config: ...}} level under it,
+    # and older run configs use execution.<executor>.config. Rather than follow
+    # each shape, refuse a pod-shaping field at any depth under execution.
+    return _disallowed_executor_paths(run_config.get("execution"), "execution")
+
+
+def _disallowed_executor_paths(node: Any, path: str) -> list[str]:
+    if isinstance(node, Mapping):
+        return [
+            found
+            for key, value in node.items()
+            for found in (
+                [f"{path}.{key}"]
+                if key in DISALLOWED_EXECUTOR_CONFIG_FIELDS
+                else _disallowed_executor_paths(value, f"{path}.{key}")
+            )
         ]
-    )
-    return [
-        f"execution.config.{field}"
-        for executor_config in executor_configs
-        for field in executor_config or {}
-        if field in DISALLOWED_EXECUTOR_CONFIG_FIELDS
-    ]
+    if isinstance(node, list):
+        return [
+            found
+            for index, item in enumerate(node)
+            for found in _disallowed_executor_paths(item, f"{path}[{index}]")
+        ]
+    return []
 
 
 class TagRestrictedK8sRunLauncher(K8sRunLauncher):

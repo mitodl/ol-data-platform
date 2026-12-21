@@ -128,6 +128,18 @@ DISALLOWED_CONFIGS = {
         },
         "container_config.env[LOAD__WORKERS]",
     ),
+    "env var expanding another env var": (
+        {
+            "container_config": {
+                "env": [{"name": "LOAD__WORKERS", "value": "$(AWS_SECRET_ACCESS_KEY)"}]
+            }
+        },
+        "container_config.env[LOAD__WORKERS]",
+    ),
+    "env var with a non-numeric value": (
+        {"container_config": {"env": [{"name": "LOAD__WORKERS", "value": "1; x"}]}},
+        "container_config.env[LOAD__WORKERS]",
+    ),
     "shallow merge": (
         {"merge_behavior": "SHALLOW", "container_config": {"resources": {}}},
         "merge_behavior=SHALLOW",
@@ -165,7 +177,24 @@ DISALLOWED_RUN_CONFIGS = {
     ),
     "step image, older executor key": (
         {"execution": {"k8s": {"config": {"job_image": "evil:latest"}}}},
-        "execution.config.job_image",
+        "execution.k8s.config.job_image",
+    ),
+    "step image, executor nested under a selector": (
+        {
+            "execution": {
+                "config": {"k8s_job_executor": {"config": {"job_image": "evil:latest"}}}
+            }
+        },
+        "execution.config.k8s_job_executor.config.job_image",
+    ),
+    "field in both the current and older shapes": (
+        {
+            "execution": {
+                "config": {"max_concurrent": 2},
+                "k8s": {"config": {"volumes": [{"name": "v"}]}},
+            }
+        },
+        "execution.k8s.config.volumes",
     ),
     "step volumes": (
         {"execution": {"config": {"volumes": [{"name": "v"}]}}},
