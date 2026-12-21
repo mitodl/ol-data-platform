@@ -520,8 +520,12 @@ def export_single_edx_course(  # noqa: C901, PLR0911
     :param course_id: The edX course identifier to export
     :returns: course_id on success, None on any failure or timeout
     """
+    # Resolved outside the try: the client reads its credentials from Vault on
+    # first use, and a credential failure has to fail the step rather than
+    # count as a skipped course.
+    openedx = context.resources.openedx.client
     try:
-        result = context.resources.openedx.client.export_courses(course_ids=[course_id])
+        result = openedx.export_courses(course_ids=[course_id])
     except Exception:
         context.log.exception(
             "Failed to submit export request for course %s", course_id
