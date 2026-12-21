@@ -445,6 +445,27 @@ models:
         openmetadata:
           glossary:
           - open-learning.identifiability.direct-identifier
+  - name: user_mitxonline_account_username
+    description: str, username of the user's MITx Online account. It is the open edX
+      username when the account links to an open edX user that exists, otherwise the
+      username on the MITx Online application, which is their email address. A link
+      to an open edX user that does not exist is ignored, unlike in user_mitxonline_username.
+    config:
+      meta:
+        openmetadata:
+          glossary:
+          - open-learning.identifiability.direct-identifier
+  - name: user_certificate_name
+    description: str, name on the user's MITx Online account, which MITx Online shows
+      on the user's certificates. It is read when a certificate is viewed, so it follows
+      later edits to the account. Null when blank. full_name prefers the MIT Learn
+      name, so use this column for the certificate name.
+    config:
+      meta:
+        openmetadata:
+          glossary:
+          - open-learning.identifiability.direct-identifier
+          - open-learning.ferpa-classification.directory-information
   - name: mitxpro_openedx_user_id
     description: int, openedx user id for MITx Pro
     config:
@@ -2503,6 +2524,8 @@ unit_tests:
     rows: []
   - input: ref('stg__mitxresidential__openedx__auth_userprofile')
     rows: []
+  - input: ref('int__mitxonline__users')
+    rows: []
   - input: ref('stg__keycloak__app__postgres__user_entity')
     rows: []
   expect:
@@ -2589,6 +2612,8 @@ unit_tests:
     rows: []
   - input: ref('stg__mitxresidential__openedx__auth_userprofile')
     rows: []
+  - input: ref('int__mitxonline__users')
+    rows: []
   - input: ref('stg__keycloak__app__postgres__user_entity')
     rows: []
   expect:
@@ -2642,6 +2667,8 @@ unit_tests:
   - input: ref('stg__mitxresidential__openedx__auth_user')
     rows: []
   - input: ref('stg__mitxresidential__openedx__auth_userprofile')
+    rows: []
+  - input: ref('int__mitxonline__users')
     rows: []
   - input: ref('stg__keycloak__app__postgres__user_entity')
     rows: []
@@ -2720,6 +2747,8 @@ unit_tests:
     rows: []
   - input: ref('stg__mitxpro__openedx__mysql__auth_user')
     rows: []
+  - input: ref('int__mitxonline__users')
+    rows: []
   - input: ref('stg__keycloak__app__postgres__user_entity')
     rows: []
   expect:
@@ -2732,6 +2761,85 @@ unit_tests:
       highest_education: null, company: Pro Co, job_title: null, industry: null}
     - {email: gina@example.com, gender: null, address_country: null, birth_year: null,
       highest_education: null, company: Gina Co, job_title: Analyst, industry: null}
+- name: test_dim_user_certificate_name_and_account_username_come_from_the_mitxonline_account
+  description: >
+    user_certificate_name and user_mitxonline_account_username are the MITx
+    Online account's own name and username, from int__mitxonline__users. They do not
+    follow full_name, which prefers the Learn name, or user_mitxonline_username,
+    which prefers the open edX mapping username even when no open edX user exists.
+    A blank MITx Online name is null here while full_name keeps the name it had.
+    When one person holds two MITx Online accounts, both columns come from the
+    account whose id mitxonline_application_user_id publishes.
+  model: dim_user
+  given:
+  - input: ref('stg__mitlearn__app__postgres__users_user')
+    rows:
+    - {user_id: 1, user_global_id: gid-ann, user_email: ann@example.com, user_is_active: true,
+      user_joined_on: '2024-01-01T00:00:00', user_created_on: '2024-01-01T00:00:00'}
+  - input: ref('stg__mitlearn__app__postgres__profiles_profile')
+    rows:
+    - {user_id: 1, user_name: Annie Smith}
+  - input: ref('int__mitx__users')
+    rows:
+    - {user_mitxonline_id: 501, user_global_id: gid-ann, user_mitxonline_username: ann@example.com,
+      user_mitxonline_email: ann@example.com, user_full_name: Ann Marie Smith, user_is_active_on_mitxonline: true,
+      user_joined_on_mitxonline: '2023-01-01T00:00:00'}
+    - {user_mitxonline_id: 502, user_mitxonline_username: bo@example.com, user_mitxonline_email: bo@example.com,
+      user_full_name: Bo From Edx, user_is_active_on_mitxonline: true, user_joined_on_mitxonline: '2023-01-01T00:00:00'}
+    - {user_mitxonline_id: 601, user_mitxonline_username: zzz-user, user_mitxonline_email: carol@example.com,
+      user_full_name: Carol Mitx, user_is_active_on_mitxonline: true, user_joined_on_mitxonline: '2023-01-01T00:00:00'}
+    - {user_mitxonline_id: 602, user_mitxonline_username: aaa-user, user_mitxonline_email: carol@example.com,
+      user_full_name: Carol Mitx, user_is_active_on_mitxonline: true, user_joined_on_mitxonline: '2023-01-01T00:00:00'}
+  - input: ref('stg__mitxonline__app__postgres__openedx_openedxuser')
+    rows:
+    - {user_id: 501, openedxuser_username: ann-mapped}
+  - input: ref('int__mitxonline__users')
+    rows:
+    - {user_id: 501, user_username: ann@example.com, user_full_name: Ann Marie Smith}
+    - {user_id: 502, user_username: bo@example.com, user_full_name: '   '}
+    - {user_id: 601, user_username: zzz-user, user_full_name: Aaa Name}
+    - {user_id: 602, user_username: aaa-user, user_full_name: Zzz Name}
+  # Inputs the cases above don't use.
+  - input: ref('stg__mitxpro__app__postgres__users_user')
+    rows: []
+  - input: ref('int__bootcamps__users')
+    rows: []
+  - input: ref('int__mitxonline__flexiblepricing_flexiblepriceapplication')
+    rows: []
+  - input: ref('stg__emeritus__api__bigquery__user_enrollments')
+    rows: []
+  - input: ref('stg__global_alumni__api__bigquery__user_enrollments')
+    rows: []
+  - input: ref('stg__mitlearn__app__postgres__learning_resources_learningresourcetopic')
+    rows: []
+  - input: ref('stg__mitlearn__app__postgres__profiles_profile_topic_interests')
+    rows: []
+  - input: ref('stg__mitxonline__openedx__mysql__auth_user')
+    rows: []
+  - input: ref('stg__mitxpro__app__postgres__users_legaladdress')
+    rows: []
+  - input: ref('stg__mitxpro__app__postgres__users_profile')
+    rows: []
+  - input: ref('stg__mitxpro__openedx__mysql__auth_user')
+    rows: []
+  - input: ref('stg__mitxresidential__openedx__auth_user')
+    rows: []
+  - input: ref('stg__mitxresidential__openedx__auth_userprofile')
+    rows: []
+  - input: ref('stg__keycloak__app__postgres__user_entity')
+    rows: []
+  expect:
+    rows:
+    - {email: ann@example.com, full_name: Annie Smith, user_mitxonline_username: ann-mapped,
+      user_mitxonline_account_username: ann@example.com, user_certificate_name: Ann
+        Marie Smith}
+    - {email: bo@example.com, full_name: Bo From Edx, user_mitxonline_username: bo@example.com,
+      user_mitxonline_account_username: bo@example.com, user_certificate_name: null}
+    # Two MITx Online accounts under one email: both columns come from the account with
+    # the highest application id (602), where user_mitxonline_username takes the greatest
+    # username across the accounts (zzz-user).
+    - {email: carol@example.com, full_name: Carol Mitx, user_mitxonline_username: zzz-user,
+      user_mitxonline_account_username: aaa-user, user_certificate_name: Zzz Name}
 - name: test_dim_user_address_parts_come_from_one_account
   description: >
     Street, city and postal code are filled from a single account. The
@@ -2832,6 +2940,8 @@ unit_tests:
     rows:
     - user_id: 9
       user_address_city: Cambridge
+  - input: ref('int__mitxonline__users')
+    rows: []
   - input: ref('stg__keycloak__app__postgres__user_entity')
     rows: []
   expect:
@@ -2906,6 +3016,8 @@ unit_tests:
       user_email: taken@example.com
       user_is_active: true
       user_joined_on: '2023-01-01T00:00:00'
+  - input: ref('int__mitxonline__users')
+    rows: []
   - input: ref('stg__keycloak__app__postgres__user_entity')
     rows:
     - user_id: gid-changed

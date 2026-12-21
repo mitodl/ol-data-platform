@@ -46,6 +46,18 @@ with mitx_users as (
     select * from {{ ref('stg__mitxonline__app__postgres__openedx_openedxuser') }}
 )
 
+-- The MITx Online account's own username and name, as int__mitxonline__users resolves them:
+-- the Open edX username when the account links to an Open edX user that exists, else the
+-- application username. Joined on the account id the row publishes, so both come from the
+-- same account.
+, mitxonline_account_view as (
+    select
+        user_id
+        , user_username
+        , nullif(trim(user_full_name), '') as user_full_name
+    from {{ ref('int__mitxonline__users') }}
+)
+
 -- MITx Pro Users
 , mitxpro_users as (
     select
@@ -1086,6 +1098,8 @@ select
     , agg.mitxonline_openedx_user_id
     , agg.mitxonline_application_user_id
     , agg.user_mitxonline_username
+    , mitxonline_account_view.user_username as user_mitxonline_account_username
+    , mitxonline_account_view.user_full_name as user_certificate_name
     , agg.mitxpro_openedx_user_id
     , agg.mitxpro_application_user_id
     , agg.user_mitxpro_username
@@ -1149,3 +1163,4 @@ left join keycloak_email on base.user_pk = keycloak_email.user_pk
 left join learn_profile on base.mitlearn_user_id = learn_profile.user_id
 left join learn_user_topic_interests on learn_profile.profile_id = learn_user_topic_interests.profile_id
 left join latest_income on agg.mitxonline_application_user_id = latest_income.user_id
+left join mitxonline_account_view on agg.mitxonline_application_user_id = mitxonline_account_view.user_id
