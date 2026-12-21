@@ -16,6 +16,7 @@ from dagster_k8s import K8sRunLauncher
 from ol_orchestrate.lib.k8s_run_launcher import (
     DisallowedRunTagK8sConfigError,
     TagRestrictedK8sRunLauncher,
+    disallowed_executor_config,
     disallowed_tag_k8s_config,
 )
 
@@ -46,7 +47,9 @@ ALLOWED_CONFIGS = {
             "node_selector": {"karpenter.sh/capacity-type": "on-demand"}
         }
     },
-    "camelCase field": {"pod_spec_config": {"nodeSelector": {"a": "b"}}},
+    "camelCase field": {
+        "pod_spec_config": {"nodeSelector": {"karpenter.sh/capacity-type": "spot"}}
+    },
 }
 
 DISALLOWED_CONFIGS = {
@@ -129,7 +132,72 @@ DISALLOWED_CONFIGS = {
         {"merge_behavior": "SHALLOW", "container_config": {"resources": {}}},
         "merge_behavior=SHALLOW",
     ),
+    "node selector on another label": (
+        {
+            "pod_spec_config": {
+                "node_selector": {"kubernetes.io/hostname": "ip-10-0-0-1"}
+            }
+        },
+        "pod_spec_config.node_selector[kubernetes.io/hostname]",
+    ),
 }
+
+DISALLOWED_RUN_CONFIGS = {
+    "step pod command": (
+        {
+            "execution": {
+                "config": {"step_k8s_config": {"container_config": {"command": ["sh"]}}}
+            }
+        },
+        "execution.config.step_k8s_config",
+    ),
+    "per-step service account": (
+        {
+            "execution": {
+                "config": {
+                    "per_step_k8s_config": {
+                        "op": {"pod_spec_config": {"service_account_name": "x"}}
+                    }
+                }
+            }
+        },
+        "execution.config.per_step_k8s_config",
+    ),
+    "step image, older executor key": (
+        {"execution": {"k8s": {"config": {"job_image": "evil:latest"}}}},
+        "execution.config.job_image",
+    ),
+    "step volumes": (
+        {"execution": {"config": {"volumes": [{"name": "v"}]}}},
+        "execution.config.volumes",
+    ),
+}
+
+ALLOWED_RUN_CONFIGS = {
+    "no execution config": {"ops": {"op": {"config": {"a": 1}}}},
+    "concurrency and retries": {
+        "execution": {"config": {"max_concurrent": 4, "retries": {"enabled": {}}}}
+    },
+    "multiprocess executor": {
+        "execution": {"multiprocess": {"config": {"start_method": {"spawn": {}}}}}
+    },
+}
+
+
+@pytest.mark.parametrize(
+    ("run_config", "violation"),
+    DISALLOWED_RUN_CONFIGS.values(),
+    ids=DISALLOWED_RUN_CONFIGS,
+)
+def test_pod_shaping_executor_config_is_reported(run_config, violation):
+    assert violation in disallowed_executor_config(run_config)
+
+
+@pytest.mark.parametrize(
+    "run_config", ALLOWED_RUN_CONFIGS.values(), ids=ALLOWED_RUN_CONFIGS
+)
+def test_other_run_config_is_allowed(run_config):
+    assert disallowed_executor_config(run_config) == []
 
 
 def test_no_k8s_config_tag_is_allowed():
@@ -166,8 +234,23 @@ def launcher() -> TagRestrictedK8sRunLauncher:
         )
 
 
-def run_with_tags(tags: dict[str, str]) -> DagsterRun:
-    return DagsterRun(job_name="job", run_id="0" * 36, tags=tags)
+def run_with_tags(tags: dict[str, str], run_config: dict | None = None) -> DagsterRun:
+    return DagsterRun(
+        job_name="job", run_id="0" * 36, tags=tags, run_config=run_config or {}
+    )
+
+
+def test_executor_config_stops_the_launch():
+    context = LaunchRunContext(
+        dagster_run=run_with_tags({}, DISALLOWED_RUN_CONFIGS["step pod command"][0]),
+        workspace=None,
+    )
+    with (
+        mock.patch.object(K8sRunLauncher, "launch_run") as parent_method,
+        pytest.raises(DisallowedRunTagK8sConfigError, match=r"step_k8s_config"),
+    ):
+        launcher().launch_run(context)
+    parent_method.assert_not_called()
 
 
 @pytest.mark.parametrize("method", ["launch_run", "resume_run"])

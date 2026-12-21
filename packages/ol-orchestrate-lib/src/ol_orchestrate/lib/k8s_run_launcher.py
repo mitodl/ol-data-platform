@@ -20,7 +20,9 @@ from collections.abc import Mapping
 from typing import Any
 
 from dagster._core.launcher import LaunchRunContext, ResumeRunContext
+from dagster._core.storage.dagster_run import DagsterRun
 from dagster_k8s import K8sRunLauncher
+from dagster_k8s.executor import _K8S_EXECUTOR_CONFIG_SCHEMA
 from dagster_k8s.job import K8sConfigMergeBehavior, get_user_defined_k8s_config
 
 # Fields a run tag may set, by section of the tag's k8s config. Every other
@@ -29,18 +31,38 @@ from dagster_k8s.job import K8sConfigMergeBehavior, get_user_defined_k8s_config
 ALLOWED_TAG_K8S_CONFIG_FIELDS: Mapping[str, frozenset[str]] = {
     # Memory requests and limits for large loads, and the env var below.
     "container_config": frozenset({"resources", "env"}),
-    # Keeping long runs on on-demand nodes (karpenter.sh/capacity-type).
+    # Keeping long runs on on-demand nodes, the only node label tags select on.
     "pod_spec_config": frozenset({"node_selector"}),
 }
+ALLOWED_TAG_NODE_SELECTOR_KEYS = frozenset({"karpenter.sh/capacity-type"})
 
 # Env vars a run tag may set, each as a literal value. An env var on a Python
 # process can be enough to run code (e.g. PYTHONPATH, or PYTHONWARNINGS naming a
 # module that reads BROWSER), so this is a list of names, not a pattern.
 ALLOWED_TAG_ENV_VARS = frozenset({"LOAD__WORKERS"})
 
+# The launch-time run config reaches step pods the same way tags reach the run
+# pod: k8s_job_executor takes step_k8s_config, per_step_k8s_config, job_image,
+# volumes, the service account and the rest of the job config from
+# execution.config. Our one k8s_job_executor is .configured, which ignores run
+# config, but a bare one would not be, so every k8s executor field that shapes
+# a pod is refused here. These are the ones that don't.
+SAFE_EXECUTOR_CONFIG_FIELDS = frozenset(
+    {
+        "retries",
+        "max_concurrent",
+        "tag_concurrency_limits",
+        "step_dependency_config",
+        "enable_owner_references",
+    }
+)
+DISALLOWED_EXECUTOR_CONFIG_FIELDS = (
+    frozenset(_K8S_EXECUTOR_CONFIG_SCHEMA) - SAFE_EXECUTOR_CONFIG_FIELDS
+)
+
 
 class DisallowedRunTagK8sConfigError(Exception):
-    """A run's tags set Kubernetes config the launcher doesn't allow from tags."""
+    """A run's tags or run config set Kubernetes config the launcher doesn't allow."""
 
 
 def disallowed_tag_k8s_config(tags: Mapping[str, str]) -> list[str]:
@@ -72,30 +94,65 @@ def disallowed_tag_k8s_config(tags: Mapping[str, str]) -> list[str]:
         or {key for key, value in env_var.items() if value is not None}
         != {"name", "value"}
     )
+    node_selector: Mapping[str, str] = config.pod_spec_config.get("node_selector") or {}
+    violations.extend(
+        f"pod_spec_config.node_selector[{key}]"
+        for key in node_selector
+        if key not in ALLOWED_TAG_NODE_SELECTOR_KEYS
+    )
     return violations
 
 
+def disallowed_executor_config(run_config: Mapping[str, Any]) -> list[str]:
+    """List the pod-shaping k8s executor fields a run's launch config sets.
+
+    :param run_config: The run's run config.
+    :returns: One entry per disallowed field, empty when there are none.
+    :rtype: list[str]
+    """
+    execution = run_config.get("execution") or {}
+    # execution: {config: {...}}, or the older execution: {<executor>: {config: {...}}}
+    executor_configs = (
+        [execution["config"]]
+        if "config" in execution
+        else [
+            executor.get("config") or {}
+            for executor in execution.values()
+            if isinstance(executor, Mapping)
+        ]
+    )
+    return [
+        f"execution.config.{field}"
+        for executor_config in executor_configs
+        for field in executor_config or {}
+        if field in DISALLOWED_EXECUTOR_CONFIG_FIELDS
+    ]
+
+
 class TagRestrictedK8sRunLauncher(K8sRunLauncher):
-    """K8sRunLauncher that refuses to launch a run whose tags set disallowed k8s config.
+    """K8sRunLauncher that refuses runs whose tags or run config set pod config.
 
     The check runs on launch and resume only. terminate, check_run_worker_health
     and get_run_worker_debug_info also build the run's container context, and
     they must keep working on a run that was launched before this was deployed.
     """
 
-    def _check_run_tags(self, tags: Mapping[str, str]) -> None:
-        violations = disallowed_tag_k8s_config(tags)
+    def _check_run(self, run: DagsterRun) -> None:
+        violations = [
+            *disallowed_tag_k8s_config(run.tags),
+            *disallowed_executor_config(run.run_config),
+        ]
         if violations:
             msg = (
-                "The run's dagster-k8s/config tag sets fields a run tag may not set: "
-                f"{', '.join(violations)}"
+                "The run's tags or run config set Kubernetes fields a run may not "
+                f"set at launch: {', '.join(violations)}"
             )
             raise DisallowedRunTagK8sConfigError(msg)
 
     def launch_run(self, context: LaunchRunContext) -> None:
-        self._check_run_tags(context.dagster_run.tags)
+        self._check_run(context.dagster_run)
         super().launch_run(context)
 
     def resume_run(self, context: ResumeRunContext) -> None:
-        self._check_run_tags(context.dagster_run.tags)
+        self._check_run(context.dagster_run)
         super().resume_run(context)
