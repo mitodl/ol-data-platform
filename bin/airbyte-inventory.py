@@ -179,9 +179,13 @@ def _progress(message: str) -> None:
 class AirbyteApplicationAuth(httpx.Auth):
     """Bearer auth from an Airbyte application's client credential.
 
-    Airbyte's tokens last three minutes, less than a full dump takes, so a 401
-    fetches a new token and retries the request once.
+    Airbyte's tokens last 15 minutes, which a dump with --stream-properties can
+    outlast, so a 401 fetches a new token and retries the request once.
     """
+
+    # httpx streams responses the flow sees unless asked, and the token comes
+    # from the body.
+    requires_response_body = True
 
     def __init__(self, token_url: str, client_id: str, client_secret: str) -> None:
         self._token_url = token_url

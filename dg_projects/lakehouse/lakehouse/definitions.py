@@ -214,7 +214,7 @@ airbyte_client_credential = (
         mount_point="secret-airbyte",
         raise_on_deleted_version=True,
     )["data"]["data"]
-    if vault_authenticated
+    if vault_authenticated and not SKIP_AIRBYTE
     else {"client_id": "mock_client_id", "client_secret": "mock_client_secret"}
 )
 
