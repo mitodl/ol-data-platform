@@ -12,7 +12,10 @@ from unittest import mock
 import pytest
 from dagster._config import process_config
 from dagster._core.code_pointer import ModuleCodePointer
-from dagster._core.errors import DagsterCodeLocationLoadError
+from dagster._core.errors import (
+    DagsterCodeLocationLoadError,
+    DagsterUserCodeUnreachableError,
+)
 from dagster._core.launcher import LaunchRunContext, ResumeRunContext
 from dagster._core.origin import JobPythonOrigin, RepositoryPythonOrigin
 from dagster._core.remote_origin import (
@@ -405,14 +408,14 @@ def test_run_matching_its_code_location_launches_unchanged(method):
 )
 def test_location_reporting_another_service_account_is_refused(method, context):
     origin = repository_origin("edxorg", container_context=context)
-    with pytest.raises(DisallowedRunOriginError, match=r"reports .*dagster-ml"):
+    with pytest.raises(DisallowedRunOriginError, match=r"would use .*dagster-ml"):
         start(method, run_from("edxorg", origin), workspace_reporting(origin))
 
 
 @pytest.mark.parametrize("method", RUN_METHODS)
 def test_location_reporting_no_service_account_is_refused(method):
     origin = repository_origin("edxorg", container_context=None)
-    with pytest.raises(DisallowedRunOriginError, match=r"reports dagster$"):
+    with pytest.raises(DisallowedRunOriginError, match=r"would use dagster$"):
         start(method, run_from("edxorg", origin), workspace_reporting(origin))
 
 
@@ -493,6 +496,32 @@ def test_unreachable_code_location_raises_the_error_the_queue_retries():
     )
     with pytest.raises(DagsterCodeLocationLoadError):
         start("launch_run", run_from("ml", repository_origin("ml")), workspace)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        DagsterCodeLocationLoadError("down", load_error_infos=[]),
+        DagsterUserCodeUnreachableError("down"),
+    ],
+)
+def test_run_resumes_with_its_stored_context_while_its_code_location_is_down(error):
+    workspace = mock.Mock()
+    workspace.get_code_location.side_effect = error
+    run = run_from("ml", repository_origin("ml"))
+    assert start("resume_run", run, workspace) == run
+
+
+def test_resume_checks_the_service_account_while_the_code_location_is_down():
+    workspace = mock.Mock()
+    workspace.get_code_location.side_effect = DagsterCodeLocationLoadError(
+        "down", load_error_infos=[]
+    )
+    stored = repository_origin(
+        "edxorg", container_context=container_context("dagster-ml")
+    )
+    with pytest.raises(DisallowedRunOriginError, match="would use dagster-ml"):
+        start("resume_run", run_from("edxorg", stored), workspace)
 
 
 def test_origin_is_not_checked_without_the_service_account_config():

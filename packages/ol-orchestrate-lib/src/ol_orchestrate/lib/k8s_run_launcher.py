@@ -23,9 +23,15 @@ origin it likes. So when the instance config sets code_location_service_accounts
 a run is launched with the context its code location reports now, not the stored
 one, and only as the service account the instance config gives that location.
 
-What this can't stop is a process that writes to the Dagster database changing
-the run's code pointer after the launch: the run worker reads its origin from the
-database again when it starts (execute_run_command in dagster/_cli/api.py).
+A resumed run is the exception while its code server is down: resuming has no
+retry, and Dagster fails the run if it raises, so the stored context is used and
+only its service account is checked.
+
+What this can't stop is a process that writes to the Dagster database and runs
+code as a code location's own service account. The run worker reads its origin
+from the database again when it starts (execute_run_command in
+dagster/_cli/api.py), so the code pointer can change after the launch, and
+k8s_job_executor builds step pods from the container context stored there.
 """
 
 import re
@@ -33,6 +39,10 @@ from collections.abc import Mapping
 from typing import Any
 
 from dagster import Field, Map
+from dagster._core.errors import (
+    DagsterCodeLocationLoadError,
+    DagsterUserCodeUnreachableError,
+)
 from dagster._core.launcher import LaunchRunContext, ResumeRunContext
 from dagster._core.origin import RepositoryPythonOrigin
 from dagster._core.storage.dagster_run import DagsterRun
@@ -241,7 +251,11 @@ class TagRestrictedK8sRunLauncher(K8sRunLauncher):
         }
 
     def _checked_run(
-        self, run: DagsterRun, workspace: BaseWorkspaceRequestContext | None
+        self,
+        run: DagsterRun,
+        workspace: BaseWorkspaceRequestContext | None,
+        *,
+        resuming: bool = False,
     ) -> DagsterRun:
         """Check a run and return it as it should be launched."""
         violations = [
@@ -256,15 +270,17 @@ class TagRestrictedK8sRunLauncher(K8sRunLauncher):
             raise DisallowedRunTagK8sConfigError(msg)
         if self._code_location_service_accounts is None:
             return run
-        return self._run_with_reported_origin(
-            run, workspace, self._code_location_service_accounts
+        return self._run_with_checked_origin(
+            run, workspace, self._code_location_service_accounts, resuming=resuming
         )
 
-    def _run_with_reported_origin(
+    def _run_with_checked_origin(
         self,
         run: DagsterRun,
         workspace: BaseWorkspaceRequestContext | None,
         service_accounts: Mapping[str, str],
+        *,
+        resuming: bool,
     ) -> DagsterRun:
         if (
             run.remote_job_origin is None
@@ -278,8 +294,30 @@ class TagRestrictedK8sRunLauncher(K8sRunLauncher):
             msg = f"No service account is configured for code location {location_name}"
             raise DisallowedRunOriginError(msg)
 
-        # Raises DagsterCodeLocationLoadError while the code server is down, which
-        # the queue daemon retries (max_user_code_failure_retries).
+        try:
+            run = self._run_with_reported_context(run, workspace, location_name)
+        except (DagsterCodeLocationLoadError, DagsterUserCodeUnreachableError):
+            # The queue daemon retries a launch (max_user_code_failure_retries).
+            if not resuming:
+                raise
+        expected = service_accounts[location_name]
+        if (accounts := self._service_accounts(run)) != {expected}:
+            msg = (
+                f"Code location {location_name}'s runs use {expected}, but this one "
+                f"would use {', '.join(sorted(accounts)) or 'none'}"
+            )
+            raise DisallowedRunOriginError(msg)
+        return run
+
+    def _run_with_reported_context(
+        self,
+        run: DagsterRun,
+        workspace: BaseWorkspaceRequestContext,
+        location_name: str,
+    ) -> DagsterRun:
+        """Swap the stored container context for the code location's current one."""
+        assert run.remote_job_origin is not None  # noqa: S101
+        assert run.job_code_origin is not None  # noqa: S101
         location = workspace.get_code_location(location_name)
         repository_name = run.remote_job_origin.repository_origin.repository_name
         reported = location.get_repository_python_origin(repository_name)
@@ -295,7 +333,7 @@ class TagRestrictedK8sRunLauncher(K8sRunLauncher):
             )
             raise DisallowedRunOriginError(msg)
 
-        run = copy(
+        return copy(
             run,
             job_code_origin=run.job_code_origin._replace(
                 repository_origin=stored._replace(
@@ -303,14 +341,6 @@ class TagRestrictedK8sRunLauncher(K8sRunLauncher):
                 )
             ),
         )
-        expected = service_accounts[location_name]
-        if (accounts := self._service_accounts(run)) != {expected}:
-            msg = (
-                f"Code location {location_name}'s runs use {expected}, but it reports "
-                f"{', '.join(sorted(accounts))}"
-            )
-            raise DisallowedRunOriginError(msg)
-        return run
 
     def _service_accounts(self, run: DagsterRun) -> set[str]:
         """Every service account named in the pod config the run would launch with."""
@@ -327,5 +357,5 @@ class TagRestrictedK8sRunLauncher(K8sRunLauncher):
         super().launch_run(context._replace(dagster_run=run))
 
     def resume_run(self, context: ResumeRunContext) -> None:
-        run = self._checked_run(context.dagster_run, context.workspace)
+        run = self._checked_run(context.dagster_run, context.workspace, resuming=True)
         super().resume_run(context._replace(dagster_run=run))
