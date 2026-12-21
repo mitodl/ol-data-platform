@@ -11,7 +11,7 @@ worker that launched it.
 Step pods inherit the run launcher's and the code location's container config
 (service account, secrets, resources, priority class), deep-merged with the
 step config below. The user-deployments chart's default Role (rbacEnabled) is
-what lets the run worker's dagster-user-code service account create those Jobs.
+what lets the run worker's dagster-lakehouse service account create those Jobs.
 `enable_owner_references` stays at its default of False: an owner reference to the
 run pod would let Kubernetes garbage-collect the step Jobs when the run pod is
 deleted, which is the failure this exists to survive.
