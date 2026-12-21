@@ -498,30 +498,53 @@ def test_unreachable_code_location_raises_the_error_the_queue_retries():
         start("launch_run", run_from("ml", repository_origin("ml")), workspace)
 
 
-@pytest.mark.parametrize(
-    "error",
-    [
-        DagsterCodeLocationLoadError("down", load_error_infos=[]),
-        DagsterUserCodeUnreachableError("down"),
-    ],
-)
-def test_run_resumes_with_its_stored_context_while_its_code_location_is_down(error):
-    workspace = mock.Mock()
-    workspace.get_code_location.side_effect = error
-    run = run_from("ml", repository_origin("ml"))
-    assert start("resume_run", run, workspace) == run
+DOWN_ERRORS = [
+    DagsterCodeLocationLoadError("down", load_error_infos=[]),
+    DagsterUserCodeUnreachableError("down"),
+]
 
 
-def test_resume_checks_the_service_account_while_the_code_location_is_down():
-    workspace = mock.Mock()
-    workspace.get_code_location.side_effect = DagsterCodeLocationLoadError(
-        "down", load_error_infos=[]
-    )
+def resume_while_down(run: DagsterRun, error: Exception, *, seen: bool) -> DagsterRun:
+    """Resume a run whose code location is down, after it was up if ``seen``."""
+    instance_launcher = launcher(code_location_service_accounts=SERVICE_ACCOUNTS)
+    workspace = workspace_reporting(repository_origin("ml"))
+    with (
+        mock.patch.object(K8sRunLauncher, "launch_run"),
+        mock.patch.object(K8sRunLauncher, "resume_run") as resume,
+    ):
+        if seen:
+            instance_launcher.launch_run(
+                LaunchRunContext(
+                    dagster_run=run_from("ml", repository_origin("ml")),
+                    workspace=workspace,
+                )
+            )
+        workspace.get_code_location.side_effect = error
+        instance_launcher.resume_run(
+            ResumeRunContext(dagster_run=run, workspace=workspace)
+        )
+    return resume.call_args.args[0].dagster_run
+
+
+@pytest.mark.parametrize("error", DOWN_ERRORS)
+def test_resume_uses_the_last_reported_context_while_the_location_is_down(error):
     stored = repository_origin(
-        "edxorg", container_context=container_context("dagster-ml")
+        "ml", container_context=container_context("dagster-ml", env_secrets=["other"])
     )
-    with pytest.raises(DisallowedRunOriginError, match="would use dagster-ml"):
-        start("resume_run", run_from("edxorg", stored), workspace)
+    resumed = resume_while_down(run_from("ml", stored), error, seen=True)
+    assert resumed == run_from("ml", repository_origin("ml"))
+
+
+def test_resume_refuses_a_forged_origin_while_the_location_is_down():
+    forged = repository_origin("ml", container_image="attacker/image:1")
+    with pytest.raises(DisallowedRunOriginError, match="container_image"):
+        resume_while_down(run_from("ml", forged), DOWN_ERRORS[0], seen=True)
+
+
+@pytest.mark.parametrize("error", DOWN_ERRORS)
+def test_resume_raises_when_the_location_was_never_seen(error):
+    with pytest.raises(type(error)):
+        resume_while_down(run_from("ml", repository_origin("ml")), error, seen=False)
 
 
 def test_origin_is_not_checked_without_the_service_account_config():
