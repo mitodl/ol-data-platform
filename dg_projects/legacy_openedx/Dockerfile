@@ -83,22 +83,6 @@ FROM python:3.14-slim-bookworm@sha256:e60ad028afdcdd14772a3d46decf0eaf616720f910
 # It is important to use the image that matches the builder, as the path to the
 # Python executable must be the same.
 
-# Install system dependencies including MongoDB tools for forum data export
-RUN apt-get update && \
-    apt-get install -y wget gnupg2 && \
-    apt-get clean && \
-    apt-get autoremove -y && \
-    rm -rf /var/lib/apt/lists/*
-
-# Install MongoDB tools (required for edx_course_pipeline forum export)
-RUN wget -qO - https://www.mongodb.org/static/pgp/server-7.0.asc | gpg --dearmor -o /usr/share/keyrings/mongodb-server-7.0.gpg && \
-    echo "deb [signed-by=/usr/share/keyrings/mongodb-server-7.0.gpg] http://repo.mongodb.org/apt/debian bookworm/mongodb-org/7.0 main" > /etc/apt/sources.list.d/mongodb-org-7.0.list && \
-    apt update && \
-    apt install -y mongodb-org-tools && \
-    apt clean && \
-    apt autoremove && \
-    rm -rf /var/lib/apt/lists/*
-
 # Copy the application from the builder
 COPY --from=builder /app/dg_projects/legacy_openedx /app
 

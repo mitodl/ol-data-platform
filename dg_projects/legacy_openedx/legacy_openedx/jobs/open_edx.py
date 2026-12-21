@@ -9,7 +9,6 @@ from legacy_openedx.ops.open_edx import (
     course_enrollments,
     course_roles,
     enrolled_users,
-    export_edx_forum_database,
     export_single_edx_course,
     fan_out_edx_course_exports,
     list_courses,
@@ -47,7 +46,6 @@ def edx_course_pipeline():
             course_roles(edx_course_ids=course_list),
             user_roles(edx_course_ids=course_list),
             course_enrollments(edx_course_ids=course_list),
-            export_edx_forum_database(),
         ]
     )
     dynamic_courses = fan_out_edx_course_exports(course_list)
