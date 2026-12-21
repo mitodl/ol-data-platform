@@ -39,6 +39,10 @@ from ol_orchestrate.lib.k8s_run_launcher import (
     disallowed_executor_config,
     disallowed_tag_k8s_config,
 )
+from ol_orchestrate.sensors.failure_notification import (
+    FAILURE_REASON_TAG,
+    START_TIMEOUT_REASON,
+)
 
 SENTRY_TRIPWIRE_TAG = "security_tripwire"
 POD_OVERRIDE = "run_pod_override"
@@ -60,8 +64,6 @@ PROVENANCE_TAGS = frozenset(
     }
 )
 
-FAILURE_REASON_TAG = "dagster/failure_reason"
-START_TIMEOUT_REASON = "START_TIMEOUT"
 START_TIMEOUT_WINDOW = timedelta(minutes=15)
 START_TIMEOUT_BURST_SIZE = 5
 # Run storage key for when the last burst was reported, so one burst is one event.
@@ -70,10 +72,14 @@ START_TIMEOUT_REPORTED_KEY = "ol/tripwire/start_timeout_burst_reported_at"
 RUNS_PER_TICK = 500
 
 K8S_CONFIG_TAG = "dagster-k8s/config"
-# Tags and the fields named in a finding come from the caller, so their length
-# in a Sentry event is capped.
+# Tag keys and the fields named in a finding come from the caller, so their
+# length in a Sentry event is capped.
 MAX_DETAIL_LENGTH = 500
-MAX_TAG_VALUE_LENGTH = 1000
+MAX_TAG_KEY_LENGTH = 200
+# sentry_sdk's transport queue holds 100 events and drops what doesn't fit, so a
+# tick flushes before it has queued that many.
+SENTRY_FLUSH_EVERY = 50
+SENTRY_FLUSH_TIMEOUT_SECONDS = 10.0
 
 
 @dataclass(frozen=True)
@@ -95,13 +101,14 @@ def run_findings(tags: Mapping[str, str], run_config: Mapping) -> list[Finding]:
     """
     findings = []
     try:
-        pod_fields = disallowed_tag_k8s_config(tags)
+        pod_fields = disallowed_tag_k8s_config(tags) + disallowed_executor_config(
+            run_config
+        )
     except Exception as error:  # noqa: BLE001
-        # The tag is the caller's JSON. One that doesn't parse or validate must
-        # be reported, not raised: a raise would stop the tick before the cursor
+        # Both come from the caller. One that doesn't parse or validate must be
+        # reported, not raised: a raise would stop the tick before the cursor
         # moves, on the same run every tick, and nothing after it would report.
-        pod_fields = [f"unparseable {K8S_CONFIG_TAG} ({type(error).__name__})"]
-    pod_fields += disallowed_executor_config(run_config)
+        pod_fields = [f"unparseable pod config ({type(error).__name__})"]
     if pod_fields:
         findings.append(
             Finding(POD_OVERRIDE, "fatal", ", ".join(pod_fields)[:MAX_DETAIL_LENGTH])
@@ -113,8 +120,28 @@ def run_findings(tags: Mapping[str, str], run_config: Mapping) -> list[Finding]:
     return findings
 
 
+def no_provenance_summary(runs: Sequence[DagsterRun]) -> Finding:
+    """Report a tick's root runs with no provenance as one finding.
+
+    One event a tick rather than one a run, so a busy launchpad can't fill the
+    Sentry transport queue ahead of a fatal finding.
+
+    :param runs: The runs with no provenance tag.
+    :returns: The finding.
+    :rtype: Finding
+    """
+    listed = ", ".join(f"{run.job_name} ({run.run_id})" for run in runs)
+    return Finding(
+        NO_PROVENANCE,
+        "warning",
+        f"{len(runs)} root runs with no schedule, sensor or user tag: {listed}"[
+            :MAX_DETAIL_LENGTH
+        ],
+    )
+
+
 def report(finding: Finding, run: DagsterRun | None = None) -> None:
-    """Send one finding to Sentry, with the run's tags when there is a run.
+    """Send one finding to Sentry, with the run's tag keys when there is a run.
 
     :param finding: What to report.
     :param run: The run it is about, if any.
@@ -125,20 +152,18 @@ def report(finding: Finding, run: DagsterRun | None = None) -> None:
         if run is not None:
             scope.set_tag("dagster_run_id", run.run_id)
             scope.set_tag("dagster_job", run.job_name)
+            # Keys only: a refused dagster-k8s/config value can carry env values
+            # such as credentials. The run id finds the whole run in Dagster.
             scope.set_context(
                 "dagster_run",
-                {
-                    "tags": {
-                        key[:MAX_TAG_VALUE_LENGTH]: value[:MAX_TAG_VALUE_LENGTH]
-                        for key, value in run.tags.items()
-                    }
-                },
+                {"tag_keys": sorted(key[:MAX_TAG_KEY_LENGTH] for key in run.tags)},
             )
-        scope.fingerprint = [SENTRY_TRIPWIRE_TAG, finding.kind, DAGSTER_ENV]
+        fingerprint = [SENTRY_TRIPWIRE_TAG, finding.kind, DAGSTER_ENV]
         if finding.kind == POD_OVERRIDE and run is not None:
             # One issue per attempt, so each one is a new issue and pages, where
             # a shared issue already open or resolved might not.
-            scope.fingerprint.append(run.run_id)
+            fingerprint.append(run.run_id)
+        scope.fingerprint = fingerprint
         about = f" {run.job_name} ({run.run_id})" if run is not None else ""
         sentry_sdk.capture_message(
             f"Dagster {DAGSTER_ENV} {finding.kind}:{about} {finding.detail}",
@@ -200,12 +225,21 @@ def run_launch_tripwire(context: SensorEvaluationContext) -> SkipReason:
         latest = instance.get_run_records(limit=1)
         context.update_cursor(latest[0].dagster_run.run_id if latest else "")
         context.log.warning("Cursor run %s is gone; restarted", context.cursor)
+    unprovenanced = []
     reported = 0
     for record in records:
         run = record.dagster_run
         for finding in run_findings(run.tags, run.run_config):
+            if finding.kind == NO_PROVENANCE:
+                unprovenanced.append(run)
+                continue
             report(finding, run)
             reported += 1
+            if reported % SENTRY_FLUSH_EVERY == 0:
+                sentry_sdk.flush(timeout=SENTRY_FLUSH_TIMEOUT_SECONDS)
+    if unprovenanced:
+        report(no_provenance_summary(unprovenanced))
+        reported += 1
     if records:
         context.update_cursor(records[-1].dagster_run.run_id)
 
@@ -233,7 +267,7 @@ def run_launch_tripwire(context: SensorEvaluationContext) -> SkipReason:
         )
         reported += 1
 
-    sentry_sdk.flush(timeout=5.0)
+    sentry_sdk.flush(timeout=SENTRY_FLUSH_TIMEOUT_SECONDS)
     return SkipReason(f"Checked {len(records)} new runs, reported {reported}")
 
 

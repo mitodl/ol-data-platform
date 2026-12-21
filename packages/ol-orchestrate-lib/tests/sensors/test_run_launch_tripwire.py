@@ -4,15 +4,19 @@ import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
+import sentry_sdk
 from dagster import DagsterRunStatus, build_sensor_context
 from dagster._core.test_utils import create_run_for_test, instance_for_test
 from ol_orchestrate.sensors import run_launch_tripwire
 from ol_orchestrate.sensors.run_launch_tripwire import (
     NO_PROVENANCE,
     POD_OVERRIDE,
+    SENTRY_FLUSH_EVERY,
     START_TIMEOUT_BURST,
     START_TIMEOUT_BURST_SIZE,
     START_TIMEOUT_WINDOW,
+    Finding,
+    report,
     run_findings,
     start_timeout_burst,
 )
@@ -28,6 +32,19 @@ def k8s_tag(config: dict) -> dict[str, str]:
 
 def kinds(tags: dict[str, str], run_config: dict | None = None) -> set[str]:
     return {finding.kind for finding in run_findings(tags, run_config or {})}
+
+
+def record_reports(monkeypatch) -> list[tuple[str, str]]:
+    """Capture reports as (kind, the run's job name or the finding's detail)."""
+    reported = []
+    monkeypatch.setattr(
+        run_launch_tripwire,
+        "report",
+        lambda finding, run=None: reported.append(
+            (finding.kind, run.job_name if run is not None else finding.detail)
+        ),
+    )
+    return reported
 
 
 def test_a_scheduled_run_with_allowed_overrides_is_not_reported():
@@ -104,12 +121,7 @@ def test_start_timeouts_below_the_threshold_or_outside_the_window_are_not():
 
 
 def test_the_sensor_reports_only_runs_created_after_its_first_tick(monkeypatch):
-    reported = []
-    monkeypatch.setattr(
-        run_launch_tripwire,
-        "report",
-        lambda finding, run=None: reported.append((finding.kind, run)),
-    )
+    reported = record_reports(monkeypatch)
     with instance_for_test() as instance:
         create_run_for_test(instance, job_name="before", tags={})
         context = build_sensor_context(instance=instance)
@@ -124,10 +136,10 @@ def test_the_sensor_reports_only_runs_created_after_its_first_tick(monkeypatch):
         )
         context = build_sensor_context(instance=instance, cursor=context.cursor)
         run_launch_tripwire.run_launch_tripwire(context)
-        assert sorted((kind, run.job_name) for kind, run in reported) == [
-            (POD_OVERRIDE, "override"),
-            (NO_PROVENANCE, "override"),
-        ]
+        assert [kind for kind, _ in reported] == [POD_OVERRIDE, NO_PROVENANCE]
+        assert reported[0][1] == "override"
+        assert reported[1][1].startswith("1 root runs")
+        assert "override (" in reported[1][1]
 
         reported.clear()
         context = build_sensor_context(instance=instance, cursor=context.cursor)
@@ -146,12 +158,7 @@ def test_an_unparseable_k8s_config_tag_is_fatal_not_raised(value):
 
 
 def test_the_sensor_restarts_when_its_cursor_run_is_deleted(monkeypatch):
-    reported = []
-    monkeypatch.setattr(
-        run_launch_tripwire,
-        "report",
-        lambda finding, run=None: reported.append((finding.kind, run)),
-    )
+    reported = record_reports(monkeypatch)
     with instance_for_test() as instance:
         cursor_run = create_run_for_test(instance, job_name="cursor", tags=SCHEDULED)
         context = build_sensor_context(instance=instance)
@@ -166,6 +173,62 @@ def test_the_sensor_restarts_when_its_cursor_run_is_deleted(monkeypatch):
         create_run_for_test(instance, job_name="override", tags={})
         context = build_sensor_context(instance=instance, cursor=context.cursor)
         run_launch_tripwire.run_launch_tripwire(context)
-        assert [(kind, run.job_name) for kind, run in reported] == [
-            (NO_PROVENANCE, "override")
-        ]
+        assert [kind for kind, _ in reported] == [NO_PROVENANCE]
+        assert "override (" in reported[0][1]
+
+
+def test_a_tick_flushes_before_sentry_can_drop_events(monkeypatch):
+    """sentry_sdk queues at most 100 events and drops the rest."""
+    reported = record_reports(monkeypatch)
+    flushes = []
+
+    def flush(timeout: float) -> None:
+        flushes.append(timeout)
+
+    monkeypatch.setattr(run_launch_tripwire.sentry_sdk, "flush", flush)
+    with instance_for_test() as instance:
+        context = build_sensor_context(instance=instance)
+        run_launch_tripwire.run_launch_tripwire(context)
+        for _ in range(SENTRY_FLUSH_EVERY + 1):
+            create_run_for_test(
+                instance, tags=k8s_tag({"container_config": {"command": ["sh"]}})
+            )
+        context = build_sensor_context(instance=instance, cursor=context.cursor)
+        run_launch_tripwire.run_launch_tripwire(context)
+    kinds_reported = [kind for kind, _ in reported]
+    assert kinds_reported.count(POD_OVERRIDE) == SENTRY_FLUSH_EVERY + 1
+    # Every one of those runs also lacks provenance, reported as one event.
+    assert kinds_reported.count(NO_PROVENANCE) == 1
+    # One flush mid-tick at SENTRY_FLUSH_EVERY, one at the end.
+    assert len(flushes) == 2
+
+
+class CapturingTransport(sentry_sdk.transport.Transport):
+    def __init__(self):
+        super().__init__()
+        self.events = []
+
+    def capture_envelope(self, envelope):
+        self.events.extend(
+            item.payload.json for item in envelope.items if item.type == "event"
+        )
+
+
+def test_a_report_sends_tag_keys_but_not_their_values():
+    """A refused dagster-k8s/config value can carry credentials."""
+    transport = CapturingTransport()
+    sentry_sdk.init(dsn="https://key@sentry.invalid/1", transport=transport)
+    try:
+        with instance_for_test() as instance:
+            run = create_run_for_test(
+                instance,
+                tags=k8s_tag({"container_config": {"env": [{"value": "hunter2"}]}}),
+            )
+            report(Finding(POD_OVERRIDE, "fatal", "env"), run)
+            sentry_sdk.flush()
+    finally:
+        sentry_sdk.get_global_scope().set_client(None)
+    [event] = transport.events
+    assert event["contexts"]["dagster_run"] == {"tag_keys": [K8S_CONFIG_TAG]}
+    assert "hunter2" not in json.dumps(event)
+    assert event["fingerprint"][-1] == run.run_id
