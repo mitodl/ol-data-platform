@@ -424,7 +424,7 @@ indistinguishable from a workspace whose connections were all deleted.
 
 `bin/airbyte-inventory.py dump --environment <env>` writes `airbyte-snapshot-<env>.json`;
 `render` merges however many exist into one inventory. **One environment per run**: each
-deployment's basic-auth credential comes from its own Vault service, so no single invocation
+deployment's client credential comes from its own Vault service, so no single invocation
 can authenticate to both. Run `all --environment <env>` once per environment; the render step
 reads whatever snapshots are on disk, so the merged inventory accumulates across runs rather
 than requiring one pass with universal credentials.
@@ -652,10 +652,11 @@ conservative redaction is the better default; narrow the marker if something eve
 
 The official `airbytehq/airbyte` Terraform provider (v1.3.0, released 2026-08-11) supports OSS
 self-managed instances and accepts **HTTP Basic** (`username` / `password`) alongside OAuth and
-bearer auth. That matches the existing APISIX basic-auth API route Dagster already uses —
-`server_url = https://api-airbyte.odl.mit.edu/api/public/v1`, credentials from the same Vault
-KV v1 secret Dagster reads (`definitions.py:139-154`, path `dagster-http-auth-password`, mount
-`secret-data`). No new ingress, no OIDC dance for machine access.
+bearer auth. Since December 2026 the API host has no gateway basic-auth and Airbyte checks
+tokens itself, so the provider uses OAuth with the instance admin client credential Dagster
+already uses — `server_url = https://api-airbyte.odl.mit.edu/api/public/v1`, credentials from
+the Vault KV v2 secret `dagster-api-client`, mount `secret-airbyte` (read in
+`lakehouse/definitions.py`). No new ingress, no OIDC dance for machine access.
 
 Consumed via Pulumi with `pulumi package add terraform-provider airbytehq/airbyte`, generating
 a local SDK under `sdks/airbyte/` and a workspace member entry — the pattern already
@@ -895,12 +896,13 @@ declares is protected from the first commit, instead of from whenever CI caught 
 
 Reading the live workspace does not need the `inventory` sub-app to exist first, and the
 findings are what tell us whether the schema above survives contact with production. The
-script is read-only — every call is a GET — and takes the basic-auth credentials Dagster
-already uses:
+script is read-only — every call is a GET, apart from the token exchange — and takes the
+client credential Dagster already uses:
 
 ```shell
-export AIRBYTE_PASSWORD="$(vault kv get -mount=secret-data \
-    -field=dagster_unhashed_password dagster-http-auth-password)"
+export AIRBYTE_CLIENT_ID="$(vault kv get -mount=secret-airbyte -field=client_id dagster-api-client)"
+export AIRBYTE_CLIENT_SECRET="$(vault kv get -mount=secret-airbyte \
+    -field=client_secret dagster-api-client)"
 
 uv run python bin/airbyte-inventory.py all --environment production
 #   → airbyte-snapshot-production.json   redacted JSON snapshot
@@ -908,9 +910,9 @@ uv run python bin/airbyte-inventory.py all --environment production
 #   → ingestion/inventory/units/*.yml    draft units, TODO-marked
 ```
 
-One environment per run — each Airbyte deployment's basic-auth credential comes from its own
+One environment per run — each Airbyte deployment's client credential comes from its own
 Vault service, so no single invocation reaches both (§3.8). Repeat with `--environment qa` and
-that environment's password; `render` merges whatever snapshots are on disk, so the inventory
+that environment's credential; `render` merges whatever snapshots are on disk, so the inventory
 accumulates across runs rather than needing one pass with universal credentials.
 
 `report` and `render` re-run offline against a saved snapshot, so iterating on the derivation

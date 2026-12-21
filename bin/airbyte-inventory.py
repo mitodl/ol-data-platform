@@ -3,15 +3,16 @@
 """Snapshot the live Airbyte workspace and derive the ingestion-inventory findings.
 
 Implements step 2 of ``docs/specs/INGESTION_INVENTORY_SPEC.md``: read the Airbyte
-public API over the basic-auth route, write a redacted JSON snapshot, and turn it
-into (a) the findings the spec and its open tasks need and (b) a draft inventory
-under ``ingestion/inventory/units/``.
+public API with the instance admin client credential, write a redacted JSON
+snapshot, and turn it into (a) the findings the spec and its open tasks need and
+(b) a draft inventory under ``ingestion/inventory/units/``.
 
-Nothing here writes to Airbyte. Every call is a GET.
+Nothing here writes to Airbyte. Every call is a GET, apart from the POST that
+exchanges the client credential for a token.
 
 Usage::
 
-    export AIRBYTE_PASSWORD='...'          # or pass --password
+    export AIRBYTE_CLIENT_ID='...' AIRBYTE_CLIENT_SECRET='...'
     uv run python bin/airbyte-inventory.py all --environment qa
 
     # or one step at a time
@@ -25,11 +26,11 @@ snapshot is per-environment: ``--environment`` picks the host from
 ``render`` merges however many exist into one inventory, tagging each connection
 with the environment it came from.
 
-**One environment per run.** Each deployment's basic-auth credential comes from
-its own Vault service, so a single ``--username``/``--password`` cannot reach
-two of them. Run the whole thing once per environment with that environment's
-credential; ``render`` picks up whatever snapshots are on disk, so the merged
-inventory accumulates across runs.
+**One environment per run.** Each deployment's client credential comes from
+its own Vault service, so a single ``--client-id``/``--client-secret`` cannot
+reach two of them. Run the whole thing once per environment with that
+environment's credential; ``render`` picks up whatever snapshots are on disk, so
+the merged inventory accumulates across runs.
 
 That merge is what makes the QA side legible. Outside production most
 connections are ``inactive`` — configured once, then disabled as they fell out
@@ -40,10 +41,9 @@ be decided on (RFC 12711 §3), and it is the scope of what a replacement dlt
 pipeline has to cover, since a disabled connection still records the streams
 someone once wanted in QA.
 
-The password is the same Vault KV v1 secret Dagster uses::
+The credential is the same Vault KV v2 secret Dagster uses::
 
-    vault kv get -mount=secret-data -field=dagster_unhashed_password \\
-        dagster-http-auth-password
+    vault kv get -mount=secret-airbyte dagster-api-client
 
 Findings produced (see the spec section in parentheses):
 
@@ -176,13 +176,56 @@ def _progress(message: str) -> None:
     print(message, file=sys.stderr, flush=True)
 
 
-def _resolve_password(password: str | None) -> str:
-    if password:
-        return password
+class AirbyteApplicationAuth(httpx.Auth):
+    """Bearer auth from an Airbyte application's client credential.
+
+    Airbyte's tokens last 15 minutes, which a dump with --stream-properties can
+    outlast, so a 401 fetches a new token and retries the request once.
+
+    The token exchange is its own POST rather than a request yielded from the
+    flow. A yielded request gets neither the client's timeout nor a redirect
+    policy of its own, and the client follows redirects, which would resend the
+    client secret to wherever a 307 or 308 pointed.
+    """
+
+    def __init__(
+        self, token_url: str, client_id: str, client_secret: str, timeout: float
+    ) -> None:
+        self._token_url = token_url
+        self._credential = {"client_id": client_id, "client_secret": client_secret}
+        self._timeout = timeout
+        self._token: str | None = None
+
+    def _refresh_token(self) -> None:
+        response = httpx.post(
+            self._token_url,
+            json=self._credential,
+            timeout=self._timeout,
+            follow_redirects=False,
+        )
+        response.raise_for_status()
+        self._token = response.json()["access_token"]
+
+    def auth_flow(self, request: httpx.Request):
+        if self._token is None:
+            self._refresh_token()
+        request.headers["Authorization"] = f"Bearer {self._token}"
+        response = yield request
+        if response.status_code == httpx.codes.UNAUTHORIZED:
+            self._refresh_token()
+            request.headers["Authorization"] = f"Bearer {self._token}"
+            yield request
+
+
+def _resolve_client_credential(
+    client_id: str | None, client_secret: str | None
+) -> tuple[str, str]:
+    if client_id and client_secret:
+        return client_id, client_secret
     msg = (
-        "No password given. Pass --password or set AIRBYTE_PASSWORD.\n"
-        "  vault kv get -mount=secret-data -field=dagster_unhashed_password "
-        "dagster-http-auth-password"
+        "No client credential given. Pass --client-id and --client-secret or set "
+        "AIRBYTE_CLIENT_ID and AIRBYTE_CLIENT_SECRET.\n"
+        "  vault kv get -mount=secret-airbyte dagster-api-client"
     )
     raise SystemExit(msg)
 
@@ -217,7 +260,7 @@ def _paginated_get(
         started = time.monotonic()
         response = client.get(path, params=page_params)
         if response.status_code == httpx.codes.UNAUTHORIZED:
-            msg = f"401 from {response.url} — check --username/--password."
+            msg = f"401 from {response.url} — check --client-id/--client-secret."
             raise SystemExit(msg)
         response.raise_for_status()
         page = response.json().get("data", [])
@@ -254,9 +297,11 @@ def _redact(value: Any, *, enabled: bool) -> Any:
 @app.command
 def dump(  # noqa: PLR0913
     *,
-    username: Annotated[str, Parameter(env_var="AIRBYTE_USERNAME")] = "dagster",
-    password: Annotated[
-        str | None, Parameter(env_var="AIRBYTE_PASSWORD", show_default=False)
+    client_id: Annotated[
+        str | None, Parameter(env_var="AIRBYTE_CLIENT_ID", show_default=False)
+    ] = None,
+    client_secret: Annotated[
+        str | None, Parameter(env_var="AIRBYTE_CLIENT_SECRET", show_default=False)
     ] = None,
     environment: Annotated[
         str,
@@ -307,14 +352,16 @@ def dump(  # noqa: PLR0913
     ] = False,
 ) -> Path:
     """Fetch workspaces, sources, destinations and connections into a JSON snapshot."""
-    secret = _resolve_password(password)
+    credential = _resolve_client_credential(client_id, client_secret)
     resolved_url = _resolve_server_url(environment, server_url)
     output = output or snapshot_path_for(environment)
     base_url = resolved_url.rstrip("/") + PUBLIC_API_PATH
 
     with httpx.Client(
         base_url=base_url,
-        auth=httpx.BasicAuth(username, secret),
+        auth=AirbyteApplicationAuth(
+            f"{base_url}/applications/token", *credential, timeout=timeout
+        ),
         timeout=timeout,
         headers={"Accept": "application/json"},
         follow_redirects=True,
@@ -323,7 +370,7 @@ def dump(  # noqa: PLR0913
         if workspace_id:
             common["workspaceIds"] = [workspace_id]
 
-        _progress(f"Fetching {environment} from {base_url} as {username} …")
+        _progress(f"Fetching {environment} from {base_url} …")
         workspaces = _paginated_get(client, "/workspaces", dict(common), "workspaceId")
         _progress(f"  workspaces:   {len(workspaces)}")
         sources = _paginated_get(client, "/sources", dict(common), "sourceId")
@@ -1303,9 +1350,11 @@ def render(  # noqa: C901, PLR0912, PLR0915
 @app.command(name="all")
 def run_all(  # noqa: PLR0913
     *,
-    username: Annotated[str, Parameter(env_var="AIRBYTE_USERNAME")] = "dagster",
-    password: Annotated[
-        str | None, Parameter(env_var="AIRBYTE_PASSWORD", show_default=False)
+    client_id: Annotated[
+        str | None, Parameter(env_var="AIRBYTE_CLIENT_ID", show_default=False)
+    ] = None,
+    client_secret: Annotated[
+        str | None, Parameter(env_var="AIRBYTE_CLIENT_SECRET", show_default=False)
     ] = None,
     environment: Annotated[
         str,
@@ -1332,14 +1381,14 @@ def run_all(  # noqa: PLR0913
 
     One environment per run, because each Airbyte deployment has its own
     credentials from its own Vault service -- a single set of
-    --username/--password cannot reach two of them. Run it once per
+    --client-id/--client-secret cannot reach two of them. Run it once per
     environment; the render step picks up whatever snapshots are present, so
     the merged inventory builds up across runs rather than needing one pass
     that could authenticate everywhere.
     """
     dump(
-        username=username,
-        password=password,
+        client_id=client_id,
+        client_secret=client_secret,
         environment=environment,
         server_url=server_url,
     )

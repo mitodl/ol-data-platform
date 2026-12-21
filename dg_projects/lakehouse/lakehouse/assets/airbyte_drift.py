@@ -8,7 +8,7 @@ timer", and the acceptance criterion is that a connection edited in the UI is
 reported within a day.
 
 It runs here rather than in Concourse because Dagster already holds the
-Airbyte basic-auth credential it needs, and because a failing run already
+Airbyte client credential it needs, and because a failing run already
 routes to Sentry through the existing run-failure sensor — so an ERROR
 finding needs no reporting plumbing of its own.
 
