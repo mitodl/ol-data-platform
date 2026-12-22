@@ -134,25 +134,108 @@ with certificates as (
 )
 
 , all_records as (
-    select *
+    select 
+        record_hash
+        , program_title
+        , user_full_name
+        , user_email
+        , user_edxorg_id
+        , user_edxorg_username
+        , user_mitxonline_username
+        , micromasters_program_id
+        , mitxonline_program_id
+        , user_first_name
+        , user_last_name
+        , user_gender
+        , user_year_of_birth
+        , user_country
+        , user_address_state_or_territory
+        , user_address_city
+        , user_address_postal_code
+        , user_street_address
+        , program_completion_timestamp
+        , is_revoked
+        , last_modified
     from mm_program_certificates
 
     union
 
-    select *
+    select 
+        record_hash
+        , program_title
+        , user_full_name
+        , user_email
+        , user_edxorg_id
+        , user_edxorg_username
+        , user_mitxonline_username
+        , micromasters_program_id
+        , mitxonline_program_id
+        , user_first_name
+        , user_last_name
+        , user_gender
+        , user_year_of_birth
+        , user_country
+        , user_address_state_or_territory
+        , user_address_city
+        , user_address_postal_code
+        , user_street_address
+        , program_completion_timestamp
+        , is_revoked
+        , last_modified
     from mitxonline__program_certs
 )
 
 , ranked_records as (
     select
-        *
+        record_hash
+        , program_title
+        , user_full_name
+        , user_email
+        , user_edxorg_id
+        , user_edxorg_username
+        , user_mitxonline_username
+        , micromasters_program_id
+        , mitxonline_program_id
+        , user_first_name
+        , user_last_name
+        , user_gender
+        , user_year_of_birth
+        , user_country
+        , user_address_state_or_territory
+        , user_address_city
+        , user_address_postal_code
+        , user_street_address
+        , program_completion_timestamp
+        , is_revoked
+        , last_modified
         , ROW_NUMBER() OVER (
             PARTITION BY user_email, program_title
-            ORDER BY micromasters_program_id ASC nulls last, last_modified DESC
+            ORDER BY micromasters_program_id nulls last, last_modified DESC
         ) AS rnk
     from all_records
 )
 
-select *
+select
+    record_hash
+    , program_title
+    , user_full_name
+    , user_email
+    , user_edxorg_id
+    , user_edxorg_username
+    , user_mitxonline_username
+    , micromasters_program_id
+    , mitxonline_program_id
+    , user_first_name
+    , user_last_name
+    , user_gender
+    , user_year_of_birth
+    , user_country
+    , user_address_state_or_territory
+    , user_address_city
+    , user_address_postal_code
+    , user_street_address
+    , program_completion_timestamp
+    , is_revoked
+    , last_modified
 from ranked_records
 where rnk = 1
