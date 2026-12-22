@@ -291,7 +291,7 @@ Typical production export:
 - **76+ datasets** (physical + virtual)
 - **100+ charts** (all visualization types)
 - **18+ dashboards** (published only)
-- **3 databases** (Trino + StarRocks - Lakehouse + Superset Metadata DB)
+- **2 databases** (Trino + StarRocks - Lakehouse)
 
 ### Error Handling
 
@@ -400,15 +400,13 @@ the ids differ between QA and production, and revokes the role's other `database
 the key out to leave a role's database access alone.
 
 `allowed_databases` is not the only way into SQL Lab. A `datasource_access` grant on any one dataset
-lists that dataset's database in SQL Lab and lets queries that touch only that dataset's table run.
-The Superset Metadata DB's `tables` dataset is in schema `public`, so a role that lists `public` in
-`allowed_schemas` can query that table whatever `allowed_databases` says.
+lists that dataset's database in SQL Lab and lets queries that touch only that dataset's table run,
+whatever `allowed_databases` says.
 
-`all_database_access` and `all_datasource_access` each open every database in SQL Lab, the Superset
-Metadata DB included. `flask fab import-roles` only adds permissions, so taking one out of a role's
-definition doesn't remove it from the live role. Sync does: it revokes `all_database_access`,
-`all_datasource_access` and `all_query_access` from any governance role whose definition no longer
-lists them.
+`all_database_access` and `all_datasource_access` each open every database in SQL Lab. `flask fab
+import-roles` only adds permissions, so taking one out of a role's definition doesn't remove it from
+the live role. Sync does: it revokes `all_database_access`, `all_datasource_access` and
+`all_query_access` from any governance role whose definition no longer lists them.
 
 `require_rls: true` marks a role that may read a dataset only through an RLS filter for it
 (`ol_instructor`, scoped to its own course runs). Such a role lists only `allowed_datasets`, and sync
