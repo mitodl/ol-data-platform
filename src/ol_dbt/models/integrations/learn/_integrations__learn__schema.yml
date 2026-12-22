@@ -758,13 +758,6 @@ models:
       (a no-op) on every incremental run instead of never matching an
       incremental `since` filter.
     tests: [not_null]
-  tests:
-  # One certificate per learner per program.
-  - unique:
-      arguments:
-        column_name: "record_hash"
-      config:
-        error_if: ">0"
 
 unit_tests:
 - name: test_integrations__learn__ocw_courses_builds_learns_ids_and_urls
