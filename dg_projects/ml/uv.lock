@@ -38,10 +38,16 @@ overrides = [
 ]
 excludes = ["orjson"]
 
+[[manifest.dependency-metadata]]
+name = "ads-optimizer"
+version = "0.1.0.dev0"
+requires-dist = ["holidays>=0.108", "numpy>=2", "pandas>=2.2", "pandera>=0.24", "pyyaml>=6", "scikit-learn>=1.6", "scipy>=1.14"]
+requires-python = ">=3.13"
+
 [[package]]
 name = "ads-optimizer"
 version = "0.1.0.dev0"
-source = { git = "https://github.com/mitodl/ads-optimizer?tag=v0.1#ff3d351f0d783688cfa2540f04527a1087a3f8d8" }
+source = { git = "https://github.com/mitodl/ads-optimizer?rev=ff3d351f0d783688cfa2540f04527a1087a3f8d8#ff3d351f0d783688cfa2540f04527a1087a3f8d8" }
 dependencies = [
     { name = "holidays" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'win32'" },
@@ -2111,7 +2117,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "ads-optimizer", marker = "extra == 'google-ads'", git = "https://github.com/mitodl/ads-optimizer?tag=v0.1" },
+    { name = "ads-optimizer", marker = "extra == 'google-ads'", git = "https://github.com/mitodl/ads-optimizer?rev=ff3d351f0d783688cfa2540f04527a1087a3f8d8" },
     { name = "ahocorasick-rs", specifier = ">=1.0.3" },
     { name = "anthropic" },
     { name = "azure-identity", specifier = ">=1.25.3" },
