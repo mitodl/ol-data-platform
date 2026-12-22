@@ -762,7 +762,7 @@ models:
   # One certificate per learner per program.
   - unique:
       arguments:
-        column_name: "concat([user_email, program_title])"
+        column_name: "record_hash"
       config:
         error_if: ">0"
 
