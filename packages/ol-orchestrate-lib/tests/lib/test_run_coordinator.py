@@ -52,6 +52,12 @@ def userinfo(claims: object) -> str:
         (base64.b64encode(b"\xff\xfe").decode(), (UNREADABLE_USER, None)),
         (userinfo(["a"]), (UNREADABLE_USER, None)),
         (userinfo({}), (UNREADABLE_USER, None)),
+        # The run's tags can't store a NUL or an unpaired surrogate.
+        (userinfo({"email": "a\x00", "sub": "1"}), ("1", "1")),
+        (userinfo({"email": "\ud800", "sub": "1"}), ("1", "1")),
+        (userinfo({"sub": "a\x00"}), (UNREADABLE_USER, None)),
+        (userinfo({"sub": ["1"]}), (UNREADABLE_USER, None)),
+        (base64.b64encode(b"[" * 200_000).decode(), (UNREADABLE_USER, None)),
     ],
 )
 def test_user_from_userinfo(header, launcher):

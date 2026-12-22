@@ -34,6 +34,17 @@ UNREADABLE_USER = "unknown: the request's user was unreadable"
 BACKFILL = "unknown: launched by a backfill"
 
 
+def usable_claim(value: object) -> str | None:
+    """Return a claim as a tag value, or None if a tag can't store it."""
+    if not isinstance(value, str) or "\x00" in value:
+        return None
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    return value[:MAX_USER_LENGTH] or None
+
+
 def user_from_userinfo(header: str | None) -> tuple[str, str | None]:
     """Read the signed-in user from the X-Userinfo header APISIX sets.
 
@@ -46,14 +57,14 @@ def user_from_userinfo(header: str | None) -> tuple[str, str | None]:
         return NO_USER, None
     try:
         claims = json.loads(base64.b64decode(header, validate=True))
-    except (binascii.Error, ValueError):
+    except (binascii.Error, ValueError, RecursionError):
         return UNREADABLE_USER, None
     if not isinstance(claims, dict):
         return UNREADABLE_USER, None
-    subject = str(claims["sub"])[:MAX_USER_LENGTH] if claims.get("sub") else None
+    subject = usable_claim(claims.get("sub"))
     for claim in USER_CLAIMS:
-        if user := claims.get(claim):
-            return str(user)[:MAX_USER_LENGTH], subject
+        if user := usable_claim(claims.get(claim)):
+            return user, subject
     return UNREADABLE_USER, None
 
 
