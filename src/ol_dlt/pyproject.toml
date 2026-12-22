@@ -12,6 +12,10 @@ dependencies = [
     # document with the keys of the other rows in its chunk, set to null
     # (https://github.com/dlt-hub/dlt/pull/4709).
     "dlt[filesystem,parquet,pyiceberg,sql_database]>=1.33,<2",
+    # Trail of Bits' patched orjson fork, maintained until 2027-05-31. The extra
+    # redirects dlt's `import orjson` to it. dlt 1.34 depends on meteorjson itself,
+    # so drop this and the orjson exclusion in [tool.uv] when the floor reaches 1.34.
+    "meteorjson[orjson]>=3.13.0,<4",
     "pyiceberg[glue]>=0.9",
     "requests>=2.32",
     # >=1.2 for the CSV reader's `strict_mode` argument (edxorg_s3 source).
@@ -84,4 +88,7 @@ markers = [
 ]
 
 [tool.uv]
+# GHSA-x24x-6cph-g679 and three more memory-safety advisories; no fixed release as of 2026-12-22.
+# dlt before 1.34 imports orjson; ol-dlt's meteorjson[orjson] answers that import.
+exclude-dependencies = ["orjson"]
 constraint-dependencies = ["certifi>=2026.10.19"]  # eMudhra CA compromise: never resolve a certifi that trusts the compromised CAs

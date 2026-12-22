@@ -28,6 +28,7 @@ override-dependencies = [
 # psycopg2-only pgcode, and set_pg_statement_timeout closing the connection).
 # Tracked upstream in dagster-io/dagster#34232, #34235 and #33959.
 constraint-dependencies = [
+    "orjson>3.13.0",  # GHSA-x24x-6cph-g679 and three more memory-safety advisories; no fixed release as of 2026-12-22
     "sqlalchemy<2.1",
     "certifi>=2026.10.19",  # eMudhra CA compromise: never resolve a certifi that trusts the compromised CAs
     "filelock>=4.3.0",  # GHSA-v4x8-3wr5-3wq8, GHSA-22wc-j8c9-7gxg and the other 2026-12-04 advisories
