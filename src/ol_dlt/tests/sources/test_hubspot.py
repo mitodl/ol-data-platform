@@ -59,6 +59,8 @@ class FakeHubSpot:
         }
         # The category of the error a batch read reports beside its results.
         self.batch_error: str | None = None
+        # Ids deleted since the search listed them.
+        self.deleted: set[str] = set()
         # Properties every record leaves unset, which HubSpot returns as null.
         # Values every record has for a property, e.g. None for one never set.
         self.property_values: dict[str, Any] = {}
@@ -205,10 +207,12 @@ class FakeHubSpot:
         assert len(body["inputs"]) <= 100  # noqa: PLR2004
         assert body["propertiesWithHistory"] == []
         # Newest first, to show the source does not rely on HubSpot's order.
-        ids = sorted((i["id"] for i in body["inputs"]), key=lambda i: -int(i))
+        asked = {i["id"] for i in body["inputs"]}
+        ids = sorted(asked - self.deleted, key=lambda i: -int(i))
+        missing = "OBJECT_NOT_FOUND" if asked & self.deleted else None
         return {
             "status": "COMPLETE",
-            **self._errors(self.batch_error),
+            **self._errors(self.batch_error or missing),
             "results": [
                 {
                     "id": record_id,
@@ -398,9 +402,19 @@ def test_a_batch_read_that_partly_fails_stops_the_load(
 def test_a_record_deleted_before_its_batch_read_is_left_out(
     fake_hubspot: FakeHubSpot,
 ) -> None:
-    fake_hubspot.batch_error = "OBJECT_NOT_FOUND"
+    fake_hubspot.deleted = {"3"}
     contacts = _rows(hubspot.hubspot_source(DEPLOYMENT), "contacts")
-    assert [c["id"] for c in contacts] == [str(n) for n in range(1, 8)]
+    assert [c["id"] for c in contacts] == ["1", "2", "4", "5", "6", "7"]
+
+
+def test_a_batch_read_that_counts_errors_without_listing_them_stops_the_load(
+    fake_hubspot: FakeHubSpot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        fake_hubspot, "_errors", lambda _category: {"numErrors": 2, "errors": []}
+    )
+    with pytest.raises(Exception, match="2 errors"):
+        _rows(hubspot.hubspot_source(DEPLOYMENT), "contacts")
 
 
 def test_pipelines_name_their_object_type(fake_hubspot: FakeHubSpot) -> None:
