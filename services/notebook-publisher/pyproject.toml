@@ -33,4 +33,7 @@ build-backend = "hatchling.build"
 packages = ["src/notebook_publisher"]
 
 [tool.uv]
-constraint-dependencies = ["certifi>=2026.10.19"]  # eMudhra CA compromise: never resolve a certifi that trusts the compromised CAs
+constraint-dependencies = [
+    "certifi>=2026.10.19",  # eMudhra CA compromise: never resolve a certifi that trusts the compromised CAs
+    "orjson>3.13.0",  # GHSA-x24x-6cph-g679 and three more memory-safety advisories; no fixed release as of 2026-12-22
+]

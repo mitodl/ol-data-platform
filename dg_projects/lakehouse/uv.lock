@@ -11,6 +11,7 @@ resolution-markers = [
 constraints = [
     { name = "certifi", specifier = ">=2026.10.19" },
     { name = "filelock", specifier = ">=4.3.0" },
+    { name = "orjson", specifier = ">3.13.0" },
     { name = "sqlalchemy", specifier = "<2.1" },
 ]
 overrides = [{ name = "grpcio-health-checking", specifier = "<1.82.0" }]
@@ -510,7 +511,7 @@ wheels = [
 
 [[package]]
 name = "dagster"
-version = "1.13.32"
+version = "1.13.34"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "alembic" },
@@ -542,28 +543,28 @@ dependencies = [
     { name = "universal-pathlib" },
     { name = "watchdog" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/75/3b/cad3eee5bad83a718eb5477e9657dfed80fc3d883bd9f6409e6afd776899/dagster-1.13.32.tar.gz", hash = "sha256:428bded99184b517afc3cee1e54819f5c8a37c42b5b05abba9cfc53214a8ccb1", size = 3638940, upload-time = "2026-12-04T19:05:26.389Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/18/a7/79a2f98db8c71c8afdb9bdfb34cf3ff520d2a551e62401285d3bd2b9a82c/dagster-1.13.34.tar.gz", hash = "sha256:713262a4da6930f3fe629662beddf4f1bbb4608b86578fe6848ad878a222ee24", size = 3665461, upload-time = "2026-12-15T18:49:24.654Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/68/4e/562e586b72d9b8afe2def6bc5678304e05b77d5b1aa841e8cdffc0011cc2/dagster-1.13.32-py3-none-any.whl", hash = "sha256:f0c2d3a8b3c4f4bb124e14684c725e084e02c5414f4c2a97296e3d2cda46a280", size = 2045011, upload-time = "2026-12-04T19:05:23.798Z" },
+    { url = "https://files.pythonhosted.org/packages/01/bf/c42a54e400c4afe3a3eb76c6dbe4e4ca0da386030f7565b6c626c4810ed3/dagster-1.13.34-py3-none-any.whl", hash = "sha256:c28fbbdd209008e8f33fb734cbfc5073edfbb8edd1c4b670deca4652d6eca289", size = 2053627, upload-time = "2026-12-15T18:49:22.253Z" },
 ]
 
 [[package]]
 name = "dagster-airbyte"
-version = "0.29.32"
+version = "0.29.34"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "dagster" },
     { name = "python-dateutil" },
     { name = "requests" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/12/b2/75f928e1b2e8a8c0e6e1e5e85437ccd22fc3a13dfe9795b4abec84390e1f/dagster_airbyte-0.29.32.tar.gz", hash = "sha256:6b20eea4dd0cf38e53db1463b2fde7598ddbd529d48ff323e0da823f57080a04", size = 307374, upload-time = "2026-12-04T19:17:36.87Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/32/cf/8c6ed91a2473e6d55af742c499fffa59bb04c1090b29a9cdd5a1071ef76f/dagster_airbyte-0.29.34.tar.gz", hash = "sha256:3485edeb947e71c7492c7d7ea9424087612b747f3fbc32f9dcaa3d35b1661671", size = 307377, upload-time = "2026-12-15T19:00:08.314Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8c/1c/36418e49e9798123db63c535e7d63e0d14f1a5fba600a4d38cd611444627/dagster_airbyte-0.29.32-py3-none-any.whl", hash = "sha256:94ef8a38163d2ae99df6fb27a780a254cd4ea1d0dffb4276349d4e2af9c88432", size = 116552, upload-time = "2026-12-04T19:17:35.809Z" },
+    { url = "https://files.pythonhosted.org/packages/a8/de/a2cae7597733c4b82da84ebf2e267d2659352c3a16dfc65ccacd0391e95a/dagster_airbyte-0.29.34-py3-none-any.whl", hash = "sha256:3911e48b069b9473601f76c356a42e680d9dd8dca963bbf1a28750da4fed3a62", size = 116552, upload-time = "2026-12-15T19:00:06.616Z" },
 ]
 
 [[package]]
 name = "dagster-aws"
-version = "0.29.32"
+version = "0.29.34"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "boto3" },
@@ -571,14 +572,14 @@ dependencies = [
     { name = "packaging" },
     { name = "requests" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/90/97/8670160152f8c914906f2494cde8bd0bb940837d9351f492001118cae7af/dagster_aws-0.29.32.tar.gz", hash = "sha256:206c0f987acd91af7fe09c47dfe95800e7260674ae047c87bdad0f16a528b7fc", size = 403056, upload-time = "2026-12-04T19:21:28.357Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/27/d5/1a22807dc33ddbc8dbd14c4be40f0f210b5c152167fb789ab651de6c0739/dagster_aws-0.29.34.tar.gz", hash = "sha256:d69275f043f3ee952d8ac2c62b69859559fe6fae3704466e99454eb978c1df8e", size = 403055, upload-time = "2026-12-15T19:04:27.238Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/46/b5/15d5ef64c28d0f1ee199e63c990c8dcbfe89105335af65ed688a835972a8/dagster_aws-0.29.32-py3-none-any.whl", hash = "sha256:e8976348839991efb7005b4a4f0244e6d9b0b691191f8722b1904edd9d652574", size = 165681, upload-time = "2026-12-04T19:21:26.885Z" },
+    { url = "https://files.pythonhosted.org/packages/96/3e/108627bb0ee663203965414d0d13aaa68a15980a7b044d3200b245e15e36/dagster_aws-0.29.34-py3-none-any.whl", hash = "sha256:ad4da6d31c40865181ac33e68a1ae702ce1e53f53253b22686f761bfeeb4f881", size = 165684, upload-time = "2026-12-15T19:04:25.366Z" },
 ]
 
 [[package]]
 name = "dagster-cloud-cli"
-version = "1.13.32"
+version = "1.13.34"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
@@ -594,35 +595,35 @@ dependencies = [
     { name = "typer" },
     { name = "validators" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/64/17/119e498ec6e26173be2a3ac2bf0ee30858d3e10a064b8fd6f1fa7e8fcea9/dagster_cloud_cli-1.13.32.tar.gz", hash = "sha256:77d77bda45557a6579c5fbb41188dd292da38f780a300dc536549fbff70862e1", size = 177318, upload-time = "2026-12-04T19:17:45.297Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/05/5a/7edd65c86dedd0b5ae7ad862405cee3d699cab4bb07054d76775ed4d2239/dagster_cloud_cli-1.13.34.tar.gz", hash = "sha256:31b6907f6ffddfb32a37ada7174428978ecd97a2b9229d8b319e9b3d3ff827cc", size = 183305, upload-time = "2026-12-15T19:03:20.398Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ad/c3/203cde73d8bd74773221a1c72666808aa7b7d7879214456f4a353529fd02/dagster_cloud_cli-1.13.32-py3-none-any.whl", hash = "sha256:3513e9fd385f8b189cfe0bb7bfcb42131a33773b5c808f635e00de6ea5f87a36", size = 127712, upload-time = "2026-12-04T19:17:44.022Z" },
+    { url = "https://files.pythonhosted.org/packages/41/f0/53b78c606e047fa68d82547bcde323330dac2f96e0b81e685d9f80c0406f/dagster_cloud_cli-1.13.34-py3-none-any.whl", hash = "sha256:719f0fc690265c46aa0eb7909a0df83b344ac7364929eb2dc5122d208c06e4c8", size = 130617, upload-time = "2026-12-15T19:03:19.241Z" },
 ]
 
 [[package]]
 name = "dagster-dbt"
-version = "0.29.32"
+version = "0.29.34"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "dagster" },
     { name = "jinja2" },
     { name = "networkx" },
-    { name = "orjson" },
     { name = "packaging" },
+    { name = "pydantic" },
     { name = "python-dateutil" },
     { name = "requests" },
     { name = "rich" },
     { name = "sqlglot", extra = ["c"] },
     { name = "typer" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/69/dd/29784fdadfe7bb177408c2a539c577d9ff62acf1ccfd2d2462f38c5c91bb/dagster_dbt-0.29.32.tar.gz", hash = "sha256:f8050001657f16903a64642e76f2179c0841cd5b7e99d02a34b51e903855efa1", size = 976220, upload-time = "2026-12-04T19:20:55.042Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ac/c8/8c3ed8eb1c55628753f34048b8ba5c5e72aa2b53b15b22adeb9f886f3eed/dagster_dbt-0.29.34.tar.gz", hash = "sha256:bfb612de0a26c3853b00e262ab60819c6b262a1b21cff507d833c2e89e0cf4ab", size = 973996, upload-time = "2026-12-15T18:58:55.912Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d4/e6/e95d4767c150742901ae0faf66e48a163d73ecdbe431b796bf59b45a9664/dagster_dbt-0.29.32-py3-none-any.whl", hash = "sha256:70911fe11819105a55c65be92826ff9524f81969883040f65637934cb8f71f54", size = 142357, upload-time = "2026-12-04T19:20:53.434Z" },
+    { url = "https://files.pythonhosted.org/packages/e2/77/0391ecdee0bb341dba2804d779b03765427d8cb56674f12a1e1ae2ff3665/dagster_dbt-0.29.34-py3-none-any.whl", hash = "sha256:36f14e50f8710efe385d2ddf3120a5da979e6d615e64793fa9d0ec38f9c5d8f2", size = 143057, upload-time = "2026-12-15T18:58:54.35Z" },
 ]
 
 [[package]]
 name = "dagster-dg-cli"
-version = "1.13.32"
+version = "1.13.34"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "dagster" },
@@ -632,14 +633,14 @@ dependencies = [
     { name = "requests" },
     { name = "typer" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/76/7b/08aac165e64dbb6e7662d74d2aad2a9c61c1ad552248db9792cd7a11a106/dagster_dg_cli-1.13.32.tar.gz", hash = "sha256:ea7c75cb2c4e31ebe6a6fad2b6e3446c1a24a386ef57d708929c09735593a577", size = 491667, upload-time = "2026-12-04T19:20:04.23Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/63/1d/e440e0ab5276148aef276fc1c2e2c2382d581547225fceb4da6b76a24c17/dagster_dg_cli-1.13.34.tar.gz", hash = "sha256:48ef7a128fede2258374dfe92b79f7fa678d7d677a294c01d3b7edd180963367", size = 488029, upload-time = "2026-12-15T19:01:13.288Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/36/19/63ef1c86981997905c28bde57bb631281b419fe02bcd540af566a24d6315/dagster_dg_cli-1.13.32-py3-none-any.whl", hash = "sha256:cb518cd44d2d7fdf3ed7f8ee21b0904e71c224d7986d6dd1a3b50213fbdcde59", size = 192646, upload-time = "2026-12-04T19:20:03.079Z" },
+    { url = "https://files.pythonhosted.org/packages/41/93/ef9f48c8a3c8726269b9ab5c6bb0e82a96a8c610b9613fd5ba14bbe9be44/dagster_dg_cli-1.13.34-py3-none-any.whl", hash = "sha256:c4c5090782a389043349413441c80ca7d76546617c76b689d79ae4c50c9baca1", size = 192647, upload-time = "2026-12-15T19:01:12.03Z" },
 ]
 
 [[package]]
 name = "dagster-dg-core"
-version = "1.13.32"
+version = "1.13.34"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
@@ -661,14 +662,14 @@ dependencies = [
     { name = "watchdog" },
     { name = "yaspin" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/14/25/0038cdf186325c6b0c6df7aeb76d8f5f88bfeac9e63630af48d72e3ee719/dagster_dg_core-1.13.32.tar.gz", hash = "sha256:7f10cf85e0a8b45ca5e029d3e81e5974338a4b47dafd0a73884cb94bf1bd07e0", size = 221059, upload-time = "2026-12-04T19:16:32.552Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/70/9e/c50c97822e6a0cdac1191287da328f47dc36870685dc698a2b1557b73dce/dagster_dg_core-1.13.34.tar.gz", hash = "sha256:f6cc98e83cf93ba8062ed62a78df7b65aee7db8cb5dbe689046373621ea60f65", size = 221056, upload-time = "2026-12-15T18:56:36.428Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ca/da/f5ee7babad9e97d906ddfd145e7217afd2d9bb3b848d4379f22694e13a63/dagster_dg_core-1.13.32-py3-none-any.whl", hash = "sha256:59c6d8b40f0ca08d4725c1249334668c43c8070baf86606968d752d52d27eeb2", size = 47545, upload-time = "2026-12-04T19:16:31.469Z" },
+    { url = "https://files.pythonhosted.org/packages/a6/29/51a5a6d3a9665b1124087dd1b959e56f899148676d885aa309e395edbcc2/dagster_dg_core-1.13.34-py3-none-any.whl", hash = "sha256:b2b33afe6a6a23cc634cb1abd12a386982944f11df5415309a5676e5c68a541d", size = 47544, upload-time = "2026-12-15T18:56:35.189Z" },
 ]
 
 [[package]]
 name = "dagster-graphql"
-version = "1.13.32"
+version = "1.13.34"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "dagster" },
@@ -677,64 +678,64 @@ dependencies = [
     { name = "requests" },
     { name = "starlette" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e5/ab/35b2f40e56d5b2c6d9be484f230cbfd0e00ec6c252711c9c78d4c779f7b6/dagster_graphql-1.13.32.tar.gz", hash = "sha256:d19d874722db4ab248b70a559d79c67939666667e7b3389cded5229996a04fe0", size = 685512, upload-time = "2026-12-04T19:06:01.166Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ac/08/d88a9925b222fad26683ab351ec6fd033e0e418577f984c56fc99059ea02/dagster_graphql-1.13.34.tar.gz", hash = "sha256:b013cd59474cfcc5d74826962639e385f4d30c41d3e386ef581d729491a5f490", size = 686749, upload-time = "2026-12-15T18:50:04.309Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b2/3f/dc39d7bbe9b4a0e8ad81de48a01e24d6ffb157ad34d6c5216f37da7f34ad/dagster_graphql-1.13.32-py3-none-any.whl", hash = "sha256:7998c122ffcee358716996b46589d6b7b6e0fafd4a7447acec2fd2122176d6e7", size = 232654, upload-time = "2026-12-04T19:05:59.407Z" },
+    { url = "https://files.pythonhosted.org/packages/7c/48/7e3874b0a54455abd45652f52e089149d72a09205aa673456c40568e43d7/dagster_graphql-1.13.34-py3-none-any.whl", hash = "sha256:f8843301df36fc24e70a4a6fb73076b80a95b44ebd3b686bdb718ecbfe4806d2", size = 232949, upload-time = "2026-12-15T18:50:02.373Z" },
 ]
 
 [[package]]
 name = "dagster-k8s"
-version = "0.29.32"
+version = "0.29.34"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "dagster" },
     { name = "google-auth" },
     { name = "kubernetes" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/43/e4/1ed49d6f5aacf1d0bd3b3a8ddc3ba9ad788f9ce5ac49f625a655f79d9f35/dagster_k8s-0.29.32.tar.gz", hash = "sha256:2e84fa404aff73dfcddd5b7622c50313c3829509d24bb3bfed59c8dcfbc94250", size = 282449, upload-time = "2026-12-04T19:18:02.38Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ce/8f/c11630f52ecbbbc402ed1934d327cbd409604c5a1d84847a5f658af4d80f/dagster_k8s-0.29.34.tar.gz", hash = "sha256:75cfc7d62bee6b0e8782a972f38ef2dbc86ec393723e9586ebc8d19651da0048", size = 282448, upload-time = "2026-12-15T19:04:17.421Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/37/81/80b6d64fb4d1f00723ea18d255ad4e2cdbc4ad89e690fa125d57075d55ae/dagster_k8s-0.29.32-py3-none-any.whl", hash = "sha256:e3c5b3b083b69c1278cc8d55686ff97dbf0706ba6e1bc41a50ec138faf314c30", size = 58826, upload-time = "2026-12-04T19:18:01.16Z" },
+    { url = "https://files.pythonhosted.org/packages/58/bc/58143eaa196f18eeef4b1d7fd800899e13952d60561c14504fd885db7bfc/dagster_k8s-0.29.34-py3-none-any.whl", hash = "sha256:bf30852fe564b83e1808385174a4b1db901e696dbc1bfbbf42a1be5d87eb1168", size = 58828, upload-time = "2026-12-15T19:04:15.967Z" },
 ]
 
 [[package]]
 name = "dagster-pipes"
-version = "1.13.32"
+version = "1.13.34"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/d2/ea/7c62e43cd1734975e2d2fddf3f9cef241ed4f75df898a372a2e507340f34/dagster_pipes-1.13.32.tar.gz", hash = "sha256:d4814581df5206c0b23107890aefe7a54b769e45657e22d026bcddd74fc8573f", size = 141057, upload-time = "2026-12-04T19:05:52.045Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b9/05/d238f98e14c06a8f3a5929b82b98a0b00e26ffee983eb60bbd570dee8071/dagster_pipes-1.13.34.tar.gz", hash = "sha256:41f6ef121e2597430952927d9408b083054b032a54a2d99f3f6742bd16953d6a", size = 141058, upload-time = "2026-12-15T18:49:53.601Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/80/28/c56360fefb0c8d2aa981a8102db70fd644c0a7db61b7c5ff236e688a3893/dagster_pipes-1.13.32-py3-none-any.whl", hash = "sha256:b2e2538250af494761f85665f0889491a8b89a758eb55ba4377370dbca00957d", size = 21185, upload-time = "2026-12-04T19:05:50.933Z" },
+    { url = "https://files.pythonhosted.org/packages/5b/7d/9f33fccb5ad741d8da83b42b8926ae3a0536911c83a0ab0d2794c6361801/dagster_pipes-1.13.34-py3-none-any.whl", hash = "sha256:1f1b3c95d2261e5103b8a05ecf4db8ad83060ae086334f3d0c17092d7a347262", size = 21185, upload-time = "2026-12-15T18:49:52.444Z" },
 ]
 
 [[package]]
 name = "dagster-postgres"
-version = "0.29.32"
+version = "0.29.34"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "dagster" },
     { name = "psycopg2-binary" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b0/28/97ae97430af51c713e90d213b422283077bb898e66e6f21e474524104cbb/dagster_postgres-0.29.32.tar.gz", hash = "sha256:e8a103f9bc394d042f1a443fd9a36dec6c88e5e8ece2a5e2f831e34f98385448", size = 396078, upload-time = "2026-12-04T19:18:34.408Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f3/e8/5b325764fd18cd2a121ef58c86e29f3bfb6699954735f8b469d91b6acc7f/dagster_postgres-0.29.34.tar.gz", hash = "sha256:9edf9b5297b20c9feb9b245f4052488f9358062bd2336d8250650a95f628abee", size = 396079, upload-time = "2026-12-15T18:56:54.712Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ba/b7/3de45aeac5e5bdc32c6b9befbfeb1e9cb7019156bdd6249ce2feec6fd2c3/dagster_postgres-0.29.32-py3-none-any.whl", hash = "sha256:d5ac20becd1e9d7f7396fa0230b33f4959bb080bf4e48d101030250f9a98098f", size = 25681, upload-time = "2026-12-04T19:18:33.219Z" },
+    { url = "https://files.pythonhosted.org/packages/13/0f/7f2a8ecc50198ec43e7c6f9233cd9a8f8fde0bd304781020eb14cbd79889/dagster_postgres-0.29.34-py3-none-any.whl", hash = "sha256:808845d7180e94891fafac038b79edaac18f53406a32a041b92810c7392e6deb", size = 25681, upload-time = "2026-12-15T18:56:53.12Z" },
 ]
 
 [[package]]
 name = "dagster-rest-resources"
-version = "0.29.32"
+version = "0.29.34"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "dagster-shared" },
     { name = "httpx" },
     { name = "pydantic" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ae/49/207fa4f7e98ee229da28b1a7f1d43b6f51b566c4c377fbadb274a22ed48f/dagster_rest_resources-0.29.32.tar.gz", hash = "sha256:c46b1f65708b946f70bc42153ff3f4743199b7f9bf488d90683877657f679bd7", size = 173364, upload-time = "2026-12-04T19:17:04.31Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f9/7a/9ea501d58ea7f540be890542de3f03bc7fb25c7d54b1318c5d28e0a7ade9/dagster_rest_resources-0.29.34.tar.gz", hash = "sha256:386451586066049038885bbb79bd72faa67b46f92910d60361e103cc8ac4b379", size = 176891, upload-time = "2026-12-15T19:06:04.791Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f2/09/f26b194a070d07e471164c6b0b7ababaf2b0085b19b286be9abb07cbbc8d/dagster_rest_resources-0.29.32-py3-none-any.whl", hash = "sha256:609b03f05027102c5086285c942f9353f3d42aa00e414d4565bce9801139d647", size = 177597, upload-time = "2026-12-04T19:17:03.205Z" },
+    { url = "https://files.pythonhosted.org/packages/ed/45/769931b150beb0d78645ff4b42ccd091de176e495df36c1639c8e8bb873d/dagster_rest_resources-0.29.34-py3-none-any.whl", hash = "sha256:70194f998bbe6dc3b6ff7f75c46a2f57819bf6f59d80606a41c31e95a0025602", size = 179602, upload-time = "2026-12-15T19:06:03.746Z" },
 ]
 
 [[package]]
 name = "dagster-shared"
-version = "1.13.32"
+version = "1.13.34"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "packaging" },
@@ -744,14 +745,14 @@ dependencies = [
     { name = "tomlkit" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ff/70/627c83b88187c7c25fbbf463ce55abb5c505db80e2402b3a4689cd99692a/dagster_shared-1.13.32.tar.gz", hash = "sha256:fd6750e7d0d2a342f8d68ad7e4146cd1619e08ec09b5607684d917b26eef0e57", size = 119293, upload-time = "2026-12-04T19:20:20.978Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/0f/27/16125086fc0bc31bfb9eb0608b3b92a2e52ebd8b655f4f9d8a5e7e765bbe/dagster_shared-1.13.34.tar.gz", hash = "sha256:712aa3b68e4b28ac73ececbfcef8174e4a3b529d07ec7f19d00994d8288450df", size = 119478, upload-time = "2026-12-15T19:06:14.011Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/0e/4b/8a2a1945d6ab58c3a27a4dcd7538f0b8480ccbed214896c6adac0702ee8d/dagster_shared-1.13.32-py3-none-any.whl", hash = "sha256:f1dd0b0650448aa61a1c108f51be81e2507da14eff7fd8e55c94472cfe777fe2", size = 98605, upload-time = "2026-12-04T19:20:19.772Z" },
+    { url = "https://files.pythonhosted.org/packages/08/d0/30c7e28ea5af6dee872bd044735e50b127cf2a9c1de60a2e1bb09e36dfbc/dagster_shared-1.13.34-py3-none-any.whl", hash = "sha256:bcb4546f5721566f4a884fcf0e63dbfeb1ca2c45b045bf2f1037429ca1162e12", size = 98694, upload-time = "2026-12-15T19:06:12.748Z" },
 ]
 
 [[package]]
 name = "dagster-webserver"
-version = "1.13.32"
+version = "1.13.34"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
@@ -760,9 +761,9 @@ dependencies = [
     { name = "starlette" },
     { name = "uvicorn", extra = ["standard"] },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c6/92/251879d3ababf5e039e8b1989b23ec37cecbdc7f1e08554a9585f3d39067/dagster_webserver-1.13.32.tar.gz", hash = "sha256:c09ed1d72999e308d69b96a1b8545648a80c047f378beceac201d779d14eeba3", size = 12309156, upload-time = "2026-12-04T19:12:16.108Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/5f/63/e8c159a68d69f9c5746534c7d1a6eb8e8548f398c7d57e31f5da1be65e31/dagster_webserver-1.13.34.tar.gz", hash = "sha256:5ae5d5183e529be545d76ba51ad84e1874efc4a8d58fd8e2778e3d37ad9653c6", size = 12314957, upload-time = "2026-12-15T18:56:16.065Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/3e/c4/564954b6eba82fcc09091f2bf8c93a2eec4118b68de6373b517a8e73d287/dagster_webserver-1.13.32-py3-none-any.whl", hash = "sha256:5c443c3b7b6eefb95152cf332fb51bebe6c0e9b4be61302325a437a6cbb6e24b", size = 12489974, upload-time = "2026-12-04T19:12:13.876Z" },
+    { url = "https://files.pythonhosted.org/packages/2a/d6/c30e5317a6f5632ce4570737928fc830b2dc3823017cdf910a8bc62c1f4f/dagster_webserver-1.13.34-py3-none-any.whl", hash = "sha256:d9f7c887b5510d60517cdcca5aec86eaa7e599970f7474a81c879ede5eded70c", size = 12494485, upload-time = "2026-12-15T18:56:13.724Z" },
 ]
 
 [[package]]
@@ -2258,24 +2259,6 @@ wheels = [
 ]
 
 [[package]]
-name = "orjson"
-version = "3.13.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/f2/72/380b97dc45bd162d23afe5194721ef678d9eac7cfaa549fe2873f7f0a518/orjson-3.13.0.tar.gz", hash = "sha256:d1de5eb04485110c5da4c657e49168995d55e076b1ce60f1a042e254f4186c4f", size = 2732604, upload-time = "2026-10-07T14:09:25.719Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/f0/10/98b5a3cdc086abf78d8cd20bb0cba124485d4b6a745722197bd209d967a5/orjson-3.13.0-cp314-cp314-macosx_10_15_x86_64.macosx_11_0_arm64.macosx_10_15_universal2.whl", hash = "sha256:a7bfc7db961c7d96cb75889dc6a1e4ae1e91d87ee61da564f582bd742b8dfeef", size = 222889, upload-time = "2026-10-07T14:08:52.673Z" },
-    { url = "https://files.pythonhosted.org/packages/22/7c/7728c5280ab5202f4891ff4b0b96e2e1dbd5520dfee53edf083c54409a64/orjson-3.13.0-cp314-cp314-macosx_15_0_arm64.whl", hash = "sha256:91d933e668ff0ffe164d7c2daec36beba6d1ce7fadb71538fbe142a71f8a1e6e", size = 123312, upload-time = "2026-10-07T14:08:54.25Z" },
-    { url = "https://files.pythonhosted.org/packages/a9/a5/d9a44321e6f66c0f64b45be587395f87ad94cb447bce7d92286f6b97d46a/orjson-3.13.0-cp314-cp314-manylinux2014_armv7l.manylinux_2_17_armv7l.whl", hash = "sha256:6c8bfe728b81b0fd58a3c7f3f9c5a113f87f2992c9948e0f28707aafd737c0bc", size = 113146, upload-time = "2026-10-07T14:08:55.803Z" },
-    { url = "https://files.pythonhosted.org/packages/80/da/d95c80d413f288feb471e16d82e5c1512d2439728e3bac917d058c31f098/orjson-3.13.0-cp314-cp314-manylinux2014_i686.manylinux_2_17_i686.whl", hash = "sha256:e8e05549f3b30f9d8a8e28c5aba11cc2a4b90b90961ec685ca58444b0815fc09", size = 130348, upload-time = "2026-10-07T14:08:57.31Z" },
-    { url = "https://files.pythonhosted.org/packages/04/0f/36fdfb32ad1852997bac00e3ce52c7888d8a1094ba9dcdcbb22fcc6b953a/orjson-3.13.0-cp314-cp314-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:c749ab3ac30b5ab1ffb7677f8b92eacfdfdc5260210baa398f845bc3714c05d8", size = 128971, upload-time = "2026-10-07T14:08:58.843Z" },
-    { url = "https://files.pythonhosted.org/packages/25/de/a82acf93bdcca0c79ccff25ef0c6868d24ccbc2e72f21fae39c8cabce4f1/orjson-3.13.0-cp314-cp314-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:58a9619d88f8818d9ab6b39d70d203789457ba13c1ed5d274f33ce9ae7e81a36", size = 130359, upload-time = "2026-10-07T14:09:00.412Z" },
-    { url = "https://files.pythonhosted.org/packages/71/ca/2bc4f7697cb9f6897bf61aca11803df096a5d971bf69ef5538b243bb1fa8/orjson-3.13.0-cp314-cp314-musllinux_1_2_aarch64.whl", hash = "sha256:2715c4808d1571029ed18fd07a82140bf3ba7def0dc89f8d015c416e3649bf87", size = 134583, upload-time = "2026-10-07T14:09:02.047Z" },
-    { url = "https://files.pythonhosted.org/packages/23/b3/12b1af9b87ff9fa0aaf4e5724c87672b30bb5de76f275f7fac64e8219c1b/orjson-3.13.0-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:08bf722f923d2100bc5e5a5dcf72c656db557049c1bea26582fdd5dd9d5395a1", size = 126500, upload-time = "2026-10-07T14:09:03.863Z" },
-    { url = "https://files.pythonhosted.org/packages/ad/ea/cf257fc8a7f4b18f5677c22b3a9673a1b51d4b7161f25177ed389b76560e/orjson-3.13.0-cp314-cp314-win_amd64.whl", hash = "sha256:6adcaa85d79977659a448b4123a88eb33511a11ed2db243535ad7ea88a6668e0", size = 121378, upload-time = "2026-10-07T14:09:05.375Z" },
-    { url = "https://files.pythonhosted.org/packages/05/0a/9f4643f849e9918eab11983b83928af3aac14bedb04002e28e885ee1936f/orjson-3.13.0-cp314-cp314-win_arm64.whl", hash = "sha256:83705c12b4afde10c62a5dd3fe6fdb21b7900bd0dcd5af1c85612ae94d0ee590", size = 126123, upload-time = "2026-10-07T14:09:07.085Z" },
-]
-
-[[package]]
 name = "packaging"
 version = "26.4"
 source = { registry = "https://pypi.org/simple" }
@@ -3354,20 +3337,19 @@ wheels = [
 
 [[package]]
 name = "trino"
-version = "0.340.0"
+version = "0.341.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "lz4" },
-    { name = "orjson", marker = "platform_python_implementation != 'PyPy'" },
+    { name = "lz4", marker = "platform_python_implementation != 'PyPy'" },
     { name = "python-dateutil" },
     { name = "pytz" },
     { name = "requests" },
     { name = "tzlocal" },
     { name = "zstandard" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/cd/81/052f28bb45e90c2344187ee472ef67ffb56ec565fe2e05c3e94a96bde3c2/trino-0.340.0.tar.gz", hash = "sha256:181cf0df1177c54699fe138df09932a95bbb249062375938f2c45c8db0ab39f2", size = 62008, upload-time = "2026-09-23T10:18:30.206Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e5/c5/9073497d4f16b02b3cad64d1f34c3d79bdd91fac292502b50155683eeb5f/trino-0.341.0.tar.gz", hash = "sha256:01d2698e0778af803c1a4c7d86d93ddc09a2eb6311c276c152fc6967675d035d", size = 62178, upload-time = "2026-12-11T17:29:05.128Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/4f/de/5c2f5b12816c4c88ba4f41299a2cedbc4b3a2f1375ecc8f2229b07afe75d/trino-0.340.0-py3-none-any.whl", hash = "sha256:908aa292d7216e79370581f1fb089e8052d08a5f48e839c6f6713a4fa2998e1c", size = 63877, upload-time = "2026-09-23T10:18:29.111Z" },
+    { url = "https://files.pythonhosted.org/packages/4f/e6/118223cb6fd1f658972eb545393623c41c140ae12742e9253623acb714a9/trino-0.341.0-py3-none-any.whl", hash = "sha256:6948fa42a478e87623f0d4c38026e9ede9f821621377e70b751f3a0288f86d61", size = 64004, upload-time = "2026-12-11T17:29:04.241Z" },
 ]
 
 [[package]]

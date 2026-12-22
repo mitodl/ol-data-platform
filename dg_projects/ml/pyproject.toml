@@ -109,6 +109,9 @@ ads-optimizer = { git = "https://github.com/mitodl/ads-optimizer", tag = "v0.1" 
 # new opik release:
 # https://github.com/mitodl/ol-llm/blob/main/python/README.md#overriding-opiks-version-caps
 [tool.uv]
+# GHSA-x24x-6cph-g679 and three more memory-safety advisories; no fixed release as of 2026-12-22.
+# opik before 2.5 lists orjson but falls back to the standard library without it.
+exclude-dependencies = ["orjson"]
 override-dependencies = [
     "pyiceberg>=0.11.1",
     "grpcio-health-checking<1.82.0",
@@ -118,7 +121,6 @@ override-dependencies = [
     "httpx[http2]>=0.28,<1",
     "jinja2",
     "openai>=3.31.0",
-    "orjson>=3.11.0; platform_python_implementation == 'CPython' and platform_machine in 'x86_64 AMD64 aarch64 arm64 ARM64 i686 x86' and (sys_platform != 'win32' or platform_machine != 'ARM64' or python_version >= '3.11')",
     "pydantic>=2.14.1,<2.15",
     "pydantic-settings>=2.0.0,!=2.9.0,<3",
     "pytest>=9.0.1,<10",
