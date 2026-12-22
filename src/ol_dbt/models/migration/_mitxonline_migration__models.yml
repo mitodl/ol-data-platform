@@ -200,6 +200,37 @@ models:
       with the same signatories as the page revision of the run's newest certificate
       in the source, which the task pins a new certificate to. Null if no revision
       has those signatories.
+  - name: source_order_id
+    description: int, ID of the fulfilled order in the source for this course run
+      enrollment. Null if it has none, for example when the enrollment came with a
+      program purchase.
+  - name: order_date
+    description: date, when the order was created in the source
+  - name: order_list_price
+    description: numeric, price in USD of the course run when it was ordered, before
+      any discount
+  - name: order_discount_amount
+    description: numeric, discount in USD, the list price minus the amount paid. 0
+      if the order had no discount.
+  - name: order_total_price_paid
+    description: numeric, amount in USD paid after the discount, without tax
+    tests:
+    - not_null:
+        config:
+          where: "source_order_id is not null"
+  - name: order_tax_amount
+    description: numeric, tax in USD paid on top of order_total_price_paid
+  - name: order_tax_rate
+    description: numeric, tax rate in percent, for example 18. Null if the order had
+      no tax.
+  - name: order_tax_country_code
+    description: str, ISO 3166-1 alpha-2 code of the country the tax is for. Null
+      if the order had no tax.
+  - name: order_tax_rate_name
+    description: str, name of the tax, for example GST. Null if the order had no tax.
+  - name: source_program_order_id
+    description: int, ID of the xPRO program order this enrollment came with. The
+      program order's migration upgrades the enrollment. Null if no program order.
   tests:
   - dbt_expectations.expect_compound_columns_to_be_unique:
       config:
@@ -341,8 +372,9 @@ models:
     description: str, ISO 8601 timestamp of when the program enrollment was created
       in the source
   - name: source_order_id
-    description: int, ID of the fulfilled order in the source. The newest one if the
-      user has several for the program.
+    description: int, ID of the fulfilled order the enrollment was bought with in
+      the source. If the user has several enrollments for the program, the newest
+      of their orders.
   - name: order_date
     description: date, when the order was created in the source
   - name: programrun_readable_id
@@ -368,6 +400,14 @@ models:
           where: "source_order_id is not null"
   - name: order_tax_amount
     description: numeric, tax in USD paid on top of order_total_price_paid
+  - name: order_tax_rate
+    description: numeric, tax rate in percent, for example 18. Null if the order had
+      no tax.
+  - name: order_tax_country_code
+    description: str, ISO 3166-1 alpha-2 code of the country the tax is for. Null
+      if the order had no tax.
+  - name: order_tax_rate_name
+    description: str, name of the tax, for example GST. Null if the order had no tax.
   tests:
   - dbt_expectations.expect_compound_columns_to_be_unique:
       config:
@@ -428,7 +468,8 @@ unit_tests:
 
 - name: test_mitxonline_migration_program_enrollments_picks_order_and_status
   description: >
-    User 1 has two orders, so the newest one is kept. User 2 paid but is audit in
+    User 1 has two orders, but the second enrollment's own order is another one, so
+    the first order is kept with its tax. User 2 paid but is audit in
     MITx Online, so the order is missing. User 3 is audit there with no order, and
     user 4 is already paid there, so neither is listed. User 5's order is for a
     course run, so the row has no order. User 6 paid but is inactive in MITx Online,
@@ -437,20 +478,20 @@ unit_tests:
   given:
   - input: ref('tfact_enrollment')
     rows:
-    - {enrollment_key: e1, platform: mitxpro, enrollment_type: program, user_fk: u1,
-      program_fk: p-xpro, enrollment_is_active: true}
-    - {enrollment_key: e2, platform: mitxpro, enrollment_type: program, user_fk: u1,
-      program_fk: p-xpro, enrollment_is_active: true}
-    - {enrollment_key: e3, platform: mitxpro, enrollment_type: program, user_fk: u2,
-      program_fk: p-xpro, enrollment_is_active: true}
-    - {enrollment_key: e4, platform: mitxpro, enrollment_type: program, user_fk: u3,
-      program_fk: p-xpro, enrollment_is_active: true}
-    - {enrollment_key: e5, platform: mitxpro, enrollment_type: program, user_fk: u4,
-      program_fk: p-xpro, enrollment_is_active: true}
-    - {enrollment_key: e6, platform: mitxpro, enrollment_type: program, user_fk: u5,
-      program_fk: p-xpro, enrollment_is_active: true}
-    - {enrollment_key: e7, platform: mitxpro, enrollment_type: program, user_fk: u6,
-      program_fk: p-xpro, enrollment_is_active: true}
+    - {enrollment_key: e1, order_id: 101, platform: mitxpro, enrollment_type: program,
+      user_fk: u1, program_fk: p-xpro, enrollment_is_active: true}
+    - {enrollment_key: e2, order_id: 999, platform: mitxpro, enrollment_type: program,
+      user_fk: u1, program_fk: p-xpro, enrollment_is_active: true}
+    - {enrollment_key: e3, order_id: 103, platform: mitxpro, enrollment_type: program,
+      user_fk: u2, program_fk: p-xpro, enrollment_is_active: true}
+    - {enrollment_key: e4, order_id: null, platform: mitxpro, enrollment_type: program,
+      user_fk: u3, program_fk: p-xpro, enrollment_is_active: true}
+    - {enrollment_key: e5, order_id: 104, platform: mitxpro, enrollment_type: program,
+      user_fk: u4, program_fk: p-xpro, enrollment_is_active: true}
+    - {enrollment_key: e6, order_id: 105, platform: mitxpro, enrollment_type: program,
+      user_fk: u5, program_fk: p-xpro, enrollment_is_active: true}
+    - {enrollment_key: e7, order_id: 106, platform: mitxpro, enrollment_type: program,
+      user_fk: u6, program_fk: p-xpro, enrollment_is_active: true}
     - {enrollment_key: m2, platform: mitxonline, enrollment_type: program, user_fk: u2,
       program_fk: p-mxo, enrollment_is_active: true, enrollment_mode: audit}
     - {enrollment_key: m3, platform: mitxonline, enrollment_type: program, user_fk: u3,
@@ -510,15 +551,18 @@ unit_tests:
     rows:
     - {program_pk: p-xpro, source_id: '7', platform_code: mitxpro, program_readable_id: program-v1:xPRO+LASERx}
     - {program_pk: p-mxo, source_id: '80', platform_code: mitxonline, program_readable_id: program-v1:PRO+LASERx}
+  - input: ref('stg__mitxpro__app__postgres__ecommerce_order')
+    rows:
+    - {order_id: 101, order_tax_country_code: IN, order_tax_rate_name: GST}
   - input: ref('int__mitxonline__ecommerce_product')
     rows:
     - {product_id: 4774, program_id: 80, product_is_active: true}
     - {product_id: 4000, program_id: 80, product_is_active: false}
   expect:
     rows:
-    - {source_user_id: 1, migration_status: new, source_order_id: 102, programrun_readable_id: program-v1:PRO+LASERx+R23,
-      program_id: 80, product_id: 4774}
+    - {source_user_id: 1, migration_status: new, source_order_id: 101, programrun_readable_id: program-v1:PRO+LASERx+R22,
+      program_id: 80, product_id: 4774, order_tax_country_code: IN, order_tax_rate_name: GST}
     - {source_user_id: 2, migration_status: order_missing, source_order_id: 103, programrun_readable_id: program-v1:PRO+LASERx+R22,
-      program_id: 80, product_id: 4774}
+      program_id: 80, product_id: 4774, order_tax_country_code: null, order_tax_rate_name: null}
     - {source_user_id: 5, migration_status: new, source_order_id: null, programrun_readable_id: null,
-      program_id: 80, product_id: 4774}
+      program_id: 80, product_id: 4774, order_tax_country_code: null, order_tax_rate_name: null}
