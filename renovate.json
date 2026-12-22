@@ -73,6 +73,19 @@
         "packageManager"
       ],
       "enabled": false
+    },
+    {
+      "description": "An update to the @types/react dev dependency also rewrites its resolutions entry. Left on, the entry would get its own PR, and the two versions could drift apart.",
+      "matchFileNames": [
+        "packages/ol-notebook-jupyterlab/package.json"
+      ],
+      "matchDepTypes": [
+        "resolutions"
+      ],
+      "matchPackageNames": [
+        "@types/react"
+      ],
+      "enabled": false
     }
   ]
 }
