@@ -39,23 +39,23 @@ def userinfo(claims: object) -> str:
 
 
 @pytest.mark.parametrize(
-    ("header", "user"),
+    ("header", "launcher"),
     [
-        (userinfo({"sub": "1", "email": "a@example.com"}), "a@example.com"),
-        (userinfo({"sub": "1", "preferred_username": "a"}), "a"),
-        (userinfo({"sub": "1"}), "1"),
-        (userinfo({"email": "a" * 500}), "a" * MAX_USER_LENGTH),
-        (None, NO_USER),
-        ("", NO_USER),
-        ("not base64!", UNREADABLE_USER),
-        ("\u00e9", UNREADABLE_USER),
-        (base64.b64encode(b"\xff\xfe").decode(), UNREADABLE_USER),
-        (userinfo(["a"]), UNREADABLE_USER),
-        (userinfo({}), UNREADABLE_USER),
+        (userinfo({"sub": "1", "email": "a@example.com"}), ("a@example.com", "1")),
+        (userinfo({"sub": "1", "preferred_username": "a"}), ("a", "1")),
+        (userinfo({"sub": "1"}), ("1", "1")),
+        (userinfo({"email": "a" * 500}), ("a" * MAX_USER_LENGTH, None)),
+        (None, (NO_USER, None)),
+        ("", (NO_USER, None)),
+        ("not base64!", (UNREADABLE_USER, None)),
+        ("\u00e9", (UNREADABLE_USER, None)),
+        (base64.b64encode(b"\xff\xfe").decode(), (UNREADABLE_USER, None)),
+        (userinfo(["a"]), (UNREADABLE_USER, None)),
+        (userinfo({}), (UNREADABLE_USER, None)),
     ],
 )
-def test_user_from_userinfo(header, user):
-    assert user_from_userinfo(header) == user
+def test_user_from_userinfo(header, launcher):
+    assert user_from_userinfo(header) == launcher
 
 
 @op
@@ -116,7 +116,9 @@ def submit(instance, tags, *, headers=None):
 
 def test_a_request_run_is_queued_with_its_user(instance, caplog):
     assert isinstance(instance.run_coordinator, AttributedRunCoordinator)
-    headers = {USERINFO_HEADER: userinfo({"email": "a@example.com"})}
+    headers = {
+        USERINFO_HEADER: userinfo({"email": "a@example.com", "sub": "subject-1"})
+    }
     logger = "dagster.run_coordinator.queued_run_coordinator"
     with caplog.at_level(logging.INFO, logger=logger):
         run = submit(instance, {}, headers=headers)
@@ -124,6 +126,7 @@ def test_a_request_run_is_queued_with_its_user(instance, caplog):
     assert run.tags[LAUNCHED_BY_TAG] == "a@example.com"
     assert run.run_id in caplog.text
     assert "a@example.com" in caplog.text
+    assert "subject-1" in caplog.text
 
 
 @pytest.mark.parametrize(
