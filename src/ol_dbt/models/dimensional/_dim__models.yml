@@ -1740,6 +1740,9 @@ models:
   - name: discount_source
     description: string, source or payment type of the discount. e.g. marketing, b2b,
       financial-assistance
+  - name: xpro_discount_name
+    description: string, the name of the discount as recorded in the xPRO platform.
+      Null for other platforms.
   - name: max_redemptions
     description: integer, maximum number of times this discount may be redeemed. 0
       if unlimited.

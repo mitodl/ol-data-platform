@@ -17,6 +17,7 @@ with mitxonline_discounts as (
         'mitxonline' as platform_code
         , discount_id as source_discount_id
         , discount_code
+        , null as xpro_discount_name
         , discount_type
         , discount_amount
         , discount_redemption_type as redemption_type
@@ -39,6 +40,7 @@ with mitxonline_discounts as (
         -- table sharing the same numeric range, while keeping source_discount_id an integer.
         , coalesce(coupon_id, -b2bcoupon_id) as source_discount_id
         , coupon_code as discount_code
+        , coupon_name as xpro_discount_name
         , discount_type
         , case
              when discount_type = 'percent-off'
@@ -62,6 +64,7 @@ with mitxonline_discounts as (
         'micromasters' as platform_code
         , coupon_id as source_discount_id
         , coupon_code as discount_code
+        , null as xpro_discount_name
         , coupon_amount_type as discount_type
         -- MicroMasters stores a percent-discount as a fraction, like xPRO
         , case
@@ -114,6 +117,7 @@ select
     end as discount_type_code
     , discount_amount
     , discount_source
+    , xpro_discount_name
     , max_redemptions
     , redemption_type
     , activated_on
