@@ -63,7 +63,7 @@ with certificates as (
 
 , mm_program_certificates as (
     select
-     concat(certificates.user_email, certificates.program_title) as record_hash   
+     concat('certificates.user_email', 'certificates.program_title') as record_hash   
         , trim(certificates.program_title) as program_title
         , certificates.user_full_name
         -- MIT Learn matches certificates to users with a case-sensitive user_email = request.user.email,
@@ -100,7 +100,7 @@ with certificates as (
 
 , mitxonline__program_certs as (
     select
-        concat(mitxonline__program_certificates.user_email, mitxonline__program_certificates.program_title)
+        concat('mitxonline__program_certificates.user_email', 'mitxonline__program_certificates.program_title')
             as record_hash
         , trim(mitxonline__program_certificates.program_title) as program_title
         , mitxonline__program_certificates.user_full_name
