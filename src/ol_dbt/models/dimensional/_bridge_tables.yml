@@ -53,6 +53,9 @@ models:
       staff, beta_testers, finance_admin, sales_admin).
     tests:
     - not_null
+  - name: organization
+    description: Organization recorded on the role assignment in the source, as free
+      text. Null when the source records none.
 
 - name: bridge_program_course
   description: >

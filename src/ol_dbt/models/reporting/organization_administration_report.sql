@@ -16,7 +16,7 @@ with enrollment_detail as (
 )
 
 , user_course_roles as (
-    select * from {{ ref('int__combined__user_course_roles') }}
+    select * from {{ ref('bridge_user_courserun_role') }}
 )
 
 -- Engagement counts come from the daily activity fact, which defines them (see

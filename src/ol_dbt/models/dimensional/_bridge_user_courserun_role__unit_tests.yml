@@ -1,0 +1,32 @@
+---
+unit_tests:
+- name: test_bridge_user_courserun_role_carries_organization
+  description: >
+    The role's organization passes through as recorded, null when the source
+    records none. A role is matched to its learner on lower-cased email and
+    keeps its course run readable id when dim_course_run has no row for it. A
+    role whose email has no dim_user row is dropped.
+  model: bridge_user_courserun_role
+  given:
+  - input: ref('int__combined__user_course_roles')
+    rows:
+    - {user_email: "Learner.One@example.test", courserun_readable_id: "course-v1:Org+C1+R1",
+      platform_code: mitxonline, courseaccess_role: instructor, organization: Acme}
+    - {user_email: "learner.two@example.test", courserun_readable_id: "course-v1:Org+C2+R1",
+      platform_code: mitxonline, courseaccess_role: staff, organization: null}
+    - {user_email: "no.account@example.test", courserun_readable_id: "course-v1:Org+C1+R1",
+      platform_code: mitxonline, courseaccess_role: staff, organization: Acme}
+  - input: ref('dim_user')
+    rows:
+    - {user_pk: 1, platform_email: "learner.one@example.test"}
+    - {user_pk: 2, platform_email: "learner.two@example.test"}
+  - input: ref('dim_course_run')
+    rows:
+    - {courserun_pk: 10, courserun_readable_id: "course-v1:Org+C1+R1", platform: mitxonline,
+      is_current: true}
+  expect:
+    rows:
+    - {user_fk: 1, courserun_fk: 10, courserun_readable_id: "course-v1:Org+C1+R1",
+      platform_code: mitxonline, courseaccess_role: instructor, organization: Acme}
+    - {user_fk: 2, courserun_fk: null, courserun_readable_id: "course-v1:Org+C2+R1",
+      platform_code: mitxonline, courseaccess_role: staff, organization: null}
