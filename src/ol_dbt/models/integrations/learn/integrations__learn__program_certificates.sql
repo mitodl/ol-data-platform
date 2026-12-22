@@ -63,7 +63,7 @@ with certificates as (
 
 , mm_program_certificates as (
     select
-     concat('certificates.user_email', 'certificates.program_title') as record_hash   
+     concat('certificates.user_email', 'certificates.program_title') as record_hash
         , trim(certificates.program_title) as program_title
         , certificates.user_full_name
         -- MIT Learn matches certificates to users with a case-sensitive user_email = request.user.email,
@@ -131,7 +131,7 @@ with certificates as (
 )
 
 , all_records as (
-    select 
+    select
         record_hash
         , program_title
         , user_full_name
@@ -157,7 +157,7 @@ with certificates as (
 
     union
 
-    select 
+    select
         record_hash
         , program_title
         , user_full_name
@@ -207,7 +207,7 @@ with certificates as (
         , last_modified
         , ROW_NUMBER() OVER (
             PARTITION BY user_email, program_title
-            ORDER BY micromasters_program_id nulls last, last_modified DESC
+            ORDER BY micromasters_program_id ASC nulls last, last_modified DESC
         ) AS rnk
     from all_records
 )
