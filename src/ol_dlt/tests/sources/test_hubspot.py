@@ -41,29 +41,32 @@ class FakeHubSpot:
                 {"id": str(n), "modified": _ms_ago(48 - n)} for n in range(1, 8)
             ],
         }
-        self.deals: list[dict[str, Any]] = [
-            {
-                "id": "900",
-                "associations": {
-                    "contacts": {
-                        "results": [{"id": "1", "type": "deal_to_contact"}],
-                        "paging": {"next": {"after": "1"}},
-                    },
-                    # HubSpot keys the inline list by label, with a space.
-                    "line items": {
-                        "results": [{"id": "70", "type": "deal_to_line_item"}]
-                    },
-                },
-            },
-            {"id": "901"},
-        ]
-        self.more_deal_contacts = [{"id": "2", "type": "deal_to_contact"}]
+        self.deals = [{"id": "900"}, {"id": "901"}, {"id": "902"}]
+        default = {"category": "HUBSPOT_DEFINED", "typeId": 3, "label": None}
+        labelled = {"category": "USER_DEFINED", "typeId": 28, "label": "Buyer"}
+        # (to object type, deal id) -> its associations, one per page.
+        self.associations: dict[tuple[str, str], list[dict[str, Any]]] = {
+            ("contacts", "900"): [
+                {"toObjectId": 1, "associationTypes": [default, labelled]},
+                {"toObjectId": 2, "associationTypes": [default]},
+            ],
+            ("line_items", "900"): [
+                {
+                    "toObjectId": 70,
+                    "associationTypes": [{**default, "typeId": 19}],
+                }
+            ],
+        }
+        # The category of the error a batch read reports beside its results.
+        self.batch_error: str | None = None
+        # Ids deleted since the search listed them.
+        self.deleted: set[str] = set()
         # Properties every record leaves unset, which HubSpot returns as null.
         # Values every record has for a property, e.g. None for one never set.
         self.property_values: dict[str, Any] = {}
         self.property_definitions: list[dict[str, Any]] = [
             {"name": "email", "dataSensitivity": "non_sensitive"},
-            {"name": "lastmodifieddate"},
+            {"name": "lastmodifieddate", "dataSensitivity": "non_sensitive"},
             {"name": "hs_ssn", "dataSensitivity": "highly_sensitive"},
         ]
         self.forms = [{"id": "form-a", "name": "Contact us"}]
@@ -82,7 +85,7 @@ class FakeHubSpot:
         path = url.path.strip("/")
         body = self._route(path, params, request)
         response = requests.Response()
-        response.status_code = 200
+        response.status_code = 207 if body.get("errors") else 200
         response._content = json.dumps(body).encode()  # noqa: SLF001
         response.headers["Content-Type"] = "application/json"
         response.url = str(request.url)
@@ -92,25 +95,33 @@ class FakeHubSpot:
     def _route(  # noqa: PLR0911
         self, path: str, params: dict[str, str], request: requests.PreparedRequest
     ) -> dict[str, Any]:
-        if path == "account-info/v3/details":
+        if path == "account-info/2026-09/details":
             return {"portalId": self.portal_id}
-        if path.startswith("crm/v3/properties/"):
-            return {"results": self.property_definitions}
+        if path.startswith("crm/properties/2026-09/"):
+            return {
+                "results": [
+                    d
+                    for d in self.property_definitions
+                    if d.get("dataSensitivity", "non_sensitive")
+                    == params["dataSensitivity"]
+                ]
+            }
+        if path.startswith("crm/associations/2026-09/deals/"):
+            to_type = path.split("/")[4]
+            return self._read_associations(to_type, json.loads(request.body or b"{}"))
         if path.endswith("/search"):
             # HubSpot answers a longer search body with a 400.
             assert len(request.body or b"") <= SEARCH_BODY_LIMIT
             object_type = path.split("/")[3]
+            assert path == f"crm/objects/2026-09/{object_type}/search"
             return self._search(object_type, json.loads(request.body or b"{}"))
-        if path.endswith("/batch/read"):
+        if path.startswith("crm/objects/2026-09/") and path.endswith("/batch/read"):
             return self._batch_read(json.loads(request.body or b"{}"))
-        if path == "crm/v3/objects/deals":
+        if path == "crm/objects/2026-09/deals":
             return self._page(self.deals, params)
-        if path == "crm/v3/objects/deals/900/associations/contacts":
-            assert params["after"] == "1"
-            return {"results": self.more_deal_contacts}
-        if path == "crm/v3/owners":
+        if path == "crm/owners/2026-09":
             return self._page([{"id": "o1", "email": "owner@example.edu"}], params)
-        if path.startswith("crm/v3/pipelines/"):
+        if path.startswith("crm/pipelines/2026-09/"):
             return {"results": [{"id": "default", "stages": [{"id": "s1"}]}]}
         if path == "marketing/v3/forms":
             return self._page(self.forms, params)
@@ -166,12 +177,42 @@ class FakeHubSpot:
             ],
         }
 
-    def _batch_read(self, body: dict[str, Any]) -> dict[str, Any]:
-        assert len(body["inputs"]) <= 100  # noqa: PLR2004
-        # Newest first, to show the source does not rely on HubSpot's order.
-        ids = sorted((i["id"] for i in body["inputs"]), key=lambda i: -int(i))
+    def _errors(self, category: str | None) -> dict[str, Any]:
+        if category is None:
+            return {}
+        error = {"category": category, "message": "quotes learner@example.edu"}
+        return {"numErrors": 1, "errors": [error]}
+
+    def _read_associations(self, to_type: str, body: dict[str, Any]) -> dict[str, Any]:
+        assert len(body["inputs"]) <= 1000  # noqa: PLR2004
+        results = []
+        for read in body["inputs"]:
+            rows = self.associations.get((to_type, read["id"]))
+            if rows is None:
+                continue
+            start = int(read.get("after", 0))
+            result = {"from": {"id": read["id"]}, "to": rows[start : start + 1]}
+            if start + 1 < len(rows):
+                result["paging"] = {"next": {"after": str(start + 1)}}
+            results.append(result)
+        # A deal with no associations is an error entry, not an empty result.
+        missing = "OBJECT_NOT_FOUND" if len(results) < len(body["inputs"]) else None
         return {
             "status": "COMPLETE",
+            "results": results,
+            **self._errors(self.batch_error or missing),
+        }
+
+    def _batch_read(self, body: dict[str, Any]) -> dict[str, Any]:
+        assert len(body["inputs"]) <= 100  # noqa: PLR2004
+        assert body["propertiesWithHistory"] == []
+        # Newest first, to show the source does not rely on HubSpot's order.
+        asked = {i["id"] for i in body["inputs"]}
+        ids = sorted(asked - self.deleted, key=lambda i: -int(i))
+        missing = "OBJECT_NOT_FOUND" if asked & self.deleted else None
+        return {
+            "status": "COMPLETE",
+            **self._errors(self.batch_error or missing),
             "results": [
                 {
                     "id": record_id,
@@ -191,7 +232,7 @@ class FakeHubSpot:
         return [
             json.loads(r.body or b"{}")
             for r in self.requests
-            if urlparse(str(r.url)).path == f"/crm/v3/objects/{object_type}/search"
+            if urlparse(str(r.url)).path == f"/crm/objects/2026-09/{object_type}/search"
         ]
 
 
@@ -301,23 +342,79 @@ def test_an_unknown_deployment_is_refused() -> None:
         hubspot.hubspot_source("bootcamps")
 
 
-def test_deal_associations_follow_an_association_list_s_paging(
+def test_deal_associations_have_a_row_per_association_type(
     fake_hubspot: FakeHubSpot,
 ) -> None:
     rows = _rows(hubspot.hubspot_source(DEPLOYMENT), "deal_associations")
-    assert sorted((r["to_object_type"], r["to_object_id"]) for r in rows) == [
-        ("contacts", "1"),
-        ("contacts", "2"),
-        ("line_items", "70"),
+    assert [
+        (
+            r["deal_id"],
+            r["to_object_type"],
+            r["to_object_id"],
+            r["association_category"],
+            r["association_type_id"],
+            r["association_label"],
+        )
+        for r in rows
+    ] == [
+        ("900", "contacts", "1", "HUBSPOT_DEFINED", 3, None),
+        ("900", "contacts", "1", "USER_DEFINED", 28, "Buyer"),
+        ("900", "contacts", "2", "HUBSPOT_DEFINED", 3, None),
+        ("900", "line_items", "70", "HUBSPOT_DEFINED", 19, None),
     ]
-    assert {r["deal_id"] for r in rows} == {"900"}
-    deal_lists = [
-        parse_qs(urlparse(str(r.url)).query)
+    # Every deal first, then only the one whose contacts have a second page.
+    assert [
+        json.loads(r.body or b"{}")["inputs"]
         for r in fake_hubspot.requests
-        if urlparse(str(r.url)).path == "/crm/v3/objects/deals"
+        if urlparse(str(r.url)).path.endswith("/deals/contacts/batch/read")
+    ] == [
+        [{"id": "900"}, {"id": "901"}, {"id": "902"}],
+        [{"id": "900", "after": "1"}],
     ]
-    assert len(deal_lists) == 2  # noqa: PLR2004
-    assert deal_lists[0]["associations"] == ["contacts,companies,line_items"]
+
+
+def test_deal_associations_are_read_in_batches(
+    fake_hubspot: FakeHubSpot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(hubspot, "ASSOCIATIONS_BATCH_READ_SIZE", 2)
+    fake_hubspot.associations[("companies", "902")] = [
+        {
+            "toObjectId": 5,
+            "associationTypes": [
+                {"category": "HUBSPOT_DEFINED", "typeId": 5, "label": "Primary"}
+            ],
+        }
+    ]
+    rows = _rows(hubspot.hubspot_source(DEPLOYMENT), "deal_associations")
+    assert [r["deal_id"] for r in rows if r["to_object_type"] == "companies"] == ["902"]
+
+
+@pytest.mark.parametrize("resource", ["contacts", "deal_associations"])
+def test_a_batch_read_that_partly_fails_stops_the_load(
+    fake_hubspot: FakeHubSpot, resource: str
+) -> None:
+    fake_hubspot.batch_error = "INTERNAL_ERROR"
+    with pytest.raises(Exception, match="INTERNAL_ERROR") as error:
+        _rows(hubspot.hubspot_source(DEPLOYMENT), resource)
+    assert "learner@example.edu" not in str(error.value)
+
+
+def test_a_record_deleted_before_its_batch_read_is_left_out(
+    fake_hubspot: FakeHubSpot,
+) -> None:
+    fake_hubspot.deleted = {"3"}
+    contacts = _rows(hubspot.hubspot_source(DEPLOYMENT), "contacts")
+    assert [c["id"] for c in contacts] == ["1", "2", "4", "5", "6", "7"]
+
+
+def test_a_batch_read_that_counts_errors_without_listing_them_stops_the_load(
+    fake_hubspot: FakeHubSpot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        fake_hubspot, "_errors", lambda _category: {"numErrors": 2, "errors": []}
+    )
+    with pytest.raises(Exception, match="2 errors"):
+        _rows(hubspot.hubspot_source(DEPLOYMENT), "contacts")
 
 
 def test_pipelines_name_their_object_type(fake_hubspot: FakeHubSpot) -> None:
