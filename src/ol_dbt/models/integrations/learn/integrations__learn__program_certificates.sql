@@ -78,9 +78,7 @@ with certificates as (
         , certificates.user_first_name
         , certificates.user_last_name
         , certificates.user_gender
-        -- Cast intentional: profiles.ProgramCertificate.user_year_of_birth is a
-        -- Django CharField (not an IntegerField) on the MIT Learn side.
-        , cast(certificates.user_year_of_birth as varchar) as user_year_of_birth
+        , certificates.user_year_of_birth
         , certificates.user_country
         , certificates.user_address_state_or_territory
         , certificates.user_address_city
@@ -116,7 +114,7 @@ with certificates as (
         , mitxonline__users.user_first_name
         , mitxonline__users.user_last_name
         , mitxonline__users.user_gender
-        , cast(mitxonline__users.user_birth_year as varchar) as user_year_of_birth
+        , mitxonline__users.user_birth_year as user_year_of_birth
         , mitxonline__users.user_address_country as user_country
         , mitxonline__users.user_address_state as user_address_state_or_territory
         , null as user_address_city
@@ -134,7 +132,7 @@ with certificates as (
 )
 
 , all_records as (
-    select
+    select 
         record_hash
         , program_title
         , user_full_name
@@ -160,7 +158,7 @@ with certificates as (
 
     union
 
-    select
+    select 
         record_hash
         , program_title
         , user_full_name
@@ -199,7 +197,7 @@ with certificates as (
         , user_first_name
         , user_last_name
         , user_gender
-        , user_year_of_birth
+        , cast(user_year_of_birth as varchar(4)) as user_year_of_birth
         , user_country
         , user_address_state_or_territory
         , user_address_city
@@ -210,7 +208,7 @@ with certificates as (
         , last_modified
         , ROW_NUMBER() OVER (
             PARTITION BY user_email, program_title
-            ORDER BY micromasters_program_id ASC nulls last, last_modified DESC
+            ORDER BY micromasters_program_id nulls last, last_modified DESC
         ) AS rnk
     from all_records
 )
