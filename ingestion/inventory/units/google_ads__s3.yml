@@ -6,7 +6,8 @@
 # ad_opt_v2's Google Ads change history, which the API keeps for 30 days only:
 # each course's UI export and API pull files, copied once from mitodl/ad_opt_v2
 # into the landing zone (thirdparty/google_ads/change_history/<course>/) and
-# loaded by ol_dlt.sources.google_ads.history. qa is omit: a one-time load of
+# loaded by ol_dlt.sources.google_ads.history. Its keyword windows
+# (thirdparty/google_ads/keyword_windows/<course>/) load the same way. qa is omit: a one-time load of
 # production history from the production landing zone.
 schema_version: 1
 deployment: google_ads
@@ -38,6 +39,31 @@ tables:
   - - course
   - - line_number
   modeled: true
+  history:
+    in_scope: false
+    reason: A one-time load of files that do not change.
+- name: raw__google_ads__s3__keyword_windows
+  raw_table: raw__google_ads__s3__keyword_windows
+  sync_mode: full_refresh_overwrite
+  primary_key:
+  - - course
+  - - rolling
+  - - window_start
+  - - window_end
+  - - row_number
+  modeled: false
+  history:
+    in_scope: false
+    reason: A one-time load of files that do not change.
+- name: raw__google_ads__s3__keyword_window_files
+  raw_table: raw__google_ads__s3__keyword_window_files
+  sync_mode: full_refresh_overwrite
+  primary_key:
+  - - course
+  - - rolling
+  - - window_start
+  - - window_end
+  modeled: false
   history:
     in_scope: false
     reason: A one-time load of files that do not change.
