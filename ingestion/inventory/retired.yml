@@ -1905,7 +1905,11 @@ retired:
     is built from them stays as of that load. The connections "IRx BigQuery →
     S3 Data Lake" and "IRx BigQuery - Email Opt In → S3 Data Lake" must not
     sync again: each sync overwrites its tables. The tables stay in place,
-    read-only.
+    read-only. QA keeps the masked copy its mirror made on 2026-12-01: usernames,
+    emails and the certificate key and UUIDs are hashed, names, addresses, city
+    and profile_goals redacted, and year of birth, profile_meta and
+    certificate_download_url null. Its three learner tables hold one learner in
+    ten (user_id % 10 = 0).
   frozen: true
 - deployment: edxorg
   layer: google_sheets
