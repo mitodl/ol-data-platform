@@ -63,8 +63,7 @@ with certificates as (
 
 , mm_program_certificates as (
     select
-        {{ generate_hash_id('concat([certificates.user_email
-            , certificates.program_title])') }} as record_hash
+     concat(certificates.user_email, certificates.program_title) as record_hash   
         , trim(certificates.program_title) as program_title
         , certificates.user_full_name
         -- MIT Learn matches certificates to users with a case-sensitive user_email = request.user.email,
@@ -101,8 +100,8 @@ with certificates as (
 
 , mitxonline__program_certs as (
     select
-        {{ generate_hash_id('concat([mitxonline__program_certificates.user_email
-            , mitxonline__program_certificates.program_title])') }} as record_hash
+        concat(mitxonline__program_certificates.user_email, mitxonline__program_certificates.program_title)
+            as record_hash
         , trim(mitxonline__program_certificates.program_title) as program_title
         , mitxonline__program_certificates.user_full_name
         , lower(coalesce(mitxonline__program_certificates.user_email, '')) as user_email
@@ -132,7 +131,7 @@ with certificates as (
 )
 
 , all_records as (
-    select
+    select 
         record_hash
         , program_title
         , user_full_name
@@ -158,7 +157,7 @@ with certificates as (
 
     union
 
-    select
+    select 
         record_hash
         , program_title
         , user_full_name
@@ -185,7 +184,7 @@ with certificates as (
 
 , ranked_records as (
     select
-        record_hash
+        {{ generate_hash_id(record_hash) }} as record_hash
         , program_title
         , user_full_name
         , user_email
@@ -197,7 +196,7 @@ with certificates as (
         , user_first_name
         , user_last_name
         , user_gender
-        , cast(user_year_of_birth as varchar(4)) as user_year_of_birth
+        , cast(user_year_of_birth as varchar) as user_year_of_birth
         , user_country
         , user_address_state_or_territory
         , user_address_city
@@ -208,7 +207,7 @@ with certificates as (
         , last_modified
         , ROW_NUMBER() OVER (
             PARTITION BY user_email, program_title
-            ORDER BY micromasters_program_id ASC nulls last, last_modified DESC
+            ORDER BY micromasters_program_id nulls last, last_modified DESC
         ) AS rnk
     from all_records
 )
