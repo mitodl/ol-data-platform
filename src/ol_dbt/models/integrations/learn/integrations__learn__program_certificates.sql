@@ -132,7 +132,7 @@ with certificates as (
 )
 
 , all_records as (
-    select 
+    select
         record_hash
         , program_title
         , user_full_name
@@ -158,7 +158,7 @@ with certificates as (
 
     union
 
-    select 
+    select
         record_hash
         , program_title
         , user_full_name
@@ -208,7 +208,7 @@ with certificates as (
         , last_modified
         , ROW_NUMBER() OVER (
             PARTITION BY user_email, program_title
-            ORDER BY micromasters_program_id nulls last, last_modified DESC
+            ORDER BY micromasters_program_id ASC nulls last, last_modified DESC
         ) AS rnk
     from all_records
 )
