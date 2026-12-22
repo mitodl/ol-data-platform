@@ -23,7 +23,6 @@ models:
       qa_branches:
       - edxorg/api
       - emeritus/bigquery
-      - irx/bigquery
       - keycloak/app_postgres
       - micromasters/app_postgres
       - mitlearn/app_postgres
@@ -636,7 +635,6 @@ models:
       - edxorg/api
       - edxorg/program_reports
       - emeritus/bigquery
-      - irx/bigquery
       - keycloak/app_postgres
       - micromasters/app_postgres
       - mitlearn/app_postgres

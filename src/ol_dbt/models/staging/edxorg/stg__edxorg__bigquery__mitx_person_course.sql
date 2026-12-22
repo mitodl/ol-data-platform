@@ -7,8 +7,10 @@ with source as (
 
 )
 
+{# The table is frozen (ingestion/inventory/retired.yml), so no unit declares
+   its metadata columns for the inventory to resolve. #}
 {{ deduplicate_raw_table(
-    raw_table='raw__irx__edxorg__bigquery__mitx_person_course'
+    order_by='_airbyte_extracted_at'
     , partition_columns='user_id, course_id'
     , then_by='last_event'
 ) }}

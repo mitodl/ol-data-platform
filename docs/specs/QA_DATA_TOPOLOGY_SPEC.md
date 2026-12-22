@@ -496,7 +496,8 @@ edxorg/s3 (2/6, non-empty) and irx/bigquery (4/4, legacy JSON) are pre-existing 
 A mirror copies production, so `mirror_max_age_days` measures time since the copy, not source
 freshness. global_alumni and salesforce are already months stale in production. Both units were
 retired as frozen history on 2026-12-08 (`retired.yml`), so their mirrors stopped and QA keeps
-the copies it made on 2026-11-01.
+the copies it made on 2026-11-01. irx/bigquery and edxorg/google_sheets followed on 2026-12-22,
+and QA keeps the copies made on 2026-12-01.
 
 ### `omit` (14)
 

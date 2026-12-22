@@ -22,7 +22,6 @@ models:
     qa_branches:
     - edxorg/api
     - emeritus/bigquery
-    - irx/bigquery
     - micromasters/app_postgres
     - mitxonline/app_postgres
     - ocw/app_postgres

@@ -1883,3 +1883,42 @@ retired:
     on the same date. Each holds no rows: none has a data file (read
     2026-12-10). No dbt model reads them. Not frozen: an empty table is no
     history, so the drop waits only on the owner's sign-off.
+- deployment: irx
+  layer: bigquery
+  raw_tables:
+  - raw__irx__edxorg__bigquery__email_opt_in
+  - raw__irx__edxorg__bigquery__mitx_course
+  - raw__irx__edxorg__bigquery__mitx_person_course
+  - raw__irx__edxorg__bigquery__mitx_user_info_combo
+  retired_on: '2026-12-21'
+  reason: >-
+    MIT has moved its courses off edX.org, and the owner decided on 2026-12-22
+    to keep these tables as the final copy of what Institutional Research (IRx)
+    delivers rather than build a dlt source. The date is the last load: each
+    table's rows carry one _airbyte_extracted_at, between 2026-12-21T00:06Z and
+    01:57Z. Read from production raw on 2026-12-22, email_opt_in holds
+    15,186,913 rows, mitx_course 2,314, mitx_person_course 15,842,968 and
+    mitx_user_info_combo 15,330,268. In mitx_person_course the newest start_time
+    and cert_created_date are both 2026-11-15. email_opt_in was still changing
+    (newest preference_set_datetime 2026-12-18T04:03Z), and changes IRx makes
+    after the last load are not picked up. dbt still models all four, so what
+    is built from them stays as of that load. The connections "IRx BigQuery →
+    S3 Data Lake" and "IRx BigQuery - Email Opt In → S3 Data Lake" must not
+    sync again: each sync overwrites its tables. The tables stay in place,
+    read-only.
+  frozen: true
+- deployment: edxorg
+  layer: google_sheets
+  raw_tables:
+  - raw__edxorg__program_entitlement
+  retired_on: '2026-11-10'
+  reason: >-
+    The MITx program entitlements sheet. The owner decided on 2026-12-22 to
+    retire it rather than build a dlt source. The date is the last load
+    (_airbyte_extracted_at 2026-11-10T00:09Z). Read from production raw on
+    2026-12-22, the table holds 18,926 rows.
+    stg__edxorg__program_entitlement still models it, so it and the models
+    built on it stay as of that load. The connection "MITx Program
+    Entitlements → S3 Data Lake" must not sync again: each sync overwrites the
+    table. The table stays in place, read-only.
+  frozen: true

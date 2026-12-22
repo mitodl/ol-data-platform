@@ -185,7 +185,7 @@ class TestCommittedFiles:
         assert tuple(re.findall(r"'([^']*)'", patterns.group(1))) == SECRET_PATTERNS
 
     def test_real_scope(self) -> None:
-        """361 tables: 339 on 2026-11-10, plus mitxonline courses_paidcourserun.
+        """360 tables: 339 on 2026-11-10, plus mitxonline courses_paidcourserun.
 
         Less mitx's five unmodeled assessment_ai* tables, plus zendesk macros once
         it synced incremental_deduped_history, plus ocw external_resources_externalresourcestate
@@ -198,11 +198,11 @@ class TestCommittedFiles:
         offeror, platform, channel and channel unit tables once they were modeled, plus
         keycloak user_entity once it was modeled, plus mitpe's and see's course pages and
         oll's API courses, plus zendesk's Help Center articles, sections and categories
-        once they were modeled.
+        once they were modeled, less edxorg program_entitlement when the unit was retired.
         """
         selected = history_tables(load_units(REAL_INVENTORY))
         raw_tables = {table.raw_table for rows in selected.values() for table in rows}
-        assert len(raw_tables) == 361  # noqa: PLR2004
+        assert len(raw_tables) == 360  # noqa: PLR2004
         assert not raw_tables & LEARNER_ACTIVITY_TABLES
 
     def test_live_snapshots_are_the_cut_over_app_databases_podcasts_and_zendesk(self) -> None:
