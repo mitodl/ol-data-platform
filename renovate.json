@@ -63,6 +63,16 @@
         "images/marimo-jupyterlab/**"
       ],
       "automerge": false
+    },
+    {
+      "description": "packageManager names the Yarn that jlpm bundles, so that Renovate writes yarn.lock in that version's format. It changes only when jupyter-builder ships a new jlpm (`jlpm --version`); jlpm 3.5.0 can't use a Yarn 4 lockfile.",
+      "matchFileNames": [
+        "packages/ol-notebook-jupyterlab/package.json"
+      ],
+      "matchDepTypes": [
+        "packageManager"
+      ],
+      "enabled": false
     }
   ]
 }
