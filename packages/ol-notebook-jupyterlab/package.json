@@ -1,6 +1,7 @@
 {
     "name": "ol-notebook-jupyterlab",
     "version": "0.1.0",
+    "packageManager": "yarn@3.5.0",
     "description": "JupyterLab command that publishes marimo notebooks with the notebook publisher",
     "keywords": [
         "jupyter",
