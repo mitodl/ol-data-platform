@@ -2,8 +2,10 @@ with source as (
     select * from {{ source('ol_warehouse_raw_data', 'raw__edxorg__program_entitlement') }}
 )
 
+{# The table is frozen (ingestion/inventory/retired.yml), so no unit declares
+   its metadata columns for the inventory to resolve. #}
 {{ deduplicate_raw_table(
-    raw_table='raw__edxorg__program_entitlement',
+    order_by='_airbyte_extracted_at',
     partition_columns=adapter.quote('program title') ~ ', email',
     then_by="cast(" ~ date_parse(adapter.quote('purchase date'), "'%m/%d/%Y'") ~ " as date)"
 ) }}

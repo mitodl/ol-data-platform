@@ -7,8 +7,10 @@ with source as (
 )
 
 -- No then_by: the key is unique within one load, so the loader column alone decides.
+{# The table is frozen (ingestion/inventory/retired.yml), so no unit declares
+   its metadata columns for the inventory to resolve. #}
 {{ deduplicate_raw_table(
-    raw_table='raw__irx__edxorg__bigquery__mitx_user_info_combo'
+    order_by='_airbyte_extracted_at'
     , partition_columns='user_id, enrollment_course_id, certificate_course_id'
 ) }}
 

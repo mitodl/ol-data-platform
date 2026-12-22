@@ -74,7 +74,8 @@ tables:
     # hours keeps the newest day and none of the one before. That day is still
     # too large for the staging dedup on QA's Trino cluster, as it was for the
     # retired Airbyte table, so this takes the same one learner in ten, and
-    # a sampled learner keeps its rows here and in the irx/bigquery tables.
+    # a sampled learner keeps its rows here and in QA's copy of the frozen
+    # IRx tables (retired.yml).
     where: >-
       _file_modified_at >=
       (SELECT max(_file_modified_at) FROM {source}) - INTERVAL 12 HOUR

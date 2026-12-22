@@ -8,7 +8,10 @@ sources:
   schema: '{{ target.schema.replace(var("schema_suffix", ""), "").rstrip("_") }}_raw'
   tables:
   - name: raw__irx__edxorg__bigquery__mitx_course
-    description: MITx courses metadata from edX.org and MITxOnline provided by IRx
+    description: >-
+      MITx courses metadata from edX.org and MITxOnline provided by IRx.
+      Frozen history: last loaded 2026-12-21, and nothing loads it
+      any more. See the irx/bigquery entry in ingestion/inventory/retired.yml.
     columns:
     - name: course_id
       description: str, The canonical ID of the course in the format as {org}/{course}/{run}.
@@ -82,8 +85,11 @@ sources:
       description: str
 
   - name: raw__irx__edxorg__bigquery__mitx_person_course
-    description: IRx source table contains user activities from edX.org, MITxOnline/xPro
-      open edx and certain enrollment/certificate fields
+    description: >-
+      IRx source table contains user activities from edX.org, MITxOnline/xPro
+      open edx and certain enrollment/certificate fields.
+      Frozen history: last loaded 2026-12-21, and nothing loads it
+      any more. See the irx/bigquery entry in ingestion/inventory/retired.yml.
     columns:
     - name: course_id
       description: str, The canonical ID of the course in the format as {org}/{course
@@ -387,9 +393,12 @@ sources:
         means user does not have a discussion forum role assigned
 
   - name: raw__irx__edxorg__bigquery__mitx_user_info_combo
-    description: source table contains users from edX.org, MITxOnline/xPro open edx
+    description: >-
+      source table contains users from edX.org, MITxOnline/xPro open edx
       sources and complete enrollments/certificates fields from edX.org provided by
-      IRx
+      IRx.
+      Frozen history: last loaded 2026-12-21, and nothing loads it
+      any more. See the irx/bigquery entry in ingestion/inventory/retired.yml.
     config:
       meta:
         # Tier1 because it carries a data contract (contracts/).
@@ -583,9 +592,12 @@ sources:
         handle
 
   - name: raw__irx__edxorg__bigquery__email_opt_in
-    description: It contains email opt-in preferences for edX.org courses provided
+    description: >-
+      It contains email opt-in preferences for edX.org courses provided
       by IRx. If users enroll in multiple courses, the email and username in this
-      table are expected to be the most recent data.
+      table are expected to be the most recent data as of the last load.
+      Frozen history: last loaded 2026-12-21, and nothing loads it
+      any more. See the irx/bigquery entry in ingestion/inventory/retired.yml.
     columns:
     - name: course_id
       description: str, The canonical ID of the course in the format as {org}/{course}/{run}.
@@ -850,9 +862,12 @@ sources:
         loaded
 
   - name: raw__edxorg__program_entitlement
-    description: this table includes all the program entitlements on edX.org, which
+    description: >-
+      this table includes all the program entitlements on edX.org, which
       indicates the learners who have purchased a program bundle and their entitlement
       details.
+      Frozen history: last loaded 2026-11-10, and nothing loads it
+      any more. See the edxorg/google_sheets entry in ingestion/inventory/retired.yml.
     columns:
     - name: email
       data_type: varchar

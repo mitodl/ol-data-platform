@@ -1114,8 +1114,8 @@ Local app is the directory under `ol-infrastructure/local-dev/apps/` that runs t
 | 16 | `mitxonline/api` | none | 39 | 0 | Retired. Blocks load through dlt as `mitxonline/course_structure`; the whole-document table had no reader (`retired.yml`) |
 | 17 | `xpro/api` | none | 34 | 0 | Retired. Blocks load through dlt as `xpro/course_structure`; the whole-document table had no reader (`retired.yml`) |
 | 18 | `mitx/api` | none | 33 | 0 | Retired. Blocks load through dlt as `mitx/course_structure`; the whole-document table had no reader (`retired.yml`) |
-| 19 | `edxorg/google_sheets` | none | 3 | 0 | |
-| 20 | `irx/bigquery` | none | 144 | 1 | |
+| 19 | `edxorg/google_sheets` | none | 3 | 0 | Retired. Frozen as the final copy, last loaded 2026-11-10 (`retired.yml`) |
+| 20 | `irx/bigquery` | none | 144 | 1 | Retired. Frozen as the final copy, since MIT's courses moved off edX.org; last loaded 2026-12-21 (`retired.yml`) |
 | 21 | `emeritus/bigquery` | none | 59 | 0 | dlt source built (`ol_dlt.sources.emeritus`), in CI only until the partner's service account key is in Vault |
 | 22 | `global_alumni/bigquery` | none | 59 | 0 | Retired. Frozen as the final copy, since the vendor feed ended on 2026-05-04 (`retired.yml`) |
 | 23 | `zendesk/api` | none | 17 | 0 | Production on dlt (cutover recipe, §10.5), all 29 tables under their Airbyte names; the Glue entries were removed by hand, since `unregister-airbyte` refuses an api unit |

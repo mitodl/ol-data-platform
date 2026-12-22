@@ -135,7 +135,6 @@ models:
     meta:
       qa_branches:
       - edxorg/mysql
-      - irx/bigquery
       - micromasters/app_postgres
       - mitxonline/app_postgres
       - mitxonline/mysql

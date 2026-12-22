@@ -265,6 +265,8 @@ measured at observation time (§2), so nothing fails on that date by itself: the
 refreshed after it fails this model until the mirrors are refreshed. Without a refresh the
 observation-age WARNING (30 days) is the signal. Since 2026-11-09 the edX.org input is
 `edxorg/program_reports`, whose mirror copied 2026-11-01, in place of the retired `edxorg/s3`.
+`irx/bigquery` was retired as frozen history on 2026-12-22, so its QA copy stays as of 2026-12-01
+and neither the 90-day limit nor the QA observation covers it any more.
 
 QA's copy of this view is not production's in kind, not only in size. The edX.org and IRx
 inputs are masked mirrors of production (§8: usernames and emails hashed, names and addresses
@@ -496,7 +498,8 @@ edxorg/s3 (2/6, non-empty) and irx/bigquery (4/4, legacy JSON) are pre-existing 
 A mirror copies production, so `mirror_max_age_days` measures time since the copy, not source
 freshness. global_alumni and salesforce are already months stale in production. Both units were
 retired as frozen history on 2026-12-08 (`retired.yml`), so their mirrors stopped and QA keeps
-the copies it made on 2026-11-01.
+the copies it made on 2026-11-01. irx/bigquery and edxorg/google_sheets followed on 2026-12-22,
+and QA keeps the copies made on 2026-12-01.
 
 ### `omit` (14)
 
