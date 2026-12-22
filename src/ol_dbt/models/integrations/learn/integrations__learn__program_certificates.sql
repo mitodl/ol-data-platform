@@ -184,7 +184,7 @@ with certificates as (
 
 , ranked_records as (
     select
-        {{ generate_hash_id(record_hash) }} as record_hash
+        {{ generate_hash_id('record_hash') }} as record_hash
         , program_title
         , user_full_name
         , user_email
