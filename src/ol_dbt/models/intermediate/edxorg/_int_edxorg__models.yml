@@ -143,8 +143,8 @@ models:
     tests:
     - not_null:
         config:
-          # The QA edX.org mirror nullifies certificate_download_url
-          # (ingestion/inventory/units/irx__bigquery.yml). target.catalog on
+          # QA's masked copy of the frozen IRx tables has a null
+          # certificate_download_url (irx/bigquery in retired.yml). target.catalog on
           # StarRocks, as in raw_data_lake(), which a test config cannot call.
           severity: "{{ 'warn' if (target.catalog if target.type == 'starrocks' else\
             \ target.database) == 'ol_data_lake_qa' else 'error' }}"
