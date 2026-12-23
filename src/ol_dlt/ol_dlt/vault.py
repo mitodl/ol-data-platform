@@ -82,13 +82,15 @@ def _revoke_at_exit(client: hvac.Client) -> None:
 def _kubernetes_client() -> hvac.Client:
     """Return this process's Kubernetes login, made on first use.
 
-    A login past half its TTL is replaced, so that credentials issued under it
-    always have at least that long left. The old one is still revoked at exit,
-    not before: credentials it issued may be in use.
+    A login Vault no longer accepts is replaced. So is one past half its TTL, so
+    that credentials issued under it always have at least that long left. The old
+    one is still revoked at exit, not before: credentials it issued may be in use.
     """
     global _KUBERNETES_LOGIN  # noqa: PLW0603
-    if _KUBERNETES_LOGIN and time.monotonic() < _KUBERNETES_LOGIN[0]:
-        return _KUBERNETES_LOGIN[1]
+    if _KUBERNETES_LOGIN:
+        replace_at, client = _KUBERNETES_LOGIN
+        if time.monotonic() < replace_at and client.is_authenticated():
+            return client
     client = hvac.Client(url=vault_address())
     login = client.auth.kubernetes.login(
         role=os.getenv("DAGSTER_VAULT_ROLE", "dagster"),

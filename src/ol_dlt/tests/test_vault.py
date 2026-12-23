@@ -268,6 +268,7 @@ class FakeKubernetesVault:
                 revoke_self=lambda: self.revoked.append(client.login)
             ),
         )
+        client.is_authenticated = lambda: client.login not in self.revoked
         client.read = lambda _path: {
             "lease_duration": 32 * 24 * 3600,
             "data": {"username": f"user-of-login-{client.login}", "password": "p"},
@@ -323,6 +324,15 @@ def test_credentials_are_not_cached_past_the_login_that_issued_them(
     clock.now += 2
     assert vault.read_database_credentials("pg")[0] == "user-of-login-2"
     assert len(kubernetes_vault.exit_hooks) == 2
+
+
+def test_a_login_vault_no_longer_accepts_is_replaced(
+    kubernetes_vault: FakeKubernetesVault,
+) -> None:
+    vault.read_database_credentials("pg")
+    kubernetes_vault.revoked.append(1)
+
+    assert vault.read_database_credentials("other")[0] == "user-of-login-2"
 
 
 def test_a_failed_revocation_does_not_raise() -> None:
