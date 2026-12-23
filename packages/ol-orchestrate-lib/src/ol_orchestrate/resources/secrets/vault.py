@@ -3,6 +3,7 @@ import contextlib
 import json
 import logging
 import os
+import threading
 from pathlib import Path
 from typing import cast
 
@@ -17,23 +18,39 @@ log = logging.getLogger(__name__)
 
 SERVICE_ACCOUNT_TOKEN_PATH = Path("/var/run/secrets/kubernetes.io/serviceaccount/token")
 
-# Tokens from this process's Kubernetes logins, by (vault_addr, auth_mount, role).
-# Dagster hands each step and sensor tick a fresh copy of a resource, so a login
-# kept only on the resource would be made again by every copy.
-_kubernetes_tokens: dict[tuple[str, str, str | None], str] = {}
+# Vault may be unreachable when the process exits, and the pod is waiting to stop.
+REVOKE_TIMEOUT_SECONDS = 5
+
+# This process's Kubernetes logins, by (vault_addr, auth_mount, role). Dagster hands
+# each step and sensor tick a fresh copy of a resource, so a login kept only on the
+# resource would be made again by every copy. These clients are only for revoking:
+# a resource's own client may be given another token.
+_kubernetes_logins: dict[tuple[str, str, str | None], hvac.Client] = {}
+# Sensor ticks run in threads, which would otherwise each find no login and make one.
+_login_lock = threading.Lock()
 
 
-def _revoke_at_exit(client: hvac.Client) -> None:
-    """Revoke a login, and the database credentials issued under it.
+def _revoke_logins() -> None:
+    """Revoke this process's logins, and the database credentials issued under them.
 
     Every step process imports the definitions and logs in, and a login left
     behind stays valid for the role's whole TTL. A process that is killed never
     gets here, so its login still waits out the TTL.
+
+    Stops at the first request Vault doesn't answer, so that an outage delays the
+    exit by one timeout and not by one for each login.
     """
-    try:
-        client.auth.token.revoke_self()
-    except (VaultError, RequestException) as exc:
-        log.warning("Could not revoke this process's Vault login: %s", exc)
+    for client in _kubernetes_logins.values():
+        try:
+            client.auth.token.revoke_self()
+        except VaultError as exc:
+            log.warning("Could not revoke a Vault login: %s", exc)
+        except RequestException as exc:
+            log.warning("Vault did not answer; leaving logins to expire: %s", exc)
+            return
+
+
+atexit.register(_revoke_logins)
 
 
 class Vault(ConfigurableResource):
@@ -64,26 +81,25 @@ class Vault(ConfigurableResource):
         self._initialize_client()
         mount_point = self.auth_mount or "kubernetes"
         login_key = (self.vault_addr, mount_point, self.vault_role)
-        if token := _kubernetes_tokens.get(login_key):
-            self._client.token = token
-            if self._client.is_authenticated():
-                return
-            self._client.token = None
+        with _login_lock:
+            if shared := _kubernetes_logins.get(login_key):
+                self._client.token = shared.token
+                if self._client.is_authenticated():
+                    return
+                self._client.token = None
 
-        jwt = SERVICE_ACCOUNT_TOKEN_PATH.read_text()
-        login = self._client.auth.kubernetes.login(
-            role=self.vault_role,
-            jwt=jwt,
-            use_token=True,
-            mount_point=mount_point,
-        )
-        token = login["auth"]["client_token"]
-        _kubernetes_tokens[login_key] = token
-        # A client of its own: the resource's client may be given another token.
-        atexit.register(
-            _revoke_at_exit,
-            hvac.Client(url=self.vault_addr, token=token, verify=self.verify_tls),
-        )
+            login = self._client.auth.kubernetes.login(
+                role=self.vault_role,
+                jwt=SERVICE_ACCOUNT_TOKEN_PATH.read_text(),
+                use_token=True,
+                mount_point=mount_point,
+            )
+            _kubernetes_logins[login_key] = hvac.Client(
+                url=self.vault_addr,
+                token=login["auth"]["client_token"],
+                verify=self.verify_tls,
+                timeout=REVOKE_TIMEOUT_SECONDS,
+            )
 
     def _get_token_cache_path(self) -> Path:
         """Get the path to the token cache file.

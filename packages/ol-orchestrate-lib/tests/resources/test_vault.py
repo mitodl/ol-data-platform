@@ -5,11 +5,11 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from types import SimpleNamespace
-from typing import Any
 
 import pytest
 from ol_orchestrate.resources.secrets import vault as vault_module
@@ -25,6 +25,9 @@ class FakeVault(ThreadingHTTPServer):
         self.issued: list[str] = []
         self.live: set[str] = set()
         self.revoke_status = 204
+        self.login_delay = 0.0
+        self.revoke_delay = 0.0
+        self.revocations: list[str] = []
 
     @property
     def addr(self) -> str:
@@ -48,8 +51,12 @@ class FakeVaultHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        revoking = self.path == "/v1/auth/token/revoke-self"
+        if revoking:
+            self.server.revocations.append(self.headers["X-Vault-Token"])
+        time.sleep(self.server.revoke_delay if revoking else self.server.login_delay)
         with self.server.lock:
-            if self.path == "/v1/auth/token/revoke-self":
+            if revoking:
                 if self.server.revoke_status == 204:
                     self.server.live.discard(self.headers["X-Vault-Token"])
                 self._reply(self.server.revoke_status)
@@ -73,69 +80,83 @@ def fake_vault() -> Iterator[FakeVault]:
     server.server_close()
 
 
-@pytest.fixture
-def exit_hooks(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> list[tuple[Any, ...]]:
-    """Give the test its own login cache, and collect what would run at exit."""
+@pytest.fixture(autouse=True)
+def _own_login_cache(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     token_path = tmp_path / "token"
     token_path.write_text("a-jwt")
     monkeypatch.setattr(vault_module, "SERVICE_ACCOUNT_TOKEN_PATH", token_path)
-    monkeypatch.setattr(vault_module, "_kubernetes_tokens", {})
-    hooks: list[tuple[Any, ...]] = []
-    monkeypatch.setattr(
-        vault_module,
-        "atexit",
-        SimpleNamespace(register=lambda *hook: hooks.append(hook)),
-    )
-    return hooks
+    monkeypatch.setattr(vault_module, "_kubernetes_logins", {})
 
 
 def _resource(fake_vault: FakeVault, role: str = "dagster") -> Vault:
     return Vault(vault_addr=fake_vault.addr, vault_role=role, auth_mount="k8s")
 
 
-def test_copies_of_the_resource_share_one_login(
-    fake_vault: FakeVault, exit_hooks: list[tuple[Any, ...]]
-) -> None:
+def test_copies_of_the_resource_share_one_login(fake_vault: FakeVault) -> None:
     tokens = {_resource(fake_vault).client.token for _ in range(3)}
 
     assert tokens == {"token-0"}
     assert fake_vault.issued == ["token-0"]
-    assert len(exit_hooks) == 1
 
 
-def test_another_role_gets_its_own_login(
-    fake_vault: FakeVault, exit_hooks: list[tuple[Any, ...]]
-) -> None:
+def test_threads_starting_together_share_one_login(fake_vault: FakeVault) -> None:
+    fake_vault.login_delay = 0.05
+    start = threading.Barrier(4)
+
+    def _token(_: int) -> str:
+        resource = _resource(fake_vault)
+        start.wait()
+        return resource.client.token
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        assert set(pool.map(_token, range(4))) == {"token-0"}
+    assert fake_vault.issued == ["token-0"]
+
+
+def test_another_role_gets_its_own_login(fake_vault: FakeVault) -> None:
     first = _resource(fake_vault).client.token
     second = _resource(fake_vault, role="other").client.token
 
     assert first != second
-    assert len(exit_hooks) == 2
+    vault_module._revoke_logins()
+    assert fake_vault.live == set()
 
 
-def test_a_login_vault_no_longer_accepts_is_replaced(
-    fake_vault: FakeVault, exit_hooks: list[tuple[Any, ...]]
-) -> None:
+def test_a_login_vault_no_longer_accepts_is_replaced(fake_vault: FakeVault) -> None:
     resource = _resource(fake_vault)
     assert resource.client.token == "token-0"  # noqa: S105
     fake_vault.live.clear()
 
     assert resource.client.token == "token-1"  # noqa: S105
     assert _resource(fake_vault).client.token == "token-1"  # noqa: S105
-    assert len(exit_hooks) == 2
+    # The rejected login is dead, so only its replacement is revoked at exit.
+    vault_module._revoke_logins()
+    assert fake_vault.revocations == ["token-1"]
 
 
 @pytest.mark.parametrize("status", [403, 503])
 def test_a_refused_revocation_does_not_raise(
-    fake_vault: FakeVault, exit_hooks: list[tuple[Any, ...]], status: int
+    fake_vault: FakeVault, status: int
 ) -> None:
     fake_vault.revoke_status = status
     assert _resource(fake_vault).client.is_authenticated()
+    assert _resource(fake_vault, role="other").client.is_authenticated()
 
-    for hook, *args in exit_hooks:
-        hook(*args)
+    vault_module._revoke_logins()
+    assert len(fake_vault.revocations) == 2
+
+
+def test_an_unanswered_revocation_ends_the_clean_up(
+    fake_vault: FakeVault, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """However many logins are left, exit waits for one timeout."""
+    monkeypatch.setattr(vault_module, "REVOKE_TIMEOUT_SECONDS", 0.1)
+    fake_vault.revoke_delay = 0.5
+    for role in ("one", "two", "three"):
+        assert _resource(fake_vault, role=role).client.is_authenticated()
+
+    vault_module._revoke_logins()
+    assert len(fake_vault.revocations) == 1
 
 
 def test_no_login_outlives_a_multiprocess_run(

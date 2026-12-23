@@ -24,7 +24,7 @@ import os
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import hvac
 from requests import RequestException
@@ -40,19 +40,30 @@ K8S_SERVICE_ACCOUNT_TOKEN = Path(
 # hand out revoked credentials.
 _LEASE_USE_FRACTION = 0.5
 
-# This process's Kubernetes login: (replace_at_monotonic, client). Shared because
-# every login left behind stays valid for the role's whole TTL.
-_KUBERNETES_LOGIN: tuple[float, hvac.Client] | None = None
+# Vault may be unreachable when the process exits, and the pod is waiting to stop.
+REVOKE_TIMEOUT_SECONDS = 5
+
+
+class _KubernetesLogin(NamedTuple):
+    replace_at: float
+    expires_at: float
+    client: hvac.Client
+
+
+# This process's Kubernetes logins that may still be live; the last is the one in
+# use. Shared because a login left behind stays valid for the role's whole TTL.
+_KUBERNETES_LOGINS: list[_KubernetesLogin] = []
 
 # (mount, role) -> (expires_at_monotonic, username, password)
 _CREDENTIAL_CACHE: dict[tuple[str, str], tuple[float, str, str]] = {}
 
-# Guards the check-then-fetch above. Extraction is single-threaded today
+# Guards the check-then-fetch on both of the above; reentrant because issuing
+# credentials may need a login. Extraction is single-threaded today
 # (``workers = 1`` in .dlt/config.toml), so nothing races for this lock — but
 # that setting lives in another file for an unrelated reason (a dlt injectable-
 # context bug), and raising it would otherwise silently turn "one lease per
 # run" into "one lease per worker".
-_CREDENTIAL_LOCK = threading.Lock()
+_VAULT_LOCK = threading.RLock()
 
 
 def vault_address() -> str:
@@ -71,37 +82,63 @@ def vault_address() -> str:
     return f"https://vault-{environment}.odl.mit.edu"
 
 
-def _revoke_at_exit(client: hvac.Client) -> None:
-    """Revoke a login, and the database credentials issued under it."""
-    try:
-        client.auth.token.revoke_self()
-    except (hvac.exceptions.VaultError, RequestException) as exc:
-        logger.warning("Could not revoke this process's Vault login: %s", exc)
+def _revoke_logins() -> None:
+    """Revoke this process's logins, and the database credentials issued under them.
+
+    Stops at the first request Vault doesn't answer, so that an outage delays the
+    exit by one timeout and not by one for each login.
+    """
+    for login in _KUBERNETES_LOGINS:
+        if login.expires_at <= time.monotonic():
+            continue
+        client = hvac.Client(
+            url=login.client.url,
+            token=login.client.token,
+            timeout=REVOKE_TIMEOUT_SECONDS,
+        )
+        try:
+            client.auth.token.revoke_self()
+        except hvac.exceptions.VaultError as exc:
+            logger.warning("Could not revoke a Vault login: %s", exc)
+        except RequestException as exc:
+            logger.warning("Vault did not answer; leaving logins to expire: %s", exc)
+            return
+
+
+atexit.register(_revoke_logins)
 
 
 def _kubernetes_client() -> hvac.Client:
     """Return this process's Kubernetes login, made on first use.
 
-    A login Vault no longer accepts is replaced. So is one past half its TTL, so
-    that credentials issued under it always have at least that long left. The old
-    one is still revoked at exit, not before: credentials it issued may be in use.
+    A login Vault no longer accepts is replaced, and the credentials it issued are
+    forgotten because Vault revoked them with it. A login past half its TTL is
+    replaced too, so that credentials issued under it always have at least that long
+    left. That one is still revoked at exit, not before: they may be in use.
     """
-    global _KUBERNETES_LOGIN  # noqa: PLW0603
-    if _KUBERNETES_LOGIN:
-        replace_at, client = _KUBERNETES_LOGIN
-        if time.monotonic() < replace_at and client.is_authenticated():
-            return client
-    client = hvac.Client(url=vault_address())
-    login = client.auth.kubernetes.login(
-        role=os.getenv("DAGSTER_VAULT_ROLE", "dagster"),
-        jwt=K8S_SERVICE_ACCOUNT_TOKEN.read_text(),
-        use_token=True,
-        mount_point=os.getenv("DAGSTER_VAULT_MOUNT", "k8s-data"),
-    )
-    atexit.register(_revoke_at_exit, client)
-    ttl = login["auth"]["lease_duration"]
-    _KUBERNETES_LOGIN = (time.monotonic() + ttl * _LEASE_USE_FRACTION, client)
-    return client
+    with _VAULT_LOCK:
+        if _KUBERNETES_LOGINS:
+            current = _KUBERNETES_LOGINS[-1]
+            if time.monotonic() < current.replace_at:
+                if current.client.is_authenticated():
+                    return current.client
+                _KUBERNETES_LOGINS.pop()
+                # Older logins' credentials left the cache at their replace_at.
+                _CREDENTIAL_CACHE.clear()
+        client = hvac.Client(url=vault_address())
+        response = client.auth.kubernetes.login(
+            role=os.getenv("DAGSTER_VAULT_ROLE", "dagster"),
+            jwt=K8S_SERVICE_ACCOUNT_TOKEN.read_text(),
+            use_token=True,
+            mount_point=os.getenv("DAGSTER_VAULT_MOUNT", "k8s-data"),
+        )
+        ttl = response["auth"]["lease_duration"]
+        now = time.monotonic()
+        _KUBERNETES_LOGINS[:] = [
+            *(login for login in _KUBERNETES_LOGINS if login.expires_at > now),
+            _KubernetesLogin(now + ttl * _LEASE_USE_FRACTION, now + ttl, client),
+        ]
+        return client
 
 
 def _authenticated_client() -> hvac.Client:
@@ -158,7 +195,7 @@ def read_database_credentials(mount: str, role: str = "readonly") -> tuple[str, 
             ingestion pipeline should ever ask for.
     """
     cache_key = (mount, role)
-    with _CREDENTIAL_LOCK:
+    with _VAULT_LOCK:
         return _read_database_credentials_locked(cache_key, mount, role)
 
 
@@ -203,9 +240,9 @@ def _read_database_credentials_locked(
         lease_duration,
     )
     use_until = time.monotonic() + lease_duration * _LEASE_USE_FRACTION
-    if _KUBERNETES_LOGIN:
+    if _KUBERNETES_LOGINS:
         # Vault revokes these credentials when the login that issued them ends.
-        use_until = min(use_until, _KUBERNETES_LOGIN[0])
+        use_until = min(use_until, _KUBERNETES_LOGINS[-1].replace_at)
     _CREDENTIAL_CACHE[cache_key] = (
         use_until,
         username,
