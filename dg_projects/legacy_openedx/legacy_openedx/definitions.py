@@ -18,7 +18,10 @@ from ol_orchestrate.lib.constants import DAGSTER_ENV, VAULT_ADDRESS
 from ol_orchestrate.lib.sentry import capture_exception_to_sentry, init_sentry
 from ol_orchestrate.lib.utils import authenticate_vault, unauthenticated_vault
 from ol_orchestrate.resources.gcp_gcs import GCSConnection
-from ol_orchestrate.resources.openedx import OpenEdxApiClientFactory
+from ol_orchestrate.resources.openedx import (
+    PIPELINES_EDX_VAULT_NAMES,
+    OpenEdxApiClientFactory,
+)
 from ol_orchestrate.resources.outputs import DailyResultsDir
 
 from legacy_openedx.jobs.open_edx import edx_course_pipeline
@@ -102,7 +105,7 @@ def open_edx_export_irx_job_config(
     deployment: Literal["mitx", "mitxonline", "xpro"],
     dagster_env: Literal["dev", "ci", "qa", "production"],
 ):
-    pipeline_path = "residential" if deployment == "mitx" else deployment
+    pipeline_path = PIPELINES_EDX_VAULT_NAMES.get(deployment, deployment)
     etl_bucket_map = {
         "mitx": f"mitx-etl-residential-live-mitx-{dagster_env}",
         "xpro": f"mitx-etl-xpro-{dagster_env}-mitxpro-{dagster_env}",

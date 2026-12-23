@@ -191,9 +191,9 @@ class OpenEdxApiClient(OAuthApiClient):
         return self.fetch_with_auth(request_url)
 
 
-# Vault files MITx Residential's OAuth client under "residential". Every other
-# deployment's is under its own name.
-OAUTH_CLIENT_VAULT_NAMES = {"mitx": "residential"}
+# Vault files MITx Residential's secrets in pipelines/edx under "residential".
+# Every other deployment's are under its own name.
+PIPELINES_EDX_VAULT_NAMES = {"mitx": "residential"}
 
 
 class OpenEdxApiClientFactory(ConfigurableResource):
@@ -205,7 +205,7 @@ class OpenEdxApiClientFactory(ConfigurableResource):
     vault: ResourceDependency[Vault]
 
     def _initialize_client(self) -> OpenEdxApiClient:
-        vault_name = OAUTH_CLIENT_VAULT_NAMES.get(self.deployment, self.deployment)
+        vault_name = PIPELINES_EDX_VAULT_NAMES.get(self.deployment, self.deployment)
         client_secrets = self.vault.client.secrets.kv.v1.read_secret(
             mount_point="secret-data",
             path=f"pipelines/edx/{vault_name}/edx-oauth-client",
