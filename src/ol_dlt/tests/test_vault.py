@@ -3,6 +3,8 @@
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import hvac
@@ -12,8 +14,9 @@ from ol_dlt import vault
 
 
 @pytest.fixture(autouse=True)
-def _clear_credential_cache() -> None:
+def _clear_caches(monkeypatch: pytest.MonkeyPatch) -> None:
     vault._CREDENTIAL_CACHE.clear()  # noqa: SLF001
+    monkeypatch.setattr(vault, "_KUBERNETES_LOGIN", None)
 
 
 class FakeVaultClient:
@@ -240,3 +243,93 @@ def test_read_kv_secret_policy_denial_points_at_the_policy(
     monkeypatch.setattr(vault, "_authenticated_client", lambda: client)
     with pytest.raises(RuntimeError, match="dagster_server_policy.hcl"):
         vault.read_kv_secret("secret-data", "pipelines/x")
+
+
+class FakeKubernetesVault:
+    """Stands in for ``hvac.Client``, counting logins and revocations."""
+
+    def __init__(self, ttl: int) -> None:
+        self.ttl = ttl
+        self.logins = 0
+        self.revoked: list[int] = []
+        self.exit_hooks: list[tuple[Any, ...]] = []
+
+    def client(self, url: str) -> SimpleNamespace:  # noqa: ARG002
+        client = SimpleNamespace(login=0)
+
+        def login(**_kwargs: object) -> dict[str, Any]:
+            self.logins += 1
+            client.login = self.logins
+            return {"auth": {"lease_duration": self.ttl}}
+
+        client.auth = SimpleNamespace(
+            kubernetes=SimpleNamespace(login=login),
+            token=SimpleNamespace(
+                revoke_self=lambda: self.revoked.append(client.login)
+            ),
+        )
+        client.read = lambda _path: {
+            "lease_duration": 32 * 24 * 3600,
+            "data": {"username": f"user-of-login-{client.login}", "password": "p"},
+        }
+        return client
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    clock = SimpleNamespace(now=1000.0)
+    monkeypatch.setattr(vault, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    return clock
+
+
+@pytest.fixture
+def kubernetes_vault(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> FakeKubernetesVault:
+    """Run as a pod does, with a login that lasts an hour."""
+    token_path = tmp_path / "token"
+    token_path.write_text("a-jwt")
+    fake = FakeKubernetesVault(ttl=3600)
+    monkeypatch.setattr(vault, "K8S_SERVICE_ACCOUNT_TOKEN", token_path)
+    monkeypatch.setattr(vault.hvac, "Client", fake.client)
+    monkeypatch.setattr(
+        vault,
+        "atexit",
+        SimpleNamespace(register=lambda *hook: fake.exit_hooks.append(hook)),
+    )
+    return fake
+
+
+def test_a_process_shares_one_kubernetes_login_and_revokes_it_at_exit(
+    kubernetes_vault: FakeKubernetesVault,
+) -> None:
+    for mount in ("postgres-keycloak", "postgres-learn", "mariadb-xpro"):
+        vault.read_database_credentials(mount)
+    assert kubernetes_vault.logins == 1
+    assert kubernetes_vault.revoked == []
+
+    for hook, *args in kubernetes_vault.exit_hooks:
+        hook(*args)
+    assert kubernetes_vault.revoked == [1]
+
+
+def test_credentials_are_not_cached_past_the_login_that_issued_them(
+    kubernetes_vault: FakeKubernetesVault, clock: SimpleNamespace
+) -> None:
+    """Vault revokes them with the login, long before their own 32-day lease."""
+    assert vault.read_database_credentials("pg")[0] == "user-of-login-1"
+    clock.now += 1799
+    assert vault.read_database_credentials("pg")[0] == "user-of-login-1"
+    clock.now += 2
+    assert vault.read_database_credentials("pg")[0] == "user-of-login-2"
+    assert len(kubernetes_vault.exit_hooks) == 2
+
+
+def test_a_failed_revocation_does_not_raise() -> None:
+    def refuse() -> None:
+        raise hvac.exceptions.Forbidden
+
+    client = SimpleNamespace(
+        auth=SimpleNamespace(token=SimpleNamespace(revoke_self=refuse))
+    )
+    vault._revoke_at_exit(client)  # noqa: SLF001

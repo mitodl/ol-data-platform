@@ -14,9 +14,11 @@ inside a Dagster pod or standalone:
 
 Credentials are fetched at pipeline *run* time (never at import), and cached
 for a fraction of the Vault lease so every table in a single run shares one
-lease instead of opening a new one per table.
+lease instead of opening a new one per table. A Kubernetes login is likewise shared
+within the process, and revoked when it exits.
 """
 
+import atexit
 import logging
 import os
 import threading
@@ -25,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 import hvac
+from requests import RequestException
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +39,10 @@ K8S_SERVICE_ACCOUNT_TOKEN = Path(
 # pods outlive any single lease, so a process-lifetime cache would eventually
 # hand out revoked credentials.
 _LEASE_USE_FRACTION = 0.5
+
+# This process's Kubernetes login: (replace_at_monotonic, client). Shared because
+# every login left behind stays valid for the role's whole TTL.
+_KUBERNETES_LOGIN: tuple[float, hvac.Client] | None = None
 
 # (mount, role) -> (expires_at_monotonic, username, password)
 _CREDENTIAL_CACHE: dict[tuple[str, str], tuple[float, str, str]] = {}
@@ -64,17 +71,42 @@ def vault_address() -> str:
     return f"https://vault-{environment}.odl.mit.edu"
 
 
+def _revoke_at_exit(client: hvac.Client) -> None:
+    """Revoke a login, and the database credentials issued under it."""
+    try:
+        client.auth.token.revoke_self()
+    except (hvac.exceptions.VaultError, RequestException) as exc:
+        logger.warning("Could not revoke this process's Vault login: %s", exc)
+
+
+def _kubernetes_client() -> hvac.Client:
+    """Return this process's Kubernetes login, made on first use.
+
+    A login past half its TTL is replaced, so that credentials issued under it
+    always have at least that long left. The old one is still revoked at exit,
+    not before: credentials it issued may be in use.
+    """
+    global _KUBERNETES_LOGIN  # noqa: PLW0603
+    if _KUBERNETES_LOGIN and time.monotonic() < _KUBERNETES_LOGIN[0]:
+        return _KUBERNETES_LOGIN[1]
+    client = hvac.Client(url=vault_address())
+    login = client.auth.kubernetes.login(
+        role=os.getenv("DAGSTER_VAULT_ROLE", "dagster"),
+        jwt=K8S_SERVICE_ACCOUNT_TOKEN.read_text(),
+        use_token=True,
+        mount_point=os.getenv("DAGSTER_VAULT_MOUNT", "k8s-data"),
+    )
+    atexit.register(_revoke_at_exit, client)
+    ttl = login["auth"]["lease_duration"]
+    _KUBERNETES_LOGIN = (time.monotonic() + ttl * _LEASE_USE_FRACTION, client)
+    return client
+
+
 def _authenticated_client() -> hvac.Client:
     """Return an authenticated Vault client (Kubernetes auth, else token)."""
-    client = hvac.Client(url=vault_address())
     if K8S_SERVICE_ACCOUNT_TOKEN.exists():
-        client.auth.kubernetes.login(
-            role=os.getenv("DAGSTER_VAULT_ROLE", "dagster"),
-            jwt=K8S_SERVICE_ACCOUNT_TOKEN.read_text(),
-            use_token=True,
-            mount_point=os.getenv("DAGSTER_VAULT_MOUNT", "k8s-data"),
-        )
-        return client
+        return _kubernetes_client()
+    client = hvac.Client(url=vault_address())
     token = os.getenv("VAULT_TOKEN")
     if not token:
         msg = (
@@ -168,8 +200,12 @@ def _read_database_credentials_locked(
         vault_path,
         lease_duration,
     )
+    use_until = time.monotonic() + lease_duration * _LEASE_USE_FRACTION
+    if _KUBERNETES_LOGIN:
+        # Vault revokes these credentials when the login that issued them ends.
+        use_until = min(use_until, _KUBERNETES_LOGIN[0])
     _CREDENTIAL_CACHE[cache_key] = (
-        time.monotonic() + lease_duration * _LEASE_USE_FRACTION,
+        use_until,
         username,
         password,
     )
