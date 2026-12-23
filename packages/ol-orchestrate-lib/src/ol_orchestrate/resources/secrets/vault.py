@@ -1,13 +1,56 @@
+import atexit
 import contextlib
 import json
+import logging
 import os
+import threading
 from pathlib import Path
 from typing import cast
 
 import boto3
 import hvac
 from dagster import ConfigurableResource
+from hvac.exceptions import VaultError
 from pydantic import PrivateAttr
+from requests import RequestException
+
+log = logging.getLogger(__name__)
+
+SERVICE_ACCOUNT_TOKEN_PATH = Path("/var/run/secrets/kubernetes.io/serviceaccount/token")
+
+# Vault may be unreachable when the process exits, and the pod is waiting to stop.
+REVOKE_TIMEOUT_SECONDS = 5
+
+# This process's Kubernetes logins, by (vault_addr, auth_mount, role). Dagster hands
+# each step and sensor tick a fresh copy of a resource, so a login kept only on the
+# resource would be made again by every copy. These clients are only for revoking:
+# a resource's own client may be given another token.
+_kubernetes_logins: dict[tuple[str, str, str | None], hvac.Client] = {}
+# Sensor ticks run in threads, which would otherwise each find no login and make one.
+_login_lock = threading.Lock()
+
+
+def _revoke_logins() -> None:
+    """Revoke this process's logins, and the database credentials issued under them.
+
+    Every step process imports the definitions and logs in, and a login left
+    behind stays valid for the role's whole TTL. A process that is killed never
+    gets here, so its login still waits out the TTL.
+
+    Stops at the first request Vault doesn't answer, so that an outage delays the
+    exit by one timeout and not by one for each login.
+    """
+    for client in _kubernetes_logins.values():
+        try:
+            client.auth.token.revoke_self()
+        except VaultError as exc:
+            log.warning("Could not revoke a Vault login: %s", exc)
+        except RequestException as exc:
+            log.warning("Vault did not answer; leaving logins to expire: %s", exc)
+            return
+
+
+atexit.register(_revoke_logins)
 
 
 class Vault(ConfigurableResource):
@@ -36,14 +79,27 @@ class Vault(ConfigurableResource):
 
     def _auth_kubernetes(self):
         self._initialize_client()
-        with Path("/var/run/secrets/kubernetes.io/serviceaccount/token").open() as f:
-            jwt = f.read()
-        self._client.auth.kubernetes.login(
-            role=self.vault_role,
-            jwt=jwt,
-            use_token=True,
-            mount_point=self.auth_mount or "kubernetes",
-        )
+        mount_point = self.auth_mount or "kubernetes"
+        login_key = (self.vault_addr, mount_point, self.vault_role)
+        with _login_lock:
+            if shared := _kubernetes_logins.get(login_key):
+                self._client.token = shared.token
+                if self._client.is_authenticated():
+                    return
+                self._client.token = None
+
+            login = self._client.auth.kubernetes.login(
+                role=self.vault_role,
+                jwt=SERVICE_ACCOUNT_TOKEN_PATH.read_text(),
+                use_token=True,
+                mount_point=mount_point,
+            )
+            _kubernetes_logins[login_key] = hvac.Client(
+                url=self.vault_addr,
+                token=login["auth"]["client_token"],
+                verify=self.verify_tls,
+                timeout=REVOKE_TIMEOUT_SECONDS,
+            )
 
     def _get_token_cache_path(self) -> Path:
         """Get the path to the token cache file.
