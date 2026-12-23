@@ -1,5 +1,7 @@
+import atexit
 import contextlib
 import json
+import logging
 import os
 from pathlib import Path
 from typing import cast
@@ -7,7 +9,31 @@ from typing import cast
 import boto3
 import hvac
 from dagster import ConfigurableResource
+from hvac.exceptions import VaultError
 from pydantic import PrivateAttr
+from requests import RequestException
+
+log = logging.getLogger(__name__)
+
+SERVICE_ACCOUNT_TOKEN_PATH = Path("/var/run/secrets/kubernetes.io/serviceaccount/token")
+
+# Tokens from this process's Kubernetes logins, by (vault_addr, auth_mount, role).
+# Dagster hands each step and sensor tick a fresh copy of a resource, so a login
+# kept only on the resource would be made again by every copy.
+_kubernetes_tokens: dict[tuple[str, str, str | None], str] = {}
+
+
+def _revoke_at_exit(client: hvac.Client) -> None:
+    """Revoke a login, and the database credentials issued under it.
+
+    Every step process imports the definitions and logs in, and a login left
+    behind stays valid for the role's whole TTL. A process that is killed never
+    gets here, so its login still waits out the TTL.
+    """
+    try:
+        client.auth.token.revoke_self()
+    except (VaultError, RequestException) as exc:
+        log.warning("Could not revoke this process's Vault login: %s", exc)
 
 
 class Vault(ConfigurableResource):
@@ -36,13 +62,27 @@ class Vault(ConfigurableResource):
 
     def _auth_kubernetes(self):
         self._initialize_client()
-        with Path("/var/run/secrets/kubernetes.io/serviceaccount/token").open() as f:
-            jwt = f.read()
-        self._client.auth.kubernetes.login(
+        mount_point = self.auth_mount or "kubernetes"
+        login_key = (self.vault_addr, mount_point, self.vault_role)
+        if token := _kubernetes_tokens.get(login_key):
+            self._client.token = token
+            if self._client.is_authenticated():
+                return
+            self._client.token = None
+
+        jwt = SERVICE_ACCOUNT_TOKEN_PATH.read_text()
+        login = self._client.auth.kubernetes.login(
             role=self.vault_role,
             jwt=jwt,
             use_token=True,
-            mount_point=self.auth_mount or "kubernetes",
+            mount_point=mount_point,
+        )
+        token = login["auth"]["client_token"]
+        _kubernetes_tokens[login_key] = token
+        # A client of its own: the resource's client may be given another token.
+        atexit.register(
+            _revoke_at_exit,
+            hvac.Client(url=self.vault_addr, token=token, verify=self.verify_tls),
         )
 
     def _get_token_cache_path(self) -> Path:
