@@ -1,0 +1,365 @@
+certification_details: null
+certified_by: null
+css: ''
+dashboard_title: Learner Lookup
+description: null
+metadata:
+  chart_configuration: {}
+  chart_customization_config: []
+  color_scheme: ''
+  color_scheme_domain: []
+  cross_filters_enabled: false
+  default_filters: '{}'
+  expanded_slices: {}
+  global_chart_configuration:
+    chartsInScope: []
+    scope:
+      excluded: []
+      rootPath:
+      - ROOT_ID
+  label_colors: {}
+  map_label_colors: {}
+  native_filter_configuration:
+  - cascadeParentIds: []
+    controlValues:
+      creatable: true
+      defaultToFirstItem: false
+      enableEmptyFilter: false
+      inverseSelection: false
+      multiSelect: true
+      searchAllOptions: false
+    defaultDataMask:
+      extraFormData: {}
+      filterState: {}
+      ownState: {}
+    description: Type or paste full email addresses, in lowercase. Paste a list with
+      one address per line (e.g. a spreadsheet column), or separated by commas with
+      no spaces. Only exact addresses match.
+    filterType: filter_select
+    id: NATIVE_FILTER-lookupemail
+    name: User Email
+    scope:
+      excluded: []
+      rootPath:
+      - ROOT_ID
+    sortMetric: null
+    targets:
+    - column:
+        name: user_email
+      datasetUuid: 146b8c4c-4d3c-4882-b3f2-f6ce1d93be95
+    type: NATIVE_FILTER
+  - cascadeParentIds: []
+    controlValues:
+      creatable: false
+      defaultToFirstItem: false
+      enableEmptyFilter: false
+      inverseSelection: false
+      multiSelect: true
+      searchAllOptions: true
+    defaultDataMask:
+      extraFormData: {}
+      filterState: {}
+      ownState: {}
+    description: Type part of a name to search, then pick the matching names.
+    filterType: filter_select
+    id: NATIVE_FILTER-lookupname
+    name: User Full Name
+    scope:
+      excluded: []
+      rootPath:
+      - ROOT_ID
+    sortMetric: null
+    targets:
+    - column:
+        name: user_full_name
+      datasetUuid: 146b8c4c-4d3c-4882-b3f2-f6ce1d93be95
+    type: NATIVE_FILTER
+  - cascadeParentIds: []
+    controlValues:
+      creatable: false
+      defaultToFirstItem: false
+      enableEmptyFilter: false
+      inverseSelection: false
+      multiSelect: true
+      searchAllOptions: false
+    defaultDataMask:
+      extraFormData: {}
+      filterState: {}
+      ownState: {}
+    description: ''
+    filterType: filter_select
+    id: NATIVE_FILTER-lookupplatform
+    name: Platform
+    scope:
+      excluded: []
+      rootPath:
+      - ROOT_ID
+    sortMetric: null
+    targets:
+    - column:
+        name: platform
+      datasetUuid: 146b8c4c-4d3c-4882-b3f2-f6ce1d93be95
+    type: NATIVE_FILTER
+  - cascadeParentIds: []
+    controlValues:
+      creatable: false
+      defaultToFirstItem: false
+      enableEmptyFilter: false
+      inverseSelection: false
+      multiSelect: true
+      searchAllOptions: false
+    defaultDataMask:
+      extraFormData: {}
+      filterState: {}
+      ownState: {}
+    description: course for a course run enrollment, program for a program enrollment.
+    filterType: filter_select
+    id: NATIVE_FILTER-lookuptype
+    name: Enrollment Type
+    scope:
+      excluded: []
+      rootPath:
+      - ROOT_ID
+    sortMetric: null
+    targets:
+    - column:
+        name: enrollment_type
+      datasetUuid: 146b8c4c-4d3c-4882-b3f2-f6ce1d93be95
+    type: NATIVE_FILTER
+  - cascadeParentIds: []
+    controlValues:
+      creatable: false
+      defaultToFirstItem: false
+      enableEmptyFilter: false
+      inverseSelection: false
+      multiSelect: true
+      searchAllOptions: true
+    defaultDataMask:
+      extraFormData: {}
+      filterState: {}
+      ownState: {}
+    description: Course run readable ID. Type part of the ID to search.
+    filterType: filter_select
+    id: NATIVE_FILTER-lookuprun
+    name: Course Run
+    scope:
+      excluded: []
+      rootPath:
+      - ROOT_ID
+    sortMetric: null
+    targets:
+    - column:
+        name: courserun_readable_id
+      datasetUuid: 146b8c4c-4d3c-4882-b3f2-f6ce1d93be95
+    type: NATIVE_FILTER
+  refresh_frequency: 0
+  shared_label_colors: []
+  timed_refresh_immune_slices: []
+position:
+  CHART-lookupaccounts:
+    children: []
+    id: CHART-lookupaccounts
+    meta:
+      chartId: 900202
+      height: 50
+      sliceName: Learner Accounts
+      uuid: 7a4e1c2b-9d3f-4e58-b6a0-2c8f5d1e3b74
+      width: 12
+    parents:
+    - ROOT_ID
+    - TABS-lookup
+    - TAB-lookup
+    - ROW-lookupaccounts
+    type: CHART
+  CHART-lookupenrollments:
+    children: []
+    id: CHART-lookupenrollments
+    meta:
+      chartId: 900203
+      height: 90
+      sliceName: Learner Enrollments
+      uuid: c3b9f2d1-6e4a-4a7c-9f15-8d2e7b0a6c58
+      width: 12
+    parents:
+    - ROOT_ID
+    - TABS-lookup
+    - TAB-lookup
+    - ROW-lookupenrollments
+    type: CHART
+  CHART-lookupfound:
+    children: []
+    id: CHART-lookupfound
+    meta:
+      chartId: 900201
+      height: 40
+      sliceName: Learners Found
+      uuid: 0d2c6a8e-3f1b-4b9e-8c47-6a1f5e2d9b30
+      width: 3
+    parents:
+    - ROOT_ID
+    - TABS-lookup
+    - TAB-lookup
+    - ROW-lookupintro
+    type: CHART
+  DASHBOARD_VERSION_KEY: v2
+  GRID_ID:
+    children: []
+    id: GRID_ID
+    parents:
+    - ROOT_ID
+    type: GRID
+  HEADER_ID:
+    id: HEADER_ID
+    meta:
+      text: Learner Lookup
+    type: HEADER
+  MARKDOWN-lookupchangelog:
+    children: []
+    id: MARKDOWN-lookupchangelog
+    meta:
+      code: |-
+        ### Change Log
+
+        **12/11/26**: First release.
+      height: 30
+      width: 8
+    parents:
+    - ROOT_ID
+    - TABS-lookup
+    - TAB-lookuphelp
+    - ROW-lookupchangelog
+    type: MARKDOWN
+  MARKDOWN-lookupdocs:
+    children: []
+    id: MARKDOWN-lookupdocs
+    meta:
+      code: '[Column definitions](https://mitodl.github.io/ol-data-platform/#!/model/model.open_learning.learner_support_lookup_report)'
+      height: 9
+      width: 8
+    parents:
+    - ROOT_ID
+    - TABS-lookup
+    - TAB-lookuphelp
+    - ROW-lookupdocs
+    type: MARKDOWN
+  MARKDOWN-lookupintro:
+    children: []
+    id: MARKDOWN-lookupintro
+    meta:
+      code: |-
+        Look up one learner, or a list of learners, by email or name. Paste a list of addresses into **User Email**, one per line (e.g. copied from a spreadsheet column); **Learners Found** shows how many of them matched. Emails are stored in lowercase and only exact addresses match, so lowercase a list before pasting it.
+
+        - **Learner Accounts** has one row per learner, with their username and user ID on each platform and their MIT Learn and global IDs.
+        - **Learner Enrollments** has one row per course run or program enrollment: the run or program, enrollment status and mode, the run a deferred enrollment was bought for (MITx Online only), the order reference number for finding the order on the Orders dashboard, and the certificate.
+        - Set **User Email** or **User Full Name** first. With no filter, the tables fill up with unrelated learners. **Learner Accounts** shows at most 1,000 learners and **Learner Enrollments** at most 5,000 enrollments, so split a very long list.
+        - There is no download. Payment details, income and demographics are not here.
+      height: 40
+      width: 9
+    parents:
+    - ROOT_ID
+    - TABS-lookup
+    - TAB-lookup
+    - ROW-lookupintro
+    type: MARKDOWN
+  ROOT_ID:
+    children:
+    - TABS-lookup
+    id: ROOT_ID
+    type: ROOT
+  ROW-lookupaccounts:
+    children:
+    - CHART-lookupaccounts
+    id: ROW-lookupaccounts
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    parents:
+    - ROOT_ID
+    - TABS-lookup
+    - TAB-lookup
+    type: ROW
+  ROW-lookupchangelog:
+    children:
+    - MARKDOWN-lookupchangelog
+    id: ROW-lookupchangelog
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    parents:
+    - ROOT_ID
+    - TABS-lookup
+    - TAB-lookuphelp
+    type: ROW
+  ROW-lookupdocs:
+    children:
+    - MARKDOWN-lookupdocs
+    id: ROW-lookupdocs
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    parents:
+    - ROOT_ID
+    - TABS-lookup
+    - TAB-lookuphelp
+    type: ROW
+  ROW-lookupenrollments:
+    children:
+    - CHART-lookupenrollments
+    id: ROW-lookupenrollments
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    parents:
+    - ROOT_ID
+    - TABS-lookup
+    - TAB-lookup
+    type: ROW
+  ROW-lookupintro:
+    children:
+    - MARKDOWN-lookupintro
+    - CHART-lookupfound
+    id: ROW-lookupintro
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    parents:
+    - ROOT_ID
+    - TABS-lookup
+    - TAB-lookup
+    type: ROW
+  TAB-lookup:
+    children:
+    - ROW-lookupintro
+    - ROW-lookupaccounts
+    - ROW-lookupenrollments
+    id: TAB-lookup
+    meta:
+      defaultText: Tab title
+      placeholder: Tab title
+      text: Lookup
+    parents:
+    - ROOT_ID
+    - TABS-lookup
+    type: TAB
+  TAB-lookuphelp:
+    children:
+    - ROW-lookupdocs
+    - ROW-lookupchangelog
+    id: TAB-lookuphelp
+    meta:
+      defaultText: Tab title
+      placeholder: Tab title
+      text: Help
+    parents:
+    - ROOT_ID
+    - TABS-lookup
+    type: TAB
+  TABS-lookup:
+    children:
+    - TAB-lookup
+    - TAB-lookuphelp
+    id: TABS-lookup
+    meta: {}
+    parents:
+    - ROOT_ID
+    type: TABS
+published: true
+slug: learner-lookup
+theme_uuid: null
+uuid: 5c1e4f0e-8a5b-4f43-9d7e-2b6f1c3a9e41
+version: 1.0.0
