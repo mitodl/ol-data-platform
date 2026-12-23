@@ -7,7 +7,7 @@ from typing import Any
 
 import polars as pl
 from dagster import Failure
-from ml.lib.iceberg_helpers import table_exists
+from ml.lib.iceberg_helpers import PruneResult, delete_absent_keys, table_exists
 from ol_orchestrate.lib.constants import DAGSTER_ENV
 from ol_orchestrate.lib.failures import permanent_failure
 from ol_orchestrate.lib.glue_helper import (
@@ -43,16 +43,20 @@ def warehouse_database(layer: str) -> str:
     return f"ol_warehouse_{DAGSTER_ENV}_{layer}"
 
 
+def _dev_redirects() -> list[str]:
+    return [
+        variable
+        for variable in (FIXTURE_DIR_VARIABLE, LOCAL_LAKE_VARIABLE)
+        if DAGSTER_ENV == "dev" and os.environ.get(variable)
+    ]
+
+
 def _refuse_dev_redirects() -> None:
     # These redirect the read to fixtures or the local lake, while the assets that
     # use this always write to Glue. Each reads its own earlier output to know what
     # is stored, so a redirected read finds nothing and pays for the whole corpus
     # again.
-    redirects = [
-        variable
-        for variable in (FIXTURE_DIR_VARIABLE, LOCAL_LAKE_VARIABLE)
-        if DAGSTER_ENV == "dev" and os.environ.get(variable)
-    ]
+    redirects = _dev_redirects()
     if redirects:
         msg = (
             f"Unset {' and '.join(redirects)}: these assets write to Glue and must "
@@ -166,9 +170,7 @@ def load_rows_by_key(  # noqa: PLR0913
     :returns: the matching rows, with ``columns`` in the order given
     :rtype: pl.DataFrame
     """
-    if DAGSTER_ENV == "dev" and (
-        os.environ.get(FIXTURE_DIR_VARIABLE) or os.environ.get(LOCAL_LAKE_VARIABLE)
-    ):
+    if _dev_redirects():
         return (
             get_dbt_model_as_dataframe(
                 database_name=database_name, table_name=table_name
@@ -336,3 +338,53 @@ def require_rows(
         msg = f"{warehouse_database(layer)}.{table} has not been built yet"
         raise Failure(msg)
     return rows
+
+
+CONVERSATION_KEY = "feedback_conversation_pk"
+
+
+def delete_conversations_gone_upstream(
+    catalog: Catalog, table: str, *, unbounded: bool = False
+) -> PruneResult:
+    """Delete a conversation-keyed table's rows for conversations a learner left.
+
+    int__feedback__conversation drops a retired learner's conversations, and drops
+    their turns from conversations others replied to. The assets keyed on it only
+    add or redo rows, and skip a conversation their filters no longer select (e.g.
+    one now under its source's minimum length), so without this the summary or
+    vector built from that learner's text stays. A conversation with fewer turns
+    upstream than stored is deleted too; one still in scope is rebuilt this run.
+
+    :param catalog: the Iceberg catalog.
+    :param table: an intermediate table with feedback_conversation_pk, source_slug
+        and turn_count columns.
+    :param unbounded: delete past delete_absent_keys' per-source bound.
+    :returns: what was deleted and held back; nothing when either table is missing,
+        or in dev with a fixture or local lake redirect, which Glue is not checked
+        against.
+    :rtype: PruneResult
+    """
+    if _dev_redirects():
+        return PruneResult(deleted=0)
+    stored = read_table("intermediate", table)
+    upstream = read_table("intermediate", "int__feedback__conversation")
+    if stored is None or upstream is None:
+        return PruneResult(deleted=0)
+    columns = [CONVERSATION_KEY, "source_slug", "turn_count"]
+    stored_df = stored.select(columns).collect()
+    upstream_df = upstream.select(columns).collect()
+    shrunk = stored_df.join(
+        upstream_df.select(CONVERSATION_KEY, "turn_count"),
+        on=CONVERSATION_KEY,
+        suffix="_upstream",
+    ).filter(pl.col("turn_count_upstream") < pl.col("turn_count"))
+    return delete_absent_keys(
+        catalog,
+        f"{warehouse_database('intermediate')}.{table}",
+        stored_df,
+        upstream_df,
+        [CONVERSATION_KEY],
+        scope_col="source_slug",
+        stale_keys=shrunk,
+        unbounded=unbounded,
+    )
