@@ -6,7 +6,8 @@ models:
   description: >
     User to course run roles bridge across all platforms. Links users to course runs
     via their course access roles (e.g. instructor, staff, beta_testers).
-    Grain: one row per (user, course_run, role).
+    Grain: one row per (user, course_run, role). A role whose email has no dim_user
+    row is not in the bridge.
   tests:
   - dbt_utils.unique_combination_of_columns:
       combination_of_columns:
