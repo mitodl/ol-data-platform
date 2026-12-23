@@ -176,10 +176,7 @@ def _openedx_resource(
     Building the client from run config would store the client secret with every
     run, where the webserver's GraphQL API serves it back.
     """
-    return OpenEdxApiClientFactory(
-        deployment="residential" if deployment == "mitx" else deployment,
-        vault=vault,
-    )
+    return OpenEdxApiClientFactory(deployment=deployment, vault=vault)
 
 
 # Create jobs for each deployment.
