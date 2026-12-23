@@ -6,11 +6,17 @@ parameter *name* and each page nested it one level deeper.
 """
 
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock
 
 import httpx2 as httpx
 import pytest
-from ol_orchestrate.resources.openedx import OpenEdxApiClient, next_page_params
+from ol_orchestrate.resources.openedx import (
+    OpenEdxApiClient,
+    OpenEdxApiClientFactory,
+    next_page_params,
+)
 
 COURSES = "https://courses.learn.mit.edu/api/courses/v1/courses/"
 
@@ -152,3 +158,40 @@ def test_a_successful_probe_is_neither_answer() -> None:
     with pytest.raises(RuntimeError, match="answered 200"):
         _studio_client(http_client).course_content_versions_available()
     assert not http_client.posts, "the probe must never POST"
+
+
+@pytest.mark.parametrize(
+    ("deployment", "vault_name"),
+    [("mitx", "residential"), ("mitxonline", "mitxonline"), ("xpro", "xpro")],
+)
+def test_the_oauth_client_is_read_from_the_name_vault_files_it_under(
+    deployment: str, vault_name: str
+) -> None:
+    """The deployment keeps its own name, which labels its partitions and rows."""
+    read_secret = MagicMock(
+        return_value={
+            "data": {
+                "id": "an-id",
+                "secret": "a-secret",  # pragma: allowlist secret
+                "url": "https://lms.example.com",
+                "studio_url": "https://studio.example.com",
+            }
+        }
+    )
+    vault = SimpleNamespace(
+        client=SimpleNamespace(
+            secrets=SimpleNamespace(
+                kv=SimpleNamespace(v1=SimpleNamespace(read_secret=read_secret))
+            )
+        )
+    )
+    factory = OpenEdxApiClientFactory.model_construct(
+        deployment=deployment, vault=vault
+    )
+
+    factory._initialize_client()
+
+    assert factory.deployment == deployment
+    read_secret.assert_called_once_with(
+        mount_point="secret-data", path=f"pipelines/edx/{vault_name}/edx-oauth-client"
+    )
