@@ -168,8 +168,8 @@ unit_tests:
   description: >
     A video chat gets the run and block of the video whose English transcript it is
     about, from the transcript's own run and the earliest retrieval. A transcript
-    of no
-    known video, and a chat about a course run, get neither.
+    of no known video, one whose name only ends in a known transcript's name, and
+    a chat about a course run get neither.
   model: int__learn_ai__chatbot
   given:
   - input: ref('stg__learn_ai__app__postgres__chatbots_userchatsession')
@@ -178,12 +178,14 @@ unit_tests:
     - {chatsession_thread_id: t2, chatsession_object_id: 'asset-v1:MITx+1.1x+3T2026+type@asset+block@aaa-en.srt'}
     - {chatsession_thread_id: t3, chatsession_object_id: 'asset-v1:MITx+1.1x+3T2026+type@asset+block@zzz-en.srt'}
     - {chatsession_thread_id: t4, chatsession_object_id: 'course-v1:MITx+1.1x+3T2026'}
+    - {chatsession_thread_id: t5, chatsession_object_id: 'asset-v1:MITx+1.1x+3T2026+type@asset+block@baaa-en.srt'}
   - input: ref('stg__learn_ai__app__postgres__chatbots_djangocheckpoint')
     rows:
     - {djangocheckpoint_id: 1, chatsession_thread_id: t1}
     - {djangocheckpoint_id: 2, chatsession_thread_id: t2}
     - {djangocheckpoint_id: 3, chatsession_thread_id: t3}
     - {djangocheckpoint_id: 4, chatsession_thread_id: t4}
+    - {djangocheckpoint_id: 5, chatsession_thread_id: t5}
   - input: ref('stg__learn_ai__app__postgres__chatbots_chatresponserating')
     rows: []
   - input: ref('stg__learn_ai__app__postgres__users_user')
@@ -206,3 +208,4 @@ unit_tests:
       video_block_id: first}
     - {djangocheckpoint_id: 3, courserun_readable_id: null, video_block_id: null}
     - {djangocheckpoint_id: 4, courserun_readable_id: null, video_block_id: null}
+    - {djangocheckpoint_id: 5, courserun_readable_id: null, video_block_id: null}
