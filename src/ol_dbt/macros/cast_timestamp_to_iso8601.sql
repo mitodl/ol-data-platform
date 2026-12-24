@@ -43,8 +43,9 @@
       milliseconds, rounded half up, no zone. Such a string's offset is dropped.
     - a string with a 'T' ('2024-01-15T10:00:00-05:00'): milliseconds, cut and not
       rounded, with the string's own offset, or Z for UTC and for no zone.
-    Strings in other shapes still differ: StarRocks writes Z for an offset with no
-    minutes (+05), drops a comma fraction, and raises on a year or year and month alone.
+    That holds for YYYY-MM-DD dates and offsets from -12:00 to +14:00 written +HH:MM or
+    +HHMM. Other strings (an offset of +05, a comma fraction, 2024/01/15) can give
+    different text, or fail on one engine and not the other.
     typeof() is folded when the query is planned, so a datetime or date input runs only
     the cast and a string input only the parse. A failed parse returns NULL where Trino's
     from_iso8601_timestamp raises, so this raises where the parse is NULL for a non-NULL
@@ -66,7 +67,7 @@
                       , 'value is not a timestamp or an ISO 8601 date-time string'
                   )
                   , if(
-                      substr(timestamp_value, 11, 1) = 'T'
+                      timestamp_value regexp '^[0-9]+-[0-9]+-[0-9]+T'
                       , concat(
                           substr(
                               date_format(
