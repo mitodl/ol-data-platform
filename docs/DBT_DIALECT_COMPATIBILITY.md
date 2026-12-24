@@ -174,12 +174,13 @@ These were the first macros written, and each is applied across the models:
      `to_iso8601` keeps the source offset, so the staged text of a non-UTC input differs
      between the engines. The four tracking-log staging tables in production had no
      non-UTC offsets on 2026-11-30.
-   - `cast_timestamp_to_iso8601` reads a string input through the same parse on
-     StarRocks, and a datetime or date input with a plain cast (`typeof()` picks the
-     branch when the query is planned). Trino reads a space-separated string with
-     `try_cast(... as timestamp)`, which drops its offset, so only a `T`-separated
-     string's offset gives the same instant on both. No string input to the macro had a
-     non-UTC offset in production on 2026-11-30.
+   - `cast_timestamp_to_iso8601` writes the same text on Trino and StarRocks:
+     milliseconds, with no zone for a timestamp, a date or a space-separated string
+     (whose offset is dropped), and with the string's own offset or `Z` for a
+     `T`-separated string. `typeof()` picks the string or datetime branch when the
+     query is planned. DuckDB writes microseconds and a `Z`, which is what the unit
+     tests expect. The one known difference between Trino and StarRocks is a value in
+     the last half millisecond of year 9999, which Trino rounds up to year 10000.
 
 3. **`array_join(array, delimiter)`** - Join array elements
    - Trino: `array_join(arr, delim)` (native)
