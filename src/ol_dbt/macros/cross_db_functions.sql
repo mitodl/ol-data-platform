@@ -1699,7 +1699,10 @@
 {%- endmacro %}
 
 {% macro starrocks__json_path_values(json_col, json_path, element_type) -%}
-    cast(json_query(parse_json({{ json_col }}), '{{ json_path }}') as array<{{ element_type }}>)
+    {# A wildcard path that matches nothing gives [] here, not NULL #}
+    {{ null_if_empty_array(
+        "cast(json_query(parse_json(" ~ json_col ~ "), '" ~ json_path ~ "') as array<" ~ element_type ~ ">)"
+    ) }}
 {%- endmacro %}
 
 
