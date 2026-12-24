@@ -100,10 +100,11 @@ class SurrogateKeyDrift:
         a model, so the repair refreshes only the facts in *built*. A fact
         outside the selection may never have been built at all, and its
         upstreams may not be either: QA's repair failed every run on
-        tfact_order, whose inputs no QA job builds. Such a fact still counts as
-        handled, because rebuilding the same facts from scratch on every run
-        until some other job happens to build the rest is worse than the one
-        stale table a later hand-launched incremental build could leave.
+        tfact_order, then incremental, whose inputs no QA job builds. Such a
+        fact still counts as handled, because rebuilding the same facts from
+        scratch on every run until some other job happens to build the rest is
+        worse than the one stale table a later hand-launched incremental build
+        could leave.
         """
         ready = [f for f in self.findings if f.ancestor in built]
         models = {m for f in ready for m in f.affected_model_names}

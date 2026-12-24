@@ -410,14 +410,6 @@ models:
   - name: discount_fk
     description: >
       Foreign key to dim_discount (null when no discount applied on this line).
-      dim_discount is full-refresh and this table is incremental, so changing
-      what discount_pk is hashed from orphans discount_fk on every historical
-      order line. That no longer needs remembering: `ol-dbt impact` reports it
-      on the PR as KEY_REGEN, and the production build full-refreshes this
-      table on the first run after the change lands (see
-      lakehouse.lib.surrogate_key_drift). The relationships test below is what
-      the detector reads to know this column points at dim_discount.discount_pk
-      — dropping it would take tfact_order out of that repair.
     tests:
     - relationships:
         to: ref('dim_discount')
@@ -475,7 +467,7 @@ models:
   - name: order_reference_number
     description: Order reference/confirmation number
   - name: order_updated_on
-    description: Order last update timestamp (for incremental processing)
+    description: Order last update timestamp
   - name: discount_type_fk
     description: >
       Foreign key to dim_discount_type. free on any line whose price paid is 0, with
@@ -2830,99 +2822,6 @@ unit_tests:
       grade_value: 0.0
       is_passing: false
       letter_grade:
-- name: test_tfact_order_refreshes_stale_user_fk_after_dim_user_rekey
-  description: >
-    Regression test for the dim_user re-key incident: when dim_user.user_pk changes
-    for
-    a user, tfact_order's incremental filter must re-select the affected order line
-    and
-    write the refreshed user_fk, even though the source row's own timestamp did not
-    change and the activity-timestamp watermark alone would not have caught it.
-  model: tfact_order
-  overrides:
-    macros:
-      is_incremental: true
-  given:
-  - input: ref('int__mitxonline__ecommerce_order')
-    rows:
-    - line_id: 1
-      order_id: 9001
-      user_id: 555
-      line_price: 100.00
-      order_state: "fulfilled"
-      order_total_price_paid: 100.00
-      order_reference_number: "REF1"
-      order_created_on: "2024-01-15T00:00:00"
-      order_updated_on: "2024-01-15T00:00:00"
-  - input: ref('int__mitxpro__ecommerce_order')
-    rows: []
-  - input: ref('int__mitxpro__ecommerce_line')
-    rows: []
-  - input: ref('int__bootcamps__ecommerce_order')
-    rows: []
-  - input: ref('int__micromasters__orders')
-    rows: []
-      # dim_user has since re-keyed this user; user_pk no longer matches the target row below.
-  - input: ref('dim_user')
-    rows:
-    - user_pk: "NEW_USER_PK"
-      mitxonline_application_user_id: 555
-  - input: ref('dim_discount_type')
-    rows: []
-  - input: ref('dim_product')
-    rows: []
-  - input: ref('dim_platform')
-    rows:
-    - platform_pk: "PLATFORM_MITXONLINE"
-      platform_readable_id: "mitxonline"
-  - input: ref('dim_discount')
-    rows: []
-  - input: ref('dim_tax_rate')
-    rows: []
-      # Existing target state carries the pre-rekey user_fk; an unrelated later-dated order line pushes the watermark past our row so only the stale-user_fk check can reselect it.
-  - input: this
-    rows:
-    - order_key: "8ae1602610f2897cc24802a9e453aaa3"  # pragma: allowlist secret
-      order_id: 9001
-      line_id: "1"
-      order_date_key: 20240115
-      order_updated_date_key: 20240115
-      user_fk: "OLD_USER_PK"
-      platform_fk: "PLATFORM_MITXONLINE"
-      platform: "mitxonline"
-      order_state: "fulfilled"
-      line_price: 100.00
-      order_total_price_paid: 100.00
-      order_reference_number: "REF1"
-      order_updated_on: "2024-01-15T00:00:00"
-    - order_key: "unrelated-later-order"
-      order_id: 9999
-      line_id: "1"
-      order_date_key: 20240201
-      order_updated_date_key: 20240201
-      user_fk: "SOME_OTHER_USER_PK"
-      platform_fk: "PLATFORM_MITXONLINE"
-      platform: "mitxonline"
-      order_state: "fulfilled"
-      line_price: 100.00
-      order_total_price_paid: 100.00
-      order_reference_number: "REF9999"
-      order_updated_on: "2024-02-01T00:00:00"
-  expect:
-    rows:
-    - order_key: "8ae1602610f2897cc24802a9e453aaa3"  # pragma: allowlist secret
-      order_id: 9001
-      line_id: "1"
-      order_date_key: 20240115
-      order_updated_date_key: 20240115
-      user_fk: "NEW_USER_PK"
-      platform_fk: "PLATFORM_MITXONLINE"
-      platform: "mitxonline"
-      order_state: "fulfilled"
-      line_price: 100.00
-      order_total_price_paid: 100.00
-      order_reference_number: "REF1"
-      order_updated_on: "2024-01-15T00:00:00"
 - name: test_tfact_order_measures_lines_from_the_price_at_purchase
   description: >
     line_price is the price at purchase and discount_amount is what came off it.
@@ -2932,9 +2831,6 @@ unit_tests:
     MicroMasters line has no list price to subtract from, and Bootcamps has no modeled
     discounts.
   model: tfact_order
-  overrides:
-    macros:
-      is_incremental: false
   given:
   - input: ref('int__mitxonline__ecommerce_order')
     rows:
@@ -2978,9 +2874,6 @@ unit_tests:
     any line that paid 0 is free, whether by a 100% discount, a fixed price of 0 or
     no discount at all. A paid line with no discount or an unmapped one has no type.
   model: tfact_order
-  overrides:
-    macros:
-      is_incremental: false
   given:
   - input: ref('int__mitxonline__ecommerce_order')
     rows:
@@ -3051,9 +2944,6 @@ unit_tests:
     A MicroMasters order migrated to MITx Online is counted as its MITx Online copy.
     A MicroMasters order with no copy stays.
   model: tfact_order
-  overrides:
-    macros:
-      is_incremental: false
   given:
   - input: ref('int__mitxonline__ecommerce_order')
     rows:
@@ -3084,92 +2974,6 @@ unit_tests:
     rows:
     - {platform: mitxonline, order_id: 1}
     - {platform: micromasters, order_id: 2}
-- name: test_tfact_order_repairs_stored_rows_on_a_plain_build
-  description: >
-    Rows written before a rule changed are behind the order_updated_on watermark,
-    so
-    the incremental filter has to find them. A row with an old line_price, an old
-    discount type or no discount_amount is re-selected and rewritten, which is what
-    lets a plain dbt build deploy these columns with no full refresh. A row that
-    already matches is left alone.
-  model: tfact_order
-  overrides:
-    macros:
-      is_incremental: true
-  given:
-  - input: ref('int__mitxonline__ecommerce_order')
-    rows:
-    - {line_id: 1, order_id: 1, line_price: 1000.00, discount_amount: 250.00, discount_id: 11,
-      line_discounted_unit_price: 750.00, order_updated_on: "2024-01-15T00:00:00",
-      order_created_on: "2024-01-15T00:00:00"}
-    - {line_id: 2, order_id: 2, line_price: 1000.00, discount_amount: 250.00, discount_id: 11,
-      line_discounted_unit_price: 750.00, order_updated_on: "2024-01-15T00:00:00",
-      order_created_on: "2024-01-15T00:00:00"}
-    - {line_id: 3, order_id: 3, line_price: 1000.00, discount_amount: 250.00, discount_id: 11,
-      line_discounted_unit_price: 750.00, order_updated_on: "2024-01-15T00:00:00",
-      order_created_on: "2024-01-15T00:00:00"}
-    - {line_id: 4, order_id: 4, line_price: 1000.00, discount_amount: 250.00, discount_id: 11,
-      line_discounted_unit_price: 750.00, order_updated_on: "2024-01-15T00:00:00",
-      order_created_on: "2024-01-15T00:00:00"}
-  - input: ref('int__mitxpro__ecommerce_order')
-    rows: []
-  - input: ref('int__mitxpro__ecommerce_line')
-    rows: []
-  - input: ref('int__bootcamps__ecommerce_order')
-    rows: []
-  - input: ref('int__micromasters__orders')
-    rows: []
-  - input: ref('dim_user')
-    rows: []
-  - input: ref('dim_discount_type')
-    rows:
-    - {discount_type_pk: 1, discount_type_code: percentage}
-  - input: ref('dim_product')
-    rows: []
-  - input: ref('dim_platform')
-    rows: []
-  - input: ref('dim_discount')
-    rows:
-    - {discount_pk: d11, source_discount_id: 11, platform_code: mitxonline, discount_type_code: percentage}
-  - input: ref('dim_tax_rate')
-    rows: []
-  - input: this
-    rows:
-    - order_key: "058dc01263c19e4d97dea23d64b34c0d"  # pragma: allowlist secret
-      platform: mitxonline
-      line_price: 2000.00
-      discount_type_fk: 1
-      discount_amount: 250.00
-      order_updated_on: "2024-01-15T00:00:00"
-    - order_key: "eecdbca2ed706df9118d22804279ff7a"  # pragma: allowlist secret
-      platform: mitxonline
-      line_price: 1000.00
-      discount_type_fk:
-      discount_amount: 250.00
-      order_updated_on: "2024-01-15T00:00:00"
-    - order_key: "2911a854d6b9f9b29d50a4492e024052"  # pragma: allowlist secret
-      platform: mitxonline
-      line_price: 1000.00
-      discount_type_fk: 1
-      discount_amount:
-      order_updated_on: "2024-01-15T00:00:00"
-    - order_key: "cc1228081040251a75005dff6f6090de"  # pragma: allowlist secret
-      platform: mitxonline
-      line_price: 1000.00
-      discount_type_fk: 1
-      discount_amount: 250.00
-      order_updated_on: "2024-01-15T00:00:00"
-    - order_key: "unrelated-later-order"
-      platform: mitxonline
-      line_price: 1000.00
-      discount_type_fk: 1
-      discount_amount: 250.00
-      order_updated_on: "2024-02-01T00:00:00"
-  expect:
-    rows:
-    - {line_id: "1", line_price: 1000.00, discount_type_fk: 1, discount_amount: 250.00}
-    - {line_id: "2", line_price: 1000.00, discount_type_fk: 1, discount_amount: 250.00}
-    - {line_id: "3", line_price: 1000.00, discount_type_fk: 1, discount_amount: 250.00}
 - name: test_tfact_enrollment_order_resolves_program_order_id
   description: >
     An xPRO enrollment on a program order carries that order as its program order,
@@ -3356,9 +3160,7 @@ unit_tests:
     MicroMasters order is paid there whatever the mode. MicroMasters orders stay out
     of the
     order columns. Platforms the decision does not cover are null. A MicroMasters
-    order's state comes from the app, since tfact_order keeps the state it had when
-    the order was created. A MicroMasters order migrated to MITx Online, which
-    tfact_order drops, still pays for its enrollment.
+    order migrated to MITx Online, which tfact_order drops, still pays for its enrollment.
   model: tfact_enrollment_order
   given:
   - input: ref('tfact_enrollment')
@@ -3427,7 +3229,7 @@ unit_tests:
       platform_fk: "P_MM", platform: "micromasters", order_state: "fulfilled", order_updated_on: "2024-01-01"}
   - input: ref('int__micromasters__orders')
     rows:
-    # tfact_order holds 501 and 502 in the state they were created in.
+    # Read from here, whatever state tfact_order holds 501 and 502 in.
     - {order_id: 501, line_id: 51, user_id: 5, order_state: "fulfilled", courserun_readable_id: "course-v1:MITxT+14.100x+1T2022",
       courserun_edxorg_readable_id: "MITxT/14.100x/1T2022"}
     - {order_id: 502, line_id: 52, user_id: 10, order_state: "refunded", courserun_readable_id: "course-v1:MITx+14.100x+1T2020",
