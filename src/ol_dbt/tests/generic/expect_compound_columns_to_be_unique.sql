@@ -9,8 +9,8 @@
     A failing row on StarRocks shows the hash and the count, not the key. Two different
     keys with one hash would fail the test, never pass it.
 
-    Each column adds a null flag, its text and a separator, so ('a', null) and
-    (null, 'a') hash differently.
+    xx_hash3_128 hashes its arguments joined end to end, so each value is preceded by its
+    length (n for a null): ('ab', 'c'), ('a', 'bc') and ('abc', null) hash differently.
 #}
 {% test expect_compound_columns_to_be_unique(model, column_list, quote_columns=False, ignore_row_if="all_values_are_missing", row_condition=None) %}
     {%- if target.type != 'starrocks' -%}
@@ -30,7 +30,8 @@
                 xx_hash3_128(
                     {%- for column in columns %}
                     {% if not loop.first %}, {% endif -%}
-                    if({{ column }} is null, '0', '1'), ifnull(cast({{ column }} as varchar), ''), char(31)
+                    if({{ column }} is null, 'n', cast(length(cast({{ column }} as varchar)) as varchar))
+                    , ':', ifnull(cast({{ column }} as varchar), '')
                     {%- endfor %}
                 ) as key_hash
             from {{ model }}
