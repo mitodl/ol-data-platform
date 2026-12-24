@@ -179,8 +179,11 @@ These were the first macros written, and each is applied across the models:
      (whose offset is dropped), and with the string's own offset or `Z` for a
      `T`-separated string. `typeof()` picks the string or datetime branch when the
      query is planned. DuckDB writes microseconds and a `Z`, which is what the unit
-     tests expect. The one known difference between Trino and StarRocks is a value in
-     the last half millisecond of year 9999, which Trino rounds up to year 10000.
+     tests expect. Trino and StarRocks still differ on a value in the last half
+     millisecond of year 9999 (Trino rounds it up to year 10000) and on unusual
+     strings: StarRocks writes `Z` for a `T`-separated string whose offset has no
+     minutes (`+05`), drops a comma fraction, and raises on a year or a year and month
+     alone.
 
 3. **`array_join(array, delimiter)`** - Join array elements
    - Trino: `array_join(arr, delim)` (native)

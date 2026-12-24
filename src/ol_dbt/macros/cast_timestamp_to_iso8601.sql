@@ -43,6 +43,8 @@
       milliseconds, rounded half up, no zone. Such a string's offset is dropped.
     - a string with a 'T' ('2024-01-15T10:00:00-05:00'): milliseconds, cut and not
       rounded, with the string's own offset, or Z for UTC and for no zone.
+    Strings in other shapes still differ: StarRocks writes Z for an offset with no
+    minutes (+05), drops a comma fraction, and raises on a year or year and month alone.
     typeof() is folded when the query is planned, so a datetime or date input runs only
     the cast and a string input only the parse. A failed parse returns NULL where Trino's
     from_iso8601_timestamp raises, so this raises where the parse is NULL for a non-NULL
@@ -60,7 +62,7 @@
                       {%- if null_when is not none %}
                       or ({{ null_when | replace('{}', 'timestamp_value') }})
                       {%- endif %}
-                      or {{ starrocks_iso8601_wall_clock('timestamp_value') }} is not null
+                      or {{ starrocks_iso8601_to_utc_datetime('timestamp_value') }} is not null
                       , 'value is not a timestamp or an ISO 8601 date-time string'
                   )
                   , if(
