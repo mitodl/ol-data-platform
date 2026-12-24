@@ -3128,6 +3128,9 @@ unit_tests:
     hash. r3 differs from r2, so every block of r3 is kept, b2 included.
     The raw table holds b2 twice at r3, and only one copy is kept.
   model: stg__mitxonline__openedx__api__course_structure
+  # The expected times are in the text only DuckDB writes (cast_timestamp_to_iso8601).
+  config:
+    enabled: "{{ target.type == 'duckdb' }}"
   given:
   - input: source('ol_warehouse_raw_data', 'raw__mitxonline__openedx__api__course_structure_blocks')
     rows:
@@ -3172,6 +3175,9 @@ unit_tests:
     r2 has the same hash as r1, so none of its blocks are kept. r3 changed
     the course, so all of its blocks are.
   model: stg__mitxonline__openedx__api__course_structure
+  # The expected times are in the text only DuckDB writes (cast_timestamp_to_iso8601).
+  config:
+    enabled: "{{ target.type == 'duckdb' }}"
   given:
   - input: source('ol_warehouse_raw_data', 'raw__mitxonline__openedx__api__course_structure_blocks')
     rows:

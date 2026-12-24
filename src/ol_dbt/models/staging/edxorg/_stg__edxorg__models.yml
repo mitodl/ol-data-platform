@@ -1400,6 +1400,9 @@ unit_tests:
     hash. r3 differs from r2, so every block of r3 is kept, b2 included.
     The raw table holds b2 twice at r3, and only one copy is kept.
   model: stg__edxorg__s3__course_structure
+  # The expected times are in the text only DuckDB writes (cast_timestamp_to_iso8601).
+  config:
+    enabled: "{{ target.type == 'duckdb' }}"
   given:
   - input: source('ol_warehouse_raw_data', 'raw__edxorg__s3__course_structure_blocks')
     rows:
@@ -1444,6 +1447,9 @@ unit_tests:
     r2 has the same hash as r1, so none of its blocks are kept. r3 changed
     the course, so all of its blocks are.
   model: stg__edxorg__s3__course_structure
+  # The expected times are in the text only DuckDB writes (cast_timestamp_to_iso8601).
+  config:
+    enabled: "{{ target.type == 'duckdb' }}"
   given:
   - input: source('ol_warehouse_raw_data', 'raw__edxorg__s3__course_structure_blocks')
     rows:
@@ -1597,6 +1603,9 @@ unit_tests:
     row stays, and the older report's completion and award date still count.
     l's batch report is newer and replaces its row. m is new.
   model: stg__edxorg__s3__program_learner_report
+  # The expected times are in the text only DuckDB writes (cast_timestamp_to_iso8601).
+  config:
+    enabled: "{{ target.type == 'duckdb' }}"
   overrides:
     macros:
       is_incremental: true
@@ -1640,6 +1649,9 @@ unit_tests:
     the one it was to replace. The batch's newer report replaces the row, and the
     award date and completion survive from the newer stored row. k comes out once.
   model: stg__edxorg__s3__program_learner_report
+  # The expected times are in the text only DuckDB writes (cast_timestamp_to_iso8601).
+  config:
+    enabled: "{{ target.type == 'duckdb' }}"
   overrides:
     macros:
       is_incremental: true
