@@ -1,0 +1,55 @@
+---
+unit_tests:
+- name: test_cheating_detection_report_flags_homework_with_or_without_a_space_in_the_json
+  description: >
+    block_metadata is JSON text. Trino writes it without a space after the colon
+    and StarRocks with one, and a homework problem is flagged either way. A
+    problem in a unit of another format is not.
+  model: cheating_detection_report
+  given:
+  - input: ref('tfact_problem_events')
+    format: sql
+    rows: |
+      select 'mitxonline' as platform, 1 as openedx_user_id, 'u1' as user_fk, 'run1' as courserun_readable_id,
+        'p1' as problem_block_fk, cast('2026-10-01 00:00:00' as datetime) as event_timestamp,
+        '1' as grade, '2' as max_grade, 1 as attempt
+      union all
+      select 'mitxonline' as platform, 1 as openedx_user_id, 'u1' as user_fk, 'run1' as courserun_readable_id,
+        'p2' as problem_block_fk, cast('2026-10-01 00:01:00' as datetime) as event_timestamp,
+        '2' as grade, '2' as max_grade, 1 as attempt
+      union all
+      select 'mitxonline' as platform, 1 as openedx_user_id, 'u1' as user_fk, 'run1' as courserun_readable_id,
+        'p3' as problem_block_fk, cast('2026-10-01 00:02:00' as datetime) as event_timestamp,
+        '2' as grade, '2' as max_grade, 1 as attempt
+  - input: ref('marts__combined_course_enrollment_detail')
+    rows:
+    - {user_id: '1', courserun_readable_id: run1, courserungrade_grade: 0.9, courserunenrollment_enrollment_mode: verified}
+  - input: ref('dim_user')
+    rows:
+    - {user_pk: u1, email: a@example.com}
+  - input: ref('dim_course_content')
+    rows:
+    - {courserun_readable_id: run1, block_id: p1, parent_block_id: v1, chapter_block_id: c1,
+      sequential_block_id: s1, block_title: P1, block_metadata: '{}', is_latest: true}
+    - {courserun_readable_id: run1, block_id: p2, parent_block_id: v1, chapter_block_id: c1,
+      sequential_block_id: s2, block_title: P2, block_metadata: '{}', is_latest: true}
+    - {courserun_readable_id: run1, block_id: p3, parent_block_id: v1, chapter_block_id: c1,
+      sequential_block_id: s3, block_title: P3, block_metadata: '{}', is_latest: true}
+    - {courserun_readable_id: run1, block_id: v1, parent_block_id: null, chapter_block_id: c1,
+      sequential_block_id: null, block_title: Week 1, block_metadata: '{}', is_latest: true}
+    - {courserun_readable_id: run1, block_id: c1, parent_block_id: null, chapter_block_id: c1,
+      sequential_block_id: null, block_title: Week 1, block_metadata: '{}', is_latest: true}
+    - {courserun_readable_id: run1, block_id: s1, parent_block_id: c1, chapter_block_id: c1,
+      sequential_block_id: s1, block_title: HW 1, block_metadata: '{"format":"Homework"}',
+      is_latest: true}
+    - {courserun_readable_id: run1, block_id: s2, parent_block_id: c1, chapter_block_id: c1,
+      sequential_block_id: s2, block_title: HW 2, block_metadata: '{"due": null, "format":
+        "Homework"}', is_latest: true}
+    - {courserun_readable_id: run1, block_id: s3, parent_block_id: c1, chapter_block_id: c1,
+      sequential_block_id: s3, block_title: Lab 1, block_metadata: '{"format": "Lab"}',
+      is_latest: true}
+  expect:
+    rows:
+    - {problem_block_fk: p1, hw_indicator: true, user_avg_hw_grade: 1.5, user_hw_attempts_on_problem: 2}
+    - {problem_block_fk: p2, hw_indicator: true, user_avg_hw_grade: 1.5, user_hw_attempts_on_problem: 2}
+    - {problem_block_fk: p3, hw_indicator: false, user_avg_hw_grade: 1.5, user_hw_attempts_on_problem: 2}
