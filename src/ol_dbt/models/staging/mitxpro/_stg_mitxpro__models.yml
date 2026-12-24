@@ -1678,7 +1678,7 @@ models:
       as text. The incremental watermark; null on rows built before the column was
       added
   tests:
-  - dbt_expectations.expect_compound_columns_to_be_unique:
+  - expect_compound_columns_to_be_unique:
       arguments:
         column_list: ["user_username", "useractivity_context_object", "useractivity_event_source",
           "useractivity_event_type", "useractivity_event_object", "useractivity_timestamp"]
