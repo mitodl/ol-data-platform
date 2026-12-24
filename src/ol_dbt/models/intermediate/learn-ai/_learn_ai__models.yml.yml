@@ -162,3 +162,50 @@ models:
   - dbt_expectations.expect_compound_columns_to_be_unique:
       arguments:
         column_list: ["checkpoint_namespace", "checkpoint_id", "chatsession_thread_id"]
+
+unit_tests:
+- name: test_int__learn_ai__chatbot_finds_the_video_of_a_transcript
+  description: >
+    A video chat gets the run and block of the video whose English transcript it is
+    about, from the transcript's own run and the earliest retrieval. A transcript
+    of no known video, one whose name only ends in a known transcript's name, and
+    a chat about a course run get neither.
+  model: int__learn_ai__chatbot
+  given:
+  - input: ref('stg__learn_ai__app__postgres__chatbots_userchatsession')
+    rows:
+    - {chatsession_thread_id: t1, chatsession_object_id: 'asset-v1:MITx+1.1x+3T2026+type@asset+block@aaa-en.srt'}
+    - {chatsession_thread_id: t2, chatsession_object_id: 'asset-v1:MITx+1.1x+3T2026+type@asset+block@aaa-en.srt'}
+    - {chatsession_thread_id: t3, chatsession_object_id: 'asset-v1:MITx+1.1x+3T2026+type@asset+block@zzz-en.srt'}
+    - {chatsession_thread_id: t4, chatsession_object_id: 'course-v1:MITx+1.1x+3T2026'}
+    - {chatsession_thread_id: t5, chatsession_object_id: 'asset-v1:MITx+1.1x+3T2026+type@asset+block@baaa-en.srt'}
+  - input: ref('stg__learn_ai__app__postgres__chatbots_djangocheckpoint')
+    rows:
+    - {djangocheckpoint_id: 1, chatsession_thread_id: t1}
+    - {djangocheckpoint_id: 2, chatsession_thread_id: t2}
+    - {djangocheckpoint_id: 3, chatsession_thread_id: t3}
+    - {djangocheckpoint_id: 4, chatsession_thread_id: t4}
+    - {djangocheckpoint_id: 5, chatsession_thread_id: t5}
+  - input: ref('stg__learn_ai__app__postgres__chatbots_chatresponserating')
+    rows: []
+  - input: ref('stg__learn_ai__app__postgres__users_user')
+    rows: []
+  - input: ref('dim_problem')
+    rows: []
+  - input: ref('dim_course_content')
+    rows:
+    - {courserun_readable_id: 'course-v1:MITx+1.1x+3T2026', block_id: first, block_category: video,
+      retrieved_at: '2026-09-01', block_metadata: '{"transcripts": {"en": "aaa-en.srt"}}'}
+    - {courserun_readable_id: 'course-v1:MITx+1.1x+3T2026', block_id: later, block_category: video,
+      retrieved_at: '2026-10-01', block_metadata: '{"transcripts": {"en": "aaa-en.srt"}}'}
+    - {courserun_readable_id: 'course-v1:MITx+1.1x+1T2025', block_id: other_run, block_category: video,
+      retrieved_at: '2025-01-01', block_metadata: '{"transcripts": {"en": "aaa-en.srt"}}'}
+  expect:
+    rows:
+    - {djangocheckpoint_id: 1, courserun_readable_id: 'course-v1:MITx+1.1x+3T2026',
+      video_block_id: first}
+    - {djangocheckpoint_id: 2, courserun_readable_id: 'course-v1:MITx+1.1x+3T2026',
+      video_block_id: first}
+    - {djangocheckpoint_id: 3, courserun_readable_id: null, video_block_id: null}
+    - {djangocheckpoint_id: 4, courserun_readable_id: null, video_block_id: null}
+    - {djangocheckpoint_id: 5, courserun_readable_id: null, video_block_id: null}
