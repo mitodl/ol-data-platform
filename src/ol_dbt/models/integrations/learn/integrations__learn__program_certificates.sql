@@ -53,39 +53,186 @@ with certificates as (
     select * from {{ ref('int__mitxonline__programs') }}
 )
 
+, mitxonline__program_certificates as (
+    select * from {{ ref('int__mitxonline__program_certificates') }}
+)
+
+, mitxonline__users as (
+    select * from {{ ref('int__mitxonline__users') }}
+)
+
+, mm_program_certificates as (
+    select
+     concat('certificates.user_email', 'certificates.program_title') as record_hash
+        , trim(certificates.program_title) as program_title
+        , certificates.user_full_name
+        -- MIT Learn matches certificates to users with a case-sensitive user_email = request.user.email,
+        -- and its user emails are almost all lowercase
+        , lower(coalesce(certificates.user_email, '')) as user_email
+        , certificates.user_edxorg_id
+        , certificates.user_edxorg_username
+        , certificates.user_mitxonline_username
+        , certificates.micromasters_program_id
+        , coalesce(certificates.mitxonline_program_id, mitxonline_programs.program_id) as mitxonline_program_id
+        , certificates.user_first_name
+        , certificates.user_last_name
+        , certificates.user_gender
+        , certificates.user_year_of_birth
+        , certificates.user_country
+        , certificates.user_address_state_or_territory
+        , certificates.user_address_city
+        , certificates.user_address_postal_code
+        , certificates.user_street_address
+        , certificates.program_completion_timestamp
+        -- Null upstream for edX.org and MicroMasters certificates, which have no revocation
+        , coalesce(certificates.programcertificate_is_revoked, false) as is_revoked
+        , coalesce(
+            {{ from_iso8601_timestamp('certificates.program_completion_timestamp') }}
+            , {{ current_timestamptz() }}
+        ) as last_modified
+    from certificates
+    left join program_mapping
+        on certificates.program_title = program_mapping.edxorg_program_title
+    left join mitxonline_programs
+        on program_mapping.mitxonline_program_readable_id = mitxonline_programs.program_readable_id
+    where certificates.program_certificate_hashed_id is not null
+)
+
+, mitxonline__program_certs as (
+    select
+        concat('mitxonline__program_certificates.user_email', 'mitxonline__program_certificates.program_title')
+            as record_hash
+        , trim(mitxonline__program_certificates.program_title) as program_title
+        , mitxonline__program_certificates.user_full_name
+        , lower(coalesce(mitxonline__program_certificates.user_email, '')) as user_email
+        , null as user_edxorg_id
+        , mitxonline__program_certificates.user_edxorg_username
+        , mitxonline__program_certificates.user_username as user_mitxonline_username
+        , null as micromasters_program_id
+        , mitxonline__program_certificates.program_id as mitxonline_program_id
+        , mitxonline__users.user_first_name
+        , mitxonline__users.user_last_name
+        , mitxonline__users.user_gender
+        , mitxonline__users.user_birth_year as user_year_of_birth
+        , mitxonline__users.user_address_country as user_country
+        , mitxonline__users.user_address_state as user_address_state_or_territory
+        , null as user_address_city
+        , null as user_address_postal_code
+        , null as user_street_address
+        , mitxonline__program_certificates.programcertificate_issued_on as program_completion_timestamp
+        , coalesce(mitxonline__program_certificates.programcertificate_is_revoked, false) as is_revoked
+        , coalesce(
+            {{ from_iso8601_timestamp('mitxonline__program_certificates.programcertificate_updated_on') }}
+            , {{ current_timestamptz() }}
+        ) as last_modified
+    from mitxonline__program_certificates
+    left join mitxonline__users
+        on mitxonline__program_certificates.user_id = mitxonline__users.user_id
+)
+
+, all_records as (
+    select
+        record_hash
+        , program_title
+        , user_full_name
+        , user_email
+        , user_edxorg_id
+        , user_edxorg_username
+        , user_mitxonline_username
+        , micromasters_program_id
+        , mitxonline_program_id
+        , user_first_name
+        , user_last_name
+        , user_gender
+        , user_year_of_birth
+        , user_country
+        , user_address_state_or_territory
+        , user_address_city
+        , user_address_postal_code
+        , user_street_address
+        , program_completion_timestamp
+        , is_revoked
+        , last_modified
+    from mm_program_certificates
+
+    union
+
+    select
+        record_hash
+        , program_title
+        , user_full_name
+        , user_email
+        , user_edxorg_id
+        , user_edxorg_username
+        , user_mitxonline_username
+        , micromasters_program_id
+        , mitxonline_program_id
+        , user_first_name
+        , user_last_name
+        , user_gender
+        , user_year_of_birth
+        , user_country
+        , user_address_state_or_territory
+        , user_address_city
+        , user_address_postal_code
+        , user_street_address
+        , program_completion_timestamp
+        , is_revoked
+        , last_modified
+    from mitxonline__program_certs
+)
+
+, ranked_records as (
+    select
+        {{ generate_hash_id('record_hash') }} as record_hash
+        , program_title
+        , user_full_name
+        , user_email
+        , user_edxorg_id
+        , user_edxorg_username
+        , user_mitxonline_username
+        , micromasters_program_id
+        , mitxonline_program_id
+        , user_first_name
+        , user_last_name
+        , user_gender
+        , cast(user_year_of_birth as varchar) as user_year_of_birth
+        , user_country
+        , user_address_state_or_territory
+        , user_address_city
+        , user_address_postal_code
+        , user_street_address
+        , program_completion_timestamp
+        , is_revoked
+        , last_modified
+        , ROW_NUMBER() OVER (
+            PARTITION BY user_email, program_title
+            ORDER BY micromasters_program_id ASC nulls last, last_modified DESC
+        ) AS rnk
+    from all_records
+)
+
 select
-    certificates.program_certificate_hashed_id as record_hash
-    , certificates.program_title
-    , certificates.user_full_name
-    -- MIT Learn matches certificates to users with a case-sensitive user_email = request.user.email,
-    -- and its user emails are almost all lowercase
-    , lower(coalesce(certificates.user_email, '')) as user_email
-    , certificates.user_edxorg_id
-    , certificates.user_edxorg_username
-    , certificates.user_mitxonline_username
-    , certificates.micromasters_program_id
-    , coalesce(certificates.mitxonline_program_id, mitxonline_programs.program_id) as mitxonline_program_id
-    , certificates.user_first_name
-    , certificates.user_last_name
-    , certificates.user_gender
-    -- Cast intentional: profiles.ProgramCertificate.user_year_of_birth is a
-    -- Django CharField (not an IntegerField) on the MIT Learn side.
-    , cast(certificates.user_year_of_birth as varchar) as user_year_of_birth
-    , certificates.user_country
-    , certificates.user_address_state_or_territory
-    , certificates.user_address_city
-    , certificates.user_address_postal_code
-    , certificates.user_street_address
-    , certificates.program_completion_timestamp
-    -- Null upstream for edX.org and MicroMasters certificates, which have no revocation
-    , coalesce(certificates.programcertificate_is_revoked, false) as is_revoked
-    , coalesce(
-        {{ from_iso8601_timestamp('certificates.program_completion_timestamp') }}
-        , {{ current_timestamptz() }}
-    ) as last_modified
-from certificates
-left join program_mapping
-    on certificates.program_title = program_mapping.edxorg_program_title
-left join mitxonline_programs
-    on program_mapping.mitxonline_program_readable_id = mitxonline_programs.program_readable_id
-where certificates.program_certificate_hashed_id is not null
+    record_hash
+    , program_title
+    , user_full_name
+    , user_email
+    , user_edxorg_id
+    , user_edxorg_username
+    , user_mitxonline_username
+    , micromasters_program_id
+    , mitxonline_program_id
+    , user_first_name
+    , user_last_name
+    , user_gender
+    , user_year_of_birth
+    , user_country
+    , user_address_state_or_territory
+    , user_address_city
+    , user_address_postal_code
+    , user_street_address
+    , program_completion_timestamp
+    , is_revoked
+    , last_modified
+from ranked_records
+where rnk = 1
