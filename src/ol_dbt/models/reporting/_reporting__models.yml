@@ -458,8 +458,9 @@ models:
     description: boolean, If the name field for the unit on the Studio 'Course Outline'
       page contains the word 'exam' then this is true otherwise it's false.
   - name: hw_indicator
-    description: boolean, If the name field for the unit on the Studio 'Course Outline'
-      page contains the word 'homework' then this is true otherwise it's false.
+    description: boolean, true when the block metadata of the problem, its unit or
+      its sequential has the format Homework. Also true when none of them match and
+      any of the three is missing. False otherwise.
   - name: max_possible_grade
     description: number, maximum possible grade value for the problem
   - name: attempts_on_problem
