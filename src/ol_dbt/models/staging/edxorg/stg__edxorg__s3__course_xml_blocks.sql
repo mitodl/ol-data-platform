@@ -1,3 +1,9 @@
+{# Galaxy's partitioned hash join drops rows that carry the block XML: every
+   production build recorded from 2026-11-25 to 12-24 was short by 13k to 140k
+   blocks, a different count each time. Broadcasting the
+   newest-file pick (one row per course) keeps the XML out of that join. The
+   keeps_every_newest_xml_block test checks the result. #}
+{{ config(pre_hook="{{ trino_session_property('join_distribution_type', 'BROADCAST') }}") }}
 with
     raw_source as (select * from {{ source("ol_warehouse_raw_data", "raw__edxorg__s3__course_xml_blocks") }}),
     -- Raw appends one file per course version, so a block removed from a course

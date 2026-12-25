@@ -1,3 +1,8 @@
+{# Galaxy's partitioned hash join drops rows that carry the block XML: the
+   production build of 2026-12-24 was short by 44,696 blocks. Broadcasting the
+   newest-file pick (one row per course) keeps the XML out of that join. The
+   keeps_every_newest_xml_block test checks the result. #}
+{{ config(pre_hook="{{ trino_session_property('join_distribution_type', 'BROADCAST') }}") }}
 {# static_assets_version is newer than the raw table: dlt adds the column on the first load
    of a file the archive asset wrote after it began recording the bundle version. #}
 {% set static_assets_version_exists = relation_has_column(
