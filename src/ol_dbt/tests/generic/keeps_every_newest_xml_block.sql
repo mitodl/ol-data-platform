@@ -43,6 +43,9 @@ left join built
     and expected.course_id = built.courserun_readable_id
 where
     built.block_count is null
-    or (built.retrieved_at = expected.retrieved_at and built.block_count != expected.block_count)
+    or (
+        coalesce(built.retrieved_at, '') = coalesce(expected.retrieved_at, '')
+        and built.block_count != expected.block_count
+    )
 
 {% endtest %}
