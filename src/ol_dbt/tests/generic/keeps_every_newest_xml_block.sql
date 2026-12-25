@@ -3,7 +3,9 @@
     table. Galaxy's partitioned hash join silently dropped rows carrying the block XML,
     so this recounts the newest files without selecting the XML, and fails for each
     course whose count differs. A course whose newest file changed since the build is
-    skipped, since the table read the earlier file.
+    skipped, since the table read the earlier file. A course first loaded between the
+    build and this test would fail it; the raw tables load once a day around 04:45 UTC,
+    before the build.
 #}
 {% test keeps_every_newest_xml_block(model, raw_table) %}
 {{ config(error_if='>0') }}
