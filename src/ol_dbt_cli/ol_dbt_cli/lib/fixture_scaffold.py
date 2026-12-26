@@ -160,6 +160,7 @@ _UNIQUE_TYPES = _INTEGER_TYPES | {"CharField"}
 _UNIQUE_TOGETHER_TESTS = {
     "dbt_utils.unique_combination_of_columns": "combination_of_columns",
     "dbt_expectations.expect_compound_columns_to_be_unique": "column_list",
+    "expect_compound_columns_to_be_unique": "column_list",
 }
 # A relationships test's `to:`.
 _REF = re.compile(r"""^ref\(\s*['"]([^'"]+)['"]\s*\)$""")
