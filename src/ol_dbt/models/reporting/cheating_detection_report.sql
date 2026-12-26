@@ -1,3 +1,5 @@
+{% set homework_format = "'\"format\": *\"Homework\"'" %}
+
 with problem_events as (
     select * from {{ ref('tfact_problem_events') }}
 )
@@ -103,10 +105,11 @@ with problem_events as (
             or upper(chapter_name) like '%EXAM %'
             or upper(unit_name) like '%EXAM %'
         , true) as exam_indicator
+        -- Trino writes this JSON text without a space after the colon, StarRocks with one
         , coalesce((
-            unit_metadata like '%"format":"Homework"%'
-            or problem_metadata like '%"format":"Homework"%'
-            or sequential_metadata like '%"format":"Homework"%')
+            {{ regexp_like('unit_metadata', homework_format) }}
+            or {{ regexp_like('problem_metadata', homework_format) }}
+            or {{ regexp_like('sequential_metadata', homework_format) }})
         , true) as hw_indicator
     from problems_joined
 )
