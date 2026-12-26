@@ -2922,6 +2922,21 @@ models:
     description: str, ISO 8601 timestamp of when the revision was created
 
 unit_tests:
+- name: test_stg__mitxpro__app__postgres__cms_certificatepage_has_null_signatories_when_none_are_listed
+  description: >
+    A page whose signatories list is empty, or whose items have no value, has null
+    signatory ids, not an empty array. StarRocks's json_query gives [] for a
+    wildcard path that matches nothing, where Trino's gives null.
+  model: stg__mitxpro__app__postgres__cms_certificatepage
+  given:
+  - input: source('ol_warehouse_raw_data', 'raw__xpro__app__postgres__cms_certificatepage')
+    rows:
+    - {page_ptr_id: 1, signatories: '[]'}
+    - {page_ptr_id: 2, signatories: '[{"type": "signatory"}]'}
+  expect:
+    rows:
+    - {wagtail_page_id: 1, cms_certificate_signitory_ids: null}
+    - {wagtail_page_id: 2, cms_certificate_signitory_ids: null}
 - name: test_stg__mitxpro__openedx__api__course_structure_keeps_a_block_restored_by_a_later_retrieval
   description: >
     b2 is removed at r2 and restored at r3, returning the course to its r1
