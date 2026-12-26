@@ -37,24 +37,33 @@ with chatsession as (
     where block_category = 'video'
 )
 
+, video_transcript as (
+    select
+        chatsession_object_id
+        , {{ dbt.concat(["'course-v1:'", "replace(split_part(chatsession_object_id, '+type@asset+block@', 1), 'asset-v1:', '')"]) }}
+            as courserun_readable_id
+        , split_part(chatsession_object_id, '+type@asset+block@', 2) as transcript_id
+    from chatsession
+    where chatsession_object_id like 'asset-v1:%+type@asset+block@%'
+    group by chatsession_object_id
+)
+
+-- Joined on equality: a LIKE join pairs every session with every video, and StarRocks
+-- ran out of memory on it.
 , videos_with_ranking as (
     select
         video.courserun_readable_id
         , video.block_id
-        , chatsession.chatsession_object_id
+        , video_transcript.chatsession_object_id
         , row_number() over (
-            partition by chatsession.chatsession_object_id
+            partition by video_transcript.chatsession_object_id
             order by video.retrieved_at asc nulls last, video.block_id asc nulls last
         ) as row_num
-    from chatsession
+    from video_transcript
     inner join video
         on
-            chatsession.chatsession_object_id like {{ dbt.concat(["'%'", "video.transcript_id"]) }}
-            and video.courserun_readable_id like {{ dbt.concat([
-                "'%'"
-                , "substring(replace(chatsession.chatsession_object_id, 'asset-v1:', ''), 1"
-                ~ ", strpos(replace(chatsession.chatsession_object_id, 'asset-v1:', ''), '+type@asset+block@') - 1)"
-            ]) }}
+            video_transcript.transcript_id = video.transcript_id
+            and video_transcript.courserun_readable_id = video.courserun_readable_id
 )
 
 , problem as (
