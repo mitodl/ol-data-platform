@@ -169,14 +169,20 @@
 #}
 {% macro starrocks_iso8601_to_utc_datetime(timestamp_str) -%}
     convert_tz(
-        cast(
-            substr(
-                replace(regexp_replace({{ timestamp_str }}, '([Zz]|[+-][0-9]{2}:?[0-9]{2})$', ''), 'T', ' ')
-                , 1, 26
-            ) as datetime
-        )
+        {{ starrocks_iso8601_wall_clock(timestamp_str) }}
         , coalesce({{ starrocks_iso8601_offset(timestamp_str) }}, '+00:00')
         , '+00:00'
+    )
+{%- endmacro %}
+
+{# starrocks_iso8601_wall_clock: an ISO 8601 string as a DATETIME holding the time as
+   written, its UTC offset dropped. #}
+{% macro starrocks_iso8601_wall_clock(timestamp_str) -%}
+    cast(
+        substr(
+            replace(regexp_replace({{ timestamp_str }}, '([Zz]|[+-][0-9]{2}:?[0-9]{2})$', ''), 'T', ' ')
+            , 1, 26
+        ) as datetime
     )
 {%- endmacro %}
 

@@ -7,6 +7,9 @@ unit_tests:
     delete marker the 2026-12-02 allow-list run wrote for every old rate, and id 2's
     for an admin correcting the rate before the next replacement.
   model: int__mitxonline__flexiblepricing_currencyexchangerate_history
+  # The expected times are in the text only DuckDB writes (cast_timestamp_to_iso8601).
+  config:
+    enabled: "{{ target.type == 'duckdb' }}"
   given:
   - input: ref('snapshot_raw__mitxonline__app__postgres__flexiblepricing_currencyexchangerate')
     rows:
