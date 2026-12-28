@@ -1,32 +1,6 @@
-{{ config(
-    materialized='incremental',
-    unique_key='order_key',
-    incremental_strategy='delete+insert',
-    on_schema_change='append_new_columns',
-    post_hook="delete from {{ this }}
-    where exists (
-        select 1
-        from {{ ref('int__micromasters__orders') }} as migrated_orders
-        where migrated_orders.order_is_migrated_to_mitxonline
-            and migrated_orders.order_id = {{ this.identifier }}.order_id
-            and {{ this.identifier }}.platform = 'micromasters'
-    )"
-) }}
-
-{#- The first incremental run after discount_amount is added reads a target without the column.
-    In a unit test `this` is the fixture's name, a string, which always has it. -#}
-{%- set target_has_discount_amount = false -%}
-{%- if is_incremental() and this is string -%}
-    {%- set target_has_discount_amount = true -%}
-{%- elif is_incremental() -%}
-    {%- set target_columns = adapter.get_columns_in_relation(this) | map(attribute='name') | map('lower') | list -%}
-    {%- set target_has_discount_amount = 'discount_amount' in target_columns -%}
-{%- endif %}
-
--- The post_hook deletes MicroMasters orders counted under mitxonline, which delete+insert
--- would otherwise keep: it only deletes keys the run selects. Its platform test is inside
--- the EXISTS because StarRocks 4.1.9 would otherwise delete every MicroMasters order (see
--- starrocks_snapshot_drop_closed_open_rows_sql).
+-- A table, not incremental: every source model is rebuilt in full, so an order that leaves
+-- the source (MITx Online deletes expired pending orders) leaves this table with it, and a
+-- changed state, user_fk or price needs no watermark to be picked up.
 -- E-commerce order line fact table. Grain: one row per (order_id, line_id, platform).
 -- All source models are natively at line grain (one product per line).
 -- order_total_price_paid is a repeated order-header value — NOT additive across lines
@@ -244,36 +218,6 @@ with mitxonline_orders as (
         on combined_orders.order_tax_country_code = dim_tax_rate.country_code
 )
 
-{% if is_incremental() %}
--- Pre-compute per-platform watermarks to avoid the correlated subquery anti-pattern.
--- Without this, Trino fans out to (left rows × target rows per platform) intermediate
--- rows for the AssignUniqueId + LeftJoin + StreamingAggregate execution pattern.
-, incremental_watermarks as (
-    select platform as watermark_platform, max(order_updated_on) as max_updated_on
-    from {{ this }}
-    group by platform
-)
-
--- Snapshot of the target's current (order_key, user_fk) pairs, used to re-select rows
--- whose user_fk has gone stale after a dim_user re-key (the source row itself did not
--- change, so the activity-timestamp watermark alone would never catch it). One row per
--- key: a key a past run wrote twice would otherwise match each source row twice and be
--- written twice again. It is re-selected instead, so delete+insert leaves one copy.
--- The stored measures do the same job for a rule change, which the watermark can't see.
-, stale_user_fk_lookup as (
-    select
-        order_key
-        , max(user_fk) as stored_user_fk
-        , max(line_price) as stored_line_price
-        , max(discount_type_fk) as stored_discount_type_fk
-        , {% if target_has_discount_amount %}max(discount_amount){% else %}cast(null as decimal(38, 2)){% endif %}
-            as stored_discount_amount
-        , count(*) > 1 as stored_has_copies
-    from {{ this }}
-    group by order_key
-)
-{% endif %}
-
 , final as (
     select
         {{ dbt_utils.generate_surrogate_key([
@@ -298,35 +242,10 @@ with mitxonline_orders as (
         , owf.tax_rate_fk
         , owf.order_total_price_paid_plus_tax
         , owf.order_tax_amount
-        , owf.order_tax_rate
+        , cast(owf.order_tax_rate as decimal(38, 4)) as order_tax_rate
         , owf.order_reference_number
         , owf.order_updated_on
     from orders_with_fks as owf
-
-    {% if is_incremental() %}
-    -- Per-platform max prevents xPro updates from advancing the global watermark
-    -- past MITx Online order creation times, which would cause silent data loss.
-    -- left join preserves orders from platforms not yet in the target table
-    left join incremental_watermarks w on w.watermark_platform = owf.platform
-    left join stale_user_fk_lookup as sufk
-        on sufk.order_key = {{ dbt_utils.generate_surrogate_key([
-            "cast(owf.order_id as varchar)",
-            "owf.line_id",
-            "owf.platform"
-        ]) }}
-    where (
-        w.max_updated_on is null  -- platform not yet in target, include all
-        or owf.order_updated_on >= w.max_updated_on
-        or owf.order_updated_on is null
-        -- dim_user re-key: re-select rows whose resolved user_fk no longer matches the target
-        or {{ is_distinct_from('sufk.stored_user_fk', 'owf.user_fk') }}
-        -- a price or discount rule changed, including every row on the run that adds discount_amount
-        or {{ is_distinct_from('sufk.stored_line_price', 'owf.line_price') }}
-        or {{ is_distinct_from('sufk.stored_discount_type_fk', 'owf.discount_type_fk') }}
-        or {{ is_distinct_from('sufk.stored_discount_amount', 'owf.discount_amount') }}
-        or sufk.stored_has_copies
-    )
-    {% endif %}
 )
 
 -- No dedup here: each lookup above is unique on its join key, so a duplicate order_key

@@ -82,7 +82,6 @@ def test_finds_the_projects_deletes() -> None:
         "starrocks_incremental_delete_insert.sql",
         "incremental_insert_then_delete.sql",
         "tfact_enrollment_external_ids.sql",
-        "tfact_order.sql",
         "tfact_feedback.sql",
     }
 

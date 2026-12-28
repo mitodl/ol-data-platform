@@ -281,10 +281,8 @@ with enrollment as (
 -- columns: tfact_order files them under their own platform, their ids overlap MITx
 -- Online's, and enrollment_detail_report joins payments on order_id and the enrollment's
 -- platform, so a MicroMasters id there would pick up another learner's receipt.
--- They are read from the app and not tfact_order, for two reasons. tfact_order's
--- MicroMasters rows use the creation time as the update time, so its incremental build
--- never picks up a later fulfillment or refund. And it drops the orders migrated to MITx
--- Online, which still pay for an enrollment with no MITx Online order matched.
+-- They are read from the app and not tfact_order, which drops the orders migrated to MITx
+-- Online. Those still pay for an enrollment with no MITx Online order matched.
 , micromasters_orders as (
     select
         enrollment.enrollment_key
