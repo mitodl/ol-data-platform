@@ -172,4 +172,3 @@ marts__mitxpro_ecommerce_productlist -> int__mitxpro__ecommerce_product
 marts__mitxpro_ecommerce_productlist -> int__mitxpro__ecommerce_productversion
 marts__mitxpro_ecommerce_productlist -> int__mitxpro__program_runs
 marts__mitxpro_ecommerce_productlist -> int__mitxpro__programs
-organization_administration_report -> int__combined__user_course_roles

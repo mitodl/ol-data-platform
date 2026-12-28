@@ -6,6 +6,7 @@ with user_course_roles as (
         , courserun_readable_id
         , platform_code
         , courseaccess_role
+        , organization
     from {{ ref('int__combined__user_course_roles') }}
 )
 
@@ -28,6 +29,7 @@ select
     , ucr.courserun_readable_id
     , ucr.platform_code
     , ucr.courseaccess_role
+    , ucr.organization
 from user_course_roles as ucr
 inner join dim_user as du on lower(ucr.user_email) = lower(du.email)
 left join dim_course_run as cr
