@@ -686,7 +686,8 @@ models:
   - name: product_price
     data_type: decimal(38,2)
     description: numeric, the product's price today, which moves when the price changes.
-      Use line_price for the price at purchase.
+      For a product deleted in MITx Online, the price at purchase. Use line_price
+      for the price at purchase.
     tests:
     - not_null
   - name: line_price
@@ -3241,6 +3242,10 @@ unit_tests:
   - input: ref('int__mitxonline__ecommerce_product')
     rows:
     - {product_id: 50, product_price: 2000.00}
+  - input: ref('stg__mitxonline__app__postgres__courses_courserun')
+    rows: []
+  - input: ref('stg__mitxonline__app__postgres__courses_program')
+    rows: []
   - input: ref('int__mitxonline__ecommerce_discount')
     rows:
     - {discount_id: 11, discount_type: percent-off, discount_amount: 50.00}
@@ -3259,6 +3264,78 @@ unit_tests:
     - {line_id: 2, product_price: 2000.00, line_price: 1000.00, discount_amount: 250.00}
     - {line_id: 3, product_price: 2000.00, line_price: 900.00, discount_amount: 600.00}
     - {line_id: 4, product_price: 2000.00, line_price: 300.00, discount_amount: null}
+
+- name: test_int__mitxonline__ecommerce_order_keeps_orders_of_deleted_products
+  description: >
+    A product deleted in MITx Online takes no orders with it. Line 1 bought product
+    50, which is live. Lines 2 and 3 bought a program and a course run through
+    products that are gone, so what they bought comes from the product version, and
+    the version's price stands in for today's.
+  model: int__mitxonline__ecommerce_order
+  given:
+  - input: ref('stg__mitxonline__app__postgres__ecommerce_line')
+    rows:
+    - {line_id: 1, order_id: 1, product_version_id: 100, line_discounted_unit_price: 1000.00}
+    - {line_id: 2, order_id: 2, product_version_id: 101, line_discounted_unit_price: 0.00}
+    - {line_id: 3, order_id: 3, product_version_id: 102, line_discounted_unit_price: 40.00}
+  - input: ref('stg__mitxonline__app__postgres__django_contenttype')
+    rows:
+    - {contenttype_id: 9, contenttype_full_name: ecommerce_product}
+    - {contenttype_id: 20, contenttype_full_name: courses_courserun}
+    - {contenttype_id: 58, contenttype_full_name: courses_program}
+  - input: ref('stg__mitxonline__app__postgres__reversion_version')
+    rows:
+    - version_id: 100
+      version_object_id: 50
+      contenttype_id: 9
+      version_object_serialized_data: '[{"fields": {"price": "1000.00", "content_type":
+        20, "object_id": 6}}]'
+    - version_id: 101
+      version_object_id: 51
+      contenttype_id: 9
+      version_object_serialized_data: '[{"fields": {"price": "0", "content_type":
+        58, "object_id": 27}}]'
+    - version_id: 102
+      version_object_id: 52
+      contenttype_id: 9
+      version_object_serialized_data: '[{"fields": {"price": "50.00", "content_type":
+        20, "object_id": 27}}]'
+  - input: ref('stg__mitxonline__app__postgres__ecommerce_order')
+    rows:
+    - {order_id: 1, order_state: fulfilled, order_purchaser_user_id: 7}
+    - {order_id: 2, order_state: fulfilled, order_purchaser_user_id: 7}
+    - {order_id: 3, order_state: fulfilled, order_purchaser_user_id: 7}
+  - input: ref('int__mitxonline__users')
+    rows:
+    - {user_id: 7}
+  - input: ref('int__mitxonline__ecommerce_product')
+    rows:
+    - {product_id: 50, product_price: 2000.00, product_type: course run, courserun_id: 5,
+      program_id: null, courserun_readable_id: run5, program_readable_id: null}
+  - input: ref('stg__mitxonline__app__postgres__courses_courserun')
+    rows:
+    - {courserun_id: 6, courserun_readable_id: run6}
+    - {courserun_id: 27, courserun_readable_id: run27}
+  - input: ref('stg__mitxonline__app__postgres__courses_program')
+    rows:
+    - {program_id: 27, program_readable_id: program27}
+  - input: ref('int__mitxonline__ecommerce_discount')
+    rows: []
+  - input: ref('int__mitxonline__ecommerce_discountredemption')
+    rows: []
+  - input: ref('int__mitxonline__ecommerce_transaction')
+    rows: []
+  expect:
+    rows:
+    - {line_id: 1, product_id: 50, product_type: course run, courserun_id: 5, program_id: null,
+      courserun_readable_id: run5, program_readable_id: null, product_price: 2000.00,
+      line_price: 1000.00, discount_amount: 0.00}
+    - {line_id: 2, product_id: 51, product_type: program, courserun_id: null, program_id: 27,
+      courserun_readable_id: null, program_readable_id: program27, product_price: 0.00,
+      line_price: 0.00, discount_amount: 0.00}
+    - {line_id: 3, product_id: 52, product_type: course run, courserun_id: 27, program_id: null,
+      courserun_readable_id: run27, program_readable_id: null, product_price: 50.00,
+      line_price: 50.00, discount_amount: 10.00}
 
 - name: test_int_mitxonline__ecommerce_discount_keeps_discounts_deleted_at_source
   description: >

@@ -12,6 +12,12 @@ with lines as (
         , cast(
             {{ json_query_string('version_object_serialized_data', "'$[0].fields.price'") }} as decimal(38, 2)
         ) as product_version_price
+        , cast(
+            {{ json_query_string('version_object_serialized_data', "'$[0].fields.content_type'") }} as integer
+        ) as product_contenttype_id
+        , cast(
+            {{ json_query_string('version_object_serialized_data', "'$[0].fields.object_id'") }} as integer
+        ) as product_object_id
     from {{ ref('stg__mitxonline__app__postgres__reversion_version') }}
     where
         contenttype_id in (
@@ -33,6 +39,40 @@ with lines as (
 
 , intermediate_products_view as (
     select * from {{ ref('int__mitxonline__ecommerce_product') }}
+)
+
+-- What each product version sold. A product deleted in MITx Online is in neither the app
+-- nor intermediate_products_view, so what its orders bought comes from the version.
+, version_products as (
+    select
+        versions.version_id
+        , coalesce(products.product_id, versions.version_object_id) as product_id
+        , versions.product_version_price
+        , coalesce(products.product_price, versions.product_version_price) as product_price
+        , coalesce(products.product_type, case contenttypes.contenttype_full_name
+            when 'courses_courserun' then 'course run'
+            when 'courses_program' then 'program'
+        end) as product_type
+        , coalesce(products.courserun_id, case contenttypes.contenttype_full_name
+            when 'courses_courserun' then versions.product_object_id
+        end) as courserun_id
+        , coalesce(products.program_id, case contenttypes.contenttype_full_name
+            when 'courses_program' then versions.product_object_id
+        end) as program_id
+        , coalesce(products.courserun_readable_id, courseruns.courserun_readable_id) as courserun_readable_id
+        , coalesce(products.program_readable_id, programs.program_readable_id) as program_readable_id
+    from versions
+    left join intermediate_products_view as products on versions.version_object_id = products.product_id
+    left join contenttypes
+        on products.product_id is null and versions.product_contenttype_id = contenttypes.contenttype_id
+    left join {{ ref('stg__mitxonline__app__postgres__courses_courserun') }} as courseruns
+        on
+            contenttypes.contenttype_full_name = 'courses_courserun'
+            and versions.product_object_id = courseruns.courserun_id
+    left join {{ ref('stg__mitxonline__app__postgres__courses_program') }} as programs
+        on
+            contenttypes.contenttype_full_name = 'courses_program'
+            and versions.product_object_id = programs.program_id
 )
 
 , discounts as (
@@ -80,22 +120,22 @@ select
     , users.user_email
     , lines.line_id
     , lines.product_version_id
-    , intermediate_products_view.product_price
+    , version_products.product_price
     -- A migrated MicroMasters order points at a $1,000 product version created at the
     -- October 2022 migration, not a price it was sold at, and MicroMasters records no list
     -- price. So the order carries what its MicroMasters copy carried: the price paid, and
     -- no amount off.
     , case
         when orders.order_reference_number like 'MM-%' then lines.line_discounted_unit_price
-        else versions.product_version_price
+        else version_products.product_version_price
     end as line_price
     , lines.line_discounted_unit_price
-    , intermediate_products_view.product_type
-    , intermediate_products_view.product_id
-    , intermediate_products_view.courserun_id
-    , intermediate_products_view.program_id
-    , intermediate_products_view.courserun_readable_id
-    , intermediate_products_view.program_readable_id
+    , version_products.product_type
+    , version_products.product_id
+    , version_products.courserun_id
+    , version_products.program_id
+    , version_products.courserun_readable_id
+    , version_products.program_readable_id
     , discounts.discount_source
     , discounts.discount_redemption_type
     , discounts.discount_id
@@ -114,13 +154,12 @@ select
     end as discountredemption_timestamp
     , case
         when orders.order_reference_number like 'MM-%' then null
-        else versions.product_version_price - lines.line_discounted_unit_price
+        else version_products.product_version_price - lines.line_discounted_unit_price
     end as discount_amount
 from lines
 inner join orders on lines.order_id = orders.order_id
 inner join users on orders.order_purchaser_user_id = users.user_id
-inner join versions on lines.product_version_id = versions.version_id
-inner join intermediate_products_view on versions.version_object_id = intermediate_products_view.product_id
+inner join version_products on lines.product_version_id = version_products.version_id
 left join payments
     on orders.order_id = payments.order_id and payments.row_num = 1
 left join discountredemptions
