@@ -9,7 +9,17 @@ with users as (
         , user_graduation_date
         , row_number() over (
             partition by user_profile_id
-            order by user_graduation_date desc
+            order by
+                user_graduation_date desc
+                , case user_education_degree
+                    when 'Doctorate' then 1
+                    when 'Master''s or professional degree' then 2
+                    when 'Bachelor''s degree' then 3
+                    when 'Associate degree' then 4
+                    when 'Secondary/high school' then 5
+                    else 6
+                end asc nulls last
+                , user_education_id desc
         ) as row_num
     from {{ ref('stg__micromasters__app__postgres__profiles_education') }}
 )
@@ -30,7 +40,7 @@ with users as (
         , user_company_industry
         , row_number() over (
             partition by user_profile_id
-            order by user_start_date desc
+            order by user_start_date desc, user_employment_id desc
         ) as row_num
     from {{ ref('stg__micromasters__app__postgres__profiles_employment') }}
 )
