@@ -4236,6 +4236,240 @@ unit_tests:
       event_source: "studentmodule"
       grade: "1.0"
       success: "correct"
+- name: test_tfact_studentmodule_problems_picks_up_a_late_submission
+  description: >
+    A submission older than the platform's newest stored one, whose studentmodule
+    row arrived after it, must be added by the next incremental build. The stored
+    submission is not written again, and one older than the lookback is not read.
+  model: tfact_studentmodule_problems
+  overrides:
+    macros:
+      is_incremental: true
+    vars:
+      tfact_studentmodule_problems_unit_test_read_from:
+        mitxonline: "2024-01-10"
+  given:
+  - input: ref('stg__mitxonline__openedx__mysql__courseware_studentmodule')
+    rows:
+    - studentmodule_id: 1
+      courserun_readable_id: "course-v1:MITx+1.01x+1T2024"
+      coursestructure_block_id: "p1"
+      coursestructure_block_category: "problem"
+      openedx_user_id: 123
+  # 10 is stored, 11 is late, 12 is new and 13 is older than the lookback.
+  - input: ref('stg__mitxonline__openedx__courseware_studentmodulehistoryextended')
+    format: sql
+    rows: |
+      select
+          10 as studentmodulehistoryextended_id
+          , 1 as studentmodule_id
+          , '{"attempts": 1}' as studentmodule_state_data
+          , 1.0 as studentmodule_problem_grade
+          , 1.0 as studentmodule_problem_max_grade
+          , cast('2024-01-20 12:00:00' as timestamp) as studentmodule_created_on
+      union all
+      select
+          11 as studentmodulehistoryextended_id
+          , 1 as studentmodule_id
+          , '{"attempts": 1}' as studentmodule_state_data
+          , 1.0 as studentmodule_problem_grade
+          , 1.0 as studentmodule_problem_max_grade
+          , cast('2024-01-18 12:00:00' as timestamp) as studentmodule_created_on
+      union all
+      select
+          12 as studentmodulehistoryextended_id
+          , 1 as studentmodule_id
+          , '{"attempts": 1}' as studentmodule_state_data
+          , 1.0 as studentmodule_problem_grade
+          , 1.0 as studentmodule_problem_max_grade
+          , cast('2024-01-21 12:00:00' as timestamp) as studentmodule_created_on
+      union all
+      select
+          13 as studentmodulehistoryextended_id
+          , 1 as studentmodule_id
+          , '{"attempts": 1}' as studentmodule_state_data
+          , 1.0 as studentmodule_problem_grade
+          , 1.0 as studentmodule_problem_max_grade
+          , cast('2024-01-09 12:00:00' as timestamp) as studentmodule_created_on
+  - input: ref('stg__mitxpro__openedx__mysql__courseware_studentmodule')
+    rows:
+    - studentmodule_id: 1
+      courserun_readable_id: "course-v1:MITx+1.01x+1T2024"
+      coursestructure_block_id: "p1"
+      coursestructure_block_category: "html"
+      openedx_user_id: 1
+  - input: ref('stg__mitxpro__openedx__courseware_studentmodulehistoryextended')
+    format: sql
+    rows: |
+      select
+          1 as studentmodulehistoryextended_id
+          , 1 as studentmodule_id
+          , '{"attempts": 1}' as studentmodule_state_data
+          , 1.0 as studentmodule_problem_grade
+          , 1.0 as studentmodule_problem_max_grade
+          , cast(current_timestamp as timestamp) as studentmodule_created_on
+  - input: ref('stg__mitxresidential__openedx__courseware_studentmodule')
+    rows:
+    - studentmodule_id: 1
+      courserun_readable_id: "course-v1:MITx+1.01x+1T2024"
+      coursestructure_block_id: "p1"
+      coursestructure_block_category: "html"
+      user_id: 1
+  - input: ref('stg__mitxresidential__openedx__courseware_studentmodulehistoryextended')
+    format: sql
+    rows: |
+      select
+          1 as studentmodulehistoryextended_id
+          , 1 as studentmodule_id
+          , '{"attempts": 1}' as studentmodule_state_data
+          , 1.0 as studentmodule_problem_grade
+          , 1.0 as studentmodule_problem_max_grade
+          , cast(current_timestamp as timestamp) as studentmodule_created_on
+  - input: ref('dim_user')
+    rows:
+    - user_pk: "USER_PK"
+      mitxonline_openedx_user_id: 123
+      user_mitxonline_username: "learner"
+  - input: this
+    format: sql
+    rows: |
+      select
+          'mitxonline' as platform
+          , 10 as studentmodulehistoryextended_id
+          , cast('2024-01-20 12:00:00' as timestamp) as event_timestamp
+  expect:
+    rows:
+    - studentmodulehistoryextended_id: 11
+      user_fk: "USER_PK"
+    - studentmodulehistoryextended_id: 12
+      user_fk: "USER_PK"
+- name: test_tfact_problem_events_picks_up_a_late_studentmodule_attempt
+  description: >
+    Tracking logs move the platform's watermark past submissions that have not
+    reached tfact_studentmodule_problems yet. Attempt 2 is such a submission and
+    must be added. Attempt 1 is already stored from the tracking log, so reading it
+    again writes nothing. Attempt 3 is older than the lookback.
+  model: tfact_problem_events
+  overrides:
+    macros:
+      is_incremental: true
+    vars:
+      problem_submission_lookback_days: 14
+  given:
+  - input: ref('stg__mitxonline__openedx__tracking_logs__user_activity')
+    rows: []
+  - input: ref('stg__mitxpro__openedx__tracking_logs__user_activity')
+    rows: []
+  - input: ref('stg__mitxresidential__openedx__tracking_logs__user_activity')
+    rows: []
+  - input: ref('stg__edxorg__s3__tracking_logs__user_activity')
+    rows: []
+  - input: ref('tfact_studentmodule_problems')
+    format: sql
+    rows: |
+      select
+          'USER_PK' as user_fk
+          , 'mitxonline' as platform
+          , 123 as openedx_user_id
+          , 'learner' as user_username
+          , 'course-v1:MITx+1.01x+1T2024' as courserun_readable_id
+          , 1 as studentmodule_id
+          , 1 as studentmodulehistoryextended_id
+          , 'block-v1:MITx+1.01x+1T2024+type@problem+block@p1' as problem_block_id
+          , '1' as attempt
+          , cast(null as varchar) as seed
+          , cast(null as varchar) as correct_map
+          , cast(null as varchar) as answers
+          , cast(null as varchar) as grade
+          , cast(null as varchar) as max_grade
+          , cast(null as varchar) as success
+          , current_timestamp - interval '1' day as event_timestamp
+          , cast(null as varchar) as event_timestamp_iso8601
+          , cast(null as integer) as time_fk
+          , cast(null as integer) as date_fk
+      union all
+      select
+          'USER_PK' as user_fk
+          , 'mitxonline' as platform
+          , 123 as openedx_user_id
+          , 'learner' as user_username
+          , 'course-v1:MITx+1.01x+1T2024' as courserun_readable_id
+          , 2 as studentmodule_id
+          , 2 as studentmodulehistoryextended_id
+          , 'block-v1:MITx+1.01x+1T2024+type@problem+block@p1' as problem_block_id
+          , '2' as attempt
+          , cast(null as varchar) as seed
+          , cast(null as varchar) as correct_map
+          , cast(null as varchar) as answers
+          , cast(null as varchar) as grade
+          , cast(null as varchar) as max_grade
+          , cast(null as varchar) as success
+          , current_timestamp - interval '3' day as event_timestamp
+          , cast(null as varchar) as event_timestamp_iso8601
+          , cast(null as integer) as time_fk
+          , cast(null as integer) as date_fk
+      union all
+      select
+          'USER_PK' as user_fk
+          , 'mitxonline' as platform
+          , 123 as openedx_user_id
+          , 'learner' as user_username
+          , 'course-v1:MITx+1.01x+1T2024' as courserun_readable_id
+          , 3 as studentmodule_id
+          , 3 as studentmodulehistoryextended_id
+          , 'block-v1:MITx+1.01x+1T2024+type@problem+block@p1' as problem_block_id
+          , '3' as attempt
+          , cast(null as varchar) as seed
+          , cast(null as varchar) as correct_map
+          , cast(null as varchar) as answers
+          , cast(null as varchar) as grade
+          , cast(null as varchar) as max_grade
+          , cast(null as varchar) as success
+          , current_timestamp - interval '30' day as event_timestamp
+          , cast(null as varchar) as event_timestamp_iso8601
+          , cast(null as integer) as time_fk
+          , cast(null as integer) as date_fk
+  - input: ref('dim_user')
+    rows:
+    - user_pk: "USER_PK"
+      mitxonline_openedx_user_id: 123
+      user_mitxonline_username: "learner"
+  - input: ref('dim_platform')
+    rows:
+    - platform_pk: "PLATFORM_MITXONLINE"
+      platform_readable_id: "mitxonline"
+  # The stored tracking-log row of attempt 1. Same problem_attempt_key as in the
+  # tests above.
+  - input: this
+    format: sql
+    rows: |
+      select
+          'stored-tracking-log-id' as event_id
+          , 'PLATFORM_MITXONLINE' as platform_fk
+          , 'USER_PK' as user_fk
+          , 'mitxonline' as platform
+          , 123 as openedx_user_id
+          , 'learner' as user_username
+          , 'course-v1:MITx+1.01x+1T2024' as courserun_readable_id
+          , 'problem_check' as event_type
+          , 'block-v1:MITx+1.01x+1T2024+type@problem+block@p1' as problem_block_fk
+          , cast(null as varchar) as answers
+          , '1' as attempt
+          , cast(null as varchar) as success
+          , cast(null as varchar) as grade
+          , cast(null as varchar) as max_grade
+          , current_timestamp - interval '2' day as event_timestamp
+          , cast(null as varchar) as event_timestamp_iso8601
+          , cast(null as integer) as time_fk
+          , cast(null as integer) as date_fk
+          , cast(null as varchar) as event_json
+          , '439d42f650688f028bc958a90085e6ba' as problem_attempt_key  -- pragma: allowlist secret
+          , '1700000100.000000' as source_load_id
+          , 'tracking_log' as event_source
+  expect:
+    rows:
+    - attempt: "2"
+      event_source: "studentmodule"
 - name: test_tfact_discussion_events_date_fk_keeps_the_source_day
   description: >
     date_fk is the day written in the source timestamp, with the offset dropped,

@@ -72,6 +72,11 @@ vars:
     ol_data_lake_qa: "ol_governed_lake_qa"
     ol_data_lake_production: "ol_governed_lake_production"
 
+  # How far before its newest stored event an incremental build of
+  # tfact_studentmodule_problems and tfact_problem_events looks for submissions that
+  # arrived late. Raise it for one run to recover older ones.
+  problem_submission_lookback_days: 14
+
   open_learning:
     platforms: ["Bootcamps", "xPro", "xPRO Emeritus", "xPRO Global Alumni", "MITx\
         \ Online", "MicroMasters", "edX.org", "Residential MITx", "MIT Learn"]

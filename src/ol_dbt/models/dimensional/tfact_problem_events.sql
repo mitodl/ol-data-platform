@@ -323,6 +323,11 @@ with users as (
 -- the latest state, matching the per-attempt grain of this model. Without this aggregation,
 -- 57M+ per-submission rows flow into the dedup window function unnecessarily.
 --
+-- An incremental run re-reads problem_submission_lookback_days of submissions. Tracking
+-- logs load ahead of studentmodule and share the watermark, so submissions regularly
+-- arrive below it. Re-reading a stored attempt writes nothing: the stored row wins the
+-- ties in latest_saves and deduped.
+--
 -- row_number() over (...) replaces Trino-specific max_by() to keep the model portable
 -- across DuckDB and other adapters.
 , combined_studentmodule_ranked as (
@@ -351,7 +356,11 @@ with users as (
     from {{ ref('tfact_studentmodule_problems') }} as sp
     {% if is_incremental() %}
     left join watermarks on watermarks.platform = sp.platform
-    where (watermarks.max_ts is null or sp.event_timestamp > watermarks.max_ts)
+    where (
+        watermarks.max_ts is null
+        or sp.event_timestamp
+        > {{ dbt.dateadd('day', -(var('problem_submission_lookback_days') | int), 'watermarks.max_ts') }}
+    )
     {% endif %}
     {%- if reprocess_before is not none %}
     {{ 'and' if is_incremental() else 'where' }} sp.event_timestamp < {{ reprocess_before_ts }}
