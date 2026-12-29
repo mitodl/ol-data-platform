@@ -19,12 +19,8 @@ class _FakeDlt:
 
     def run(self, *, dlt_source: Any, **_: Any) -> Any:
         tables = set(dlt_source.selected_resources)
-        backfill = (
-            dlt_source.resources[
-                "raw__google_ads__api__keyword_daily"
-            ].write_disposition
-            == "append"
-        )
+        # A backfill source has the daily tables only.
+        backfill = "raw__google_ads__api__customer_clients" not in dlt_source.resources
         fetched = (self.windows.pop(0) if self.windows else 0) if backfill else 0
         if backfill:
             self.backfill_tables.append(tables)

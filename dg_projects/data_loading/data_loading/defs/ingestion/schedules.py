@@ -100,11 +100,11 @@ google_ads_ingest_schedule = dg.ScheduleDefinition(
     execution_timezone="Etc/UTC",
     default_status=dg.DefaultScheduleStatus.STOPPED,
     # Fails a hung run instead of the instance's 2-day limit. A backfill saves
-    # its cursors per batch, so the next run resumes where this one stopped. A
-    # normal run took 3 h 51 min on 2026-11-19, most of it the keyword_daily merge.
+    # its cursors per batch, so the next run resumes where this one stopped.
     #
-    # On-demand nodes only: a run resumed after a spot reclaim starts the lookback
-    # merge over. On 2026-12-17 two reclaims used up the 6 hours.
+    # On-demand nodes only: a run resumed after a spot reclaim fetches the lookback
+    # again. On 2026-12-17, when the daily reports still merged, two reclaims used up
+    # the 6 hours.
     tags={
         "dagster/max_runtime": str(6 * 60 * 60),
         "dagster-k8s/config": json.dumps(

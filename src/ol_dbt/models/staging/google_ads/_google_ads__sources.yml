@@ -14,16 +14,19 @@ sources:
   - name: raw__google_ads__api__keyword_daily
     description: >
       Keyword × day × ad network Search performance per client account, from the
-      API's keyword_view. Days with impressions only. Merged on the key; dates past
-      an account's cursor are appended in batches.
+      API's keyword_view. Days with impressions only. Each fetch of a day is
+      appended, so a key has a row per fetch; the fetch log says which is current.
   - name: raw__google_ads__api__keyword_conversions_daily
     description: >
       Keyword × day × ad network × conversion action conversions per client
-      account, from the API's keyword_view. Days with conversions only.
+      account, from the API's keyword_view. Days with conversions only. Each fetch
+      is
+      appended, as in keyword_daily.
   - name: raw__google_ads__api__campaign_daily
     description: >
       Campaign × day performance, budget and lost impression share per client
-      account, from the API's campaign resource.
+      account, from the API's campaign resource. Each fetch is appended, as in
+      keyword_daily.
   - name: raw__google_ads__api__change_events
     description: >
       Changes made in each client account (campaigns, budgets, ad groups,
@@ -42,7 +45,8 @@ sources:
   - name: raw__google_ads__api__fetch_log
     description: >
       One row per account window a report or snapshot table re-read, with that
-      fetch's retrieved_at. A data row is current when its retrieved_at is the
+      fetch's retrieved_at and row count. A data row is current when its retrieved_at
+      is the
       latest fetch covering its date.
   - name: raw__google_ads__s3__change_history_report
     description: >

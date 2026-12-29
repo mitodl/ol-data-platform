@@ -1,7 +1,8 @@
 ---
 # Hand-written: this unit has no Airbyte connection, so bin/airbyte-inventory.py
 # cannot produce it. See docs/specs/INGESTION_INVENTORY_SPEC.md §3.
-# Every table is merge except customer_clients (replace). qa is omit because
+# change_events, click_view and fetch_log merge, customer_clients is replaced, and the
+# daily reports and snapshots append. qa is omit because
 # ol-infrastructure writes secret-data/pipelines/google_ads in production only:
 # the credential is ad_opt_v2's, which can change bids on the live accounts.
 schema_version: 1
@@ -40,7 +41,7 @@ tables:
   modeled: true
   history:
     in_scope: false
-    reason: The optimizer reads each day's latest numbers, not earlier restated ones.
+    reason: Raw keeps every fetch of a day, so it is already a history.
 - name: raw__google_ads__api__keyword_conversions_daily
   raw_table: raw__google_ads__api__keyword_conversions_daily
   sync_mode: incremental_deduped_history
@@ -56,7 +57,7 @@ tables:
   modeled: true
   history:
     in_scope: false
-    reason: The optimizer reads each day's latest numbers, not earlier restated ones.
+    reason: Raw keeps every fetch of a day, so it is already a history.
 - name: raw__google_ads__api__campaign_daily
   raw_table: raw__google_ads__api__campaign_daily
   sync_mode: incremental_deduped_history
@@ -69,7 +70,7 @@ tables:
   modeled: true
   history:
     in_scope: false
-    reason: The optimizer reads each day's latest numbers, not earlier restated ones.
+    reason: Raw keeps every fetch of a day, so it is already a history.
 - name: raw__google_ads__api__change_events
   raw_table: raw__google_ads__api__change_events
   sync_mode: incremental_deduped_history
