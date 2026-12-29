@@ -1,4 +1,9 @@
-{% macro generate_studentmodule_problem_events(studentmodule_table, studentmodulehistory_table, user_id_field, platform='mitxonline', watermark_expr=none) %}
+{% macro generate_studentmodule_problem_events(studentmodule_table, studentmodulehistory_table, user_id_field, platform, read_from=none) %}
+  {#-
+    `read_from` (a YYYY-MM-DD date) limits the history to submissions made since that date
+    that the caller has not stored yet, read from the caller's `stored_submissions` CTE
+    (platform, studentmodulehistoryextended_id). Without it, every submission is read.
+  -#}
   -- Narrow projection from studentmodule: only the fields needed to annotate
   -- each history record. No watermark filter here — we must include ALL problems
   -- that have new submissions, not just problems first created after the watermark.
@@ -45,23 +50,21 @@
       -- problem-part IDs matching those in correct_map; values are strings or arrays
       -- (multiple-choice). Not collapsible to fixed columns due to sparse/variable keys.
       , {{ json_query_object('studentmodule_state_data', 'student_answers') }} as answers
-    from {{ studentmodulehistory_table }}
+    from {{ studentmodulehistory_table }} as history
     where
       -- Records without an attempt number are initial module-creation events, not
       -- student submissions. Exclude them.
       {{ json_query_string('studentmodule_state_data', "'$.attempts'") }} is not null
-      {% if watermark_expr %}
-        and (
-          {{ watermark_expr }} is null
-          or {{ cast_to_timestamptz('studentmodule_created_on') }} > {{ watermark_expr }}
-        )
-      {% elif is_incremental() %}
-        and (
-          {{ cast_to_timestamptz('studentmodule_created_on') }} > (
-            select max(event_timestamp) from {{ this }}
-            where platform = '{{ platform }}'
-          )
-          or not exists (select 1 from {{ this }} where platform = '{{ platform }}')
+      {% if read_from is not none %}
+        -- A literal on the bare column: with the bound as a subquery, StarRocks was still
+        -- running this after 9 minutes, against 2 minutes (measured 2026-12-29).
+        and studentmodule_created_on >= cast('{{ read_from }}' as date)
+        and not exists (
+          select 1
+          from stored_submissions
+          where
+            stored_submissions.platform = '{{ platform }}'
+            and stored_submissions.studentmodulehistoryextended_id = history.studentmodulehistoryextended_id
         )
       {% endif %}
   )

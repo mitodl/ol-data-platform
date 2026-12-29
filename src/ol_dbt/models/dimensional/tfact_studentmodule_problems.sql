@@ -10,26 +10,56 @@
     ),
 ) }}
 
--- Precompute incremental watermarks once (1 scan instead of 6)
--- Each macro call receives the pre-fetched value for its platform.
-{% if is_incremental() %}
-with watermarks as (
-    select platform, max(event_timestamp) as max_ts
+{#-
+    An incremental run reads each platform's submissions from the last
+    problem_submission_lookback_days before its newest stored one, and adds those not
+    stored yet. A watermark alone loses rows: a submission is dropped by the inner join
+    to studentmodule until its parent row arrives, and one made while a sync is running
+    is often copied a sync ahead of a parent created minutes earlier. By the next build
+    newer submissions had moved the watermark past it. On production that lost 28,186
+    MITx Online submissions made between 2026-11-06 and 2026-12-27.
+
+    To recover older ones, run this model and tfact_problem_events, which reads it,
+    once with a longer lookback:
+        --vars '{problem_submission_lookback_days: 90}'
+
+    A platform with nothing stored has no date here, and is read in full.
+-#}
+{%- set read_from = {} -%}
+{#- A unit test's {{ this }} is a fixture CTE, not a table run_query can read, so a
+    unit test sets the dates per platform with this var instead. -#}
+{%- if model.resource_type == 'unit_test' -%}
+    {%- do read_from.update(var('tfact_studentmodule_problems_unit_test_read_from', {})) -%}
+{%- elif execute and is_incremental() -%}
+    {%- for row in run_query('select platform, max(event_timestamp) from ' ~ this ~ ' group by platform') -%}
+        {%- do read_from.update({
+            row[0]: (
+                modules.datetime.date.fromisoformat((row[1] | string)[:10])
+                - modules.datetime.timedelta(days=var('problem_submission_lookback_days') | int)
+            ).isoformat()
+        }) -%}
+    {%- endfor -%}
+{%- endif %}
+
+with
+{% if read_from %}
+stored_submissions as (
+    select
+        platform
+        , studentmodulehistoryextended_id
     from {{ this }}
-    group by platform
+    where event_timestamp >= cast('{{ read_from.values() | min }}' as date)
 )
 
-, mitxonline_watermark as (select max_ts from watermarks where platform = 'mitxonline')
-, mitxpro_watermark as (select max_ts from watermarks where platform = 'mitxpro')
-, residential_watermark as (select max_ts from watermarks where platform = 'residential')
-
-, mitxonline_studentmodule_problems as (
+,
+{% endif %}
+mitxonline_studentmodule_problems as (
     {{ generate_studentmodule_problem_events(
         ref('stg__mitxonline__openedx__mysql__courseware_studentmodule'),
         ref('stg__mitxonline__openedx__courseware_studentmodulehistoryextended'),
         'openedx_user_id',
         'mitxonline',
-        watermark_expr='(select max_ts from mitxonline_watermark)'
+        read_from=read_from.get('mitxonline')
     ) }}
 )
 
@@ -39,7 +69,7 @@ with watermarks as (
         ref('stg__mitxpro__openedx__courseware_studentmodulehistoryextended'),
         'openedx_user_id',
         'mitxpro',
-        watermark_expr='(select max_ts from mitxpro_watermark)'
+        read_from=read_from.get('mitxpro')
     ) }}
 )
 
@@ -49,37 +79,9 @@ with watermarks as (
         ref('stg__mitxresidential__openedx__courseware_studentmodulehistoryextended'),
         'user_id',
         'residential',
-        watermark_expr='(select max_ts from residential_watermark)'
+        read_from=read_from.get('residential')
     ) }}
 )
-{% else %}
-with mitxonline_studentmodule_problems as (
-    {{ generate_studentmodule_problem_events(
-        ref('stg__mitxonline__openedx__mysql__courseware_studentmodule'),
-        ref('stg__mitxonline__openedx__courseware_studentmodulehistoryextended'),
-        'openedx_user_id',
-        'mitxonline'
-    ) }}
-)
-
-, mitxpro_studentmodule_problems as (
-    {{ generate_studentmodule_problem_events(
-        ref('stg__mitxpro__openedx__mysql__courseware_studentmodule'),
-        ref('stg__mitxpro__openedx__courseware_studentmodulehistoryextended'),
-        'openedx_user_id',
-        'mitxpro'
-    ) }}
-)
-
-, mitxresidential_studentmodule_problems as (
-    {{ generate_studentmodule_problem_events(
-        ref('stg__mitxresidential__openedx__courseware_studentmodule'),
-        ref('stg__mitxresidential__openedx__courseware_studentmodulehistoryextended'),
-        'user_id',
-        'residential'
-    ) }}
-)
-{% endif %}
 
 , users as (
     select

@@ -92,7 +92,8 @@
     build above by event time, on every source, so the table can be rebuilt in ranges:
     a --full-refresh with the first bound, then incremental builds with later ones.
     Those builds use the event-time watermark for every platform, not the load id, so
-    each reads the events between the platform's stored maximum and its bound, and the
+    each reads the events between the platform's stored maximum and its bound (and
+    studentmodule rows from problem_submission_lookback_days earlier), and the
     stored-row merge below handles attempts that span two ranges as it does in any
     incremental build. The ISO 8601 text is also bounded a day past the date, so
     the scan prunes; the bound itself compares instants, because the watermark does.
@@ -108,11 +109,13 @@
     ).isoformat() -%}
 {%- endif -%}
 {%- set source_date_floor = {} -%}
+{%- set studentmodule_date_floor = {} -%}
 {#- A unit test's {{ this }} is a fixture CTE, not a table run_query can read, so a
-    unit test sets the load floor per platform with this var instead. -#}
+    unit test sets the load and studentmodule floors per platform with vars instead. -#}
 {%- set source_load_floor = {} -%}
 {%- if model.resource_type == 'unit_test' -%}
     {%- do source_load_floor.update(var('tfact_problem_events_unit_test_load_floor', {})) -%}
+    {%- do studentmodule_date_floor.update(var('tfact_problem_events_unit_test_studentmodule_floor', {})) -%}
 {%- endif -%}
 {%- if execute and is_incremental() and model.resource_type != 'unit_test' and flags.WHICH in ['run', 'build'] -%}
     {%- set stored_columns = adapter.get_columns_in_relation(this) | map(attribute='name') | map('lower') | list -%}
@@ -124,7 +127,9 @@
         {%- endif -%}
     {%- endfor -%}
     {%- for row in run_query(
-        'select platform, max(event_timestamp), max(source_load_id) from ' ~ this ~ ' group by platform'
+        "select platform, max(event_timestamp), max(source_load_id)"
+        ~ ", max(case when event_source = 'studentmodule' then event_timestamp end) from "
+        ~ this ~ ' group by platform'
     ) -%}
         {%- if row[1] is not none -%}
             {%- do source_date_floor.update({
@@ -137,10 +142,28 @@
         {%- if row[2] is not none -%}
             {%- do source_load_floor.update({row[0]: dlt_load_id_floor(row[2])}) -%}
         {%- endif -%}
+        {%- if row[3] is not none -%}
+            {%- do studentmodule_date_floor.update({
+                row[0]: (
+                    modules.datetime.date.fromisoformat((row[3] | string)[:10])
+                    - modules.datetime.timedelta(days=var('problem_submission_lookback_days') | int)
+                ).isoformat()
+            }) -%}
+        {%- endif -%}
     {%- endfor -%}
 {%- endif -%}
 {%- if reprocess_before is not none -%}
     {%- do source_load_floor.clear() -%}
+{%- endif -%}
+{#- The earliest date any platform's studentmodule rows are read from, or none while a
+    platform has none stored and is read in full. A scan predicate only, repeating the
+    bounds below as a literal: without it StarRocks carried the JSON of every submission
+    into the join, which alone used 17 GB per CN, against 0.5 GB with it (measured
+    2026-12-29). One date for all platforms, because a date per platform joined with OR
+    did not reduce the memory. -#}
+{%- set studentmodule_floor = none -%}
+{%- if tracking_log_sources | selectattr('load_id') | rejectattr('platform', 'in', studentmodule_date_floor) | list | length == 0 -%}
+    {%- set studentmodule_floor = studentmodule_date_floor.values() | min -%}
 {%- endif %}
 
 with users as (
@@ -153,9 +176,42 @@ with users as (
 
 {% if is_incremental() %}
 , watermarks as (
-    select platform, max(event_timestamp) as max_ts
+    select
+        platform
+        , max(event_timestamp) as max_ts
+        , max(case when event_source = 'studentmodule' then event_timestamp end) as max_studentmodule_ts
+        , cast(
+            {{ dbt.dateadd(
+                'day'
+                , -(var('problem_submission_lookback_days') | int)
+                , "max(case when event_source = 'studentmodule' then event_timestamp end)"
+            ) }} as date
+        ) as studentmodule_read_from
     from {{ this }}
     group by platform
+)
+
+-- Attempts stored from a tracking log inside the studentmodule lookback. An older log
+-- row needs no check: it is earlier than any submission read, so it keeps its attempt.
+, stored_log_attempts as (
+    select
+        stored.platform
+        , stored.openedx_user_id
+        , stored.courserun_readable_id
+        , stored.problem_block_fk
+        , stored.attempt
+    from {{ this }} as stored
+    inner join watermarks on stored.platform = watermarks.platform
+    where
+        stored.event_type = 'problem_check'
+        and stored.event_source = 'tracking_log'
+        and (
+            watermarks.max_studentmodule_ts is null
+            or stored.event_timestamp >= watermarks.studentmodule_read_from
+        )
+        {%- if studentmodule_floor is not none %}
+        and stored.event_timestamp >= cast('{{ studentmodule_floor }}' as date)
+        {%- endif %}
 )
 {% endif %}
 
@@ -323,6 +379,14 @@ with users as (
 -- the latest state, matching the per-attempt grain of this model. Without this aggregation,
 -- 57M+ per-submission rows flow into the dedup window function unnecessarily.
 --
+-- An incremental run reads back problem_submission_lookback_days, as
+-- tfact_studentmodule_problems does, to pick up the late submissions it added. It counts
+-- from the newest stored studentmodule row, not from max_ts: tracking logs load first,
+-- 11 days ahead on xPRO on 2026-12-29, and would use up the lookback. That row is never
+-- newer than the submissions table's own latest, so nothing added there is out of reach.
+-- An attempt already stored from its tracking log is left alone. Its save can be the
+-- earlier of the two, and would replace the log row in the dedup below.
+--
 -- row_number() over (...) replaces Trino-specific max_by() to keep the model portable
 -- across DuckDB and other adapters.
 , combined_studentmodule_ranked as (
@@ -351,7 +415,24 @@ with users as (
     from {{ ref('tfact_studentmodule_problems') }} as sp
     {% if is_incremental() %}
     left join watermarks on watermarks.platform = sp.platform
-    where (watermarks.max_ts is null or sp.event_timestamp > watermarks.max_ts)
+    where
+        (
+            watermarks.max_studentmodule_ts is null
+            or sp.event_timestamp >= watermarks.studentmodule_read_from
+        )
+        {%- if studentmodule_floor is not none %}
+        and sp.event_timestamp >= cast('{{ studentmodule_floor }}' as date)
+        {%- endif %}
+        and not exists (
+            select 1
+            from stored_log_attempts
+            where
+                stored_log_attempts.platform = sp.platform
+                and stored_log_attempts.openedx_user_id = sp.openedx_user_id
+                and stored_log_attempts.courserun_readable_id = sp.courserun_readable_id
+                and stored_log_attempts.problem_block_fk = sp.problem_block_id
+                and stored_log_attempts.attempt = sp.attempt
+        )
     {% endif %}
     {%- if reprocess_before is not none %}
     {{ 'and' if is_incremental() else 'where' }} sp.event_timestamp < {{ reprocess_before_ts }}
