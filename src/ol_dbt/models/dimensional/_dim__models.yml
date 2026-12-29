@@ -4345,10 +4345,11 @@ unit_tests:
       user_fk: "USER_PK"
 - name: test_tfact_problem_events_picks_up_a_late_studentmodule_attempt
   description: >
-    Tracking logs move the platform's watermark past submissions that have not
-    reached tfact_studentmodule_problems yet. Attempt 2 is such a submission and
-    must be added. Attempt 1 is already stored from the tracking log, so reading it
-    again writes nothing. Attempt 3 is older than the lookback.
+    Tracking logs, here 20 days ahead of the newest stored studentmodule row, move
+    the platform's watermark past submissions that have not reached
+    tfact_studentmodule_problems yet. Attempt 2 is such a submission and must be
+    added. Attempt 1 is stored from its tracking log and must not be replaced, though
+    its save is the earlier event. Attempt 3 is older than the lookback.
   model: tfact_problem_events
   overrides:
     macros:
@@ -4383,7 +4384,7 @@ unit_tests:
           , cast(null as varchar) as grade
           , cast(null as varchar) as max_grade
           , cast(null as varchar) as success
-          , current_timestamp - interval '1' day as event_timestamp
+          , current_timestamp - interval '22' day as event_timestamp
           , cast(null as varchar) as event_timestamp_iso8601
           , cast(null as integer) as time_fk
           , cast(null as integer) as date_fk
@@ -4404,7 +4405,7 @@ unit_tests:
           , cast(null as varchar) as grade
           , cast(null as varchar) as max_grade
           , cast(null as varchar) as success
-          , current_timestamp - interval '3' day as event_timestamp
+          , current_timestamp - interval '23' day as event_timestamp
           , cast(null as varchar) as event_timestamp_iso8601
           , cast(null as integer) as time_fk
           , cast(null as integer) as date_fk
@@ -4425,7 +4426,7 @@ unit_tests:
           , cast(null as varchar) as grade
           , cast(null as varchar) as max_grade
           , cast(null as varchar) as success
-          , current_timestamp - interval '30' day as event_timestamp
+          , current_timestamp - interval '40' day as event_timestamp
           , cast(null as varchar) as event_timestamp_iso8601
           , cast(null as integer) as time_fk
           , cast(null as integer) as date_fk
@@ -4438,7 +4439,8 @@ unit_tests:
     rows:
     - platform_pk: "PLATFORM_MITXONLINE"
       platform_readable_id: "mitxonline"
-  # The stored tracking-log row of attempt 1. Same problem_attempt_key as in the
+  # The stored tracking-log row of attempt 1, then the newest stored studentmodule
+  # row, of another attempt. Same problem_attempt_key as in the
   # tests above.
   - input: this
     format: sql
@@ -4458,7 +4460,7 @@ unit_tests:
           , cast(null as varchar) as success
           , cast(null as varchar) as grade
           , cast(null as varchar) as max_grade
-          , current_timestamp - interval '2' day as event_timestamp
+          , current_timestamp as event_timestamp
           , cast(null as varchar) as event_timestamp_iso8601
           , cast(null as integer) as time_fk
           , cast(null as integer) as date_fk
@@ -4466,6 +4468,30 @@ unit_tests:
           , '439d42f650688f028bc958a90085e6ba' as problem_attempt_key  -- pragma: allowlist secret
           , '1700000100.000000' as source_load_id
           , 'tracking_log' as event_source
+      union all
+      select
+          'stored-studentmodule-id' as event_id
+          , 'PLATFORM_MITXONLINE' as platform_fk
+          , 'USER_PK' as user_fk
+          , 'mitxonline' as platform
+          , 123 as openedx_user_id
+          , 'learner' as user_username
+          , 'course-v1:MITx+1.01x+1T2024' as courserun_readable_id
+          , 'problem_check' as event_type
+          , 'block-v1:MITx+1.01x+1T2024+type@problem+block@p1' as problem_block_fk
+          , cast(null as varchar) as answers
+          , '9' as attempt
+          , cast(null as varchar) as success
+          , cast(null as varchar) as grade
+          , cast(null as varchar) as max_grade
+          , current_timestamp - interval '20' day as event_timestamp
+          , cast(null as varchar) as event_timestamp_iso8601
+          , cast(null as integer) as time_fk
+          , cast(null as integer) as date_fk
+          , cast(null as varchar) as event_json
+          , 'stored-attempt-9' as problem_attempt_key
+          , cast(null as varchar) as source_load_id
+          , 'studentmodule' as event_source
   expect:
     rows:
     - attempt: "2"

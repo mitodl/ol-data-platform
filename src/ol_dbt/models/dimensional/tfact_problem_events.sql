@@ -92,7 +92,8 @@
     build above by event time, on every source, so the table can be rebuilt in ranges:
     a --full-refresh with the first bound, then incremental builds with later ones.
     Those builds use the event-time watermark for every platform, not the load id, so
-    each reads the events between the platform's stored maximum and its bound, and the
+    each reads the events between the platform's stored maximum and its bound (and
+    studentmodule rows from problem_submission_lookback_days earlier), and the
     stored-row merge below handles attempts that span two ranges as it does in any
     incremental build. The ISO 8601 text is also bounded a day past the date, so
     the scan prunes; the bound itself compares instants, because the watermark does.
@@ -153,7 +154,10 @@ with users as (
 
 {% if is_incremental() %}
 , watermarks as (
-    select platform, max(event_timestamp) as max_ts
+    select
+        platform
+        , max(event_timestamp) as max_ts
+        , max(case when event_source = 'studentmodule' then event_timestamp end) as max_studentmodule_ts
     from {{ this }}
     group by platform
 )
@@ -323,10 +327,13 @@ with users as (
 -- the latest state, matching the per-attempt grain of this model. Without this aggregation,
 -- 57M+ per-submission rows flow into the dedup window function unnecessarily.
 --
--- An incremental run re-reads problem_submission_lookback_days of submissions. Tracking
--- logs load ahead of studentmodule and share the watermark, so submissions regularly
--- arrive below it. Re-reading a stored attempt writes nothing: the stored row wins the
--- ties in latest_saves and deduped.
+-- An incremental run reads back problem_submission_lookback_days, as
+-- tfact_studentmodule_problems does, to pick up the late submissions it added. It counts
+-- from the newest stored studentmodule row, not from max_ts: tracking logs load first,
+-- 11 days ahead on xPRO on 2026-12-29, and would use up the lookback. That row is never
+-- newer than the submissions table's own latest, so nothing added there is out of reach.
+-- An attempt already stored from its tracking log is left alone. Its save can be the
+-- earlier of the two, and would replace the log row in the dedup below.
 --
 -- row_number() over (...) replaces Trino-specific max_by() to keep the model portable
 -- across DuckDB and other adapters.
@@ -356,11 +363,26 @@ with users as (
     from {{ ref('tfact_studentmodule_problems') }} as sp
     {% if is_incremental() %}
     left join watermarks on watermarks.platform = sp.platform
-    where (
-        watermarks.max_ts is null
-        or sp.event_timestamp
-        > {{ dbt.dateadd('day', -(var('problem_submission_lookback_days') | int), 'watermarks.max_ts') }}
-    )
+    where
+        (
+            watermarks.max_studentmodule_ts is null
+            or sp.event_timestamp >= cast(
+                {{ dbt.dateadd('day', -(var('problem_submission_lookback_days') | int), 'watermarks.max_studentmodule_ts') }}
+                as date
+            )
+        )
+        and not exists (
+            select 1
+            from {{ this }} as stored
+            where
+                stored.platform = sp.platform
+                and stored.openedx_user_id = sp.openedx_user_id
+                and stored.courserun_readable_id = sp.courserun_readable_id
+                and stored.problem_block_fk = sp.problem_block_id
+                and stored.attempt = sp.attempt
+                and stored.event_type = 'problem_check'
+                and stored.event_source = 'tracking_log'
+        )
     {% endif %}
     {%- if reprocess_before is not none %}
     {{ 'and' if is_incremental() else 'where' }} sp.event_timestamp < {{ reprocess_before_ts }}
