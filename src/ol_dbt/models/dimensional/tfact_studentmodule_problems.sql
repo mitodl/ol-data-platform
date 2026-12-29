@@ -193,6 +193,65 @@ mitxonline_studentmodule_problems as (
     left join residential_users as users on sm.user_id = users.residential_openedx_user_id
 )
 
+{% if is_incremental() %}
+-- Stored rows whose user_fk is no longer the one dim_user gives their learner. dim_user
+-- re-keys a learner when their accounts are merged or split, and the reads above only add
+-- submissions, so without this the old ones keep a key that is gone from dim_user.
+-- A learner who is no longer in dim_user keeps the stored key. The distinct
+-- (user id, user_fk) pairs are compared first, as in tfact_problem_events, so that only
+-- the rows of a re-keyed learner are read in full.
+{%- set stale_key_platforms = ['mitxonline', 'mitxpro', 'residential'] %}
+{%- for stale_platform in stale_key_platforms %}
+
+, stale_learners_{{ stale_platform }} as (
+    select
+        stored_keys.openedx_user_id
+        , stored_keys.user_fk as stored_user_fk
+        , users.user_pk
+        , users.user_username
+    from (
+        select distinct
+            openedx_user_id
+            , user_fk
+        from {{ this }}
+        where platform = '{{ stale_platform }}'
+    ) as stored_keys
+    inner join {{ stale_platform }}_users as users
+        on stored_keys.openedx_user_id = users.{{ stale_platform }}_openedx_user_id
+    where {{ is_distinct_from('users.user_pk', 'stored_keys.user_fk') }}
+)
+
+, stale_key_{{ stale_platform }} as (
+    select
+        stale.user_pk as user_fk
+        , stored.platform
+        , stored.openedx_user_id
+        , stale.user_username
+        , stored.courserun_readable_id
+        , stored.studentmodule_id
+        , stored.studentmodulehistoryextended_id
+        , stored.problem_block_id
+        , stored.attempt
+        , stored.seed
+        , stored.correct_map
+        , stored.answers
+        , stored.grade
+        , stored.max_grade
+        , stored.success
+        , stored.event_timestamp
+        , stored.event_timestamp_iso8601
+        , stored.time_fk
+        , stored.date_fk
+    from {{ this }} as stored
+    inner join stale_learners_{{ stale_platform }} as stale
+        on
+            stored.openedx_user_id = stale.openedx_user_id
+            and not ({{ is_distinct_from('stored.user_fk', 'stale.stored_user_fk') }})
+    where stored.platform = '{{ stale_platform }}'
+)
+{%- endfor %}
+{% endif %}
+
 , combined as (
     select *
     from mitxonline_studentmodule_combined
@@ -206,6 +265,15 @@ mitxonline_studentmodule_problems as (
 
     select *
     from residential_studentmodule_combined
+    {%- if is_incremental() %}
+    {%- for stale_platform in stale_key_platforms %}
+
+    union all
+
+    select *
+    from stale_key_{{ stale_platform }}
+    {%- endfor %}
+    {%- endif %}
 )
 
 select
