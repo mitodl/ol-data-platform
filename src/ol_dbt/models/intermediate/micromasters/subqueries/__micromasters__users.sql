@@ -39,7 +39,7 @@ with users as (
             , edxorg_auth.user_edxorg_username
             , row_number() over (
                 partition by edxorg_auth.user_id
-                order by edxorg_users.user_last_login desc
+                order by edxorg_users.user_last_login desc, edxorg_auth.user_edxorg_username desc
             ) as row_num
         from edxorg_auth
         left join edxorg_users on edxorg_auth.user_edxorg_username = edxorg_users.user_edxorg_username

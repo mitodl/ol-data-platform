@@ -62,7 +62,7 @@ with user_info_combo as (
                             or user_info_combo.user_username like 'retired__user%'
                             then 0
                         else 1
-                    end asc
+                    end asc nulls last
                     -- Each row was exported with one course run, so the newest enrollment
                     -- stands in for the newest profile. The two ids make the order total.
                     , user_info_combo.courserunenrollment_created_on desc nulls last

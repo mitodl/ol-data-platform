@@ -18,7 +18,7 @@ with users as (
                     when 'Associate degree' then 4
                     when 'Secondary/high school' then 5
                     else 6
-                end asc
+                end asc nulls last
                 , user_education_id desc
         ) as row_num
     from {{ ref('stg__micromasters__app__postgres__profiles_education') }}
