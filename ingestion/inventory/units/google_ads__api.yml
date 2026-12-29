@@ -16,7 +16,8 @@ loader: dlt
 table_prefix: raw__google_ads__api__
 dlt:
   source_module: ol_dlt.sources.google_ads
-  write_disposition: merge
+  # Most tables; the comment at the top names the exceptions.
+  write_disposition: append
 tables:
 - name: raw__google_ads__api__customer_clients
   raw_table: raw__google_ads__api__customer_clients
@@ -162,7 +163,7 @@ tables:
   modeled: false
   history:
     in_scope: false
-    reason: Each day's latest numbers, not earlier restated ones.
+    reason: Raw keeps every fetch of a day, so it is already a history.
 - name: raw__google_ads__api__click_view
   raw_table: raw__google_ads__api__click_view
   sync_mode: incremental_deduped_history
