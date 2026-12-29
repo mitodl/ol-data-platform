@@ -1032,7 +1032,7 @@ unit_tests:
     A learner has one row per course run, and all of them can carry the same last
     login with different profiles. A retired row wins, even over a newer
     enrollment. Otherwise the newest enrollment wins, then the highest course run
-    id, so every build picks the same row.
+    id, so every build picks the same row. None of these outweighs a later login.
   model: int__edxorg__mitx_users
   given:
   - input: ref('stg__edxorg__bigquery__mitx_user_info_combo')
@@ -1058,6 +1058,12 @@ unit_tests:
     - {user_id: 3, courserun_platform: edX.org, user_username: c, user_email: "c@example.com",
       user_full_name: Higher Run, user_last_login: "2020-01-01T00:00:00Z", courserunenrollment_created_on: "2019-01-01T00:00:00Z",
       courserunenrollment_courserun_readable_id: MITx/2x/1T2019, courseruncertificate_courserun_readable_id: null}
+    - {user_id: 4, courserun_platform: edX.org, user_username: d, user_email: "d@example.com",
+      user_full_name: Later Login, user_last_login: "2021-01-01T00:00:00Z", courserunenrollment_created_on: "2018-01-01T00:00:00Z",
+      courserunenrollment_courserun_readable_id: MITx/1x/1T2018, courseruncertificate_courserun_readable_id: null}
+    - {user_id: 4, courserun_platform: edX.org, user_username: retired__user_d, user_email: "retired__user_d@retired.invalid",
+      user_full_name: Earlier Login, user_last_login: "2020-01-01T00:00:00Z", courserunenrollment_created_on: "2019-01-01T00:00:00Z",
+      courserunenrollment_courserun_readable_id: MITx/9x/1T2019, courseruncertificate_courserun_readable_id: null}
   - input: ref('stg__edxorg__bigquery__mitx_user_email_opt_in')
     rows: []
   expect:
@@ -1065,6 +1071,7 @@ unit_tests:
     - {user_id: 1, user_full_name: Kept Name, user_is_active: true}
     - {user_id: 2, user_full_name: Retired, user_is_active: false}
     - {user_id: 3, user_full_name: Higher Run, user_is_active: true}
+    - {user_id: 4, user_full_name: Later Login, user_is_active: true}
 
 - name: test_int__edxorg__mitx_program_courses_resolves_course_keys
   description: >

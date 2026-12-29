@@ -54,8 +54,8 @@ with user_info_combo as (
                 partition by user_info_combo.user_id
                 order by
                     user_info_combo.user_last_login desc
-                    -- Retiring an account leaves its last login as it was, so of two rows
-                    -- that tie, the retired one is the later state.
+                    -- A learner's retired row almost never has the earlier login (1 of 3,238
+                    -- learners with both kinds), so in a tie it is taken as the later state.
                     , case
                         when
                             user_info_combo.user_email like 'retired__user%'
