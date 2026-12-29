@@ -405,7 +405,9 @@ def test_flags_the_dim_user_re_key_of_2497(dimensional_registry):
     not a hashed-column-list edit, so this detector doesn't see it. The
     detector finds those six plus tfact_problem_events and
     tfact_studentmodule_problems, which are incremental, declare the same
-    user_fk -> dim_user.user_pk relationship, and have no such catch-up.
+    user_fk -> dim_user.user_pk relationship. Those two had no catch-up when
+    the manifest fixture was taken and have one now; the detector reads
+    relationships, not catch-up SQL, so it reports all eight either way.
     """
     changed = changed_surrogate_keys(fixture_sql("dim_user_before.sql"), fixture_sql("dim_user_after.sql"))
     findings = detect_key_regen({"dim_user": changed}, dimensional_registry)
