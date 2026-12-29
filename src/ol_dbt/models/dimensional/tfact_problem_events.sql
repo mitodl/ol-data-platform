@@ -109,6 +109,7 @@
     ).isoformat() -%}
 {%- endif -%}
 {%- set source_date_floor = {} -%}
+{%- set studentmodule_date_floor = {} -%}
 {#- A unit test's {{ this }} is a fixture CTE, not a table run_query can read, so a
     unit test sets the load floor per platform with this var instead. -#}
 {%- set source_load_floor = {} -%}
@@ -125,7 +126,9 @@
         {%- endif -%}
     {%- endfor -%}
     {%- for row in run_query(
-        'select platform, max(event_timestamp), max(source_load_id) from ' ~ this ~ ' group by platform'
+        "select platform, max(event_timestamp), max(source_load_id)"
+        ~ ", max(case when event_source = 'studentmodule' then event_timestamp end) from "
+        ~ this ~ ' group by platform'
     ) -%}
         {%- if row[1] is not none -%}
             {%- do source_date_floor.update({
@@ -138,10 +141,27 @@
         {%- if row[2] is not none -%}
             {%- do source_load_floor.update({row[0]: dlt_load_id_floor(row[2])}) -%}
         {%- endif -%}
+        {%- if row[3] is not none -%}
+            {%- do studentmodule_date_floor.update({
+                row[0]: (
+                    modules.datetime.date.fromisoformat((row[3] | string)[:10])
+                    - modules.datetime.timedelta(days=var('problem_submission_lookback_days') | int)
+                ).isoformat()
+            }) -%}
+        {%- endif -%}
     {%- endfor -%}
 {%- endif -%}
 {%- if reprocess_before is not none -%}
     {%- do source_load_floor.clear() -%}
+{%- endif -%}
+{#- The earliest date any platform's studentmodule rows are read from, or none while a
+    platform has none stored and is read in full. A scan predicate only, repeating the
+    bounds below as a literal: without it StarRocks carried the JSON of every submission
+    into the join, which alone used 17 GB per CN, against 0.5 GB with it (measured
+    2026-12-29). -#}
+{%- set studentmodule_floor = none -%}
+{%- if tracking_log_sources | selectattr('load_id') | rejectattr('platform', 'in', studentmodule_date_floor) | list | length == 0 -%}
+    {%- set studentmodule_floor = studentmodule_date_floor.values() | min -%}
 {%- endif %}
 
 with users as (
@@ -158,8 +178,38 @@ with users as (
         platform
         , max(event_timestamp) as max_ts
         , max(case when event_source = 'studentmodule' then event_timestamp end) as max_studentmodule_ts
+        , cast(
+            {{ dbt.dateadd(
+                'day'
+                , -(var('problem_submission_lookback_days') | int)
+                , "max(case when event_source = 'studentmodule' then event_timestamp end)"
+            ) }} as date
+        ) as studentmodule_read_from
     from {{ this }}
     group by platform
+)
+
+-- Attempts stored from a tracking log inside the studentmodule lookback. An older log
+-- row needs no check: it is earlier than any submission read, so it keeps its attempt.
+, stored_log_attempts as (
+    select
+        stored.platform
+        , stored.openedx_user_id
+        , stored.courserun_readable_id
+        , stored.problem_block_fk
+        , stored.attempt
+    from {{ this }} as stored
+    inner join watermarks on stored.platform = watermarks.platform
+    where
+        stored.event_type = 'problem_check'
+        and stored.event_source = 'tracking_log'
+        and (
+            watermarks.max_studentmodule_ts is null
+            or stored.event_timestamp >= watermarks.studentmodule_read_from
+        )
+        {%- if studentmodule_floor is not none %}
+        and stored.event_timestamp >= cast('{{ studentmodule_floor }}' as date)
+        {%- endif %}
 )
 {% endif %}
 
@@ -366,22 +416,20 @@ with users as (
     where
         (
             watermarks.max_studentmodule_ts is null
-            or sp.event_timestamp >= cast(
-                {{ dbt.dateadd('day', -(var('problem_submission_lookback_days') | int), 'watermarks.max_studentmodule_ts') }}
-                as date
-            )
+            or sp.event_timestamp >= watermarks.studentmodule_read_from
         )
+        {%- if studentmodule_floor is not none %}
+        and sp.event_timestamp >= cast('{{ studentmodule_floor }}' as date)
+        {%- endif %}
         and not exists (
             select 1
-            from {{ this }} as stored
+            from stored_log_attempts
             where
-                stored.platform = sp.platform
-                and stored.openedx_user_id = sp.openedx_user_id
-                and stored.courserun_readable_id = sp.courserun_readable_id
-                and stored.problem_block_fk = sp.problem_block_id
-                and stored.attempt = sp.attempt
-                and stored.event_type = 'problem_check'
-                and stored.event_source = 'tracking_log'
+                stored_log_attempts.platform = sp.platform
+                and stored_log_attempts.openedx_user_id = sp.openedx_user_id
+                and stored_log_attempts.courserun_readable_id = sp.courserun_readable_id
+                and stored_log_attempts.problem_block_fk = sp.problem_block_id
+                and stored_log_attempts.attempt = sp.attempt
         )
     {% endif %}
     {%- if reprocess_before is not none %}
