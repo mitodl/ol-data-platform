@@ -111,10 +111,11 @@
 {%- set source_date_floor = {} -%}
 {%- set studentmodule_date_floor = {} -%}
 {#- A unit test's {{ this }} is a fixture CTE, not a table run_query can read, so a
-    unit test sets the load floor per platform with this var instead. -#}
+    unit test sets the load and studentmodule floors per platform with vars instead. -#}
 {%- set source_load_floor = {} -%}
 {%- if model.resource_type == 'unit_test' -%}
     {%- do source_load_floor.update(var('tfact_problem_events_unit_test_load_floor', {})) -%}
+    {%- do studentmodule_date_floor.update(var('tfact_problem_events_unit_test_studentmodule_floor', {})) -%}
 {%- endif -%}
 {%- if execute and is_incremental() and model.resource_type != 'unit_test' and flags.WHICH in ['run', 'build'] -%}
     {%- set stored_columns = adapter.get_columns_in_relation(this) | map(attribute='name') | map('lower') | list -%}
@@ -158,7 +159,8 @@
     platform has none stored and is read in full. A scan predicate only, repeating the
     bounds below as a literal: without it StarRocks carried the JSON of every submission
     into the join, which alone used 17 GB per CN, against 0.5 GB with it (measured
-    2026-12-29). -#}
+    2026-12-29). One date for all platforms, because a date per platform joined with OR
+    did not reduce the memory. -#}
 {%- set studentmodule_floor = none -%}
 {%- if tracking_log_sources | selectattr('load_id') | rejectattr('platform', 'in', studentmodule_date_floor) | list | length == 0 -%}
     {%- set studentmodule_floor = studentmodule_date_floor.values() | min -%}

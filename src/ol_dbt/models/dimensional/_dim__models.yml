@@ -4356,6 +4356,10 @@ unit_tests:
       is_incremental: true
     vars:
       problem_submission_lookback_days: 14
+      tfact_problem_events_unit_test_studentmodule_floor:
+        mitxonline: "2020-01-01"
+        mitxpro: "2020-01-01"
+        residential: "2020-01-01"
   given:
   - input: ref('stg__mitxonline__openedx__tracking_logs__user_activity')
     rows: []
