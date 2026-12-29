@@ -52,7 +52,22 @@ with user_info_combo as (
         , row_number()
             over (
                 partition by user_info_combo.user_id
-                order by user_info_combo.user_last_login desc
+                order by
+                    user_info_combo.user_last_login desc
+                    -- Retiring an account leaves its last login as it was, so of two rows
+                    -- that tie, the retired one is the later state.
+                    , case
+                        when
+                            user_info_combo.user_email like 'retired__user%'
+                            or user_info_combo.user_username like 'retired__user%'
+                            then 0
+                        else 1
+                    end asc
+                    -- Each row was exported with one course run, so the newest enrollment
+                    -- stands in for the newest profile. The two ids make the order total.
+                    , user_info_combo.courserunenrollment_created_on desc nulls last
+                    , user_info_combo.courserunenrollment_courserun_readable_id desc nulls last
+                    , user_info_combo.courseruncertificate_courserun_readable_id desc nulls last
             )
             as row_num
     from user_info_combo

@@ -788,6 +788,38 @@ models:
         column_list: ["user_edxorg_username", "program_title", "user_email"]
 
 unit_tests:
+- name: test_int__micromasters__users_breaks_date_ties
+  description: >
+    Of two degrees with the same graduation date the higher one is the learner's
+    highest education, whichever was added last. Of two jobs with the same start
+    date, the one added last is the most recent. A later date still wins over both.
+  model: int__micromasters__users
+  given:
+  - input: ref('__micromasters__users')
+    rows:
+    - {user_id: 1, user_profile_id: 10}
+    - {user_id: 2, user_profile_id: 20}
+  - input: ref('stg__micromasters__app__postgres__profiles_education')
+    rows:
+    - {user_education_id: 1, user_profile_id: 10, user_education_degree: "Master's\
+        \ or professional degree", user_graduation_date: "2015-06-01"}
+    - {user_education_id: 2, user_profile_id: 10, user_education_degree: "Bachelor's\
+        \ degree", user_graduation_date: "2015-06-01"}
+    - {user_education_id: 3, user_profile_id: 20, user_education_degree: Doctorate,
+      user_graduation_date: "2010-06-01"}
+    - {user_education_id: 4, user_profile_id: 20, user_education_degree: Associate
+        degree, user_graduation_date: "2015-06-01"}
+  - input: ref('stg__micromasters__app__postgres__profiles_employment')
+    rows:
+    - {user_employment_id: 1, user_profile_id: 10, user_company_name: First, user_start_date: "2016-01-01"}
+    - {user_employment_id: 2, user_profile_id: 10, user_company_name: Second, user_start_date: "2016-01-01"}
+    - {user_employment_id: 3, user_profile_id: 20, user_company_name: Later, user_start_date: "2017-01-01"}
+    - {user_employment_id: 4, user_profile_id: 20, user_company_name: Earlier, user_start_date: "2016-01-01"}
+  expect:
+    rows:
+    - {user_id: 1, user_highest_education: "Master's or professional degree", user_company_name: Second}
+    - {user_id: 2, user_highest_education: Associate degree, user_company_name: Later}
+
 - name: test_int__micromasters__program_certificates_reads_dedp_from_mitxonline
   description: >
     A MITx Online DEDP certificate that copies a MicroMasters one, found by
