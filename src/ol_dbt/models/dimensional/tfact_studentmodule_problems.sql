@@ -1,8 +1,10 @@
 {{ config(
     materialized='incremental',
     unique_key=['platform', 'studentmodulehistoryextended_id'],
-    incremental_strategy='delete+insert',
+    incremental_strategy='insert_then_delete',
+    build_version_column='problem_submission_build_version',
     on_schema_change='append_new_columns',
+    views_enabled=false,
     partition_by=(['platform'] if target.type == 'starrocks' else none),
     properties=(
         none if target.type == 'starrocks'
@@ -24,6 +26,12 @@
         --vars '{problem_submission_lookback_days: 90}'
 
     A platform with nothing stored has no date here, and is read in full.
+
+    An incremental run also writes a re-keyed learner's stored rows again, however old
+    (see stale_learners_*). insert_then_delete, because a delete+insert that fails
+    between its two commits would lose them, and the lookback only restores recent ones.
+    views_enabled=false because the batch reads the stored rows, so it has to be a table
+    by the time the insert runs.
 -#}
 {%- set read_from = {} -%}
 {#- A unit test's {{ this }} is a fixture CTE, not a table run_query can read, so a
@@ -222,7 +230,9 @@ mitxonline_studentmodule_problems as (
 )
 
 , stale_key_{{ stale_platform }} as (
-    select
+    -- distinct, because a build that failed before its delete leaves two stored rows for
+    -- a submission.
+    select distinct
         stale.user_pk as user_fk
         , stored.platform
         , stored.openedx_user_id
@@ -296,4 +306,5 @@ select
     , event_timestamp_iso8601
     , time_fk
     , date_fk
+    , {{ dbt_build_version() }} as problem_submission_build_version
 from combined
