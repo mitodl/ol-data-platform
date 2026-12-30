@@ -1212,8 +1212,7 @@ models:
   - name: user_fk
     description: string, foreign key to dim_user
     tests:
-    # warn until the post-cutover full refresh clears the user_fk values this table
-    # persisted under the old email-derived key; raise to error afterwards.
+    # warn, not error: a learner who leaves dim_user keeps their stored key.
     - relationships:
         to: ref('dim_user')
         field: user_pk
@@ -1274,6 +1273,10 @@ models:
   - name: date_fk
     description: integer, foreign key to dim_date in YYYYMMDD format (e.g. 20230617).
       Derived from event_timestamp_iso8601 (local timezone of the source data).
+  - name: problem_submission_build_version
+    description: str, start time of the dbt invocation that wrote the row, ISO 8601
+      UTC. Tells a key's newer row from its older one after a build that failed between
+      its INSERT and DELETE (insert_then_delete strategy)
   tests:
   - dbt_expectations.expect_compound_columns_to_be_unique:
       arguments:
@@ -4337,12 +4340,301 @@ unit_tests:
           'mitxonline' as platform
           , 10 as studentmodulehistoryextended_id
           , cast('2024-01-20 12:00:00' as timestamp) as event_timestamp
+          , 123 as openedx_user_id
+          , 'USER_PK' as user_fk
+          , 'learner' as user_username
+          , 'course-v1:MITx+1.01x+1T2024' as courserun_readable_id
+          , 1 as studentmodule_id
+          , 'p1' as problem_block_id
+          , '1' as attempt
+          , cast(null as varchar) as seed
+          , cast(null as varchar) as correct_map
+          , cast(null as varchar) as answers
+          , '1.0' as grade
+          , '1.0' as max_grade
+          , 'correct' as success
+          , '2024-01-20T12:00:00.000' as event_timestamp_iso8601
+          , 1200 as time_fk
+          , 20240120 as date_fk
   expect:
     rows:
     - studentmodulehistoryextended_id: 11
       user_fk: "USER_PK"
     - studentmodulehistoryextended_id: 12
       user_fk: "USER_PK"
+- name: test_tfact_studentmodule_problems_updates_a_changed_user_fk
+  description: >
+    A stored submission whose learner has another key in dim_user now, or had none
+    when it was stored, is written again with today's key, however old it is. One
+    whose key is current is not, nor is one whose learner has left dim_user.
+  model: tfact_studentmodule_problems
+  overrides:
+    macros:
+      is_incremental: true
+    vars:
+      tfact_studentmodule_problems_unit_test_read_from:
+        mitxonline: "2024-01-10"
+  given:
+  - input: ref('stg__mitxonline__openedx__mysql__courseware_studentmodule')
+    rows:
+    - studentmodule_id: 1
+      courserun_readable_id: "course-v1:MITx+1.01x+1T2024"
+      coursestructure_block_id: "p1"
+      coursestructure_block_category: "problem"
+      openedx_user_id: 123
+  - input: ref('stg__mitxonline__openedx__courseware_studentmodulehistoryextended')
+    format: sql
+    rows: |
+      select
+          10 as studentmodulehistoryextended_id
+          , 1 as studentmodule_id
+          , '{"attempts": 1}' as studentmodule_state_data
+          , 1.0 as studentmodule_problem_grade
+          , 1.0 as studentmodule_problem_max_grade
+          , cast('2024-01-20 12:00:00' as timestamp) as studentmodule_created_on
+  - input: ref('stg__mitxpro__openedx__mysql__courseware_studentmodule')
+    rows:
+    - studentmodule_id: 1
+      courserun_readable_id: "course-v1:MITx+1.01x+1T2024"
+      coursestructure_block_id: "p1"
+      coursestructure_block_category: "html"
+      openedx_user_id: 1
+  - input: ref('stg__mitxpro__openedx__courseware_studentmodulehistoryextended')
+    format: sql
+    rows: |
+      select
+          1 as studentmodulehistoryextended_id
+          , 1 as studentmodule_id
+          , '{"attempts": 1}' as studentmodule_state_data
+          , 1.0 as studentmodule_problem_grade
+          , 1.0 as studentmodule_problem_max_grade
+          , cast(current_timestamp as timestamp) as studentmodule_created_on
+  - input: ref('stg__mitxresidential__openedx__courseware_studentmodule')
+    rows:
+    - studentmodule_id: 1
+      courserun_readable_id: "course-v1:MITx+1.01x+1T2024"
+      coursestructure_block_id: "p1"
+      coursestructure_block_category: "html"
+      user_id: 1
+  - input: ref('stg__mitxresidential__openedx__courseware_studentmodulehistoryextended')
+    format: sql
+    rows: |
+      select
+          1 as studentmodulehistoryextended_id
+          , 1 as studentmodule_id
+          , '{"attempts": 1}' as studentmodule_state_data
+          , 1.0 as studentmodule_problem_grade
+          , 1.0 as studentmodule_problem_max_grade
+          , cast(current_timestamp as timestamp) as studentmodule_created_on
+  - input: ref('dim_user')
+    rows:
+    - {user_pk: USER_PK, mitxonline_openedx_user_id: 123, user_mitxonline_username: learner}
+    - {user_pk: NEW_ONLINE, mitxonline_openedx_user_id: 124, user_mitxonline_username: renamed}
+    - {user_pk: FOUND, mitxonline_openedx_user_id: 125, user_mitxonline_username: found}
+    - {user_pk: NEW_XPRO, mitxpro_openedx_user_id: 124, user_mitxpro_username: xpro}
+    - {user_pk: NEW_RESIDENTIAL, residential_openedx_user_id: 124, user_residential_username: res}
+  - input: this
+    format: sql
+    rows: |
+      select
+          'mitxonline' as platform
+          , 10 as studentmodulehistoryextended_id
+          , cast('2024-01-20 12:00:00' as timestamp) as event_timestamp
+          , 123 as openedx_user_id
+          , 'USER_PK' as user_fk
+          , 'learner' as user_username
+          , 'course-v1:MITx+1.01x+1T2024' as courserun_readable_id
+          , 1 as studentmodule_id
+          , 'p1' as problem_block_id
+          , '3' as attempt
+          , '7' as seed
+          , '{"c": 1}' as correct_map
+          , '{"a": 1}' as answers
+          , '0.5' as grade
+          , '1.0' as max_grade
+          , 'incorrect' as success
+          , '2024-01-20T12:00:00.000' as event_timestamp_iso8601
+          , 1200 as time_fk
+          , 20240120 as date_fk
+      union all
+      select
+          'mitxonline' as platform
+          , 1 as studentmodulehistoryextended_id
+          , cast('2020-01-20 12:00:00' as timestamp) as event_timestamp
+          , 124 as openedx_user_id
+          , 'OLD' as user_fk
+          , 'old' as user_username
+          , 'course-v1:MITx+1.01x+1T2024' as courserun_readable_id
+          , 1 as studentmodule_id
+          , 'p1' as problem_block_id
+          , '3' as attempt
+          , '7' as seed
+          , '{"c": 1}' as correct_map
+          , '{"a": 1}' as answers
+          , '0.5' as grade
+          , '1.0' as max_grade
+          , 'incorrect' as success
+          , '2024-01-20T12:00:00.000' as event_timestamp_iso8601
+          , 1200 as time_fk
+          , 20240120 as date_fk
+      union all
+      select
+          'mitxonline' as platform
+          , 2 as studentmodulehistoryextended_id
+          , cast('2020-01-20 12:00:00' as timestamp) as event_timestamp
+          , 125 as openedx_user_id
+          , cast(null as varchar) as user_fk
+          , cast(null as varchar) as user_username
+          , 'course-v1:MITx+1.01x+1T2024' as courserun_readable_id
+          , 1 as studentmodule_id
+          , 'p1' as problem_block_id
+          , '3' as attempt
+          , '7' as seed
+          , '{"c": 1}' as correct_map
+          , '{"a": 1}' as answers
+          , '0.5' as grade
+          , '1.0' as max_grade
+          , 'incorrect' as success
+          , '2024-01-20T12:00:00.000' as event_timestamp_iso8601
+          , 1200 as time_fk
+          , 20240120 as date_fk
+      union all
+      select
+          'mitxonline' as platform
+          , 3 as studentmodulehistoryextended_id
+          , cast('2020-01-20 12:00:00' as timestamp) as event_timestamp
+          , 126 as openedx_user_id
+          , 'GONE' as user_fk
+          , 'gone' as user_username
+          , 'course-v1:MITx+1.01x+1T2024' as courserun_readable_id
+          , 1 as studentmodule_id
+          , 'p1' as problem_block_id
+          , '3' as attempt
+          , '7' as seed
+          , '{"c": 1}' as correct_map
+          , '{"a": 1}' as answers
+          , '0.5' as grade
+          , '1.0' as max_grade
+          , 'incorrect' as success
+          , '2024-01-20T12:00:00.000' as event_timestamp_iso8601
+          , 1200 as time_fk
+          , 20240120 as date_fk
+      union all
+      select
+          'mitxpro' as platform
+          , 1 as studentmodulehistoryextended_id
+          , cast('2020-01-20 12:00:00' as timestamp) as event_timestamp
+          , 124 as openedx_user_id
+          , 'OLD' as user_fk
+          , 'xpro' as user_username
+          , 'course-v1:MITx+1.01x+1T2024' as courserun_readable_id
+          , 1 as studentmodule_id
+          , 'p1' as problem_block_id
+          , '3' as attempt
+          , '7' as seed
+          , '{"c": 1}' as correct_map
+          , '{"a": 1}' as answers
+          , '0.5' as grade
+          , '1.0' as max_grade
+          , 'incorrect' as success
+          , '2024-01-20T12:00:00.000' as event_timestamp_iso8601
+          , 1200 as time_fk
+          , 20240120 as date_fk
+      union all
+      select
+          'residential' as platform
+          , 1 as studentmodulehistoryextended_id
+          , cast('2020-01-20 12:00:00' as timestamp) as event_timestamp
+          , 124 as openedx_user_id
+          , 'OLD' as user_fk
+          , 'res' as user_username
+          , 'course-v1:MITx+1.01x+1T2024' as courserun_readable_id
+          , 1 as studentmodule_id
+          , 'p1' as problem_block_id
+          , '3' as attempt
+          , '7' as seed
+          , '{"c": 1}' as correct_map
+          , '{"a": 1}' as answers
+          , '0.5' as grade
+          , '1.0' as max_grade
+          , 'incorrect' as success
+          , '2024-01-20T12:00:00.000' as event_timestamp_iso8601
+          , 1200 as time_fk
+          , 20240120 as date_fk
+  expect:
+    rows:
+    - platform: mitxonline
+      studentmodulehistoryextended_id: 1
+      user_fk: NEW_ONLINE
+      user_username: renamed
+      openedx_user_id: 124
+      courserun_readable_id: course-v1:MITx+1.01x+1T2024
+      studentmodule_id: 1
+      problem_block_id: p1
+      attempt: '3'
+      seed: '7'
+      correct_map: '{"c": 1}'
+      answers: '{"a": 1}'
+      grade: '0.5'
+      max_grade: '1.0'
+      success: incorrect
+      event_timestamp_iso8601: '2024-01-20T12:00:00.000'
+      time_fk: 1200
+      date_fk: 20240120
+    - platform: mitxonline
+      studentmodulehistoryextended_id: 2
+      user_fk: FOUND
+      user_username: found
+      openedx_user_id: 125
+      courserun_readable_id: course-v1:MITx+1.01x+1T2024
+      studentmodule_id: 1
+      problem_block_id: p1
+      attempt: '3'
+      seed: '7'
+      correct_map: '{"c": 1}'
+      answers: '{"a": 1}'
+      grade: '0.5'
+      max_grade: '1.0'
+      success: incorrect
+      event_timestamp_iso8601: '2024-01-20T12:00:00.000'
+      time_fk: 1200
+      date_fk: 20240120
+    - platform: mitxpro
+      studentmodulehistoryextended_id: 1
+      user_fk: NEW_XPRO
+      user_username: xpro
+      openedx_user_id: 124
+      courserun_readable_id: course-v1:MITx+1.01x+1T2024
+      studentmodule_id: 1
+      problem_block_id: p1
+      attempt: '3'
+      seed: '7'
+      correct_map: '{"c": 1}'
+      answers: '{"a": 1}'
+      grade: '0.5'
+      max_grade: '1.0'
+      success: incorrect
+      event_timestamp_iso8601: '2024-01-20T12:00:00.000'
+      time_fk: 1200
+      date_fk: 20240120
+    - platform: residential
+      studentmodulehistoryextended_id: 1
+      user_fk: NEW_RESIDENTIAL
+      user_username: res
+      openedx_user_id: 124
+      courserun_readable_id: course-v1:MITx+1.01x+1T2024
+      studentmodule_id: 1
+      problem_block_id: p1
+      attempt: '3'
+      seed: '7'
+      correct_map: '{"c": 1}'
+      answers: '{"a": 1}'
+      grade: '0.5'
+      max_grade: '1.0'
+      success: incorrect
+      event_timestamp_iso8601: '2024-01-20T12:00:00.000'
+      time_fk: 1200
+      date_fk: 20240120
 - name: test_tfact_problem_events_picks_up_a_late_studentmodule_attempt
   description: >
     Tracking logs, here 20 days ahead of the newest stored studentmodule row, move
