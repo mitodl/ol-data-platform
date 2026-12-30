@@ -226,8 +226,9 @@ These replace the bare aggregate, array and string calls:
 
 8. **`approx_percentile(expr, percentage)`** - Approximate percentile
    - Trino: `approx_percentile(x, p)`, a value of `x`'s type
-   - DuckDB: `approx_quantile(x, p)`
-   - StarRocks: `percentile_approx(x, p)`, interpolated and a double, so values can differ
+   - DuckDB: the element after the first `floor(n * p)` of the sorted values, exact
+   - StarRocks: `percentile_disc_lc(x, p)`, exact, a value of `x`'s type. Trino's is an estimate,
+     so large groups can still differ
 
 9. **`split_part_or_null(string, delimiter, index)`** - One field of a split string
    - Trino: `split_part(s, d, i)`, NULL past the last field

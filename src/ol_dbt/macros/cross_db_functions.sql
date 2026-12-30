@@ -2065,10 +2065,12 @@
 
 
 {#
-    approx_percentile: the approximate `percentage` percentile of `expr`. StarRocks has
-    no approx_percentile(). Its percentile_approx() interpolates and returns a double,
-    where Trino returns a value of `expr`'s type, so the two engines can disagree on the
-    value and on the column type.
+    approx_percentile: the approximate `percentage` percentile of `expr`. Trino returns one
+    of the group's own values, for a small group the one after the first
+    floor(n * percentage). The other engines take that value exactly, so they can still
+    differ from Trino's estimate on a large group. StarRocks' percentile_approx() and
+    DuckDB's approx_quantile() interpolate, and StarRocks' percentile_disc() rounds the
+    position up.
 #}
 {% macro approx_percentile(expr, percentage) -%}
     {{ adapter.dispatch('approx_percentile', 'open_learning')(expr, percentage) }}
@@ -2079,11 +2081,13 @@
 {%- endmacro %}
 
 {% macro duckdb__approx_percentile(expr, percentage) -%}
-    approx_quantile({{ expr }}, {{ percentage }})
+    list_sort(list({{ expr }}) filter (where {{ expr }} is not null))[
+        cast(floor(count({{ expr }}) * {{ percentage }}) as integer) + 1
+    ]
 {%- endmacro %}
 
 {% macro starrocks__approx_percentile(expr, percentage) -%}
-    percentile_approx({{ expr }}, {{ percentage }})
+    percentile_disc_lc({{ expr }}, {{ percentage }})
 {%- endmacro %}
 
 

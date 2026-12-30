@@ -73,3 +73,114 @@ unit_tests:
     - {problem_block_fk: p3, hw_indicator: false, user_avg_hw_grade: 1.5, user_hw_attempts_on_problem: 4}
     - {problem_block_fk: p4, hw_indicator: true, user_avg_hw_grade: 1.5, user_hw_attempts_on_problem: 4}
     - {problem_block_fk: p5, hw_indicator: true, user_avg_hw_grade: 1.5, user_hw_attempts_on_problem: 4}
+- name: test_cheating_detection_report_exam_times_are_observed_values
+  description: >
+    A percentile is one of the group's own times, as on Trino. The 10th of four is
+    the fastest, and an answer is flagged only below it, so nobody is. The median
+    of
+    a learner's two times is the longer one. Interpolating gives a half second, and
+    rounding the 10th up puts it above the fastest answer, which is then flagged.
+  model: cheating_detection_report
+  given:
+  - input: ref('tfact_problem_events')
+    format: sql
+    rows: |
+      select 'mitxonline' as platform, 1 as openedx_user_id, 'u1' as user_fk, 'run1' as courserun_readable_id,
+        'p0' as problem_block_fk, current_timestamp as event_timestamp,
+        '1' as grade, '1' as max_grade, 1 as attempt
+      union all
+      select 'mitxonline' as platform, 1 as openedx_user_id, 'u1' as user_fk, 'run1' as courserun_readable_id,
+        'p1' as problem_block_fk, current_timestamp + interval '10' second as event_timestamp,
+        '1' as grade, '1' as max_grade, 1 as attempt
+      union all
+      select 'mitxonline' as platform, 1 as openedx_user_id, 'u1' as user_fk, 'run1' as courserun_readable_id,
+        'p2' as problem_block_fk, current_timestamp + interval '21' second as event_timestamp,
+        '1' as grade, '1' as max_grade, 1 as attempt
+      union all
+      select 'mitxonline' as platform, 2 as openedx_user_id, 'u2' as user_fk, 'run1' as courserun_readable_id,
+        'p0' as problem_block_fk, current_timestamp as event_timestamp,
+        '1' as grade, '1' as max_grade, 1 as attempt
+      union all
+      select 'mitxonline' as platform, 2 as openedx_user_id, 'u2' as user_fk, 'run1' as courserun_readable_id,
+        'p1' as problem_block_fk, current_timestamp + interval '20' second as event_timestamp,
+        '1' as grade, '1' as max_grade, 1 as attempt
+      union all
+      select 'mitxonline' as platform, 2 as openedx_user_id, 'u2' as user_fk, 'run1' as courserun_readable_id,
+        'p2' as problem_block_fk, current_timestamp + interval '41' second as event_timestamp,
+        '1' as grade, '1' as max_grade, 1 as attempt
+      union all
+      select 'mitxonline' as platform, 3 as openedx_user_id, 'u3' as user_fk, 'run1' as courserun_readable_id,
+        'p0' as problem_block_fk, current_timestamp as event_timestamp,
+        '1' as grade, '1' as max_grade, 1 as attempt
+      union all
+      select 'mitxonline' as platform, 3 as openedx_user_id, 'u3' as user_fk, 'run1' as courserun_readable_id,
+        'p1' as problem_block_fk, current_timestamp + interval '30' second as event_timestamp,
+        '1' as grade, '1' as max_grade, 1 as attempt
+      union all
+      select 'mitxonline' as platform, 3 as openedx_user_id, 'u3' as user_fk, 'run1' as courserun_readable_id,
+        'p2' as problem_block_fk, current_timestamp + interval '61' second as event_timestamp,
+        '1' as grade, '1' as max_grade, 1 as attempt
+      union all
+      select 'mitxonline' as platform, 4 as openedx_user_id, 'u4' as user_fk, 'run1' as courserun_readable_id,
+        'p0' as problem_block_fk, current_timestamp as event_timestamp,
+        '1' as grade, '1' as max_grade, 1 as attempt
+      union all
+      select 'mitxonline' as platform, 4 as openedx_user_id, 'u4' as user_fk, 'run1' as courserun_readable_id,
+        'p1' as problem_block_fk, current_timestamp + interval '40' second as event_timestamp,
+        '1' as grade, '1' as max_grade, 1 as attempt
+      union all
+      select 'mitxonline' as platform, 4 as openedx_user_id, 'u4' as user_fk, 'run1' as courserun_readable_id,
+        'p2' as problem_block_fk, current_timestamp + interval '81' second as event_timestamp,
+        '1' as grade, '1' as max_grade, 1 as attempt
+  - input: ref('marts__combined_course_enrollment_detail')
+    rows:
+    - {user_id: '1', courserun_readable_id: run1, courserungrade_grade: 0.9, courserunenrollment_enrollment_mode: verified}
+    - {user_id: '2', courserun_readable_id: run1, courserungrade_grade: 0.9, courserunenrollment_enrollment_mode: verified}
+    - {user_id: '3', courserun_readable_id: run1, courserungrade_grade: 0.9, courserunenrollment_enrollment_mode: verified}
+    - {user_id: '4', courserun_readable_id: run1, courserungrade_grade: 0.9, courserunenrollment_enrollment_mode: verified}
+  - input: ref('dim_user')
+    rows:
+    - {user_pk: u1, email: u1@example.com}
+    - {user_pk: u2, email: u2@example.com}
+    - {user_pk: u3, email: u3@example.com}
+    - {user_pk: u4, email: u4@example.com}
+  - input: ref('dim_course_content')
+    rows:
+    - {courserun_readable_id: run1, block_id: p0, parent_block_id: v1, chapter_block_id: c1,
+      sequential_block_id: s1, block_title: P0, block_metadata: '{}', is_latest: true}
+    - {courserun_readable_id: run1, block_id: p1, parent_block_id: v1, chapter_block_id: c1,
+      sequential_block_id: s1, block_title: P1, block_metadata: '{}', is_latest: true}
+    - {courserun_readable_id: run1, block_id: p2, parent_block_id: v1, chapter_block_id: c1,
+      sequential_block_id: s1, block_title: P2, block_metadata: '{}', is_latest: true}
+    - {courserun_readable_id: run1, block_id: v1, parent_block_id: null, chapter_block_id: c1,
+      sequential_block_id: null, block_title: Exam 1, block_metadata: '{}', is_latest: true}
+    - {courserun_readable_id: run1, block_id: c1, parent_block_id: null, chapter_block_id: c1,
+      sequential_block_id: null, block_title: Exam 1, block_metadata: '{}', is_latest: true}
+    - {courserun_readable_id: run1, block_id: s1, parent_block_id: c1, chapter_block_id: c1,
+      sequential_block_id: s1, block_title: Exam 1, block_metadata: '{}', is_latest: true}
+  expect:
+    rows:
+    - {openedx_user_id: 1, problem_block_fk: p0, user_exam_median_solving_time: 11,
+      user_exam_time_flags: 0}
+    - {openedx_user_id: 1, problem_block_fk: p1, user_exam_median_solving_time: 11,
+      user_exam_time_flags: 0}
+    - {openedx_user_id: 1, problem_block_fk: p2, user_exam_median_solving_time: 11,
+      user_exam_time_flags: 0}
+    - {openedx_user_id: 2, problem_block_fk: p0, user_exam_median_solving_time: 21,
+      user_exam_time_flags: 0}
+    - {openedx_user_id: 2, problem_block_fk: p1, user_exam_median_solving_time: 21,
+      user_exam_time_flags: 0}
+    - {openedx_user_id: 2, problem_block_fk: p2, user_exam_median_solving_time: 21,
+      user_exam_time_flags: 0}
+    - {openedx_user_id: 3, problem_block_fk: p0, user_exam_median_solving_time: 31,
+      user_exam_time_flags: 0}
+    - {openedx_user_id: 3, problem_block_fk: p1, user_exam_median_solving_time: 31,
+      user_exam_time_flags: 0}
+    - {openedx_user_id: 3, problem_block_fk: p2, user_exam_median_solving_time: 31,
+      user_exam_time_flags: 0}
+    - {openedx_user_id: 4, problem_block_fk: p0, user_exam_median_solving_time: 41,
+      user_exam_time_flags: 0}
+    - {openedx_user_id: 4, problem_block_fk: p1, user_exam_median_solving_time: 41,
+      user_exam_time_flags: 0}
+    - {openedx_user_id: 4, problem_block_fk: p2, user_exam_median_solving_time: 41,
+      user_exam_time_flags: 0}
