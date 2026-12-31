@@ -30,6 +30,7 @@ from lakehouse.lib.dbt_environment import (
     dbt_manifest_target_path,
     dbt_target_reads_vault_login,
     iceberg_maintenance_engine,
+    problem_submission_lookback_vars,
     resolve_for_environment,
     starrocks_is_local,
 )
@@ -429,6 +430,21 @@ def test_dbt_cli_vars_merge_into_one_flag_with_the_dev_suffix():
 def test_dbt_cli_vars_outside_dev_carry_no_suffix(environment):
     assert dbt_cli_vars({}, environment, "me") == []
     assert json.loads(dbt_cli_vars({"a": 1}, environment, "me")[1]) == {"a": 1}
+
+
+def test_an_unset_lookback_keeps_the_project_default():
+    assert problem_submission_lookback_vars(None) == {}
+
+
+def test_a_lookback_sets_the_var_dbt_project_declares():
+    """A var dbt does not declare would be ignored and the run would recover nothing."""
+    declared = yaml.safe_load((PROFILES_PATH.parent / "dbt_project.yml").read_text())[
+        "vars"
+    ]
+    variables = problem_submission_lookback_vars(90)
+
+    assert variables == {"problem_submission_lookback_days": 90}
+    assert variables.keys() <= declared.keys()
 
 
 def test_a_blank_dev_suffix_is_refused():
