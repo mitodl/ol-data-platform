@@ -182,7 +182,9 @@ jobs:
                 body += `- \`${d.model}\` (\`${(d.affected_columns || []).join(', ')}\`)\n`;
               }
               body += '\nThe production build repairs this automatically on the first run after ' +
-                      'merge (`lakehouse.lib.surrogate_key_drift`). To repair another environment ' +
+                      'merge (`lakehouse.lib.surrogate_key_drift`), except in models that set ' +
+                      '`full_refresh_unless_production`: rewrite the keys stored in those by hand, ' +
+                      'or their relationships tests fail the build. To repair another environment ' +
                       `by hand: \`dbt build --full-refresh --select ${models}\`.\n\n`;
             }
 

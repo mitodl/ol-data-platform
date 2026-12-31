@@ -285,9 +285,13 @@ StarRocks build with `--full-refresh`. These tables hold rows no source can give
   records since deleted at the source. 614 fulfilled MITx Online orders are for products
   1405 and 1578, which only the Trino-built `dim_product` still has. On the production
   targets these three ignore `--full-refresh` (macro `full_refresh_unless_production`),
-  so a column added to one needs `on_schema_change` or a backfill.
+  so a new column stays null in existing rows until it is backfilled, and a change to the
+  key inputs of `dim_program` or `dim_platform` needs their stored keys rewritten by hand.
 - The models in `SEEDED_MODELS`, which can be rebuilt from raw, but only in pieces
   ("Rebuilding the largest models from raw", above).
+
+The other incremental facts may also hold rows whose source record is gone. That hasn't
+been checked, so compare one with its sources before fully refreshing it.
 
 StarRocks continued the Trino-built history correctly in a test on 2026-12-31. It ran on
 copies of 17 of these tables (the three dimensions, the two B2B snapshots and 12 raw

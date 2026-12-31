@@ -326,7 +326,8 @@ def _repair_surrogate_key_drift(  # noqa: PLR0913
         context.log.info(
             "Surrogate-key drift since the last build -- rebuilding the affected "
             "incremental models from scratch so their foreign keys match the "
-            "regenerated dimension: %s",
+            "regenerated dimension (models that set full_refresh_unless_production "
+            "build incrementally in production): %s",
             drift.describe(),
         )
         with dbt_credentials(starrocks):
