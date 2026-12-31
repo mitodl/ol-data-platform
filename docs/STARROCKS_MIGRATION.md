@@ -282,10 +282,10 @@ StarRocks build with `--full-refresh`. These tables hold rows no source can give
 - `snapshot_mitxonline_b2b_userb2bcontract`, `snapshot_mitxonline_b2b_userorganization`
   and `snapshot_bridge_concept_relation` in `ol_warehouse_production_dimensional`.
 - `dim_product`, `dim_course` and `dim_course_run`, which keep earlier versions and
-  records since deleted at the source. 614 fulfilled MITx Online orders are for products
-  1405 and 1578, which only the Trino-built `dim_product` still has. On the production
-  targets these three ignore `--full-refresh` (macro `full_refresh_unless_production`),
-  so a new column stays null in existing rows until it is backfilled, and a change to the
+  records since deleted at the source. Only the Trino-built `dim_product` still has MITx
+  Online products 1405, 1504 and 1578, and 614 fulfilled orders are for two of them (1405
+  and 1578). On the production targets these three tables ignore `--full-refresh` (macro
+  `full_refresh_unless_production`), so a new column stays null in existing rows until it is backfilled, and a change to the
   key inputs of `dim_program` or `dim_platform` needs the keys stored in `dim_product`
   and `dim_course_run` rewritten by hand.
 - The models in `SEEDED_MODELS`, which can be rebuilt from raw, but only in pieces

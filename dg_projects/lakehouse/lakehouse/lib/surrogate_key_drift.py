@@ -22,6 +22,11 @@ means the check fires on a re-key however it reached main.
 Pure functions only — nothing here imports dagster or opens a connection, so it
 is unit-testable without a parsed manifest on disk (importing the asset module
 that calls it is not).
+
+Models that set ``full_refresh_unless_production`` ignore ``--full-refresh`` on the
+production targets, because it would lose rows their sources no longer have. The
+repair builds those incrementally, so the old keys they store have to be rewritten by
+hand (see that macro).
 """
 
 from collections.abc import Mapping
@@ -84,7 +89,7 @@ class SurrogateKeyDrift:
         precondition.
 
         The affected fact tables do NOT have to be in *built*. The repair names
-        them in its own ``--select``, so it rebuilds them whether or not
+        them in its own ``--select``, so it builds them whether or not
         Dagster's automation conditions put them in this run — and requiring
         them here would deadlock the repair outright.
         ``upstream_or_code_changes`` selects the dimension on the tick its code
