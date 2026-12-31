@@ -75,7 +75,7 @@
     },
     "resolutions": {
         "@types/react": "18.3.32",
-        "lib0": "0.2.111",
+        "lib0": "0.2.121",
         "webpack": "5.106.0"
     },
     "sideEffects": [
