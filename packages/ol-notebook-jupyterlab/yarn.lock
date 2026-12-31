@@ -1595,16 +1595,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"lib0@npm:0.2.111":
-  version: 0.2.111
-  resolution: "lib0@npm:0.2.111"
+"lib0@npm:0.2.121":
+  version: 0.2.121
+  resolution: "lib0@npm:0.2.121"
   dependencies:
     isomorphic.js: ^0.2.4
   bin:
     0ecdsa-generate-keypair: bin/0ecdsa-generate-keypair.js
     0gentesthtml: bin/gentesthtml.js
     0serve: bin/0serve.js
-  checksum: 84ad7f159380dcc4689529f65bf933cc81b95a84b88eeb81bb69710be48850f54461f6afb31f706a10c030aee357e9b100d34e15631cb32d52365deea58be334
+  checksum: 10161df098ccfe73e20aaf11cdeb0aee62cb3f991ad450cdefd05ca0d297b3b688bde8ac68dfc1945c5a33c895c81a74dd1d687a0192c2a6a069a3669d3c7cbe
   languageName: node
   linkType: hard
 
