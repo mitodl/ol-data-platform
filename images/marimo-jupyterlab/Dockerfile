@@ -23,7 +23,7 @@ RUN uv run --frozen --only-group build jlpm install --immutable && \
     uv run --frozen --only-group build jlpm build:prod && \
     uv build --wheel --out-dir /wheels .
 
-FROM quay.io/jupyter/minimal-notebook:latest@sha256:ca905655dd8e73b6ee374008517e8edbaefd1f29f98432592103715b7c902155
+FROM quay.io/jupyter/minimal-notebook:latest@sha256:cea7aab92bb590ac91ada5ac69cac01dd8b34b1ab1c31b9efe54277ee4b1f735
 
 # marimo-jupyter-extension must be importable by JupyterLab — it registers
 # the proxy server that forwards requests to per-notebook marimo processes.
