@@ -286,11 +286,12 @@ StarRocks build with `--full-refresh`. These tables hold rows no source can give
   1405 and 1578, which only the Trino-built `dim_product` still has. On the production
   targets these three ignore `--full-refresh` (macro `full_refresh_unless_production`),
   so a new column stays null in existing rows until it is backfilled, and a change to the
-  key inputs of `dim_program` or `dim_platform` needs their stored keys rewritten by hand.
+  key inputs of `dim_program` or `dim_platform` needs the keys stored in `dim_product`
+  and `dim_course_run` rewritten by hand.
 - The models in `SEEDED_MODELS`, which can be rebuilt from raw, but only in pieces
   ("Rebuilding the largest models from raw", above).
 
-The other incremental facts may also hold rows whose source record is gone. That hasn't
+The other incremental models may also hold rows whose source record is gone. That hasn't
 been checked, so compare one with its sources before fully refreshing it.
 
 StarRocks continued the Trino-built history correctly in a test on 2026-12-31. It ran on
