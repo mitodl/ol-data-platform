@@ -1868,11 +1868,11 @@ wheels = [
 
 [[package]]
 name = "mimesis"
-version = "22.2.0"
+version = "23.0.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/e0/2b/629274dd6e23df1ab470e2c039c77033f674f73f0d48cca3d0c7777fce67/mimesis-22.2.0.tar.gz", hash = "sha256:7cd7d9dadd226129fd8bc6039fb0ff9b58efb2b4001022357f69381208e1df68", size = 18289536, upload-time = "2026-09-23T10:29:30.901Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/96/ef/8a6858cade0cbc0a7ebb2e838cd12189dfe542115e016c39c38478b6b024/mimesis-23.0.0.tar.gz", hash = "sha256:e322f1896dae7b3438813195495c78879f4058949b5f1f21f2fd51a5445d500d", size = 4377138, upload-time = "2026-12-17T10:25:43.495Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/89/a6/1031fb1c0f453abd96589e2126707a42bcc4d19ec1d705886df6188182df/mimesis-22.2.0-py3-none-any.whl", hash = "sha256:037011eb3d5edf0b0b5d9eafd74d9881f6dce25b4f01032da0e13fb2a56f37e9", size = 4463089, upload-time = "2026-09-23T10:29:27.931Z" },
+    { url = "https://files.pythonhosted.org/packages/d3/0a/9f035e34c3a6e2b9e7ef97cb64a3277878e2cc46d0184d71c4c39f73a247/mimesis-23.0.0-py3-none-any.whl", hash = "sha256:1b38d29a546dafcabe360d230c3554f3673dc927d9b227e04c447d4539ce01ea", size = 4464521, upload-time = "2026-12-17T10:25:42.081Z" },
 ]
 
 [[package]]
@@ -2152,7 +2152,7 @@ requires-dist = [
     { name = "jsonschema", specifier = ">=4.0" },
     { name = "markdown-it-py", specifier = ">=3.0" },
     { name = "markupsafe", specifier = ">=2.1" },
-    { name = "mimesis", specifier = "==22.2.0" },
+    { name = "mimesis", specifier = "==23.0.0" },
     { name = "mysql-connector-python", specifier = ">=9.1" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "pyiceberg", extras = ["pyarrow"], specifier = ">=0.11.1" },
