@@ -128,7 +128,7 @@ RUN DBT_STARROCKS_HOST=localhost \
         --target starrocks_qa_vault --target-path target/starrocks
 
 # Then, use a final image without uv
-FROM python:3.14-slim-bookworm@sha256:e60ad028afdcdd14772a3d46decf0eaf616720f9102aeb4397a2045ff6718c3d
+FROM python:3.15-slim-bookworm@sha256:d774b04182cb28e408cc2857045ca7de23fcd4e813e901ea7c7038c0f43c8017
 # It is important to use the image that matches the builder, as the path to the
 # Python executable must be the same.
 
