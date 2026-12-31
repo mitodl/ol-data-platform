@@ -12,12 +12,12 @@
 #   directory holds only pip.
 FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
 
-FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS ol-notebook-wheel
+FROM python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f AS ol-notebook-wheel
 COPY --from=uv /uv /usr/bin/uv
 COPY --from=ol-notebook . /src/ol-notebook
 RUN uv build --wheel --out-dir /wheels /src/ol-notebook
 
-FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+FROM python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
 COPY --from=uv /uv /uvx /usr/bin/
 RUN --mount=type=bind,source=requirements.txt,target=/tmp/requirements.txt \
     uv venv --python /usr/local/bin/python /opt/marimo && \
