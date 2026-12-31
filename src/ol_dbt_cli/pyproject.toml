@@ -16,7 +16,7 @@ dependencies = [
     "markdown-it-py>=3.0",
     "markupsafe>=2.1",
     # Exact: the fixture generator's seeded rows are only the same on one mimesis version.
-    "mimesis==22.2.0",
+    "mimesis==23.0.0",
     "mysql-connector-python>=9.1",
     "pydantic>=2.0",
     # The QA observation counts a table with position deletes by scan.
