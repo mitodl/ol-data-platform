@@ -266,6 +266,50 @@ The raw history snapshots (`_history`) and the dimensional snapshots start their
 history at the first parallel run, so they won't match Trino's, which goes back
 further. Compare their current rows (`dbt_valid_to is null`) instead.
 
+## Switching the production build keeps the Trino-built tables
+
+At the cutover, `DBT_TARGET_MAP["production"]` (`lakehouse.lib.dbt_environment`) moves
+from `production` to `starrocks_production_lake`, which writes the same
+`ol_warehouse_production_<layer>` tables the Trino build wrote. Incremental models and
+snapshots continue from the rows already there. Don't copy or rename the
+`ol_warehouse_production_starrocks_<layer>` tables over them, and don't run the first
+StarRocks build with `--full-refresh`. These tables hold rows no source can give back:
+
+- Every table in `ol_warehouse_production_history`. On 2026-12-31, 85 of the 176 raw
+  history snapshots had more closed versions than their parallel copies, 4,016,917 in
+  total. `int__mitxonline__ecommerce_discount` reads 23,861 deleted discounts from
+  there. The `airbyte_archive__*` tables are one-time copies that no build recreates.
+- `snapshot_mitxonline_b2b_userb2bcontract`, `snapshot_mitxonline_b2b_userorganization`
+  and `snapshot_bridge_concept_relation` in `ol_warehouse_production_dimensional`.
+- `dim_product`, `dim_course` and `dim_course_run`, which keep earlier versions and
+  records since deleted at the source. Only the Trino-built `dim_product` still has MITx
+  Online products 1405, 1504 and 1578, and 614 fulfilled orders are for two of them (1405
+  and 1578). On the production targets these three tables ignore `--full-refresh` (macro
+  `full_refresh_unless_production`), so a new column stays null in existing rows until it is backfilled, and a change to the
+  key inputs of `dim_program` or `dim_platform` needs the keys stored in `dim_product`
+  and `dim_course_run` rewritten by hand.
+- The models in `SEEDED_MODELS`, which can be rebuilt from raw, but only in pieces
+  ("Rebuilding the largest models from raw", above).
+
+The other incremental models may also hold rows whose source record is gone. That hasn't
+been checked, so compare one with its sources before fully refreshing it.
+
+StarRocks continued the Trino-built history correctly in a test on 2026-12-31. It ran on
+copies of 17 of these tables (the three dimensions, the two B2B snapshots and 12 raw
+history snapshots) that kept Trino's column types: `timestamptz` where StarRocks creates
+`timestamp`, and `double` where raw is now `decimal`. The first build added only new and
+changed records, the second added none, and no earlier version was lost or altered.
+`snapshot_bridge_concept_relation` and the other raw history snapshots weren't in the test.
+
+After the first StarRocks production build, before any consumer relies on it:
+
+1. In the build log, check the `closing N version(s), inserting N version(s)` line of each
+   snapshot. Counts near the table's size mean every row got a new version.
+2. Check that `dim_product` still has MITx Online products 1405, 1504 and 1578, and that
+   `dim_discount` still has its rows with `is_deleted_at_source`.
+3. Check that the fulfilled orders for products 1405 and 1578 still have a `product_fk` in
+   `tfact_order` and `is_paid` true in `tfact_enrollment_order`.
+
 ## Trino stays the production engine until M3
 
 Until production consumers move and the Trino build is disabled, every model change

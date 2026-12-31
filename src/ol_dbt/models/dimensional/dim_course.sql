@@ -2,6 +2,7 @@
     materialized='incremental',
     unique_key=['course_pk', 'effective_date'],
     incremental_strategy='delete+insert',
+    full_refresh=full_refresh_unless_production(),
     on_schema_change='append_new_columns'
 ) }}
 
