@@ -441,6 +441,16 @@ os.environ["DBT_DATA_LAKE_ENV"] = DATA_LAKE_ENV
 SKIP_UNIT_TESTS_ARGS = ["--exclude-resource-type", "unit_test"]
 
 
+def problem_submission_lookback_vars(days: int | None) -> dict[str, int]:
+    """Return the var that sets how far back a build looks for late submissions.
+
+    :param days: the lookback in days, or None to keep dbt_project.yml's default.
+    :returns: the var, or an empty dict for None.
+    :rtype: dict[str, int]
+    """
+    return {} if days is None else {"problem_submission_lookback_days": days}
+
+
 def dbt_cli_vars(
     values: Mapping[str, Any], dagster_env: str, schema_suffix: str
 ) -> list[str]:

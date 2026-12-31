@@ -39,6 +39,7 @@ from lakehouse.lib.dbt_environment import (
     dbt_cli_vars,
     dbt_manifest_target_path,
     dbt_target_reads_vault_login,
+    problem_submission_lookback_vars,
 )
 from lakehouse.lib.history_load_guard import allowed_delete_snapshots
 from lakehouse.lib.keyset_snapshots import (
@@ -122,6 +123,19 @@ class DbtBuildConfig(Config):
             "Run this before rerunning the load check with allow_short: a "
             "passing check starts an automation run without this config, which "
             "the guard fails."
+        ),
+    )
+    problem_submission_lookback_days: int | None = Field(
+        default=None,
+        # The default in dbt_project.yml. A shorter lookback skips late submissions
+        # that no later default run may reach.
+        ge=14,
+        description=(
+            "How many days before its newest stored submission this run reads "
+            "back, to recover ones that arrived late. Select "
+            "tfact_studentmodule_problems and tfact_problem_events together: the "
+            "second only looks for the recovered rows as far back as this run "
+            "tells it to. Unset uses the default in dbt_project.yml."
         ),
     )
 
@@ -463,7 +477,10 @@ def full_dbt_project(
     dbt_s3_artifacts: DbtS3ArtifactsResource,
     starrocks: StarRocksResource,
 ):
-    build_vars = dbt_vars(**_allow_deletes_vars(context, config))
+    build_vars = dbt_vars(
+        **_allow_deletes_vars(context, config),
+        **problem_submission_lookback_vars(config.problem_submission_lookback_days),
+    )
 
     drift = _surrogate_key_drift(context, dbt_s3_artifacts)
 
