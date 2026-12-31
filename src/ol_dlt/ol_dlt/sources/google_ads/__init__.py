@@ -9,10 +9,10 @@ are for reporting and attribution, not the optimizer.
 
 Data flow, per client account:
     customer_client     -> raw__google_ads__api__customer_clients    (replace)
-    keyword_view        -> raw__google_ads__api__keyword_daily       (merge*)
-    keyword_view        -> raw__google_ads__api__keyword_conversions_daily (merge*)
-    campaign            -> raw__google_ads__api__campaign_daily      (merge*)
-    landing_page_view   -> raw__google_ads__api__landing_page_daily  (merge*)
+    keyword_view        -> raw__google_ads__api__keyword_daily       (append)
+    keyword_view        -> raw__google_ads__api__keyword_conversions_daily (append)
+    campaign            -> raw__google_ads__api__campaign_daily      (append)
+    landing_page_view   -> raw__google_ads__api__landing_page_daily  (append)
     change_event        -> raw__google_ads__api__change_events       (merge)
     click_view          -> raw__google_ads__api__click_view          (merge)
     campaign            -> raw__google_ads__api__campaign_snapshots  (append)
@@ -31,19 +31,22 @@ that long. Its gclid can be joined to a HubSpot contact, so treat it as personal
 data. Its key includes segments.click_type: Google returns a few clicks once per
 click type.
 
-* Dates past an account's cursor append, in batches of ``BACKFILL_WINDOWS``
-account-windows that each save the cursors (the posthog_events pattern). Their
-keys are new, so one append commit does what a merge does in an upsert per 1,000
-rows. Snapshots append because each ``snapshot_date`` is new, and the state
-records each account's last one so a same-day rerun skips it. A run killed after
-a load commits but before its state saves appends it twice, so staging must
-dedup on the primary key, keeping the latest ``_dlt_load_id``.
+Daily reports append, so raw keeps every fetch of a day, and one commit adds a
+load's rows to a table. A merge upserts 1,000 rows per commit: it took hours, and
+staging built meanwhile lost the rows it had not reached, because the fetch log
+already named the new fetch. Dates past an account's cursor load in batches of
+``BACKFILL_WINDOWS`` account-windows that each save the cursors (the
+posthog_events pattern). Snapshots append because each ``snapshot_date`` is new,
+and the state records each account's last one so a same-day rerun skips it. A run
+killed after a load commits but before its state saves appends it twice, so
+staging must dedup on the primary key, keeping the latest ``_dlt_load_id``.
 
-A merge never deletes, so a conversion Google retracts, or an entity removed
-between two snapshots on one day, keeps its old row. The fetch log records each
-account window a report or snapshot table re-read, with that fetch's
-``retrieved_at``. Staging keeps a row only if its ``retrieved_at`` is the latest
-fetch covering its date (or snapshot date); this holds for empty fetches too.
+The fetch log records each account window a report or snapshot table re-read,
+with that fetch's ``retrieved_at`` and ``row_count``. Staging keeps a row only if
+its ``retrieved_at`` is the latest fetch covering its date (or snapshot date), so
+a row Google no longer returns is dropped; this holds for empty fetches too. The
+log and the data are separate commits in no fixed order: until a table holds
+``row_count`` rows of a fetch, that fetch has not landed.
 
 Credentials: the qa and production profiles read Vault
 ``secret-data/pipelines/google_ads``, which ol-infrastructure's dagster stack
@@ -115,6 +118,8 @@ FETCH_LOG_COLUMNS: dict[str, dict[str, Any]] = {
     **{name: {"data_type": "text", "nullable": False} for name in FETCH_LOG_KEY},
     # The same type dlt infers for retrieved_at on the data tables, so they join.
     "retrieved_at": {"data_type": "timestamp", "nullable": False},
+    # Null on fetches logged before the daily reports started appending.
+    "row_count": {"data_type": "bigint", "nullable": True},
     **config.DLT_LOAD_ID_COLUMN,
 }
 
@@ -574,7 +579,7 @@ def google_ads_source(
     ) -> dict[str, Any]:
         return {
             "name": name,
-            "write_disposition": "append" if append or backfill_windows else "merge",
+            "write_disposition": "append" if append else "merge",
             "primary_key": list(primary_key),
             "table_format": table_format,
             "schema_contract": config.JSON_API_SCHEMA_CONTRACT,
@@ -585,8 +590,13 @@ def google_ads_source(
         }
 
     def _fetch_log(
-        table: str, customer_id: str, first: str, last: str, retrieved_at: str
-    ) -> Any:  # noqa: ANN401
+        table: str,
+        customer_id: str,
+        first: str,
+        last: str,
+        retrieved_at: str,
+        row_count: int,
+    ) -> Any:  # noqa: ANN401, PLR0913
         return dlt.mark.with_hints(
             {
                 "customer_id": customer_id,
@@ -594,6 +604,7 @@ def google_ads_source(
                 "window_start": first,
                 "window_end": last,
                 "retrieved_at": retrieved_at,
+                "row_count": row_count,
             },
             dlt.mark.make_hints(
                 table_name=FETCH_LOG_TABLE,
@@ -650,6 +661,7 @@ def google_ads_source(
                     fields,
                     f"segments.date BETWEEN '{first}' AND '{last}' AND {where}",
                 )
+                rows_before = rows
                 for record in _search(customer_id, query, fields):
                     rows += 1
                     yield {
@@ -663,6 +675,7 @@ def google_ads_source(
                     first.isoformat(),
                     last.isoformat(),
                     retrieved_at,
+                    rows - rows_before,
                 )
                 # dlt saves this only with a completed load, so a failed load
                 # re-reads the window. Never moved back by a lookback window.
@@ -692,7 +705,8 @@ def google_ads_source(
     )
 
     @dlt.transformer(
-        data_from=accounts, **_table("raw__google_ads__api__keyword_daily", keyword_key)
+        data_from=accounts,
+        **_table("raw__google_ads__api__keyword_daily", keyword_key, append=True),
     )
     def keyword_daily(listing: dict[str, Any]) -> Iterator[dict[str, Any]]:
         yield from _daily_report(
@@ -709,6 +723,7 @@ def google_ads_source(
         **_table(
             "raw__google_ads__api__keyword_conversions_daily",
             (*keyword_key, "segments__conversion_action"),
+            append=True,
         ),
     )
     def keyword_conversions_daily(listing: dict[str, Any]) -> Iterator[dict[str, Any]]:
@@ -726,6 +741,7 @@ def google_ads_source(
         **_table(
             "raw__google_ads__api__campaign_daily",
             ("customer_id", "segments__date", "campaign__id"),
+            append=True,
         ),
     )
     def campaign_daily(listing: dict[str, Any]) -> Iterator[dict[str, Any]]:
@@ -751,6 +767,7 @@ def google_ads_source(
                 "ad_group__id",
                 "landing_page_view__resource_name",
             ),
+            append=True,
         ),
     )
     def landing_page_daily(listing: dict[str, Any]) -> Iterator[dict[str, Any]]:
@@ -793,6 +810,7 @@ def google_ads_source(
                     f"segments.date = '{day}' "
                     "AND campaign.advertising_channel_type = 'SEARCH'",
                 )
+                rows_before = rows
                 for record in _search(customer_id, query, CLICK_VIEW_FIELDS):
                     rows += 1
                     yield {
@@ -801,7 +819,12 @@ def google_ads_source(
                         "retrieved_at": retrieved_at,
                     }
                 yield _fetch_log(
-                    table, customer_id, day.isoformat(), day.isoformat(), retrieved_at
+                    table,
+                    customer_id,
+                    day.isoformat(),
+                    day.isoformat(),
+                    retrieved_at,
+                    rows - rows_before,
                 )
                 if day.isoformat() > last_loaded.get(customer_id, ""):
                     last_loaded[customer_id] = day.isoformat()
@@ -894,7 +917,7 @@ def google_ads_source(
                         "retrieved_at": retrieved_at,
                     }
                 yield _fetch_log(
-                    name, customer_id, snapshot_date, snapshot_date, retrieved_at
+                    name, customer_id, snapshot_date, snapshot_date, retrieved_at, rows
                 )
                 taken[customer_id] = snapshot_date
                 logger.info(

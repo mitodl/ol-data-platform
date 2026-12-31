@@ -248,7 +248,7 @@ def test_one_source_object_advances_each_run(
 
     monkeypatch.setattr(google_ads, "datetime", FakeDatetime)
     client = FakeClient()
-    # Iceberg, as in production: plain parquet appends instead of merging.
+    # Iceberg, as in production.
     pipeline = dlt.pipeline(
         pipeline_name="google_ads_test",
         destination=dlt.destinations.filesystem(
@@ -284,15 +284,24 @@ def test_one_source_object_advances_each_run(
 
     dataset = pipeline.dataset()
     table = dataset["raw__google_ads__api__keyword_daily"].arrow().to_pylist()
-    dates = [r["segments__date"] for r in table]
-    assert len(dates) == len(set(dates))
-    by_date = {r["segments__date"]: r for r in table}
-    # Runs 3 and 4 both re-pull 11-04: one row, holding run 4's value.
-    assert by_date["2026-11-04"]["metrics__clicks"] == 4  # noqa: PLR2004
+    # Runs 3 and 4 both re-pull 11-04, and raw keeps each fetch.
+    clicks = [
+        r["metrics__clicks"] for r in table if r["segments__date"] == "2026-11-04"
+    ]
+    assert sorted(clicks) == [3, 4]
 
     fetches = dataset["raw__google_ads__api__fetch_log"].arrow().to_pylist()
     # One per window: run 1's 06-01 to 11-08 is six 31-day windows.
     assert len(fetches) == 9  # noqa: PLR2004
+    # Every fetch has the rows its log entry counts, the empty day excluded.
+    for fetch in fetches:
+        landed = [
+            r
+            for r in table
+            if r["retrieved_at"] == fetch["retrieved_at"]
+            and fetch["window_start"] <= r["segments__date"] <= fetch["window_end"]
+        ]
+        assert fetch["row_count"] == len(landed)
 
     def is_current(row: dict[str, Any]) -> bool:
         covering = [
@@ -303,8 +312,9 @@ def test_one_source_object_advances_each_run(
         return row["retrieved_at"] == max(covering)
 
     # Run 4 re-read 11-11 and Google no longer returned it, so staging drops it.
-    assert is_current(by_date["2026-11-04"])
-    assert not is_current(by_date["2026-11-11"])
+    current = {r["segments__date"]: r for r in table if is_current(r)}
+    assert current["2026-11-04"]["metrics__clicks"] == 4  # noqa: PLR2004
+    assert "2026-11-11" not in current
 
 
 @pytest.mark.integration
@@ -368,12 +378,12 @@ def test_backfill_loads_in_batches_and_resumes_after_a_failure(
     pipeline = run(2)
     assert _keyword_windows(client) == []
 
-    # Once current, a normal run merges its lookback over the appended rows.
+    # Once current, a normal run appends its lookback as a second fetch.
     pipeline = run(None)
     rows = pipeline.dataset()[keyword_table].arrow().to_pylist()
     dates = [r["segments__date"] for r in rows]
-    assert len(dates) == len(set(dates))
-    assert {"2026-06-01", "2026-11-08"} <= set(dates)
+    assert dates.count("2026-06-01") == 1
+    assert dates.count("2026-11-08") == 2  # noqa: PLR2004
 
 
 @pytest.mark.integration
@@ -410,14 +420,22 @@ def test_only_reports_with_conversions_re_pull_90_days(tmp_path: Path) -> None:
     assert first_day("landing_page_view", "segments.date") == "2026-08-10"
 
 
-def test_snapshots_append_and_daily_reports_merge() -> None:
+def test_snapshots_and_daily_reports_append() -> None:
     source = google_ads.google_ads_source(client_factory=FakeClient, today=TODAY)
 
-    for name in google_ads._SNAPSHOTS:  # noqa: SLF001
+    for name in (
+        *google_ads._SNAPSHOTS,  # noqa: SLF001
+        "raw__google_ads__api__keyword_daily",
+        "raw__google_ads__api__keyword_conversions_daily",
+        "raw__google_ads__api__campaign_daily",
+        "raw__google_ads__api__landing_page_daily",
+    ):
         assert source.resources[name].write_disposition == "append"
-    assert source.resources[
-        "raw__google_ads__api__keyword_daily"
-    ].write_disposition == ("merge")
+    for name in (
+        "raw__google_ads__api__click_view",
+        "raw__google_ads__api__change_events",
+    ):
+        assert source.resources[name].write_disposition == "merge"
 
 
 def test_local_time_fields_are_ones_the_tables_query() -> None:

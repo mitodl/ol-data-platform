@@ -176,7 +176,7 @@ podcast_rss_assets = build_ingest_assets(
 # events past the API's 30-day retention. The backfill runs through
 # load_in_batches: each batch is its own load that saves the account cursors, so
 # a killed pod resumes after the last finished batch. The lookback re-pull runs
-# only once the backfill is drained, so it never loads a backlog in one merge.
+# only once the backfill is drained, so it never loads a backlog in one append.
 
 _GOOGLE_ADS_DAILY_TABLES = (
     "raw__google_ads__api__keyword_daily",
@@ -263,10 +263,9 @@ def google_ads_assets(
             context.log.warning("Backfill not drained; the lookback waits a run.")
             yield from backfill
             return
-        # The merge writes silently, and it is most of a daily run.
         context.log.info(
             "Lookback: re-pulling %s days (%s for conversions) before each "
-            "account's cursor for %s tables and merging them",
+            "account's cursor for %s tables and appending them",
             google_ads.METRICS_LOOKBACK_DAYS,
             google_ads.DEFAULT_LOOKBACK_DAYS,
             len(daily),
@@ -282,7 +281,7 @@ def google_ads_assets(
             )
         finally:
             context.log.info(
-                "Lookback re-pull and merge took %.0fs", time.monotonic() - started
+                "Lookback re-pull and append took %.0fs", time.monotonic() - started
             )
         yield from lookback
 
