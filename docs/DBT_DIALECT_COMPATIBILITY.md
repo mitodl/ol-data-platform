@@ -103,19 +103,24 @@ puts `{{ session_variables_hint({'pipeline_dop': 2}) }}` on its own line right a
 outermost `select` (on the same line as a column, `ol-dbt validate` reads the call as
 that column's alias). On StarRocks that renders a `/*+ SET_VAR(...) */` hint, which also
 applies to the CTAS or INSERT that the materialization wraps around the query; on Trino
-and DuckDB it renders nothing. Prefer it to a `set` pre-hook: a session variable set
-that way lasts as long as the connection, so it can leak into later models that reuse
-it. `tfact_problem_events` uses it because its incremental's memory grows with the dop,
+and DuckDB it renders nothing. Prefer it to a `set` pre-hook, which applies to every
+statement of the model (dbt closes the connection after each node). `tfact_problem_events` uses it because its incremental's memory grows with the dop,
 and at the default dop it exceeded a 6 GiB query limit while reading Iceberg pages.
 
-## StarRocks data tests run under a 4 hour timeout
+## StarRocks statements run under a one hour timeout
 
-Unlike the per-model hint above, this one applies to every data test without any
-configuration. A test is a SELECT, so StarRocks holds it to `query_timeout` (300 s by
-default in 4.1), while the model builds it checks are INSERTs held to `insert_timeout`
-(4 hours). `starrocks__get_test_sql` (`macros/starrocks_test_sql.sql`)
-is dbt's test wrapper with `SET_VAR(query_timeout=14400)` on its outer `select`, so every
-data test on a StarRocks target may run for 4 hours, the same as a build. The
+The `starrocks_statement_timeout_seconds` var (3600) limits each statement of a model,
+snapshot or data test on a StarRocks target. Raise it with `--vars` for a run that needs
+longer.
+
+A model's CTAS and INSERT are held to `insert_timeout`, 4 hours by default. The project's
+pre-hook, `starrocks_statement_timeout`, sets it to the var, so a statement that hangs
+fails after an hour. On 2026-12-30 `tfact_certificate`, which builds in under a minute,
+hung for the whole 4 hours.
+
+A test is a SELECT and doesn't run hooks, so StarRocks holds it to `query_timeout`, 300 s
+by default in 4.1. `starrocks__get_test_sql` (`macros/starrocks_test_sql.sql`) is dbt's
+test wrapper with a `query_timeout` hint set to the same var on its outer `select`. The
 tracking-log compound-uniqueness tests ran past 300 s in the first production parallel
 build. Unit tests don't go through the wrapper.
 

@@ -77,6 +77,12 @@ vars:
   # arrived late. Raise it for one run to recover older ones.
   problem_submission_lookback_days: 14
 
+  # How long StarRocks lets one statement of a model, snapshot or data test run
+  # (macros starrocks_statement_timeout and starrocks__get_test_sql). In the
+  # production builds of 2026-12-28 to 12-30 the slowest model took 22 minutes. Raise
+  # it for a run that rebuilds one of the largest models.
+  starrocks_statement_timeout_seconds: 3600
+
   open_learning:
     platforms: ["Bootcamps", "xPro", "xPRO Emeritus", "xPRO Global Alumni", "MITx\
         \ Online", "MicroMasters", "edX.org", "Residential MITx", "MIT Learn"]
@@ -172,6 +178,7 @@ vars:
 # using the `{{ config(...) }}` macro.
 models:
   open_learning:
+    +pre-hook: "{{ starrocks_statement_timeout() }}"
     +post-hook: "{{ starrocks_table_grants() }}"
     +grants:
       select: ["read_only_production", "ol_data_analyst", "production_analyst", "ol_data_engineer"]
@@ -432,6 +439,7 @@ models:
 
 snapshots:
   open_learning:
+    +pre-hook: "{{ starrocks_statement_timeout() }}"
     +grants:
       select: ['read_only_production', 'ol_data_analyst', 'business_intelligence',
         'ol_business_analyst']
