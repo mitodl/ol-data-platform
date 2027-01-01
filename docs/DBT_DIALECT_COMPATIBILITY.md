@@ -104,8 +104,9 @@ outermost `select` (on the same line as a column, `ol-dbt validate` reads the ca
 that column's alias). On StarRocks that renders a `/*+ SET_VAR(...) */` hint, which also
 applies to the CTAS or INSERT that the materialization wraps around the query; on Trino
 and DuckDB it renders nothing. Prefer it to a `set` pre-hook, which applies to every
-statement of the model (dbt closes the connection after each node). `tfact_problem_events` uses it because its incremental's memory grows with the dop,
-and at the default dop it exceeded a 6 GiB query limit while reading Iceberg pages.
+statement of the model (dbt closes the connection after each node).
+`tfact_problem_events` uses it because its incremental's memory grows with the dop, and
+at the default dop it exceeded a 6 GiB query limit while reading Iceberg pages.
 
 ## StarRocks statements run under a one hour timeout
 
@@ -113,9 +114,9 @@ The `starrocks_statement_timeout_seconds` var (3600) limits each statement of a 
 snapshot, seed or data test on a StarRocks target. Raise it with `--vars` for a run that
 needs longer.
 
-A model's CTAS, INSERT and DELETE are held to `insert_timeout`, 4 hours by default. The project's
-pre-hook, `starrocks_statement_timeout`, sets it to the var, so a statement that hangs
-fails after an hour. On 2026-12-30 `tfact_certificate`, which builds in under a minute,
+A model's CTAS, INSERT and DELETE are held to `insert_timeout`, 4 hours by default. The
+project's pre-hook, `starrocks_statement_timeout`, sets it to the var, so a statement
+that hangs fails after an hour. On 2026-12-30 `tfact_certificate`, which builds in under a minute,
 hung for the whole 4 hours. A `--full-refresh` run keeps the 4 hours, because it rebuilds
 whole tables.
 
