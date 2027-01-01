@@ -521,8 +521,8 @@ with users as (
 -- The hint keeps the batch's keys on the side StarRocks loads into memory. Left to its
 -- estimates, it loaded the stored table instead on 2027-01-01: 114M rows against 55k
 -- keys, 118 GB spilled, and 85 minutes in, a build that takes under 2 was still running.
--- A range rebuild's batch can be tens of millions of keys, too many to copy to every
--- CN, so there StarRocks chooses.
+-- The hint copies the batch's keys to every CN. A range rebuild's batch can be tens of
+-- millions of keys, so there StarRocks chooses.
 , stored_problem_checks as (
     select
         stored.event_id

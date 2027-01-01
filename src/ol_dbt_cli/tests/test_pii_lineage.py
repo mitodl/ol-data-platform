@@ -189,6 +189,18 @@ def test_tags_propagate_through_a_starrocks_manifest(catalog_has_source: bool) -
     assert (dim.tag, dim.origin, dim.via) == (PiiTag.SENSITIVE, Origin.PROPAGATED, "model.p.stg.user_email")
 
 
+def test_a_starrocks_join_hint_does_not_stop_lineage() -> None:
+    sql = (
+        "select u.email as user_email from `raw`.`users` as u "
+        "inner join [broadcast] (select distinct id from `raw`.`users`) as batch on u.id = batch.id"
+    )
+    catalog = _catalog()
+    catalog["sources"][USERS]["metadata"]["database"] = None
+    resolution = resolve(_starrocks(_manifest({"m": (sql, [USERS])})), catalog)
+    assert resolution.failures == {}
+    assert resolution.tags["model.p.m"]["user_email"].tag == PiiTag.SENSITIVE
+
+
 def test_a_declaration_on_a_model_column_overrides_lineage_and_is_reported() -> None:
     manifest = _manifest(
         {"m": ("select email as contact, email as alias_email from lake.raw.users", [USERS])},
