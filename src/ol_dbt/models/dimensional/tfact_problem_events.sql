@@ -518,6 +518,11 @@ with users as (
 -- The stored problem_check row of each attempt this run touches, so the dedup below
 -- compares the new rows with it. Without it, a late tracking-log row and the stored
 -- studentmodule row for the same attempt would both stay.
+-- The hint keeps the batch's keys on the side StarRocks loads into memory. Left to its
+-- estimates, it loaded the stored table instead on 2027-01-01: 114M rows against 55k
+-- keys, 118 GB spilled, and 85 minutes in, a build that takes under 2 was still running.
+-- A range rebuild's batch can be tens of millions of keys, too many to copy to every
+-- CN, so there StarRocks chooses.
 , stored_problem_checks as (
     select
         stored.event_id
@@ -544,7 +549,7 @@ with users as (
         , 1 as is_stored
         , 0 as is_corrected
     from {{ this }} as stored
-    inner join (
+    inner join {% if target.type == 'starrocks' and reprocess_before is none %}[broadcast]{% endif %} (
         select distinct problem_attempt_key
         from keyed
         where event_type = 'problem_check'
