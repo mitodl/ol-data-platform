@@ -41,7 +41,7 @@ from sqlglot.lineage import Node, lineage
 
 # StarRocks' join hint, e.g. `join [broadcast] t`. sqlglot's StarRocks dialect rejects
 # it, and it has no effect on which columns a value flows through.
-_STARROCKS_JOIN_HINT = re.compile(r"\b(join)[ \t]*\[(?:broadcast|shuffle|bucket|colocate)\]", re.IGNORECASE)
+_STARROCKS_JOIN_HINT = re.compile(r"\b(join)\s*\[(?:broadcast|shuffle|bucket|colocate)\]", re.IGNORECASE)
 
 
 class PiiTag(StrEnum):
