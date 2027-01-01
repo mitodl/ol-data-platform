@@ -69,7 +69,7 @@
         "@types/react-addons-linked-state-mixin": "0.14.27",
         "npm-run-all2": "7.0.2",
         "prettier": "3.10.2",
-        "rimraf": "5.0.10",
+        "rimraf": "6.1.7",
         "typescript": "5.5.4",
         "yjs": "13.6.33"
     },
