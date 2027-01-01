@@ -110,13 +110,14 @@ and at the default dop it exceeded a 6 GiB query limit while reading Iceberg pag
 ## StarRocks statements run under a one hour timeout
 
 The `starrocks_statement_timeout_seconds` var (3600) limits each statement of a model,
-snapshot or data test on a StarRocks target. Raise it with `--vars` for a run that needs
-longer.
+snapshot, seed or data test on a StarRocks target. Raise it with `--vars` for a run that
+needs longer.
 
-A model's CTAS and INSERT are held to `insert_timeout`, 4 hours by default. The project's
+A model's CTAS, INSERT and DELETE are held to `insert_timeout`, 4 hours by default. The project's
 pre-hook, `starrocks_statement_timeout`, sets it to the var, so a statement that hangs
 fails after an hour. On 2026-12-30 `tfact_certificate`, which builds in under a minute,
-hung for the whole 4 hours.
+hung for the whole 4 hours. A `--full-refresh` run keeps the 4 hours, because it rebuilds
+whole tables.
 
 A test is a SELECT and doesn't run hooks, so StarRocks holds it to `query_timeout`, 300 s
 by default in 4.1. `starrocks__get_test_sql` (`macros/starrocks_test_sql.sql`) is dbt's
