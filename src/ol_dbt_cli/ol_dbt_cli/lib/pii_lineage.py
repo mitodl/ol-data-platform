@@ -30,6 +30,7 @@ whatever lineage gives it, e.g. a value derived in a way the rules above miss.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from enum import StrEnum
 from graphlib import TopologicalSorter
@@ -37,6 +38,10 @@ from typing import Any
 
 from sqlglot import exp, parse_one
 from sqlglot.lineage import Node, lineage
+
+# StarRocks' join hint, e.g. `join [broadcast] t`. sqlglot's StarRocks dialect rejects
+# it, and it has no effect on which columns a value flows through.
+_STARROCKS_JOIN_HINT = re.compile(r"\b(join)\s*\[(?:broadcast|shuffle|bucket|colocate)\]", re.IGNORECASE)
 
 
 class PiiTag(StrEnum):
@@ -330,7 +335,10 @@ def _propagated(
     :raises Exception: whatever sqlglot raises on SQL it cannot parse or qualify.
     """
     upstream_keys = [_node_relation_key(nodes[uid]) for uid in node["depends_on"]["nodes"] if uid in nodes]
-    sql = parse_one(node["compiled_code"], dialect=dialect)
+    compiled = node["compiled_code"]
+    if dialect == "starrocks":
+        compiled = _STARROCKS_JOIN_HINT.sub(r"\1", compiled)
+    sql = parse_one(compiled, dialect=dialect)
     roots = lineage(None, sql, schema=_nested_schema(upstream_keys, schemas), dialect=dialect)
     result: dict[str, ColumnTag] = {}
     for column, root in roots.items():
