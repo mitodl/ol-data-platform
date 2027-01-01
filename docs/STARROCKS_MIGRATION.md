@@ -104,6 +104,10 @@ only source, and a failed range is recovered by running it again (except a
 is what shows raw can still produce the whole table (e.g. that none of its files sit
 in an S3 archive tier, which reads as a 403) before the canonical one is dropped.
 
+Without `--full-refresh`, the project stops a statement after an hour
+(`starrocks_statement_timeout_seconds` in `dbt_project.yml`). If a later range needs
+longer, add `"starrocks_statement_timeout_seconds": 14400` to its `--vars`.
+
 For a canonical rebuild, stop the model's scheduled builds on every engine until the
 last range is done. After the first range the table holds only the events before its
 bound, so a scheduled build would read everything after it in one query, which is
