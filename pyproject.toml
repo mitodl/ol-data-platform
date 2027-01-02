@@ -94,7 +94,7 @@ constraint-dependencies = [
 ]
 
 [dependency-groups]
-prek = ["prek==0.6.1"]
+prek = ["prek==0.6.2"]
 # The sqlfluff hooks run in this group (see bin/sqlfluff-dbt-hook.py).
 sqlfluff = [
     "dbt-core>=1.12",
